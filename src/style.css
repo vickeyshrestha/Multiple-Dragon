@@ -112,7 +112,7 @@ body {
   width: 100%;
   height: 100%;
   background:
-    linear-gradient(180deg, rgba(16, 3, 7, 0.45) 0%, rgba(5, 1, 3, 0.72) 100%),
+    linear-gradient(180deg, rgba(16, 3, 7, 0.08) 0%, rgba(5, 1, 3, 0.28) 100%),
     url('/title-bg.jpg') center / cover no-repeat;
   display: flex;
   flex-direction: column;
@@ -128,7 +128,7 @@ body {
   width: 100%;
   height: 100%;
   background:
-    linear-gradient(180deg, rgba(10, 4, 12, 0.42) 0%, rgba(5, 2, 8, 0.74) 100%),
+    linear-gradient(180deg, rgba(10, 4, 12, 0.05) 0%, rgba(5, 2, 8, 0.25) 100%),
     url('/title-bg.jpg') center / cover no-repeat;
   display: flex;
   align-items: center;
@@ -137,7 +137,25 @@ body {
 }
 
 #press-enter-panel {
-  background: rgba(10, 6, 16, 0.72);
+  background: rgba(10, 6, 16, 0.42);
+  backdrop-filter: blur(2px);
+}
+
+.tap-sound-hint {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 9px;
+  color: #fde047;
+  background: rgba(9, 7, 15, 0.72);
+  border: 1.5px solid rgba(250, 204, 21, 0.6);
+  border-radius: 999px;
+  padding: 6px 12px;
+  pointer-events: none;
+  animation: pulseBlink 1.2s ease-in-out infinite;
 }
 
 .gore-slash {

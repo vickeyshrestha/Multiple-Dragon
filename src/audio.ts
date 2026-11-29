@@ -96,6 +96,10 @@ export class SoundEngine {
     return this.muted;
   }
 
+  public isIntroPlaying(): boolean {
+    return !!this.introBgm && !this.introBgm.paused;
+  }
+
   playIntroMusic(): void {
     this.introMode = true;
     this.bossMode = false;

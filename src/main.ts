@@ -53,11 +53,14 @@ function clearPressEnterListener(): void {
 
 function renderVickeyIntro(): Promise<void> {
   return new Promise((resolve) => {
-    // 4-second silent intro banner
+    const soundHint = !sound.isIntroPlaying()
+      ? `<div class="tap-sound-hint" id="tap-sound-hint">TAP / CLICK FOR SOUND</div>`
+      : '';
     overlay.innerHTML = `
       <div class="presents-screen">
         <div class="presents-logo">VICKEY ENTERTAINMENT</div>
         <div class="presents-sub">PRESENTS</div>
+        ${soundHint}
       </div>
     `;
     window.setTimeout(() => {
@@ -68,6 +71,9 @@ function renderVickeyIntro(): Promise<void> {
 
 function renderGoreTitleIntro(): Promise<void> {
   return new Promise((resolve) => {
+    const soundHint = !sound.isIntroPlaying()
+      ? `<div class="tap-sound-hint" id="tap-sound-hint">TAP / CLICK FOR SOUND</div>`
+      : '';
     overlay.innerHTML = `
       <div class="gore-intro">
         <div class="gore-splatter"></div>
@@ -81,6 +87,7 @@ function renderGoreTitleIntro(): Promise<void> {
           <span class="gore-drip"></span>
           <span class="gore-drip"></span>
         </div>
+        ${soundHint}
       </div>
     `;
     window.setTimeout(() => {
@@ -438,15 +445,24 @@ async function boot(): Promise<void> {
 
   bindTouchControls();
 
-  // Start intro music immediately (and unlock on first tap/key if browser blocks autoplay)
+  // Start intro music immediately (and unlock on first tap/click/key if browser blocks autoplay)
   sound.playIntroMusic();
   const unlockIntroAudio = () => {
-    if (sound.introMode) {
+    if (sound.introMode && !sound.isIntroPlaying()) {
       sound.playIntroMusic();
     }
+    document.getElementById('tap-sound-hint')?.remove();
+    if (sound.isIntroPlaying() || !sound.introMode) {
+      window.removeEventListener('pointerdown', unlockIntroAudio);
+      window.removeEventListener('touchstart', unlockIntroAudio);
+      window.removeEventListener('click', unlockIntroAudio);
+      window.removeEventListener('keydown', unlockIntroAudio);
+    }
   };
-  window.addEventListener('pointerdown', unlockIntroAudio, { once: true });
-  window.addEventListener('keydown', unlockIntroAudio, { once: true });
+  window.addEventListener('pointerdown', unlockIntroAudio);
+  window.addEventListener('touchstart', unlockIntroAudio);
+  window.addEventListener('click', unlockIntroAudio);
+  window.addEventListener('keydown', unlockIntroAudio);
 
   // Run 4-second intro banner in parallel with preloading sprites + Supabase
   await Promise.all([
