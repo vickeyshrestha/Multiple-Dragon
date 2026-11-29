@@ -7,8 +7,6 @@ export class SpriteBank {
   async loadAll(): Promise<void> {
     const files: string[] = ['enemy_01_punch.png', 'saroj_air_punch.png'];
     for (let i = 1; i <= 19; i++) files.push(`saroj_${String(i).padStart(2, '0')}.png`);
-    for (let i = 1; i <= 8; i++) files.push(`saroj_fwd_${String(i).padStart(2, '0')}.png`);
-    for (let i = 1; i <= 7; i++) files.push(`saroj_back_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 9; i++) files.push(`vickey_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 9; i++) files.push(`enemy_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 39; i++) files.push(`exp_${String(i).padStart(2, '0')}.png`);
@@ -82,8 +80,8 @@ export class SpriteBank {
       case 'idle':
         return 'saroj_01.png';
       case 'walk': {
-        const idx = (Math.floor(animTime * 12) % 8) + 1;
-        return `saroj_fwd_${String(idx).padStart(2, '0')}.png`;
+        const seq = ['saroj_02.png', 'saroj_03.png', 'saroj_04.png', 'saroj_03.png'];
+        return seq[Math.floor(animTime * 11) % seq.length];
       }
       case 'punch1':
         return 'saroj_05.png';
