@@ -20,6 +20,15 @@ export interface GameCallbacks {
 }
 
 const MAX_ACTIVE_ENEMIES = 6;
+const NEWS_HELI_LINES = [
+  'Who IS this big guy?!',
+  'What is he doing at the Palace?!',
+  'Someone help our hero Saroj!',
+  'LIVE: Giant man throwing hands!',
+  'Is that Vickey Dai?! Wait—no!',
+  'Camera crew, zoom in on him!',
+  'Breaking News: Momos in danger!',
+];
 const Z_HIT_TOLERANCE = 36;
 const GRAVITY = 1550;
 
@@ -60,6 +69,7 @@ export class BeatEmUpEngine {
   } | null = null;
   private bossOutroPos: { x: number; z: number; facing: 1 | -1 } | null = null;
   private bossTransform: { x: number; z: number; facing: 1 | -1; timer: number; duration: number; sparkAcc: number } | null = null;
+  private newsHeliSpeech = { lineIdx: 0, showTimer: 3.4, hideTimer: 0 };
 
   public player: Player;
   public enemies: Enemy[] = [];
@@ -518,6 +528,23 @@ export class BeatEmUpEngine {
     this.updateWavesAndCamera();
     this.updateEnemies(dt);
     this.updateSparksAndItems(dt);
+
+    if (this.enemies.some((e) => e.type === 'vickey')) {
+      if (this.newsHeliSpeech.showTimer > 0) {
+        this.newsHeliSpeech.showTimer = Math.max(0, this.newsHeliSpeech.showTimer - dt);
+        if (this.newsHeliSpeech.showTimer === 0) {
+          this.newsHeliSpeech.hideTimer = 1.25;
+        }
+      } else if (this.newsHeliSpeech.hideTimer > 0) {
+        this.newsHeliSpeech.hideTimer = Math.max(0, this.newsHeliSpeech.hideTimer - dt);
+        if (this.newsHeliSpeech.hideTimer === 0) {
+          let next = Math.floor(Math.random() * NEWS_HELI_LINES.length);
+          if (next === this.newsHeliSpeech.lineIdx) next = (next + 1) % NEWS_HELI_LINES.length;
+          this.newsHeliSpeech.lineIdx = next;
+          this.newsHeliSpeech.showTimer = 3.5;
+        }
+      }
+    }
   }
 
   private updatePoliceSpecial(dt: number): void {
@@ -1449,8 +1476,197 @@ export class BeatEmUpEngine {
       ctx.restore();
     }
 
+    this.drawForegroundNewsHelicopter();
+
     ctx.restore();
     this.drawArcadeHud();
+  }
+
+  private drawForegroundNewsHelicopter(): void {
+    const boss = this.enemies.find((e) => e.type === 'vickey');
+    const targetPos = boss ?? this.bossTransform ?? this.bossOutroPos;
+    if (!targetPos) return;
+
+    const ctx = this.ctx;
+    const t = this.elapsed;
+    const compact = this.isMobilePortrait;
+    const targetX = targetPos.x - this.cameraX;
+    const targetY = targetPos.z;
+
+    // Helicopter hovers in the foreground right above the boss
+    const hx = Math.max(105, Math.min(this.viewW - 105, targetX + Math.sin(t * 1.15) * (compact ? 42 : 70)));
+    const hy = (compact ? 215 : 138) + Math.sin(t * 2.8) * 9;
+    const dir: 1 | -1 = targetX >= hx ? 1 : -1;
+
+    ctx.save();
+
+    // 1. Spotlight beam following the boss on the ground
+    const noseX = hx + dir * 20;
+    const noseY = hy + 16;
+    const beamGrad = ctx.createLinearGradient(noseX, noseY, targetX, targetY);
+    beamGrad.addColorStop(0, 'rgba(254, 249, 195, 0.38)');
+    beamGrad.addColorStop(0.65, 'rgba(253, 224, 71, 0.16)');
+    beamGrad.addColorStop(1, 'rgba(253, 224, 71, 0.04)');
+    ctx.fillStyle = beamGrad;
+    ctx.beginPath();
+    ctx.moveTo(noseX - 6, noseY);
+    ctx.lineTo(noseX + 6, noseY);
+    ctx.lineTo(targetX + 86, targetY);
+    ctx.lineTo(targetX - 86, targetY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing spotlight pool on the ground around the boss
+    const poolGrad = ctx.createRadialGradient(targetX, targetY, 8, targetX, targetY, 92);
+    poolGrad.addColorStop(0, 'rgba(254, 249, 195, 0.34)');
+    poolGrad.addColorStop(0.65, 'rgba(253, 224, 71, 0.16)');
+    poolGrad.addColorStop(1, 'rgba(253, 224, 71, 0)');
+    ctx.fillStyle = poolGrad;
+    ctx.beginPath();
+    ctx.ellipse(targetX, targetY + 2, 92, 26, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Foreground News Helicopter
+    ctx.save();
+    ctx.translate(hx, hy);
+    const heliScale = compact ? 1.2 : 1.5;
+    ctx.scale(dir * heliScale, heliScale);
+
+    // Tail boom & tail rotor
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(-48, -3, 30, 5.5);
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(-50, -13, 5.5, 14);
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.9)';
+    ctx.lineWidth = 2;
+    const tailR = 9 + Math.sin(t * 58) * 6;
+    ctx.beginPath();
+    ctx.moveTo(-48, -11 - tailR);
+    ctx.lineTo(-48, -11 + tailR);
+    ctx.stroke();
+
+    // Main fuselage
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 28, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Red NEWS 24 stripe
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(-22, 1, 36, 4.5);
+
+    // Cockpit glass
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.ellipse(13, -2, 11, 6.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Camera pod & spotlight housing under nose
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(12, 12, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(14, 12, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Landing skids
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-18, 14);
+    ctx.lineTo(19, 14);
+    ctx.moveTo(-8, 10);
+    ctx.lineTo(-10, 14);
+    ctx.moveTo(8, 10);
+    ctx.lineTo(10, 14);
+    ctx.stroke();
+
+    // Spinning main rotor
+    const rotorW = 38 + Math.sin(t * 54) * 24;
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(-2.5, -15, 5, 4);
+    ctx.strokeStyle = 'rgba(241, 245, 249, 0.92)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-rotorW, -15);
+    ctx.lineTo(rotorW, -15);
+    ctx.stroke();
+
+    // Blinking red strobe
+    if (Math.floor(t * 6) % 2 === 0) {
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(-47, -14, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // NEWS 24 label
+    ctx.save();
+    ctx.scale(dir, 1);
+    ctx.font = 'bold 7.5px "Rajdhani", sans-serif';
+    ctx.fillStyle = '#0f172a';
+    ctx.textAlign = 'center';
+    ctx.fillText('NEWS 24', -5 * dir, -1.5);
+    ctx.restore();
+
+    ctx.restore();
+
+    // 3. Random comic dialogue bubble next to the helicopter (only during live fight)
+    if (boss && !this.bossCutscene && this.newsHeliSpeech.showTimer > 0) {
+      const msg = NEWS_HELI_LINES[this.newsHeliSpeech.lineIdx];
+      ctx.font = compact ? 'bold 13px "Rajdhani", sans-serif' : 'bold 15px "Rajdhani", sans-serif';
+      const textW = ctx.measureText(msg).width;
+      const bw = Math.min(compact ? 240 : 280, Math.max(150, textW + 28));
+      const bh = 36;
+      // Place bubble to the left or right of the chopper without going offscreen
+      const preferRight = hx < this.viewW * 0.55;
+      const bx = preferRight
+        ? Math.min(this.viewW - bw - 14, hx + 58)
+        : Math.max(14, hx - bw - 58);
+      const by = hy - 14;
+
+      // Hard comic drop shadow
+      ctx.fillStyle = '#000000';
+      this.fillRoundedRect(ctx, bx + 4, by + 4, bw, bh, 10);
+
+      // Bubble body
+      ctx.fillStyle = '#fffbeb';
+      this.fillRoundedRect(ctx, bx, by, bw, bh, 10);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#000000';
+      this.strokeRoundedRect(ctx, bx, by, bw, bh, 10);
+
+      // Tail pointing to helicopter
+      ctx.beginPath();
+      if (preferRight) {
+        ctx.moveTo(bx + 2, by + 12);
+        ctx.lineTo(bx - 16, hy + 2);
+        ctx.lineTo(bx + 2, by + 24);
+      } else {
+        ctx.moveTo(bx + bw - 2, by + 12);
+        ctx.lineTo(bx + bw + 16, hy + 2);
+        ctx.lineTo(bx + bw - 2, by + 24);
+      }
+      ctx.closePath();
+      ctx.fillStyle = '#fffbeb';
+      ctx.fill();
+      ctx.stroke();
+
+      // Cover tail seam
+      ctx.fillStyle = '#fffbeb';
+      ctx.fillRect(preferRight ? bx - 1 : bx + bw - 3, by + 13, 4, 10);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.textAlign = 'center';
+      ctx.fillText(msg, bx + bw / 2, by + 23);
+    }
+
+    ctx.restore();
   }
 
   private drawPoliceSpecial(): void {
