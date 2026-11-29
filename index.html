@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Injured Dragons — Arcade Beat 'Em Up</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@900&family=Press+Start+2P&family=Rajdhani:wght@600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <div class="arcade-shell">
+        <canvas id="game-canvas" width="1280" height="720"></canvas>
+        <div id="ui-overlay"></div>
+      </div>
+      <div id="touch-controls" class="touch-controls hidden">
+        <div id="saturn-dpad" class="saturn-dpad" aria-label="8-way D-Pad">
+          <div class="saturn-ring"></div>
+          <div class="saturn-cross"></div>
+          <div id="saturn-nub" class="saturn-nub"></div>
+        </div>
+        <button id="btn-pause" class="pause-mini-btn" aria-label="Pause">II</button>
+        <div class="action-pad">
+          <button id="btn-atk" class="act-btn atk">PUNCH</button>
+          <button id="btn-kick" class="act-btn kick">KICK</button>
+          <button id="btn-jmp" class="act-btn jmp">JUMP</button>
+          <button id="btn-spc" class="act-btn spc">SPECIAL</button>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

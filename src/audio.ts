@@ -1,0 +1,300 @@
+// Audio Engine: Uploaded MP3 background music + Web Audio API combat SFX
+export class SoundEngine {
+  private ctx: AudioContext | null = null;
+  private bgm: HTMLAudioElement | null = null;
+  private bossBgm: HTMLAudioElement | null = null;
+  public muted = false;
+  public bossMode = false;
+
+  private ensureCtx(): AudioContext | null {
+    if (this.muted) return null;
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+      this.ctx = new AudioCtx();
+    }
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+    return this.ctx;
+  }
+
+  private ensureBgm(): HTMLAudioElement {
+    if (!this.bgm) {
+      this.bgm = new Audio('/audio/bgm.mp3');
+      this.bgm.loop = true;
+      this.bgm.volume = 0.42;
+    }
+    return this.bgm;
+  }
+
+  private ensureBossBgm(): HTMLAudioElement {
+    if (!this.bossBgm) {
+      this.bossBgm = new Audio('/audio/boss.mp3');
+      this.bossBgm.loop = true;
+      this.bossBgm.volume = 0.5;
+    }
+    return this.bossBgm;
+  }
+
+  toggleMute(): boolean {
+    this.muted = !this.muted;
+    const active = this.bossMode ? this.ensureBossBgm() : this.ensureBgm();
+    this.ensureBgm().muted = this.muted;
+    this.ensureBossBgm().muted = this.muted;
+    if (!this.muted && active.paused) {
+      void active.play().catch(() => {});
+    }
+    return this.muted;
+  }
+
+  startMusic(): void {
+    this.bossMode = false;
+    if (this.bossBgm) {
+      this.bossBgm.pause();
+      this.bossBgm.currentTime = 0;
+    }
+    const bgm = this.ensureBgm();
+    bgm.muted = this.muted;
+    if (!this.muted && bgm.paused) {
+      void bgm.play().catch(() => {});
+    }
+  }
+
+  playBossMusic(): void {
+    this.bossMode = true;
+    if (this.bgm) {
+      this.bgm.pause();
+    }
+    const boss = this.ensureBossBgm();
+    boss.muted = this.muted;
+    boss.currentTime = 0;
+    if (!this.muted) {
+      void boss.play().catch(() => {});
+    }
+  }
+
+  stopMusic(): void {
+    if (this.bgm && this.muted) this.bgm.pause();
+    if (this.bossBgm && this.muted) this.bossBgm.pause();
+  }
+
+  playPunch(heavy = false): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = heavy ? 'sawtooth' : 'triangle';
+    osc.frequency.setValueAtTime(heavy ? 160 : 240, now);
+    osc.frequency.exponentialRampToValueAtTime(45, now + (heavy ? 0.16 : 0.1));
+
+    gain.gain.setValueAtTime(heavy ? 0.35 : 0.24, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.17 : 0.11));
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.18);
+  }
+
+  playWhoosh(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(360, now);
+    osc.frequency.exponentialRampToValueAtTime(140, now + 0.08);
+    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.09);
+  }
+
+  playSlam(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(110, now);
+    osc.frequency.exponentialRampToValueAtTime(28, now + 0.32);
+    gain.gain.setValueAtTime(0.42, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.35);
+  }
+
+  playKO(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [330, 262, 196].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.07);
+      gain.gain.setValueAtTime(0.18, now + idx * 0.07);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.07 + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.07);
+      osc.stop(now + idx * 0.07 + 0.17);
+    });
+  }
+
+  playPickup(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [523.25, 659.25, 783.99].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + i * 0.06);
+      gain.gain.setValueAtTime(0.15, now + i * 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.12);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.06);
+      osc.stop(now + i * 0.06 + 0.13);
+    });
+  }
+
+  playGoChime(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(880, now);
+    gain.gain.setValueAtTime(0.1, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.13);
+  }
+
+  playSiren(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(520, now);
+    // 3 dramatic wailing sweeps
+    for (let i = 0; i < 3; i++) {
+      const t = now + i * 0.85;
+      osc.frequency.linearRampToValueAtTime(980, t + 0.42);
+      osc.frequency.linearRampToValueAtTime(500, t + 0.84);
+    }
+    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.setValueAtTime(0.16, now + 2.2);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 2.6);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 2.65);
+  }
+
+  playMissileIncoming(duration = 4.0): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Classic Streets of Rage incoming rocket whistle (high whistling sweep down + rumble)
+    const whistle = ctx.createOscillator();
+    const wGain = ctx.createGain();
+    whistle.type = 'sine';
+    whistle.frequency.setValueAtTime(1450, now);
+    whistle.frequency.exponentialRampToValueAtTime(320, now + duration);
+    wGain.gain.setValueAtTime(0.02, now);
+    wGain.gain.linearRampToValueAtTime(0.14, now + duration * 0.78);
+    wGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    whistle.connect(wGain);
+    wGain.connect(ctx.destination);
+    whistle.start(now);
+    whistle.stop(now + duration + 0.05);
+
+    const rumble = ctx.createOscillator();
+    const rGain = ctx.createGain();
+    rumble.type = 'sawtooth';
+    rumble.frequency.setValueAtTime(95, now);
+    rumble.frequency.linearRampToValueAtTime(165, now + duration);
+    rGain.gain.setValueAtTime(0.015, now);
+    rGain.gain.linearRampToValueAtTime(0.09, now + duration * 0.85);
+    rGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    rumble.connect(rGain);
+    rGain.connect(ctx.destination);
+    rumble.start(now);
+    rumble.stop(now + duration + 0.05);
+  }
+
+  playPoliceEngine(duration = 0.65): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const eng = ctx.createOscillator();
+    const gain = ctx.createGain();
+    eng.type = 'sawtooth';
+    eng.frequency.setValueAtTime(62, now);
+    eng.frequency.linearRampToValueAtTime(140, now + duration * 0.55);
+    eng.frequency.linearRampToValueAtTime(88, now + duration);
+
+    gain.gain.setValueAtTime(0.02, now);
+    gain.gain.linearRampToValueAtTime(0.18, now + 0.12);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    eng.connect(gain);
+    gain.connect(ctx.destination);
+    eng.start(now);
+    eng.stop(now + duration + 0.05);
+  }
+
+  playTireScreech(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(1280, now);
+    osc.frequency.exponentialRampToValueAtTime(640, now + 0.34);
+
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.38);
+  }
+
+  speakCopLine(text = 'Hello Dragons', pitch = 0.8): void {
+    if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.rate = 0.95;
+      utter.pitch = pitch;
+      utter.volume = 1.0;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // ignore speech synthesis restrictions
+    }
+  }
+}

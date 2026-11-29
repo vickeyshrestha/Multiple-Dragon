@@ -1,0 +1,396 @@
+import './style.css';
+import { SoundEngine } from './audio';
+import { BeatEmUpEngine } from './engine';
+import { SpriteBank } from './sprites';
+import { renderKathmanduStage } from './stageRenderer';
+import { GamePersistence, getStoredPlayerName, setStoredPlayerName } from './supabaseClient';
+import { HighScoreRow, SavedSession } from './types';
+
+const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
+const overlay = document.getElementById('ui-overlay') as HTMLDivElement;
+
+const sprites = new SpriteBank();
+const sound = new SoundEngine();
+const persistence = new GamePersistence();
+
+let activeSession: SavedSession | null = null;
+let topScores: HighScoreRow[] = [];
+let pressEnterListener: ((e: KeyboardEvent) => void) | null = null;
+
+const engine = new BeatEmUpEngine(canvas, sprites, sound, persistence, {
+  onGameOver: (stats) => {
+    void handleRunEnd(false, stats);
+  },
+  onVictory: (stats) => {
+    void handleRunEnd(true, stats);
+  },
+});
+
+async function handleRunEnd(
+  victory: boolean,
+  stats: { score: number; koCount: number; timeSeconds: number; bossDefeated: boolean }
+): Promise<void> {
+  const playerName = getStoredPlayerName();
+  await persistence.submitHighScore({
+    player_name: playerName,
+    score: stats.score,
+    ko_count: stats.koCount,
+    time_seconds: stats.timeSeconds,
+    boss_defeated: stats.bossDefeated,
+  });
+  topScores = await persistence.fetchTopScores(6);
+  activeSession = null;
+  renderEndScreen(victory, stats);
+}
+
+function clearPressEnterListener(): void {
+  if (pressEnterListener) {
+    window.removeEventListener('keydown', pressEnterListener);
+    pressEnterListener = null;
+  }
+}
+
+function renderVickeyIntro(): Promise<void> {
+  return new Promise((resolve) => {
+    // 4-second silent intro banner
+    overlay.innerHTML = `
+      <div class="presents-screen">
+        <div class="presents-logo">VICKEY ENTERTAINMENT</div>
+        <div class="presents-sub">PRESENTS</div>
+      </div>
+    `;
+    window.setTimeout(() => {
+      resolve();
+    }, 4000);
+  });
+}
+
+function renderGoreTitleIntro(): Promise<void> {
+  return new Promise((resolve) => {
+    overlay.innerHTML = `
+      <div class="gore-intro">
+        <div class="gore-splatter"></div>
+        <div class="gore-slash"></div>
+        <div class="gore-title">INJURED DRAGONS</div>
+        <div class="gore-drips">
+          <span class="gore-drip"></span>
+          <span class="gore-drip"></span>
+          <span class="gore-drip"></span>
+          <span class="gore-drip"></span>
+          <span class="gore-drip"></span>
+          <span class="gore-drip"></span>
+        </div>
+      </div>
+    `;
+    window.setTimeout(() => {
+      resolve();
+    }, 4000);
+  });
+}
+
+function renderPressEnterScreen(): void {
+  clearPressEnterListener();
+  overlay.innerHTML = `
+    <div class="panel" id="press-enter-panel" style="cursor:pointer;">
+      <div class="dark-banner">
+        <div class="dragons-title">INJURED DRAGONS</div>
+        <div class="subtitle">CLASH IN KATHMANDU • NARAYANHITI PALACE</div>
+      </div>
+      <button id="btn-press-enter" class="press-enter-btn">
+        <span>PRESS START / TAP HERE</span>
+      </button>
+      <div style="font-size:13px;color:#94a3b8;margin-top:8px;">
+        DEFEND KATHMANDU • DEFEAT VICKEY SHRESTHA
+      </div>
+    </div>
+  `;
+
+  const proceed = () => {
+    clearPressEnterListener();
+    sound.startMusic();
+    renderFighterSelectScreen();
+  };
+
+  pressEnterListener = (e: KeyboardEvent) => {
+    if (e.code === 'Enter' || e.code === 'Space') {
+      e.preventDefault();
+      proceed();
+    }
+  };
+  window.addEventListener('keydown', pressEnterListener);
+  document.getElementById('press-enter-panel')?.addEventListener('click', proceed);
+}
+
+function renderFighterSelectScreen(): void {
+  clearPressEnterListener();
+  const storedName = getStoredPlayerName();
+  const statusPill = persistence.online
+    ? `<span class="status-pill">SUPABASE CONNECTED</span>`
+    : `<span class="status-pill offline">LOCAL SAVE MODE</span>`;
+
+  const continueBtn = activeSession
+    ? `<button id="btn-continue" class="arcade-btn secondary">CONTINUE (${activeSession.score} PTS)</button>`
+    : '';
+
+  const rowsHtml =
+    topScores.length === 0
+      ? `<div class="lb-row"><span>-</span><span>NO SCORES YET</span><span>0</span><span>0 KO</span><span>--</span></div>`
+      : topScores
+          .map(
+            (r, idx) => `
+        <div class="lb-row">
+          <span>#${idx + 1}</span>
+          <span>${escapeHtml(r.player_name)}</span>
+          <span>${r.score}</span>
+          <span>${r.ko_count} KO</span>
+          <span>${r.boss_defeated ? 'WIN' : 'KO'}</span>
+        </div>`
+          )
+          .join('');
+
+  overlay.innerHTML = `
+    <div class="panel">
+      <div class="arcade-title">CHOOSE YOUR FIGHTER</div>
+      <div class="subtitle">INJURED DRAGONS • STAGE 1</div>
+
+      <div class="fighter-grid">
+        <div class="fighter-card">
+          <img class="fighter-portrait" src="/portraits/saroj.jpg" alt="Saroj" />
+          <div class="fighter-info" style="flex:1;">
+            <h4>SAROJ</h4>
+            <div class="stat-line">POWER <div class="stat-bar"><span style="width:88%"></span></div></div>
+            <div class="stat-line">SPEED <div class="stat-bar"><span style="width:92%"></span></div></div>
+            <div class="stat-line">TECH <div class="stat-bar"><span style="width:95%"></span></div></div>
+          </div>
+          <img src="/sprites/saroj_01.png" alt="Saroj Sprite" style="height:88px;object-fit:contain;" />
+        </div>
+
+        <div class="fighter-card locked">
+          <div>
+            <div style="font-family:'Press Start 2P',monospace;font-size:10px;color:#94a3b8;margin-bottom:6px;">NEXT CHALLENGER</div>
+            <div style="font-size:12px;color:#64748b;">UNLOCKS IN STAGE 2</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="name-row">
+        <label for="player-name">TAG:</label>
+        <input id="player-name" type="text" maxlength="14" value="${escapeHtml(storedName)}" />
+      </div>
+
+      <div class="btn-row">
+        <button id="btn-start" class="arcade-btn">FIGHT AS SAROJ!</button>
+        ${continueBtn}
+        <button id="btn-mute" class="arcade-btn secondary">${sound.muted ? 'MUSIC: OFF' : 'MUSIC: ON'}</button>
+      </div>
+
+      <div class="leaderboard">
+        <h3>
+          <span>TOP PALACE BRAWLERS</span>
+          ${statusPill}
+        </h3>
+        ${rowsHtml}
+      </div>
+    </div>
+  `;
+
+  const nameInput = document.getElementById('player-name') as HTMLInputElement;
+  document.getElementById('btn-start')?.addEventListener('click', async () => {
+    sound.startMusic();
+    const cleanName = nameInput.value.trim().toUpperCase() || 'SAROJ';
+    setStoredPlayerName(cleanName);
+    await persistence.initPlayer(cleanName);
+    overlay.innerHTML = '';
+    engine.startNewGame(140, 100, 3, 0, null);
+  });
+
+  document.getElementById('btn-continue')?.addEventListener('click', async () => {
+    if (!activeSession) return;
+    sound.startMusic();
+    const cleanName = nameInput.value.trim().toUpperCase() || 'SAROJ';
+    setStoredPlayerName(cleanName);
+    await persistence.initPlayer(cleanName);
+    overlay.innerHTML = '';
+    engine.startNewGame(
+      Math.max(140, activeSession.checkpoint_x),
+      Math.max(40, activeSession.hp),
+      Math.max(1, activeSession.lives),
+      activeSession.score,
+      activeSession.id
+    );
+  });
+
+  document.getElementById('btn-mute')?.addEventListener('click', (e) => {
+    const muted = sound.toggleMute();
+    (e.target as HTMLButtonElement).textContent = muted ? 'MUSIC: OFF' : 'MUSIC: ON';
+  });
+}
+
+function renderEndScreen(
+  victory: boolean,
+  stats: { score: number; koCount: number; timeSeconds: number; bossDefeated: boolean }
+): void {
+  const rowsHtml = topScores
+    .map(
+      (r, idx) => `
+      <div class="lb-row">
+        <span>#${idx + 1}</span>
+        <span>${escapeHtml(r.player_name)}</span>
+        <span>${r.score}</span>
+        <span>${r.ko_count} KO</span>
+        <span>${r.boss_defeated ? 'WIN' : 'KO'}</span>
+      </div>`
+    )
+    .join('');
+
+  overlay.innerHTML = `
+    <div class="panel">
+      <div class="arcade-title">${victory ? 'PALACE LIBERATED!' : 'GAME OVER'}</div>
+      <div class="subtitle">${victory ? 'VICKEY DEFEATED AT NARAYANHITI GATE' : 'INJURED DRAGONS WILL RISE AGAIN'}</div>
+      <div class="controls-grid">
+        <div><b>FINAL SCORE:</b> ${stats.score}</div>
+        <div><b>ENEMIES KO:</b> ${stats.koCount}</div>
+        <div><b>TIME:</b> ${Math.floor(stats.timeSeconds / 60)}:${String(stats.timeSeconds % 60).padStart(2, '0')}</div>
+        <div><b>WARDEN:</b> ${stats.bossDefeated ? 'DEFEATED' : 'SURVIVED'}</div>
+      </div>
+      <div class="btn-row">
+        <button id="btn-retry" class="arcade-btn">PLAY AGAIN</button>
+        <button id="btn-menu" class="arcade-btn secondary">FIGHTER SELECT</button>
+      </div>
+      <div class="leaderboard">
+        <h3><span>HIGH SCORES</span></h3>
+        ${rowsHtml}
+      </div>
+    </div>
+  `;
+
+  document.getElementById('btn-retry')?.addEventListener('click', () => {
+    overlay.innerHTML = '';
+    engine.startNewGame(140, 100, 3, 0, null);
+  });
+  document.getElementById('btn-menu')?.addEventListener('click', () => {
+    renderFighterSelectScreen();
+  });
+}
+
+function bindTouchControls(): void {
+  // Sega Saturn-style 8-directional circular D-pad
+  const pad = document.getElementById('saturn-dpad');
+  const nub = document.getElementById('saturn-nub');
+  let activePointerId: number | null = null;
+
+  const clearDirs = () => {
+    engine.setVirtualInput('up', false);
+    engine.setVirtualInput('down', false);
+    engine.setVirtualInput('left', false);
+    engine.setVirtualInput('right', false);
+    if (nub) nub.style.transform = 'translate(-50%, -50%)';
+  };
+
+  const updateSaturnDirection = (clientX: number, clientY: number) => {
+    if (!pad) return;
+    const rect = pad.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = clientX - cx;
+    const dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist < 10) {
+      clearDirs();
+      return;
+    }
+
+    const maxR = rect.width * 0.3;
+    const clamped = Math.min(maxR, dist);
+    const angle = Math.atan2(dy, dx);
+    if (nub) {
+      const nx = Math.cos(angle) * clamped;
+      const ny = Math.sin(angle) * clamped;
+      nub.style.transform = `translate(calc(-50% + ${nx}px), calc(-50% + ${ny}px))`;
+    }
+
+    // 8-way sector mapping (each sector 45 deg = PI/4)
+    const deg = ((angle * 180) / Math.PI + 360) % 360;
+    const right = deg >= 337.5 || deg < 22.5 || (deg >= 22.5 && deg < 67.5) || (deg >= 292.5 && deg < 337.5);
+    const down = (deg >= 22.5 && deg < 67.5) || (deg >= 67.5 && deg < 112.5) || (deg >= 112.5 && deg < 157.5);
+    const left = (deg >= 112.5 && deg < 157.5) || (deg >= 157.5 && deg < 202.5) || (deg >= 202.5 && deg < 247.5);
+    const up = (deg >= 202.5 && deg < 247.5) || (deg >= 247.5 && deg < 292.5) || (deg >= 292.5 && deg < 337.5);
+
+    engine.setVirtualInput('up', up);
+    engine.setVirtualInput('down', down);
+    engine.setVirtualInput('left', left);
+    engine.setVirtualInput('right', right);
+  };
+
+  pad?.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    activePointerId = e.pointerId;
+    pad.setPointerCapture(e.pointerId);
+    updateSaturnDirection(e.clientX, e.clientY);
+  });
+
+  pad?.addEventListener('pointermove', (e) => {
+    if (activePointerId === e.pointerId) {
+      e.preventDefault();
+      updateSaturnDirection(e.clientX, e.clientY);
+    }
+  });
+
+  const endDrag = (e: PointerEvent) => {
+    if (activePointerId === e.pointerId) {
+      activePointerId = null;
+      clearDirs();
+    }
+  };
+  pad?.addEventListener('pointerup', endDrag);
+  pad?.addEventListener('pointercancel', endDrag);
+
+  const pauseBtn = document.getElementById('btn-pause');
+  pauseBtn?.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const paused = engine.togglePause();
+    pauseBtn.textContent = paused ? '▶' : 'II';
+  });
+
+  [
+    { id: 'btn-atk', act: 'atk' as const },
+    { id: 'btn-kick', act: 'kick' as const },
+    { id: 'btn-jmp', act: 'jmp' as const },
+    { id: 'btn-spc', act: 'spc' as const },
+  ].forEach(({ id, act }) => {
+    const el = document.getElementById(id);
+    el?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      engine.setVirtualInput(act, true);
+    });
+  });
+}
+
+function escapeHtml(str: string): string {
+  return str.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] || ch));
+}
+
+async function boot(): Promise<void> {
+  const ctx = canvas.getContext('2d');
+  if (ctx) renderKathmanduStage(ctx, 0, 0, engine.viewW, engine.viewH, engine.laneTop);
+
+  bindTouchControls();
+
+  // Run 4-second silent intro in parallel with preloading sprites + Supabase
+  await Promise.all([
+    renderVickeyIntro(),
+    sprites.loadAll(),
+    persistence.initPlayer(getStoredPlayerName()).then(async () => {
+      activeSession = await persistence.loadActiveSession();
+      topScores = await persistence.fetchTopScores(6);
+    }),
+  ]);
+
+  // 4-second animated violent & gore "INJURED DRAGONS" intro before Press Start
+  await renderGoreTitleIntro();
+
+  renderPressEnterScreen();
+}
+
+void boot();

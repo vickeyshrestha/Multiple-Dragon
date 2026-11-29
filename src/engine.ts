@@ -1,0 +1,1868 @@
+import { SoundEngine } from './audio';
+import { SpriteBank } from './sprites';
+import { renderKathmanduStage, WORLD_WIDTH } from './stageRenderer';
+import { GamePersistence } from './supabaseClient';
+import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, GoreChunk, GroundItem, HitSpark, ItemType, Player } from './types';
+
+interface WaveZone {
+  triggerX: number;
+  lockX: number;
+  count: number;
+  spawned: boolean;
+  cleared: boolean;
+  isBoss?: boolean;
+}
+
+export interface GameCallbacks {
+  onGameOver: (stats: { score: number; koCount: number; timeSeconds: number; bossDefeated: boolean }) => void;
+  onVictory: (stats: { score: number; koCount: number; timeSeconds: number; bossDefeated: boolean }) => void;
+}
+
+const MAX_ACTIVE_ENEMIES = 6;
+const Z_HIT_TOLERANCE = 36;
+const GRAVITY = 1550;
+
+export class BeatEmUpEngine {
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private sprites: SpriteBank;
+  private sound: SoundEngine;
+  private persistence: GamePersistence;
+  private callbacks: GameCallbacks;
+
+  public viewW = 1280;
+  public viewH = 720;
+  public laneTop = 435;
+  public laneBottom = 685;
+  public isMobilePortrait = false;
+
+  private keys = new Set<string>();
+  private running = false;
+  private paused = false;
+  private rafId = 0;
+  private lastTs = 0;
+  private elapsed = 0;
+  private cameraX = 0;
+  private screenShake = 0;
+  private goArrowTimer = 0;
+  private bossBannerTimer = 0;
+  private heroThankTimer = 0;
+  private sessionId: string | null = null;
+  private lastCheckpointSaved = -1;
+
+  public player: Player;
+  public enemies: Enemy[] = [];
+  public items: GroundItem[] = [];
+  public breakables: BreakableProp[] = [];
+  public sparks: HitSpark[] = [];
+  public blood: BloodParticle[] = [];
+  public bloodPools: BloodPool[] = [];
+  public gore: GoreChunk[] = [];
+  private waves: WaveZone[] = [];
+  private nearItem: GroundItem | null = null;
+  private policeSpecial: {
+    timer: number;
+    savedCamX: number;
+    leftCamX: number;
+    truckX: number;
+    truckZ: number;
+    enginePlayed: boolean;
+    brakePlayed: boolean;
+    voicePlayed: boolean;
+    missileSoundPlayed: boolean;
+    bombardTriggered: boolean;
+    bombardSpawnAcc: number;
+    explosions: Array<{ x: number; y: number; r: number; life: number; maxLife: number }>;
+  } | null = null;
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    sprites: SpriteBank,
+    sound: SoundEngine,
+    persistence: GamePersistence,
+    callbacks: GameCallbacks
+  ) {
+    this.canvas = canvas;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Canvas 2D context unavailable');
+    this.ctx = context;
+    this.sprites = sprites;
+    this.sound = sound;
+    this.persistence = persistence;
+    this.callbacks = callbacks;
+
+    this.updateViewportMode();
+    window.addEventListener('resize', () => this.updateViewportMode());
+
+    this.player = this.createPlayer(140, 100, 3, 0);
+    this.initKeyListeners();
+  }
+
+  public updateViewportMode(): void {
+    const portrait = window.innerWidth < window.innerHeight || window.innerWidth <= 820;
+    this.isMobilePortrait = portrait;
+    if (portrait) {
+      this.viewW = 540;
+      this.viewH = 960;
+      this.laneTop = 580;
+      this.laneBottom = 915;
+    } else {
+      this.viewW = 1280;
+      this.viewH = 720;
+      this.laneTop = 435;
+      this.laneBottom = 685;
+    }
+    if (this.canvas.width !== this.viewW || this.canvas.height !== this.viewH) {
+      this.canvas.width = this.viewW;
+      this.canvas.height = this.viewH;
+    }
+    if (this.player) {
+      this.player.z = Math.max(this.laneTop + 14, Math.min(this.laneBottom - 10, this.player.z));
+    }
+  }
+
+  private createPlayer(x: number, hp: number, lives: number, score: number): Player {
+    return {
+      id: 'player',
+      x,
+      z: (this.laneTop + this.laneBottom) / 2,
+      yOffset: 0,
+      vx: 0,
+      vz: 0,
+      vy: 0,
+      facing: 1,
+      hp,
+      maxHp: 100,
+      state: 'idle',
+      stateTimer: 0,
+      animTime: 0,
+      invulnTimer: 0,
+      hitFlash: 0,
+      lives,
+      score,
+      koCount: 0,
+      comboStep: 0,
+      comboWindow: 0,
+      attackHitIds: new Set(),
+      specialCharge: 100,
+      specialUses: 3,
+    };
+  }
+
+  private initKeyListeners(): void {
+    window.addEventListener('keydown', (e) => {
+      const code = e.code;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) {
+        e.preventDefault();
+      }
+      if (!this.running) return;
+
+      if (code === 'KeyP') {
+        this.paused = !this.paused;
+        return;
+      }
+      if (code === 'KeyM') {
+        this.sound.toggleMute();
+        return;
+      }
+
+      if (!this.keys.has(code)) {
+        this.keys.add(code);
+        if (!this.paused) {
+          if (code === 'KeyZ') this.handleAttackPress();
+          if (code === 'KeyX') this.handleKickPress();
+          if (code === 'KeyC') this.handleJumpPress();
+          if (code === 'KeyA') this.handleSpecialPress();
+        }
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+    });
+  }
+
+  public setVirtualInput(action: 'up' | 'down' | 'left' | 'right' | 'atk' | 'kick' | 'jmp' | 'spc', pressed: boolean): void {
+    const map: Record<string, string> = {
+      up: 'ArrowUp',
+      down: 'ArrowDown',
+      left: 'ArrowLeft',
+      right: 'ArrowRight',
+    };
+    if (map[action]) {
+      if (pressed) this.keys.add(map[action]);
+      else this.keys.delete(map[action]);
+      return;
+    }
+    if (pressed && this.running && !this.paused) {
+      if (action === 'atk') this.handleAttackPress();
+      if (action === 'kick') this.handleKickPress();
+      if (action === 'jmp') this.handleJumpPress();
+      if (action === 'spc') this.handleSpecialPress();
+    }
+  }
+
+  public startNewGame(startX = 140, hp = 100, lives = 3, score = 0, existingSessionId: string | null = null): void {
+    this.stop();
+    this.elapsed = 0;
+    this.player = this.createPlayer(startX, hp, lives, score);
+    this.cameraX = Math.max(0, startX - 240);
+    this.enemies = [];
+    this.sparks = [];
+    this.blood = [];
+    this.bloodPools = [];
+    this.gore = [];
+    this.nearItem = null;
+    this.policeSpecial = null;
+    this.items = [
+      { id: 'item_init_1', type: 'momo', x: 2850, z: this.laneTop + 150, bobPhase: 1, ttl: 999 },
+    ];
+    this.breakables = [
+      { id: 'brk_1', type: 'crate', x: 850, z: this.laneTop + 70, hp: 2, hitFlash: 0, dropType: 'momo' },
+      { id: 'brk_2', type: 'crate', x: 2150, z: this.laneTop + 185, hp: 2, hitFlash: 0, dropType: 'momo_plate' },
+      { id: 'brk_3', type: 'crate', x: 3450, z: this.laneTop + 65, hp: 2, hitFlash: 0, dropType: 'tea' },
+      { id: 'brk_4', type: 'crate', x: 4650, z: this.laneTop + 175, hp: 2, hitFlash: 0, dropType: 'tandoori' },
+    ];
+    this.sessionId = existingSessionId;
+    this.lastCheckpointSaved = -1;
+    this.sound.bossMode = false;
+    this.sound.startMusic();
+
+    // 7 paced waves across ~3 minutes of Kathmandu street brawling + Narayanhiti Palace Boss
+    this.waves = [
+      { triggerX: 320, lockX: 250, count: 4, spawned: false, cleared: false },
+      { triggerX: 1120, lockX: 1050, count: 5, spawned: false, cleared: false },
+      { triggerX: 1950, lockX: 1850, count: 6, spawned: false, cleared: false },
+      { triggerX: 2800, lockX: 2700, count: 6, spawned: false, cleared: false },
+      { triggerX: 3650, lockX: 3550, count: 6, spawned: false, cleared: false },
+      { triggerX: 4480, lockX: 4380, count: 6, spawned: false, cleared: false },
+      { triggerX: 5220, lockX: 5120, count: 3, spawned: false, cleared: false, isBoss: true },
+    ];
+
+    for (const w of this.waves) {
+      if (w.lockX + 350 < startX) {
+        w.spawned = true;
+        w.cleared = true;
+      }
+    }
+
+    this.running = true;
+    this.paused = false;
+    this.lastTs = performance.now();
+    this.rafId = requestAnimationFrame((ts) => this.loop(ts));
+  }
+
+  public stop(): void {
+    this.running = false;
+    cancelAnimationFrame(this.rafId);
+    this.sound.stopMusic();
+  }
+
+  public togglePause(): boolean {
+    if (!this.running) return false;
+    this.paused = !this.paused;
+    return this.paused;
+  }
+
+  private loop(ts: number): void {
+    if (!this.running) return;
+    const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
+    this.lastTs = ts;
+
+    if (!this.paused) {
+      this.update(dt);
+    }
+    this.render();
+    this.rafId = requestAnimationFrame((nextTs) => this.loop(nextTs));
+  }
+
+  private handlePickupPress(): boolean {
+    const p = this.player;
+    if (['hurt', 'falling', 'down', 'recovery', 'special'].includes(p.state)) return false;
+    const pickupIdx = this.items.findIndex(
+      (it) => Math.abs(it.x - p.x) < 66 && Math.abs(it.z - p.z) < 42 && p.yOffset > -24
+    );
+    if (pickupIdx !== -1) {
+      const item = this.items.splice(pickupIdx, 1)[0];
+      this.applyItemPickup(item);
+      return true;
+    }
+    return false;
+  }
+
+  private handleKickPress(): void {
+    const p = this.player;
+    if (['hurt', 'falling', 'down', 'recovery', 'special'].includes(p.state)) return;
+
+    if (p.yOffset < -10) {
+      if (p.state !== 'airAttack' && p.state !== 'airPunch') {
+        p.state = 'airAttack';
+        p.stateTimer = 0.36;
+        p.animTime = 0;
+        p.attackHitIds.clear();
+        this.sound.playWhoosh();
+      }
+      return;
+    }
+
+    const isAttacking = ['punch1', 'punch2', 'punch3', 'kick'].includes(p.state);
+    if (isAttacking && p.stateTimer > 0.08) return;
+
+    p.state = 'kick';
+    p.stateTimer = 0.34;
+    p.animTime = 0;
+    p.comboStep = 3;
+    p.comboWindow = 0.45;
+    p.attackHitIds.clear();
+    this.sound.playWhoosh();
+  }
+
+  private handleAttackPress(): void {
+    const p = this.player;
+    if (['hurt', 'falling', 'down', 'recovery', 'special'].includes(p.state)) return;
+
+    if (this.handlePickupPress()) return;
+
+    if (p.yOffset < -10) {
+      if (p.state !== 'airAttack' && p.state !== 'airPunch') {
+        p.state = 'airPunch';
+        p.stateTimer = 0.34;
+        p.animTime = 0;
+        p.attackHitIds.clear();
+        this.sound.playWhoosh();
+      }
+      return;
+    }
+
+    // Combo chain: punch1 -> punch2 -> punch3 -> kick finisher
+    const isAttacking = ['punch1', 'punch2', 'punch3', 'kick'].includes(p.state);
+    if (isAttacking && p.stateTimer > 0.08) return;
+
+    if (p.comboWindow > 0) {
+      p.comboStep = (p.comboStep + 1) % 4;
+    } else {
+      p.comboStep = 0;
+    }
+
+    const states = ['punch1', 'punch2', 'punch3', 'kick'] as const;
+    p.state = states[p.comboStep];
+    p.stateTimer = p.state === 'kick' ? 0.34 : 0.24;
+    p.animTime = 0;
+    p.comboWindow = 0.55;
+    p.attackHitIds.clear();
+    this.sound.playWhoosh();
+  }
+
+  private handleJumpPress(): void {
+    const p = this.player;
+    if (['hurt', 'falling', 'down', 'recovery', 'special'].includes(p.state)) return;
+    if (p.yOffset === 0) {
+      p.vy = -640;
+      p.yOffset = -1;
+      this.sound.playWhoosh();
+    }
+  }
+
+  private handleSpecialPress(): void {
+    const p = this.player;
+    if (this.policeSpecial || p.specialUses <= 0) return;
+    if (['hurt', 'falling', 'down', 'recovery'].includes(p.state)) return;
+
+    p.specialUses--;
+    p.invulnTimer = 0;
+    // Freeze player & all enemies in exact current pose/position (even mid-air kick/jump!)
+    this.sound.playSiren();
+
+    const savedCamX = this.cameraX;
+    const leftCamX = savedCamX - 5600;
+    this.policeSpecial = {
+      timer: 0,
+      savedCamX,
+      leftCamX,
+      truckX: leftCamX - 380,
+      truckZ: this.laneTop + (this.laneBottom - this.laneTop) * 0.62,
+      enginePlayed: false,
+      brakePlayed: false,
+      voicePlayed: false,
+      missileSoundPlayed: false,
+      bombardTriggered: false,
+      bombardSpawnAcc: 0,
+      explosions: [],
+    };
+  }
+
+  private applyItemPickup(item: GroundItem): void {
+    const p = this.player;
+    this.sound.playPickup();
+    switch (item.type) {
+      case 'momo':
+        p.hp = Math.min(p.maxHp, p.hp + 20);
+        this.spawnSpark(p.x, p.z - 120, '+20 HP MOMO!', '#4ade80');
+        break;
+      case 'momo_plate':
+        p.hp = Math.min(p.maxHp, p.hp + 40);
+        this.spawnSpark(p.x, p.z - 120, '+40 HP MOMO PLATE!', '#4ade80');
+        break;
+      case 'tea':
+        p.hp = Math.min(p.maxHp, p.hp + 50);
+        this.spawnSpark(p.x, p.z - 120, '+50 HP CHIYA!', '#38bdf8');
+        break;
+      case 'tandoori':
+        p.hp = Math.min(p.maxHp, p.hp + 75);
+        this.spawnSpark(p.x, p.z - 120, '+75 HP TANDOORI!', '#fb923c');
+        break;
+      case 'rupee':
+        p.score += 500;
+        this.spawnSpark(p.x, p.z - 120, '+500 RUPEES!', '#facc15');
+        break;
+      case 'gold':
+        p.score += 1000;
+        this.spawnSpark(p.x, p.z - 120, '+1000 GOLD!', '#fde047');
+        break;
+    }
+    p.score += 100;
+  }
+
+  private update(dt: number): void {
+    this.elapsed += dt;
+    if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - dt * 28);
+    if (this.goArrowTimer > 0) this.goArrowTimer = Math.max(0, this.goArrowTimer - dt);
+    if (this.bossBannerTimer > 0) this.bossBannerTimer = Math.max(0, this.bossBannerTimer - dt);
+    if (this.heroThankTimer > 0) this.heroThankTimer = Math.max(0, this.heroThankTimer - dt);
+
+    if (this.policeSpecial) {
+      this.updatePoliceSpecial(dt);
+      this.updateSparksAndItems(dt);
+      return;
+    }
+
+    this.updatePlayer(dt);
+    this.updateWavesAndCamera();
+    this.updateEnemies(dt);
+    this.updateSparksAndItems(dt);
+  }
+
+  private updatePoliceSpecial(dt: number): void {
+    const ps = this.policeSpecial;
+    if (!ps) return;
+    ps.timer += dt;
+    const t = ps.timer;
+
+    // Update explosion fireballs
+    for (let i = ps.explosions.length - 1; i >= 0; i--) {
+      ps.explosions[i].life -= dt;
+      if (ps.explosions[i].life <= 0) ps.explosions.splice(i, 1);
+    }
+
+    // Phase 1 (0.0s .. 4.0s): Camera scrolls left for 4 full seconds until complete stop
+    if (t < 4.0) {
+      const k = Math.min(1, t / 4.0);
+      const ease = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      this.cameraX = ps.savedCamX + (ps.leftCamX - ps.savedCamX) * ease;
+      return;
+    }
+
+    // Phase 2 (4.0s .. 5.2s): Smooth roll-in with carmove.png until truck reaches center of screen
+    const centerTruckX = ps.leftCamX + this.viewW / 2;
+    if (t < 5.2) {
+      this.cameraX = ps.leftCamX;
+      if (!ps.enginePlayed) {
+        ps.enginePlayed = true;
+        this.sound.playPoliceEngine(1.0);
+      }
+      if (t >= 4.85 && !ps.brakePlayed) {
+        ps.brakePlayed = true;
+        this.sound.playTireScreech();
+      }
+      const pRoll = (t - 4.0) / 1.2;
+      const easeOut = 1 - Math.pow(1 - pRoll, 3);
+      ps.truckX = (ps.leftCamX - 380) + (centerTruckX - (ps.leftCamX - 380)) * easeOut;
+      return;
+    }
+
+    ps.truckX = centerTruckX;
+
+    // Phase 3 (5.2s .. 10.05s): carStop -> cop1 -> cop2 -> cop3 -> cop4 (3s hold!) -> cop7 -> cop6
+    if (t < 10.05) {
+      this.cameraX = ps.leftCamX;
+      if (t >= 5.85 && !ps.voicePlayed) {
+        ps.voicePlayed = true;
+        this.sound.speakCopLine('Hello Dragons');
+      }
+      if (t >= 6.45 && t - dt < 6.45) {
+        this.sound.playSlam();
+        this.screenShake = 12;
+      }
+      return;
+    }
+
+    // Phase 4 (10.05s .. 14.05s): Camera strictly follows the bazooka ammo across the screen for 4 seconds!
+    if (!ps.missileSoundPlayed) {
+      ps.missileSoundPlayed = true;
+      this.sound.playMissileIncoming(4.0);
+    }
+
+    const kBack = Math.min(1, (t - 10.05) / 4.0);
+    const rocketStartX = ps.leftCamX + this.viewW * 0.72;
+    const rocketEndX = ps.savedCamX + this.viewW * 0.55;
+    const rocketWorldX = rocketStartX + (rocketEndX - rocketStartX) * kBack;
+    this.cameraX = Math.max(ps.leftCamX, Math.min(ps.savedCamX, rocketWorldX - this.viewW * 0.45));
+
+    // Phase 5 (14.05s .. 17.05s): 3 full seconds of continuous ground bombardment + flying meat & blood!
+    if (t >= 14.05) {
+      ps.bombardSpawnAcc += dt;
+      if (ps.bombardSpawnAcc >= 0.14 && t < 16.9) {
+        ps.bombardSpawnAcc = 0;
+        this.screenShake = 14;
+        this.sound.playSlam();
+        ps.explosions.push({
+          x: ps.savedCamX + 55 + Math.random() * Math.max(200, this.viewW - 110),
+          y: this.laneTop + 18 + Math.random() * Math.max(80, this.laneBottom - this.laneTop - 30),
+          r: 62 + Math.random() * 34,
+          life: 0.72,
+          maxLife: 0.72,
+        });
+      }
+    }
+
+    if (t >= 14.05 && !ps.bombardTriggered) {
+      ps.bombardTriggered = true;
+      this.screenShake = 20;
+      this.sound.playSlam();
+      this.sound.playKO();
+
+      // Initial salvo of ground fireballs
+      for (let i = 0; i < 12; i++) {
+        ps.explosions.push({
+          x: ps.savedCamX + 60 + ((i * 97) % Math.max(200, this.viewW - 100)),
+          y: this.laneTop + 20 + ((i * 61) % Math.max(80, this.laneBottom - this.laneTop - 30)),
+          r: 58 + (i % 3) * 26,
+          life: 0.8 + (i % 4) * 0.15,
+          maxLife: 1.25,
+        });
+      }
+
+      // Instant-KO all non-boss enemies, massive damage to Boss Vickey, and burst meat & blood!
+      const p = this.player;
+      for (const en of this.enemies) {
+        if (en.hp <= 0 || en.state === 'down') continue;
+        this.spawnGore(en.x, en.z - 80, en.z, en.type === 'vickey' ? 18 : 14);
+        this.spawnBlood(en.x, en.z - 90, en.z, 1, 32);
+        this.spawnBlood(en.x, en.z - 90, en.z, -1, 24);
+        if (en.type !== 'vickey') {
+          en.hp = 0;
+          en.state = 'falling';
+          en.stateTimer = 0.35;
+          en.vx = 180;
+          p.koCount++;
+          p.score += en.scoreValue;
+          this.bloodPools.push({
+            x: en.x + 35,
+            z: en.z + 2,
+            rx: 10,
+            ry: 5,
+            maxRx: 54,
+            maxRy: 19,
+            life: 9.0,
+            maxLife: 9.0,
+          });
+          this.spawnSpark(en.x, en.z - 120, 'OBLITERATED!', '#facc15');
+        } else {
+          const bossDmg = 380;
+          en.hp = Math.max(0, en.hp - bossDmg);
+          en.hitFlash = 0.45;
+          this.spawnSpark(en.x, en.z - 140, `BAZOOKA -${bossDmg}!`, '#ef4444');
+          if (en.hp <= 0) {
+            en.state = 'falling';
+            en.stateTimer = 0.4;
+            en.vx = 180;
+            p.koCount++;
+            p.score += en.scoreValue;
+          } else {
+            en.state = 'hurt';
+            en.stateTimer = 0.55;
+            en.armor = 0;
+          }
+        }
+      }
+
+      // Also smash any crates on screen
+      for (let bi = this.breakables.length - 1; bi >= 0; bi--) {
+        const brk = this.breakables[bi];
+        if (brk.x >= ps.savedCamX && brk.x <= ps.savedCamX + this.viewW) {
+          this.breakables.splice(bi, 1);
+          if (brk.dropType !== 'none') {
+            this.items.push({
+              id: `brk_drop_${Date.now()}_${Math.random()}`,
+              type: brk.dropType,
+              x: brk.x,
+              z: brk.z,
+              bobPhase: 0,
+              ttl: 30,
+            });
+          }
+        }
+      }
+    }
+
+    // Keep advancing fallen enemies during bombardment
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const en = this.enemies[i];
+      if (en.state === 'falling') {
+        en.x += en.vx * dt;
+        en.stateTimer -= dt;
+        if (en.stateTimer <= 0) {
+          en.state = 'down';
+          en.stateTimer = 1.6;
+        }
+      }
+    }
+
+    if (t >= 17.2) {
+      this.cameraX = ps.savedCamX;
+      this.policeSpecial = null;
+      this.heroThankTimer = 2.6;
+      this.sound.speakCopLine('Thank you, I owe you a big one', 1.05);
+    }
+  }
+
+  private updatePlayer(dt: number): void {
+    const p = this.player;
+    p.animTime += dt;
+    if (p.invulnTimer > 0) p.invulnTimer -= dt;
+    if (p.hitFlash > 0) p.hitFlash -= dt;
+    if (p.comboWindow > 0) p.comboWindow -= dt;
+    p.specialCharge = Math.min(100, p.specialCharge + dt * 5.5);
+
+    // Airborne physics
+    if (p.yOffset < 0 || p.vy !== 0) {
+      p.vy += GRAVITY * dt;
+      p.yOffset += p.vy * dt;
+      if (p.yOffset >= 0) {
+        p.yOffset = 0;
+        p.vy = 0;
+        if (p.state === 'airAttack' || p.state === 'airPunch') {
+          p.state = 'idle';
+        }
+      }
+    }
+
+    if (p.stateTimer > 0) {
+      p.stateTimer -= dt;
+      if (p.stateTimer <= 0) {
+        if (p.state === 'falling') {
+          p.state = 'down';
+          p.stateTimer = 0.45;
+        } else if (p.state === 'down') {
+          if (p.hp <= 0) {
+            this.handlePlayerDeath();
+            return;
+          }
+          p.state = 'recovery';
+          p.stateTimer = 0.34;
+          p.invulnTimer = 1.0;
+        } else {
+          p.state = 'idle';
+        }
+      }
+    }
+
+    // Movement
+    const canMove = ['idle', 'walk'].includes(p.state) || (p.yOffset < 0 && !['hurt', 'falling'].includes(p.state));
+    let mx = 0;
+    let mz = 0;
+    if (canMove) {
+      if (this.keys.has('ArrowLeft')) mx -= 1;
+      if (this.keys.has('ArrowRight')) mx += 1;
+      if (this.keys.has('ArrowUp')) mz -= 1;
+      if (this.keys.has('ArrowDown')) mz += 1;
+
+      if (mx !== 0) p.facing = mx > 0 ? 1 : -1;
+      p.x += mx * 290 * dt;
+      p.z += mz * 185 * dt;
+
+      if (p.yOffset === 0 && ['idle', 'walk'].includes(p.state)) {
+        p.state = mx !== 0 || mz !== 0 ? 'walk' : 'idle';
+      }
+    } else if (p.state === 'falling') {
+      p.x += p.vx * dt;
+    }
+
+    // Clamp to active screen bounds & lane depth
+    const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
+    const minX = activeWave ? activeWave.lockX + 35 : this.cameraX + 35;
+    const maxX = activeWave ? activeWave.lockX + this.viewW - 35 : WORLD_WIDTH - 40;
+    p.x = Math.max(minX, Math.min(maxX, p.x));
+    p.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, p.z));
+
+    // Check player attack hitboxes
+    if (['punch1', 'punch2', 'punch3', 'kick', 'airAttack', 'airPunch', 'special'].includes(p.state)) {
+      this.checkPlayerHits();
+    }
+  }
+
+  private checkPlayerHits(): void {
+    const p = this.player;
+    const isSpecial = p.state === 'special';
+    const isFinisher = p.state === 'kick' || p.state === 'airAttack' || p.state === 'airPunch';
+    const reach = 92 + (isSpecial ? 55 : 0);
+    const baseDmg = p.state === 'punch1' ? 16 : p.state === 'punch2' ? 20 : p.state === 'punch3' ? 24 : isSpecial ? 42 : 30;
+
+    // Check Breakable Props (Crate, Matka, Trash Can)
+    for (let bi = this.breakables.length - 1; bi >= 0; bi--) {
+      const brk = this.breakables[bi];
+      if (p.attackHitIds.has(brk.id)) continue;
+      if (Math.abs(brk.z - p.z) > Z_HIT_TOLERANCE + 10) continue;
+      const dx = brk.x - p.x;
+      const hitInFront = isSpecial ? Math.abs(dx) <= reach : dx * p.facing >= -18 && dx * p.facing <= reach;
+      if (!hitInFront) continue;
+
+      p.attackHitIds.add(brk.id);
+      brk.hp--;
+      brk.hitFlash = 0.14;
+      this.sound.playPunch(brk.hp <= 0);
+      this.screenShake = brk.hp <= 0 ? 6 : 3;
+      this.spawnSpark(brk.x, brk.z - 45, brk.hp <= 0 ? 'SMASH!' : 'CRACK!', '#facc15');
+
+      if (brk.hp <= 0) {
+        this.breakables.splice(bi, 1);
+        p.score += 150;
+        if (brk.dropType !== 'none') {
+          this.items.push({
+            id: `brk_drop_${Date.now()}_${Math.random()}`,
+            type: brk.dropType,
+            x: brk.x,
+            z: brk.z,
+            bobPhase: 0,
+            ttl: 30,
+          });
+        }
+      }
+    }
+
+    for (const en of this.enemies) {
+      if (en.state === 'down' || en.hp <= 0 || p.attackHitIds.has(en.id)) continue;
+      if (Math.abs(en.z - p.z) > Z_HIT_TOLERANCE + (isSpecial ? 24 : 0)) continue;
+
+      const dx = en.x - p.x;
+      const hitInFront = isSpecial ? Math.abs(dx) <= reach : dx * p.facing >= -18 && dx * p.facing <= reach;
+      if (!hitInFront) continue;
+
+      p.attackHitIds.add(en.id);
+
+      en.hp -= baseDmg;
+      en.hitFlash = 0.14;
+      p.score += en.type === 'vickey' ? 60 : 40;
+      p.specialCharge = Math.min(100, p.specialCharge + 8);
+
+      const heavy = isFinisher || isSpecial;
+      this.sound.playPunch(heavy);
+      this.screenShake = heavy ? 8 : 4;
+      this.spawnSpark(
+        (p.x + en.x) / 2,
+        en.z - 105 + en.yOffset,
+        heavy ? 'SMASH!' : 'POW!',
+        heavy ? '#facc15' : '#fb923c'
+      );
+      this.spawnBlood((p.x + en.x) / 2, en.z - 105 + en.yOffset, en.z, dx >= 0 ? 1 : -1, heavy ? 18 : 11);
+
+      if (en.hp <= 0) {
+        en.hp = 0;
+        en.state = 'falling';
+        en.stateTimer = 0.36;
+        en.vx = (dx >= 0 ? 1 : -1) * 180;
+        p.koCount++;
+        p.score += en.scoreValue;
+        this.sound.playKO();
+        // Resident Evil-style expanding blood pool on death
+        this.bloodPools.push({
+          x: en.x + (dx >= 0 ? 45 : -45),
+          z: en.z + 2,
+          rx: 6,
+          ry: 3,
+          maxRx: en.type === 'vickey' ? 68 : 46,
+          maxRy: en.type === 'vickey' ? 24 : 16,
+          life: 8.0,
+          maxLife: 8.0,
+        });
+        if (Math.random() < 0.03 && en.type !== 'vickey') {
+          this.items.push({
+            id: `drop_${Date.now()}_${Math.random()}`,
+            type: Math.random() < 0.78 ? 'momo' : 'tea',
+            x: en.x,
+            z: en.z,
+            bobPhase: 0,
+            ttl: 20,
+          });
+        }
+      } else if (en.armor <= 0 || isSpecial) {
+        en.state = 'hurt';
+        en.stateTimer = 0.28;
+        en.animTime = 0;
+        en.x += (dx >= 0 ? 1 : -1) * (heavy ? 36 : 16);
+      }
+    }
+  }
+
+  private updateWavesAndCamera(): void {
+    const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
+
+    if (activeWave) {
+      // Smoothly pan camera to wave lockX
+      this.cameraX += (activeWave.lockX - this.cameraX) * 0.1;
+      const aliveCount = this.enemies.filter((e) => e.hp > 0 || e.state !== 'down').length;
+      if (aliveCount === 0) {
+        activeWave.cleared = true;
+        this.goArrowTimer = 3.5;
+        this.sound.playGoChime();
+        this.saveCheckpoint(activeWave.lockX + 120);
+
+        if (activeWave.isBoss) {
+          this.winStage();
+        }
+      }
+      return;
+    }
+
+    // Free scrolling forward
+    const targetCam = Math.max(this.cameraX, Math.min(WORLD_WIDTH - this.viewW, this.player.x - this.viewW * 0.36));
+    this.cameraX += (targetCam - this.cameraX) * 0.14;
+
+    // Trigger next wave
+    const nextWave = this.waves.find((w) => !w.spawned && this.player.x >= w.triggerX);
+    if (nextWave) {
+      nextWave.spawned = true;
+      this.spawnWaveEnemies(nextWave);
+    }
+  }
+
+  private spawnWaveEnemies(wave: WaveZone): void {
+    const types: EnemyType[] = ['thug1', 'thug2', 'thug3'];
+    const count = Math.min(MAX_ACTIVE_ENEMIES - this.enemies.length, wave.count);
+
+    if (wave.isBoss) {
+      this.sound.playBossMusic();
+      this.sound.playSiren();
+      this.bossBannerTimer = 4.0;
+      this.enemies.push(this.createEnemy('vickey', wave.lockX + this.viewW - 140, this.laneTop + 125));
+      // Two palace henchmen
+      for (let i = 0; i < Math.min(2, count - 1); i++) {
+        this.enemies.push(
+          this.createEnemy(types[i % types.length], wave.lockX + 100 + i * (this.viewW - 220), this.laneTop + 55 + i * 110)
+        );
+      }
+      return;
+    }
+
+    for (let i = 0; i < count; i++) {
+      const t = types[Math.floor(Math.random() * types.length)];
+      const fromRight = i % 2 === 0;
+      const sx = fromRight ? wave.lockX + this.viewW + 40 + i * 35 : wave.lockX - 40 - i * 35;
+      const sz = this.laneTop + 35 + ((i * 53) % Math.max(80, this.laneBottom - this.laneTop - 60));
+      this.enemies.push(this.createEnemy(t, sx, sz));
+    }
+  }
+
+  private createEnemy(type: EnemyType, x: number, z: number): Enemy {
+    // CPU difficulty tuned 1.5x, Boss Vickey tuned 2x
+    const configs: Record<EnemyType, { name: string; hp: number; dmg: number; spd: number; score: number }> = {
+      thug1: { name: 'STREET PUNK', hp: 105, dmg: 14, spd: 180, score: 225 },
+      thug2: { name: 'HOODIE BRUISER', hp: 175, dmg: 23, spd: 132, score: 360 },
+      thug3: { name: 'PALACE ENFORCER', hp: 130, dmg: 18, spd: 165, score: 285 },
+      vickey: { name: 'VICKEY SHRESTHA - PALACE WARDEN', hp: 1240, dmg: 44, spd: 175, score: 5000 },
+    };
+    const c = configs[type];
+    return {
+      id: `${type}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      type,
+      name: c.name,
+      x,
+      z,
+      yOffset: 0,
+      vx: 0,
+      vz: 0,
+      vy: 0,
+      facing: x > this.player.x ? -1 : 1,
+      hp: c.hp,
+      maxHp: c.hp,
+      state: 'idle',
+      stateTimer: 0,
+      animTime: 0,
+      invulnTimer: 0,
+      hitFlash: 0,
+      armor: 0,
+      aiCooldown: 0.4 + Math.random() * 0.5,
+      attackHitPlayer: false,
+      scoreValue: c.score,
+      damage: c.dmg,
+      speed: c.spd,
+    };
+  }
+
+  private updateEnemies(dt: number): void {
+    const p = this.player;
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const en = this.enemies[i];
+      en.animTime += dt;
+      if (en.hitFlash > 0) en.hitFlash -= dt;
+      if (en.aiCooldown > 0) en.aiCooldown -= dt;
+
+      if (en.state === 'falling') {
+        en.x += en.vx * dt;
+        en.stateTimer -= dt;
+        if (en.stateTimer <= 0) {
+          en.state = 'down';
+          en.stateTimer = 1.6;
+        }
+        continue;
+      }
+
+      if (en.state === 'down') {
+        en.stateTimer -= dt;
+        if (en.stateTimer <= 0) {
+          this.enemies.splice(i, 1);
+        }
+        continue;
+      }
+
+      if (en.state === 'hurt') {
+        en.stateTimer -= dt;
+        if (en.stateTimer <= 0) en.state = 'idle';
+        continue;
+      }
+
+      const dx = p.x - en.x;
+      const dz = p.z - en.z;
+
+      if (en.state === 'windup') {
+        en.stateTimer -= dt;
+        if (en.stateTimer <= 0) {
+          if (en.type === 'vickey' && Math.random() < 0.48) {
+            en.state = Math.abs(dx) > 170 ? 'charge' : 'slam';
+            en.stateTimer = en.state === 'charge' ? 0.65 : 0.48;
+          } else {
+            en.state = 'punch';
+            en.stateTimer = 0.32;
+          }
+          en.animTime = 0;
+          en.attackHitPlayer = false;
+        }
+        continue;
+      }
+
+      if (['punch', 'slam', 'charge'].includes(en.state)) {
+        en.stateTimer -= dt;
+        if (en.state === 'charge') {
+          en.x += en.facing * 420 * dt;
+          en.armor = 1;
+        } else if (en.state === 'slam') {
+          en.armor = 1;
+          if (en.animTime >= 0.25 && en.animTime <= 0.33 && !en.attackHitPlayer) {
+            this.screenShake = 10;
+            this.sound.playSlam();
+            this.spawnSpark(en.x + en.facing * 40, en.z - 20, 'GROUND SLAM!', '#ef4444');
+          }
+        }
+
+        // Hit check against player
+        const reach = en.state === 'slam' ? 145 : en.type === 'vickey' ? 105 : 78;
+        if (
+          !en.attackHitPlayer &&
+          p.invulnTimer <= 0 &&
+          !['down', 'falling'].includes(p.state) &&
+          Math.abs(dz) <= Z_HIT_TOLERANCE &&
+          Math.abs(dx) <= reach &&
+          (en.state === 'slam' || dx * en.facing >= -15)
+        ) {
+          en.attackHitPlayer = true;
+          this.damagePlayer(en.damage, en.facing, en.state === 'slam' || en.state === 'charge');
+        }
+
+        if (en.stateTimer <= 0) {
+          en.state = 'idle';
+          en.armor = 0;
+          en.aiCooldown = en.type === 'vickey' ? 0.35 : 0.55;
+        }
+        continue;
+      }
+
+      // Approach AI (deadzone on dx prevents rapid left/right sprite flipping near player)
+      if (Math.abs(dx) > 26) {
+        en.facing = dx > 0 ? 1 : -1;
+      }
+      const desiredDist = en.type === 'vickey' ? 92 : 68;
+      if (Math.abs(dx) <= desiredDist && Math.abs(dz) <= 24 && en.aiCooldown <= 0) {
+        en.facing = dx >= 0 ? 1 : -1;
+        en.state = 'windup';
+        en.stateTimer = en.type === 'vickey' ? 0.34 : 0.38;
+        en.armor = en.type === 'vickey' ? 1 : 0;
+        en.animTime = 0;
+      } else {
+        en.state = 'walk';
+        const targetX = p.x - en.facing * (desiredDist - 6);
+        const diffX = targetX - en.x;
+        const stepX = Math.abs(diffX) > 6 ? Math.sign(diffX) : 0;
+        const stepZ = Math.abs(dz) > 10 ? Math.sign(dz) : 0;
+        en.x += stepX * en.speed * dt;
+        en.z += stepZ * (en.speed * 0.72) * dt;
+        en.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, en.z));
+      }
+    }
+  }
+
+  private damagePlayer(amount: number, dir: 1 | -1, knockdown: boolean): void {
+    const p = this.player;
+    p.hp = Math.max(0, p.hp - amount);
+    p.hitFlash = 0.2;
+    this.sound.playPunch(knockdown);
+    this.screenShake = knockdown ? 9 : 4;
+    this.spawnSpark(p.x, p.z - 105, `-${amount}`, '#ef4444');
+    this.spawnBlood(p.x, p.z - 105, p.z, dir, knockdown ? 16 : 9);
+
+    if (p.hp <= 0 || knockdown) {
+      p.state = 'falling';
+      p.stateTimer = 0.38;
+      p.vx = dir * 180;
+      p.animTime = 0;
+    } else {
+      p.state = 'hurt';
+      p.stateTimer = 0.26;
+      p.animTime = 0;
+    }
+  }
+
+  private handlePlayerDeath(): void {
+    const p = this.player;
+    p.lives--;
+    if (p.lives > 0) {
+      p.hp = p.maxHp;
+      p.state = 'recovery';
+      p.stateTimer = 0.4;
+      p.invulnTimer = 2.0;
+      this.spawnSpark(p.x, p.z - 130, `${p.lives} LIVES LEFT`, '#facc15');
+    } else {
+      this.stop();
+      void this.persistence.saveSessionCheckpoint({
+        sessionId: this.sessionId,
+        checkpointX: p.x,
+        score: p.score,
+        hp: 0,
+        lives: 0,
+        status: 'game_over',
+      });
+      this.callbacks.onGameOver({
+        score: p.score,
+        koCount: p.koCount,
+        timeSeconds: Math.round(this.elapsed),
+        bossDefeated: false,
+      });
+    }
+  }
+
+  private winStage(): void {
+    this.stop();
+    const p = this.player;
+    void this.persistence.saveSessionCheckpoint({
+      sessionId: this.sessionId,
+      checkpointX: p.x,
+      score: p.score,
+      hp: p.hp,
+      lives: p.lives,
+      status: 'victory',
+    });
+    this.callbacks.onVictory({
+      score: p.score + 1500,
+      koCount: p.koCount,
+      timeSeconds: Math.round(this.elapsed),
+      bossDefeated: true,
+    });
+  }
+
+  private saveCheckpoint(checkpointX: number): void {
+    if (checkpointX <= this.lastCheckpointSaved) return;
+    this.lastCheckpointSaved = checkpointX;
+    void this.persistence
+      .saveSessionCheckpoint({
+        sessionId: this.sessionId,
+        checkpointX,
+        score: this.player.score,
+        hp: this.player.hp,
+        lives: this.player.lives,
+        status: 'active',
+      })
+      .then((id) => {
+        if (id) this.sessionId = id;
+      });
+  }
+
+  private updateSparksAndItems(dt: number): void {
+    for (let i = this.sparks.length - 1; i >= 0; i--) {
+      this.sparks[i].life -= dt;
+      this.sparks[i].y -= 28 * dt;
+      if (this.sparks[i].life <= 0) this.sparks.splice(i, 1);
+    }
+    for (let i = this.blood.length - 1; i >= 0; i--) {
+      const b = this.blood[i];
+      b.life -= dt;
+      if (!b.settled) {
+        b.vy += 1150 * dt;
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        if (b.y >= b.z) {
+          b.y = b.z;
+          b.vx = 0;
+          b.vy = 0;
+          b.settled = true;
+        }
+      }
+      if (b.life <= 0) this.blood.splice(i, 1);
+    }
+    for (let i = this.bloodPools.length - 1; i >= 0; i--) {
+      const pool = this.bloodPools[i];
+      pool.life -= dt;
+      pool.rx = Math.min(pool.maxRx, pool.rx + 28 * dt);
+      pool.ry = Math.min(pool.maxRy, pool.ry + 10 * dt);
+      if (pool.life <= 0) this.bloodPools.splice(i, 1);
+    }
+    for (let i = this.gore.length - 1; i >= 0; i--) {
+      const g = this.gore[i];
+      g.life -= dt;
+      if (!g.settled) {
+        g.vy += 1200 * dt;
+        g.x += g.vx * dt;
+        g.y += g.vy * dt;
+        g.rot += g.vrot * dt;
+        if (g.y >= g.z) {
+          g.y = g.z;
+          g.vx *= 0.25;
+          g.vy = 0;
+          g.vrot = 0;
+          g.settled = true;
+        }
+      }
+      if (g.life <= 0) this.gore.splice(i, 1);
+    }
+    for (const brk of this.breakables) {
+      if (brk.hitFlash > 0) brk.hitFlash -= dt;
+    }
+    for (let i = this.items.length - 1; i >= 0; i--) {
+      const it = this.items[i];
+      it.bobPhase += dt * 4;
+      it.ttl -= dt;
+      if (it.ttl <= 0) {
+        this.items.splice(i, 1);
+        continue;
+      }
+      // Auto pick up when player walks over item
+      if (Math.abs(it.x - this.player.x) < 48 && Math.abs(it.z - this.player.z) < 36 && this.player.yOffset > -28) {
+        this.items.splice(i, 1);
+        this.applyItemPickup(it);
+      }
+    }
+    const p = this.player;
+    this.nearItem =
+      this.items.find((it) => Math.abs(it.x - p.x) < 66 && Math.abs(it.z - p.z) < 42 && p.yOffset > -24) ?? null;
+    const atkBtn = document.getElementById('btn-atk');
+    if (atkBtn) {
+      atkBtn.textContent = this.nearItem ? 'PICK UP' : 'PUNCH';
+    }
+  }
+
+  private spawnSpark(x: number, y: number, text: string, color: string): void {
+    this.sparks.push({ x, y, text, color, life: 0.55, maxLife: 0.55, size: 18 });
+  }
+
+  private spawnGore(x: number, y: number, z: number, count: number): void {
+    const colors = ['#7f1d1d', '#991b1b', '#b91c1c', '#dc2626', '#fca5a5'];
+    for (let i = 0; i < count; i++) {
+      this.gore.push({
+        x: x + (Math.random() - 0.5) * 24,
+        y: y + (Math.random() - 0.5) * 30,
+        z: Math.max(this.laneTop + 10, Math.min(this.laneBottom - 8, z + (Math.random() - 0.5) * 40)),
+        vx: (Math.random() - 0.5) * 620,
+        vy: -320 - Math.random() * 520,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 18,
+        w: 6 + Math.random() * 9,
+        h: 5 + Math.random() * 7,
+        color: colors[i % colors.length],
+        life: 3.5 + Math.random() * 2.5,
+        settled: false,
+      });
+    }
+  }
+
+  private spawnBlood(x: number, y: number, z: number, dir: 1 | -1, count: number): void {
+    const palette = ['#dc2626', '#991b1b', '#ef4444', '#7f1d1d'];
+    for (let i = 0; i < count; i++) {
+      const spread = (Math.random() - 0.25) * 220;
+      this.blood.push({
+        x: x + (Math.random() - 0.5) * 14,
+        y: y + (Math.random() - 0.5) * 16,
+        z: z + (Math.random() - 0.5) * 14,
+        vx: dir * (70 + Math.random() * 190) + spread * 0.35,
+        vy: -140 - Math.random() * 260,
+        size: 2.5 + Math.random() * 4,
+        color: palette[i % palette.length],
+        life: 0.55 + Math.random() * 0.45,
+        maxLife: 1.0,
+        settled: false,
+      });
+    }
+  }
+
+  private render(): void {
+    const ctx = this.ctx;
+    ctx.save();
+    if (this.screenShake > 0) {
+      ctx.translate((Math.random() - 0.5) * this.screenShake, (Math.random() - 0.5) * this.screenShake);
+    }
+
+    renderKathmanduStage(ctx, this.cameraX, this.elapsed, this.viewW, this.viewH, this.laneTop);
+
+    // Resident Evil-style expanding blood pools on the street
+    for (const pool of this.bloodPools) {
+      const px = pool.x - this.cameraX;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(0.88, pool.life / 1.5));
+      const grad = ctx.createRadialGradient(px, pool.z, 2, px, pool.z, pool.rx);
+      grad.addColorStop(0, '#450a0a');
+      grad.addColorStop(0.65, '#7f1d1d');
+      grad.addColorStop(1, 'rgba(153, 27, 27, 0.25)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(px, pool.z, pool.rx, pool.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Organic meat & bone gibs (no blocky rectangles)
+    for (const g of this.gore) {
+      const gx = g.x - this.cameraX;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, g.life / 0.6));
+      ctx.translate(gx, g.y);
+      ctx.rotate(g.rot);
+
+      // Irregular organic meat chunk
+      ctx.fillStyle = g.color;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, g.w * 0.65, g.h * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Darker meat muscle highlight
+      ctx.fillStyle = '#450a0a';
+      ctx.beginPath();
+      ctx.ellipse(-g.w * 0.15, g.h * 0.08, g.w * 0.35, g.h * 0.25, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Small white bone tip on larger chunks
+      if (g.w > 10) {
+        ctx.fillStyle = '#fef2f2';
+        ctx.beginPath();
+        ctx.arc(g.w * 0.45, -g.h * 0.1, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Depth-sorted render list (items + player + enemies)
+    const drawables: Array<{ z: number; draw: () => void }> = [];
+
+    for (const item of this.items) {
+      drawables.push({ z: item.z, draw: () => this.drawItem(item) });
+    }
+    for (const brk of this.breakables) {
+      drawables.push({ z: brk.z, draw: () => this.drawBreakable(brk) });
+    }
+    drawables.push({ z: this.player.z, draw: () => this.drawPlayer() });
+    for (const en of this.enemies) {
+      drawables.push({ z: en.z, draw: () => this.drawEnemy(en) });
+    }
+
+    drawables.sort((a, b) => a.z - b.z);
+    drawables.forEach((d) => d.draw());
+
+    if (this.policeSpecial) {
+      this.drawPoliceSpecial();
+    }
+
+    // Mortal Kombat-style Blood droplets & splatter
+    for (const b of this.blood) {
+      const bx = b.x - this.cameraX;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, b.life / 0.35));
+      ctx.fillStyle = b.color;
+      ctx.beginPath();
+      if (b.settled) {
+        ctx.ellipse(bx, b.y, b.size * 1.6, b.size * 0.65, 0, 0, Math.PI * 2);
+      } else {
+        ctx.arc(bx, b.y, b.size, 0, Math.PI * 2);
+      }
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Organic meat & bone gibs (no blocky rectangles)
+    for (const g of this.gore) {
+      const gx = g.x - this.cameraX;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, g.life / 0.6));
+      ctx.translate(gx, g.y);
+      ctx.rotate(g.rot);
+
+      // Irregular organic meat chunk
+      ctx.fillStyle = g.color;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, g.w * 0.65, g.h * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Darker meat muscle highlight
+      ctx.fillStyle = '#450a0a';
+      ctx.beginPath();
+      ctx.ellipse(-g.w * 0.15, g.h * 0.08, g.w * 0.35, g.h * 0.25, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Small white bone tip on larger chunks
+      if (g.w > 10) {
+        ctx.fillStyle = '#fef2f2';
+        ctx.beginPath();
+        ctx.arc(g.w * 0.45, -g.h * 0.1, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Hit sparks + jagged starburst
+    for (const sp of this.sparks) {
+      const sx = sp.x - this.cameraX;
+      const alpha = Math.max(0, sp.life / sp.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      // Starburst lines
+      ctx.strokeStyle = sp.color;
+      ctx.lineWidth = 2.5;
+      for (let a = 0; a < 8; a++) {
+        const ang = (Math.PI / 4) * a + sp.life * 4;
+        const r1 = 10;
+        const r2 = 28 * (1.2 - alpha * 0.4);
+        ctx.beginPath();
+        ctx.moveTo(sx + Math.cos(ang) * r1, sp.y + 18 + Math.sin(ang) * r1);
+        ctx.lineTo(sx + Math.cos(ang) * r2, sp.y + 18 + Math.sin(ang) * r2);
+        ctx.stroke();
+      }
+      ctx.font = 'bold 16px "Press Start 2P", monospace';
+      ctx.textAlign = 'center';
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = 4;
+      ctx.strokeText(sp.text || '', sx, sp.y);
+      ctx.fillStyle = sp.color;
+      ctx.fillText(sp.text || '', sx, sp.y);
+      ctx.restore();
+    }
+
+    ctx.restore();
+    this.drawArcadeHud();
+  }
+
+  private drawPoliceSpecial(): void {
+    const ps = this.policeSpecial;
+    if (!ps) return;
+    const ctx = this.ctx;
+    const t = ps.timer;
+
+    // 1. Draw carmove -> carStop -> cop1 -> cop2 -> cop3 -> cop4 -> cop5 -> cop6 (after 4s left scroll finishes)
+    const tx = ps.truckX - this.cameraX;
+    const tz = ps.truckZ;
+    if (t >= 4.0) {
+      let truckFile = 'police/carmove.png';
+      if (t < 5.2) {
+        truckFile = 'police/carmove.png';
+      } else if (t < 5.55) {
+        truckFile = 'police/carStop.png';
+      } else if (t < 5.85) {
+        truckFile = 'police/cop1.png';
+      } else if (t < 6.15) {
+        truckFile = 'police/cop2.png';
+      } else if (t < 6.45) {
+        truckFile = 'police/cop3.png';
+      } else {
+        truckFile = 'police/cop4.png';
+      }
+
+      const truckImg = this.sprites.get(truckFile);
+      if (truckImg && tx + 700 > -50 && tx - 350 < this.viewW + 100) {
+        // Responsive uniform scale so truck fits cleanly inside both 1280px desktop and 540px mobile 9:16
+        const uniformScale = this.isMobilePortrait ? 1.38 : 2.35;
+        const dw = truckImg.width * uniformScale;
+        const dh = truckImg.height * uniformScale;
+        const xAlign =
+          (truckFile === 'police/cop4.png' ? -52 : truckFile === 'police/carmove.png' ? -24 : 0) *
+          (uniformScale / 2.35);
+        ctx.fillStyle = 'rgba(0,0,0,0.5)';
+        ctx.beginPath();
+        ctx.ellipse(tx, tz + 10, this.isMobilePortrait ? 190 : 320, this.isMobilePortrait ? 14 : 24, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh, dw, dh);
+
+        // Cop speech bubble "HELLO DRAGONS!" during cop2/cop3 (5.85s..6.45s)
+        if (t >= 5.85 && t < 6.45) {
+          ctx.save();
+          const bx = tx + (this.isMobilePortrait ? 0 : 20);
+          const by = tz - dh - 22;
+          const bw = this.isMobilePortrait ? 168 : 210;
+          ctx.fillStyle = '#ffffff';
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.roundRect(bx - bw / 2, by - 24, bw, 34, 10);
+          ctx.fill();
+          ctx.stroke();
+          ctx.font = this.isMobilePortrait ? 'bold 9px "Press Start 2P", monospace' : 'bold 11px "Press Start 2P", monospace';
+          ctx.fillStyle = '#dc2626';
+          ctx.textAlign = 'center';
+          ctx.fillText('HELLO DRAGONS!', bx, by - 2);
+          ctx.restore();
+        }
+      }
+    }
+
+    // 2. Rockets pop out right as cop4.png starts (6.45s) and are tracked across the stage until landing (14.08s)
+    if (t >= 6.45 && t < 14.08) {
+      const rFile = Math.floor(t * 16) % 2 === 0 ? 'police/police_rocket_01.png' : 'police/police_rocket_02.png';
+      const rImg = this.sprites.get(rFile);
+      if (rImg) {
+        const muzzleX = ps.truckX + (this.isMobilePortrait ? 65 : 110);
+        const midScreenX = ps.leftCamX + this.viewW * 0.72;
+        const rocketEndX = ps.savedCamX + this.viewW * 0.55;
+
+        let leadRocketWorldX: number;
+        if (t < 10.05) {
+          const pOut = Math.min(1, (t - 6.45) / 1.1);
+          leadRocketWorldX = muzzleX + (midScreenX - muzzleX) * (1 - Math.pow(1 - pOut, 2));
+        } else {
+          const kBack = Math.min(1, (t - 10.05) / 4.0);
+          leadRocketWorldX = midScreenX + (rocketEndX - midScreenX) * kBack;
+        }
+
+        const rw = this.isMobilePortrait ? 126 : 210;
+        const rh = this.isMobilePortrait ? 30 : 50;
+        const diveT = Math.max(0, Math.min(1, (t - 12.45) / 1.6));
+        const diveAngle = diveT * 0.68;
+        for (let r = 0; r < 3; r++) {
+          const rx = (leadRocketWorldX - r * (this.isMobilePortrait ? 70 : 115)) - this.cameraX - rw / 2;
+          const baseY = tz - (this.isMobilePortrait ? 145 : 245) + (r - 1) * (this.isMobilePortrait ? 30 : 48);
+          const groundTargetY = this.laneTop + 80 + r * 45;
+          const ry = baseY + (groundTargetY - baseY) * (diveT * diveT);
+          ctx.save();
+          ctx.translate(rx + rw / 2, ry + rh / 2);
+          ctx.rotate(diveAngle);
+          ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
+          ctx.restore();
+        }
+      }
+    }
+
+    // 3. Fire Bombardment Explosions + Smoke Clouds on Enemy Area
+    const smokeImg = this.sprites.get('police/police_smoke.png');
+    for (const ex of ps.explosions) {
+      const exX = ex.x - this.cameraX;
+      const alpha = Math.max(0, Math.min(1, ex.life / ex.maxLife));
+      const radius = ex.r * (1.35 - alpha * 0.45);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const grad = ctx.createRadialGradient(exX, ex.y - 24, 4, exX, ex.y - 24, radius);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.28, '#fde047');
+      grad.addColorStop(0.62, '#f97316');
+      grad.addColorStop(0.88, '#dc2626');
+      grad.addColorStop(1, 'rgba(127, 29, 29, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(exX, ex.y - 24, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (smokeImg) {
+        ctx.globalAlpha = alpha * 0.65;
+        ctx.drawImage(smokeImg, exX - radius * 0.7, ex.y - radius * 1.1, radius * 1.4, radius * 1.4);
+      }
+      ctx.restore();
+    }
+
+    // 4. Arcade "NEPAL POLICE BACKUP!" Callout Banner (positioned cleanly below HUD on mobile)
+    ctx.save();
+    const bannerY = this.isMobilePortrait ? 190 : 92;
+    ctx.fillStyle = Math.floor(t * 10) % 2 === 0 ? 'rgba(29, 78, 216, 0.85)' : 'rgba(220, 38, 38, 0.85)';
+    ctx.fillRect(0, bannerY, this.viewW, 32);
+    ctx.textAlign = 'center';
+    ctx.font = this.isMobilePortrait ? '9px "Press Start 2P", monospace' : '14px "Press Start 2P", monospace';
+    ctx.fillStyle = '#fef08a';
+    ctx.fillText('NEPAL POLICE BACKUP — FIRE SUPPORT!', this.viewW / 2, bannerY + 21);
+    ctx.restore();
+  }
+
+  private getDepthScale(z: number): number {
+    const t = Math.max(0, Math.min(1, (z - this.laneTop) / Math.max(1, this.laneBottom - this.laneTop)));
+    // Arabian Fight-style pseudo-3D scaling: smaller when up/far, larger when down/close
+    return 0.78 + t * 0.54;
+  }
+
+  private drawBreakable(brk: BreakableProp): void {
+    const sx = brk.x - this.cameraX;
+    const ctx = this.ctx;
+    const img = this.sprites.get('props/prop_crate.png');
+    const ds = this.getDepthScale(brk.z);
+
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.beginPath();
+    ctx.ellipse(sx, brk.z + 4, 34 * ds, 10 * ds, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (!img) return;
+    const targetH = 92 * ds;
+    const scale = targetH / img.height;
+    const dw = img.width * scale;
+    const dh = targetH;
+    ctx.save();
+    if (brk.hitFlash > 0) ctx.filter = 'brightness(2.0)';
+    ctx.drawImage(img, sx - dw / 2, brk.z - dh + 4, dw, dh);
+    ctx.restore();
+  }
+
+  private drawItem(item: GroundItem): void {
+    const sx = item.x - this.cameraX;
+    const sy = item.z + Math.sin(item.bobPhase) * 4;
+    const ctx = this.ctx;
+    const ds = this.getDepthScale(item.z);
+
+    const map: Record<ItemType, { file: string; h: number }> = {
+      momo: { file: 'props/prop_momo.png', h: 36 },
+      momo_plate: { file: 'props/prop_momo_plate.png', h: 42 },
+      tea: { file: 'props/prop_chiya.png', h: 44 },
+      tandoori: { file: 'props/prop_tandoori.png', h: 38 },
+      rupee: { file: 'props/prop_rupee.png', h: 34 },
+      gold: { file: 'props/prop_gold.png', h: 40 },
+    };
+
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.beginPath();
+    ctx.ellipse(sx, item.z + 4, 22 * ds, 6 * ds, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const cfg = map[item.type];
+    const img = this.sprites.get(cfg.file);
+    if (!img) return;
+    const dh = cfg.h * ds;
+    const dw = img.width * (dh / img.height);
+    ctx.drawImage(img, sx - dw / 2, sy - dh, dw, dh);
+  }
+
+  private drawPlayer(): void {
+    const p = this.player;
+    const fname = this.sprites.getPlayerFrame(p.state, p.animTime, p.yOffset < 0, p.vy);
+    const img = this.sprites.get(fname);
+    if (!img) return;
+
+    const ds = this.getDepthScale(p.z);
+    const scale = 1.28 * ds;
+    const walkBob = p.state === 'walk' && p.yOffset === 0 ? Math.abs(Math.sin(p.animTime * 12)) * -3 : 0;
+    const sx = p.x - this.cameraX;
+    const sy = p.z + p.yOffset * ds + walkBob;
+
+    // Ground shadow
+    this.ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    this.ctx.beginPath();
+    this.ctx.ellipse(sx, p.z + 4, 34 * ds, 10 * ds, 0, 0, Math.PI * 2);
+    this.ctx.fill();
+
+    if (p.invulnTimer > 0 && Math.floor(p.invulnTimer * 16) % 2 === 0) {
+      this.ctx.globalAlpha = 0.45;
+    }
+
+    this.drawSprite(img, sx, sy, scale, p.facing, p.hitFlash > 0);
+    this.ctx.globalAlpha = 1;
+
+    if (this.heroThankTimer > 0) {
+      const ctx = this.ctx;
+      ctx.save();
+      const by = sy - img.height * scale - 24;
+      const bw = 270;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(sx - bw / 2, by - 26, bw, 32, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = 'bold 11px "Rajdhani", sans-serif';
+      ctx.fillStyle = '#0f172a';
+      ctx.textAlign = 'center';
+      ctx.fillText('THANK YOU, I OWE YOU A BIG ONE!', sx, by - 6);
+      ctx.restore();
+    }
+  }
+
+  private drawEnemy(en: Enemy): void {
+    const fname = this.sprites.getEnemyFrame(en.type, en.state, en.animTime);
+    const img = this.sprites.get(fname);
+    if (!img) return;
+
+    const ds = this.getDepthScale(en.z);
+    const scale = (en.type === 'vickey' ? 1.42 : 1.24) * ds;
+    const walkBob = en.state === 'walk' ? Math.abs(Math.sin(en.animTime * 11)) * -4 : 0;
+    const attackOffset =
+      en.state === 'punch' ? en.facing * 14 * ds : en.state === 'windup' ? -en.facing * 6 * ds : 0;
+    const sx = en.x - this.cameraX + attackOffset;
+    const sy = en.z + en.yOffset * ds + walkBob;
+
+    this.ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    this.ctx.beginPath();
+    this.ctx.ellipse(sx, en.z + 4, (en.type === 'vickey' ? 46 : 32) * ds, 10 * ds, 0, 0, Math.PI * 2);
+    this.ctx.fill();
+
+    this.drawSprite(img, sx, sy, scale, en.facing, en.hitFlash > 0);
+
+    // Stylish "BOSS" crown badge above Vickey's head
+    if (en.type === 'vickey' && en.hp > 0) {
+      const badgeY = sy - img.height * scale - 22 + Math.sin(this.elapsed * 4.5) * 3;
+      const bw = 76;
+      const bh = 22;
+      const ctx = this.ctx;
+      ctx.save();
+      // Glow
+      ctx.shadowColor = 'rgba(239, 68, 68, 0.85)';
+      ctx.shadowBlur = 10;
+      const grad = ctx.createLinearGradient(sx - bw / 2, badgeY - bh, sx + bw / 2, badgeY);
+      grad.addColorStop(0, '#991b1b');
+      grad.addColorStop(0.5, '#dc2626');
+      grad.addColorStop(1, '#7f1d1d');
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(sx - bw / 2, badgeY - bh, bw, bh, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Golden crown icon on left of badge
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#facc15';
+      const cx = sx - 25;
+      const cy = badgeY - 6;
+      ctx.beginPath();
+      ctx.moveTo(cx - 7, cy);
+      ctx.lineTo(cx - 8, cy - 8);
+      ctx.lineTo(cx - 3, cy - 4);
+      ctx.lineTo(cx, cy - 10);
+      ctx.lineTo(cx + 3, cy - 4);
+      ctx.lineTo(cx + 8, cy - 8);
+      ctx.lineTo(cx + 7, cy);
+      ctx.closePath();
+      ctx.fill();
+
+      // "BOSS" text
+      ctx.font = 'bold 10px "Press Start 2P", monospace';
+      ctx.fillStyle = '#fef08a';
+      ctx.textAlign = 'left';
+      ctx.fillText('BOSS', sx - 12, badgeY - 6);
+      ctx.restore();
+    }
+
+    // Mini overhead HP bar for regular thugs
+    if (en.type !== 'vickey' && en.hp > 0 && en.hp < en.maxHp) {
+      const bw = 54;
+      this.ctx.fillStyle = '#1e293b';
+      this.ctx.fillRect(sx - bw / 2, sy - img.height * scale - 14, bw, 6);
+      this.ctx.fillStyle = '#ef4444';
+      this.ctx.fillRect(sx - bw / 2, sy - img.height * scale - 14, bw * (en.hp / en.maxHp), 6);
+    }
+  }
+
+  private drawSprite(
+    img: HTMLImageElement,
+    sx: number,
+    sy: number,
+    scale: number,
+    facing: 1 | -1,
+    flash: boolean,
+    rotation = 0
+  ): void {
+    const dw = img.width * scale;
+    const dh = img.height * scale;
+    this.ctx.save();
+    this.ctx.translate(sx, sy);
+    this.ctx.scale(facing, 1);
+    if (rotation !== 0) {
+      this.ctx.translate(0, -22);
+      this.ctx.rotate(rotation);
+    }
+    if (flash) {
+      this.ctx.filter = 'brightness(2.2) saturate(1.4)';
+    }
+    this.ctx.drawImage(img, -dw / 2, -dh, dw, dh);
+    this.ctx.restore();
+  }
+
+  private drawArcadeHud(): void {
+    const ctx = this.ctx;
+    const p = this.player;
+    const w = this.viewW;
+    const h = this.viewH;
+    const compact = this.isMobilePortrait;
+
+    // Top-left Player HUD
+    const hudW = compact ? w - 24 : 420;
+    ctx.fillStyle = 'rgba(12, 9, 20, 0.78)';
+    ctx.fillRect(12, 12, hudW, 74);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(12, 12, hudW, 74);
+
+    ctx.font = compact ? '11px "Press Start 2P", monospace' : '13px "Press Start 2P", monospace';
+    ctx.fillStyle = '#facc15';
+    ctx.fillText(`SAROJ x${p.lives}`, 24, 34);
+
+    ctx.font = compact ? '10px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'right';
+    ctx.fillText(`SCORE ${String(p.score).padStart(6, '0')}`, 12 + hudW - 14, 34);
+    ctx.textAlign = 'left';
+
+    // Health bar
+    const hpW = compact ? hudW - 125 : 260;
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(24, 44, hpW, 14);
+    const hpRatio = Math.max(0, p.hp / p.maxHp);
+    ctx.fillStyle = hpRatio > 0.35 ? '#22c55e' : '#ef4444';
+    ctx.fillRect(24, 44, hpW * hpRatio, 14);
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(24, 44, hpW, 14);
+
+    // Police Special uses remaining (3 per stage)
+    ctx.font = '10px "Press Start 2P", monospace';
+    ctx.fillStyle = p.specialUses > 0 ? '#38bdf8' : '#64748b';
+    ctx.fillText(`POLICE x${p.specialUses}`, 24, 75);
+
+    ctx.font = '10px "Press Start 2P", monospace';
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillText(`KO:${p.koCount}`, 24 + hpW + 12, 56);
+
+    // Stage & Timer
+    const mins = Math.floor(this.elapsed / 60);
+    const secs = String(Math.floor(this.elapsed % 60)).padStart(2, '0');
+    ctx.textAlign = 'center';
+    ctx.font = compact ? '10px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
+    ctx.fillStyle = '#fde68a';
+    ctx.fillText(`STAGE 1: KATHMANDU  ${mins}:${secs}`, w / 2, compact ? 106 : 32);
+    ctx.textAlign = 'left';
+
+    // Boss Health Bar ("VICKEY - PALACE WARDEN")
+    const boss = this.enemies.find((e) => e.type === 'vickey');
+    if (boss) {
+      const bHudW = compact ? w - 24 : 430;
+      const bHudX = compact ? 12 : w - 446;
+      const bHudY = compact ? 116 : 14;
+      ctx.fillStyle = 'rgba(12, 9, 20, 0.85)';
+      ctx.fillRect(bHudX, bHudY, bHudW, 64);
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bHudX, bHudY, bHudW, 64);
+
+      ctx.font = compact ? '10px "Press Start 2P", monospace' : '12px "Press Start 2P", monospace';
+      ctx.fillStyle = '#fca5a5';
+      ctx.textAlign = 'right';
+      ctx.fillText('VICKEY - PALACE WARDEN', bHudX + bHudW - 14, bHudY + 22);
+      ctx.textAlign = 'left';
+
+      const bw = bHudW - 28;
+      const bx = bHudX + 14;
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(bx, bHudY + 32, bw, 18);
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(bx, bHudY + 32, bw * Math.max(0, boss.hp / boss.maxHp), 18);
+      ctx.strokeStyle = '#facc15';
+      ctx.strokeRect(bx, bHudY + 32, bw, 18);
+    }
+
+    // Flashing GO -> Arrow
+    if (this.goArrowTimer > 0 && Math.floor(this.elapsed * 7) % 2 === 0) {
+      ctx.save();
+      ctx.font = compact ? '20px "Press Start 2P", monospace' : '26px "Press Start 2P", monospace';
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#b91c1c';
+      ctx.lineWidth = 5;
+      ctx.textAlign = 'right';
+      ctx.strokeText('GO ▶', w - 28, compact ? 220 : 155);
+      ctx.fillText('GO ▶', w - 28, compact ? 220 : 155);
+      ctx.restore();
+    }
+
+    // Boss Siren & Intro Banner
+    if (this.bossBannerTimer > 0) {
+      const sirenColor = Math.floor(this.elapsed * 8) % 2 === 0 ? 'rgba(220, 38, 38, 0.92)' : 'rgba(29, 78, 216, 0.92)';
+      // Flashing siren beacons at top corners
+      ctx.fillStyle = sirenColor;
+      ctx.beginPath();
+      ctx.arc(36, 108, 14, 0, Math.PI * 2);
+      ctx.arc(w - 36, 108, 14, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(127, 29, 29, 0.9)';
+      ctx.fillRect(0, h * 0.28, w, 84);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(0, h * 0.28, w, 84);
+      ctx.textAlign = 'center';
+      ctx.font = compact ? '11px "Press Start 2P", monospace' : '18px "Press Start 2P", monospace';
+      ctx.fillStyle = '#facc15';
+      ctx.fillText('HERE COMES THE BOSS - VICKEY SHRESTHA', w / 2, h * 0.28 + 50);
+      ctx.textAlign = 'left';
+    }
+
+    if (this.paused) {
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillRect(0, 0, w, h);
+      ctx.textAlign = 'center';
+      ctx.font = compact ? '18px "Press Start 2P", monospace' : '28px "Press Start 2P", monospace';
+      ctx.fillStyle = '#facc15';
+      ctx.fillText('PAUSED (PRESS P)', w / 2, h / 2);
+      ctx.textAlign = 'left';
+    }
+
+    // Bottom Control Prompts Bar (desktop only — never inside play area on mobile)
+    const isTouchDevice = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+    if (!compact && !isTouchDevice) {
+      ctx.fillStyle = 'rgba(9, 7, 15, 0.84)';
+      ctx.fillRect(0, h - 34, w, 34);
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, h - 34);
+      ctx.lineTo(w, h - 34);
+      ctx.stroke();
+
+      const prompts = [
+        { key: 'ARROWS', label: 'MOVE', active: false },
+        { key: 'Z', label: 'PUNCH', active: false },
+        { key: 'X', label: 'KICK', active: false },
+        { key: 'C', label: 'JUMP', active: false },
+        { key: 'A', label: 'SPECIAL', active: false },
+        { key: 'P', label: 'PAUSE', active: false },
+        { key: 'M', label: this.sound.muted ? 'UNMUTE' : 'MUTE', active: false },
+      ];
+
+      ctx.font = '12px "Rajdhani", sans-serif';
+      let px = 16;
+      const py = h - 12;
+      for (const pr of prompts) {
+        ctx.fillStyle = pr.active ? '#facc15' : '#eab308';
+        ctx.fillText(`[${pr.key}]`, px, py);
+        px += ctx.measureText(`[${pr.key}]`).width + 4;
+        ctx.fillStyle = pr.active ? '#4ade80' : '#e2e8f0';
+        ctx.fillText(pr.label, px, py);
+        px += ctx.measureText(pr.label).width + 16;
+      }
+    }
+  }
+}

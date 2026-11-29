@@ -1,0 +1,173 @@
+export type Facing = 1 | -1;
+
+export type PlayerState =
+  | 'idle'
+  | 'walk'
+  | 'punch1'
+  | 'punch2'
+  | 'punch3'
+  | 'kick'
+  | 'airAttack'
+  | 'airPunch'
+  | 'special'
+  | 'hurt'
+  | 'falling'
+  | 'down'
+  | 'recovery';
+
+export type EnemyType = 'thug1' | 'thug2' | 'thug3' | 'vickey';
+
+export type EnemyState =
+  | 'idle'
+  | 'walk'
+  | 'windup'
+  | 'punch'
+  | 'slam'
+  | 'charge'
+  | 'hurt'
+  | 'falling'
+  | 'down';
+
+export interface Fighter {
+  id: string;
+  x: number;
+  z: number;
+  yOffset: number; // height above ground (negative = in air)
+  vx: number;
+  vz: number;
+  vy: number;
+  facing: Facing;
+  hp: number;
+  maxHp: number;
+  stateTimer: number;
+  animTime: number;
+  invulnTimer: number;
+  hitFlash: number;
+}
+
+export interface Player extends Fighter {
+  state: PlayerState;
+  lives: number;
+  score: number;
+  koCount: number;
+  comboStep: number;
+  comboWindow: number;
+  attackHitIds: Set<string>;
+  specialCharge: number; // 0..100
+  specialUses: number; // max 3 per stage
+}
+
+export interface Enemy extends Fighter {
+  type: EnemyType;
+  name: string;
+  state: EnemyState;
+  armor: number; // 0..1, boss has super armor during windup/slam
+  aiCooldown: number;
+  attackHitPlayer: boolean;
+  scoreValue: number;
+  damage: number;
+  speed: number;
+}
+
+export type ItemType = 'momo' | 'momo_plate' | 'tea' | 'tandoori' | 'rupee' | 'gold';
+
+export type BreakableType = 'crate';
+
+export interface BreakableProp {
+  id: string;
+  type: BreakableType;
+  x: number;
+  z: number;
+  hp: number;
+  hitFlash: number;
+  dropType: ItemType | 'none';
+}
+
+export interface GroundItem {
+  id: string;
+  type: ItemType;
+  x: number;
+  z: number;
+  bobPhase: number;
+  ttl: number;
+}
+
+export interface HitSpark {
+  x: number;
+  y: number;
+  text?: string;
+  color: string;
+  life: number;
+  maxLife: number;
+  size: number;
+}
+
+export interface BloodParticle {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  size: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  settled: boolean;
+}
+
+export interface BloodPool {
+  x: number;
+  z: number;
+  rx: number;
+  ry: number;
+  maxRx: number;
+  maxRy: number;
+  life: number;
+  maxLife: number;
+}
+
+export interface GoreChunk {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  vrot: number;
+  w: number;
+  h: number;
+  color: string;
+  life: number;
+  settled: boolean;
+}
+
+export interface HighScoreRow {
+  id?: string;
+  player_name: string;
+  score: number;
+  ko_count: number;
+  time_seconds: number;
+  boss_defeated: boolean;
+  created_at?: string;
+}
+
+export interface PlayerProfile {
+  id: string;
+  player_name: string;
+  session_token: string;
+  best_score: number;
+  highest_stage: number;
+  total_ko: number;
+  boss_defeated: boolean;
+}
+
+export interface SavedSession {
+  id: string;
+  player_id: string;
+  stage: number;
+  checkpoint_x: number;
+  score: number;
+  hp: number;
+  lives: number;
+  status: string;
+}
