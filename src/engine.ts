@@ -183,6 +183,7 @@ export class BeatEmUpEngine {
         e.preventDefault();
       }
       if (!this.running) return;
+      this.sound.resumeIfNeeded();
 
       if (code === 'KeyP') {
         this.paused = !this.paused;
@@ -214,6 +215,9 @@ export class BeatEmUpEngine {
   }
 
   public setVirtualInput(action: 'up' | 'down' | 'left' | 'right' | 'atk' | 'kick' | 'jmp' | 'spc', pressed: boolean): void {
+    if (pressed) {
+      this.sound.resumeIfNeeded();
+    }
     const map: Record<string, string> = {
       up: 'ArrowUp',
       down: 'ArrowDown',
@@ -2100,6 +2104,32 @@ export class BeatEmUpEngine {
       ctx.fillRect(bx, bHudY + 32, bw * Math.max(0, boss.hp / boss.maxHp), 18);
       ctx.strokeStyle = '#facc15';
       ctx.strokeRect(bx, bHudY + 32, bw, 18);
+    }
+
+    // Blinking Arcade "INSERT COIN" placeholder (top-right corner on both PC & Mobile)
+    if (Math.floor(this.elapsed * 2.4) % 2 === 0) {
+      ctx.save();
+      ctx.font = compact ? '9px "Press Start 2P", monospace' : '12px "Press Start 2P", monospace';
+      ctx.textAlign = 'right';
+      const coinX = compact ? w - 26 : w - 20;
+      const coinY = compact ? 75 : boss ? 100 : 34;
+
+      if (!compact) {
+        const pillW = 166;
+        const pillH = 26;
+        ctx.fillStyle = 'rgba(12, 9, 20, 0.78)';
+        this.fillRoundedRect(ctx, coinX - pillW + 8, coinY - 19, pillW, pillH, 6);
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
+        ctx.lineWidth = 1.5;
+        this.strokeRoundedRect(ctx, coinX - pillW + 8, coinY - 19, pillW, pillH, 6);
+      }
+
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = 3;
+      ctx.strokeText('INSERT COIN', coinX, coinY);
+      ctx.fillStyle = '#fde047';
+      ctx.fillText('INSERT COIN', coinX, coinY);
+      ctx.restore();
     }
 
     // Flashing GO -> Arrow

@@ -3,8 +3,19 @@ export class SoundEngine {
   private ctx: AudioContext | null = null;
   private bgm: HTMLAudioElement | null = null;
   private bossBgm: HTMLAudioElement | null = null;
+  private intentionallyPaused = true;
   public muted = false;
   public bossMode = false;
+
+  constructor() {
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) {
+          this.resumeIfNeeded();
+        }
+      });
+    }
+  }
 
   private ensureCtx(): AudioContext | null {
     if (this.muted) return null;
@@ -19,11 +30,28 @@ export class SoundEngine {
     return this.ctx;
   }
 
+  private attachRecoveryHandlers(el: HTMLAudioElement, isBossTrack: boolean): void {
+    el.preload = 'auto';
+    el.setAttribute('playsinline', '');
+    el.addEventListener('ended', () => {
+      if (!this.muted && !this.intentionallyPaused && this.bossMode === isBossTrack) {
+        el.currentTime = 0;
+        void el.play().catch(() => {});
+      }
+    });
+    el.addEventListener('pause', () => {
+      if (!this.muted && !this.intentionallyPaused && this.bossMode === isBossTrack && !document.hidden) {
+        window.setTimeout(() => this.resumeIfNeeded(), 180);
+      }
+    });
+  }
+
   private ensureBgm(): HTMLAudioElement {
     if (!this.bgm) {
       this.bgm = new Audio('/audio/bgm.mp3');
       this.bgm.loop = true;
       this.bgm.volume = 0.42;
+      this.attachRecoveryHandlers(this.bgm, false);
     }
     return this.bgm;
   }
@@ -33,8 +61,21 @@ export class SoundEngine {
       this.bossBgm = new Audio('/audio/boss.mp3');
       this.bossBgm.loop = true;
       this.bossBgm.volume = 0.5;
+      this.attachRecoveryHandlers(this.bossBgm, true);
     }
     return this.bossBgm;
+  }
+
+  public resumeIfNeeded(): void {
+    if (this.muted || this.intentionallyPaused) return;
+    if (this.ctx && this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
+    const active = this.bossMode ? this.ensureBossBgm() : this.ensureBgm();
+    active.muted = this.muted;
+    if (active.paused) {
+      void active.play().catch(() => {});
+    }
   }
 
   toggleMute(): boolean {
@@ -43,6 +84,7 @@ export class SoundEngine {
     this.ensureBgm().muted = this.muted;
     this.ensureBossBgm().muted = this.muted;
     if (!this.muted && active.paused) {
+      this.intentionallyPaused = false;
       void active.play().catch(() => {});
     }
     return this.muted;
@@ -50,6 +92,7 @@ export class SoundEngine {
 
   startMusic(): void {
     this.bossMode = false;
+    this.intentionallyPaused = false;
     if (this.bossBgm) {
       this.bossBgm.pause();
       this.bossBgm.currentTime = 0;
@@ -63,6 +106,7 @@ export class SoundEngine {
 
   playBossMusic(): void {
     this.bossMode = true;
+    this.intentionallyPaused = false;
     if (this.bgm) {
       this.bgm.pause();
     }
@@ -75,6 +119,7 @@ export class SoundEngine {
   }
 
   stopMusic(): void {
+    this.intentionallyPaused = true;
     if (this.bgm && this.muted) this.bgm.pause();
     if (this.bossBgm && this.muted) this.bossBgm.pause();
   }
@@ -200,6 +245,8 @@ export class SoundEngine {
         (v) => /en/i.test(v.lang) && /david|mark|alex|daniel|guy|ryan|google us english/i.test(v.name)
       );
       if (youngAdultVoice) utter.voice = youngAdultVoice;
+      utter.onend = () => this.resumeIfNeeded();
+      utter.onerror = () => this.resumeIfNeeded();
       window.speechSynthesis.speak(utter);
     } catch {
       // ignore speech synthesis restrictions
@@ -312,6 +359,8 @@ export class SoundEngine {
       utter.rate = rate;
       utter.pitch = pitch;
       utter.volume = 1.0;
+      utter.onend = () => this.resumeIfNeeded();
+      utter.onerror = () => this.resumeIfNeeded();
       window.speechSynthesis.speak(utter);
     } catch {
       // ignore speech synthesis restrictions
