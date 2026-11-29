@@ -1,4 +1,5 @@
 import { SoundEngine } from './audio';
+import { CHARACTER_STORIES } from './characterStories';
 import { SpriteBank } from './sprites';
 import { renderKathmanduStage, WORLD_WIDTH } from './stageRenderer';
 import { GamePersistence } from './supabaseClient';
@@ -17,21 +18,6 @@ export interface GameCallbacks {
   onGameOver: (stats: { score: number; koCount: number; timeSeconds: number; bossDefeated: boolean }) => void;
   onVictory: (stats: { score: number; koCount: number; timeSeconds: number; bossDefeated: boolean }) => void;
 }
-
-interface BossDialogueLine {
-  speaker: 'saroj' | 'vickey';
-  name: string;
-  text: string;
-}
-
-const BOSS_DIALOGUE: BossDialogueLine[] = [
-  { speaker: 'saroj', name: 'SAROJ', text: "Vickey Dai??? It's you???!!!" },
-  { speaker: 'vickey', name: 'VICKEY CLONE', text: 'Wish I was your Vickey Dai... I am his clone!' },
-  { speaker: 'saroj', name: 'SAROJ', text: 'Wait what?! Forget that — where is Unnati?!' },
-  { speaker: 'vickey', name: 'VICKEY CLONE', text: "Who even is Unnati?! I've never met her and I honestly don't care!" },
-  { speaker: 'saroj', name: 'SAROJ', text: 'She took my momos AND my jacket! Tell me where she is!' },
-  { speaker: 'vickey', name: 'VICKEY CLONE', text: "Take it up with the momo shop, bhai! Time to catch these hands!" },
-];
 
 const MAX_ACTIVE_ENEMIES = 6;
 const Z_HIT_TOLERANCE = 36;
@@ -67,10 +53,13 @@ export class BeatEmUpEngine {
   private sarojPortrait: HTMLImageElement;
   private vickeyPortrait: HTMLImageElement;
   private bossCutscene: {
+    mode: 'intro' | 'outro';
     step: number;
     animTime: number;
     popTime: number;
   } | null = null;
+  private bossOutroPos: { x: number; z: number; facing: 1 | -1 } | null = null;
+  private bossTransform: { x: number; z: number; facing: 1 | -1; timer: number; duration: number; sparkAcc: number } | null = null;
 
   public player: Player;
   public enemies: Enemy[] = [];
@@ -238,14 +227,23 @@ export class BeatEmUpEngine {
   }
 
   private advanceBossCutscene(): void {
-    if (!this.bossCutscene) return;
+    const cs = this.bossCutscene;
+    if (!cs) return;
     this.sound.playWhoosh();
-    this.bossCutscene.step += 1;
-    this.bossCutscene.popTime = 0;
-    if (this.bossCutscene.step >= BOSS_DIALOGUE.length) {
-      this.bossCutscene = null;
-      this.bossBannerTimer = 3.5;
-      this.sound.playSiren();
+    cs.step += 1;
+    cs.popTime = 0;
+    const lines = cs.mode === 'intro' ? CHARACTER_STORIES.saroj.bossIntroDialogue : CHARACTER_STORIES.saroj.bossOutroDialogue;
+    if (cs.step >= lines.length) {
+      if (cs.mode === 'intro') {
+        this.bossCutscene = null;
+        this.bossBannerTimer = 3.5;
+        this.sound.playSiren();
+      } else {
+        this.bossCutscene = null;
+        const pos = this.bossOutroPos ?? { x: this.cameraX + this.viewW * 0.68, z: this.laneTop + 125, facing: -1 as const };
+        this.bossTransform = { x: pos.x, z: pos.z, facing: pos.facing, timer: 0, duration: 3.0, sparkAcc: 0 };
+        this.sound.playSiren();
+      }
     }
   }
 
@@ -262,6 +260,8 @@ export class BeatEmUpEngine {
     this.nearItem = null;
     this.policeSpecial = null;
     this.bossCutscene = null;
+    this.bossOutroPos = null;
+    this.bossTransform = null;
     this.items = [
       { id: 'item_init_1', type: 'momo', x: 2850, z: this.laneTop + 150, bobPhase: 1, ttl: 999 },
     ];
@@ -481,6 +481,30 @@ export class BeatEmUpEngine {
     if (this.bossCutscene) {
       this.bossCutscene.animTime += dt;
       this.bossCutscene.popTime += dt;
+      return;
+    }
+
+    if (this.bossTransform) {
+      const bt = this.bossTransform;
+      bt.timer += dt;
+      bt.sparkAcc += dt;
+      if (bt.sparkAcc >= 0.14) {
+        bt.sparkAcc = 0;
+        const ox = (Math.random() - 0.5) * 90;
+        const oy = -18 - Math.random() * 28;
+        this.spawnSpark(
+          bt.x + ox,
+          bt.z + oy,
+          bt.timer < 1.5 ? '*MORPH*' : '*GLORP*',
+          Math.random() < 0.5 ? '#4ade80' : '#c084fc'
+        );
+      }
+      this.updateSparksAndItems(dt);
+      if (bt.timer >= bt.duration) {
+        this.bossTransform = null;
+        this.bossOutroPos = null;
+        this.winStage();
+      }
       return;
     }
 
@@ -869,7 +893,12 @@ export class BeatEmUpEngine {
         activeWave.cleared = true;
         this.saveCheckpoint(activeWave.lockX + 120);
         if (activeWave.isBoss) {
-          this.winStage();
+          const boss = this.enemies.find((e) => e.type === 'vickey');
+          this.bossOutroPos = boss
+            ? { x: boss.x, z: boss.z, facing: boss.facing }
+            : { x: this.cameraX + this.viewW * 0.68, z: this.laneTop + 125, facing: -1 };
+          this.enemies = [];
+          this.bossCutscene = { mode: 'outro', step: 0, animTime: 0, popTime: 0 };
         } else {
           this.goArrowTimer = 3.5;
           this.sound.playGoChime();
@@ -898,7 +927,7 @@ export class BeatEmUpEngine {
       this.sound.playBossMusic();
       this.sound.playSiren();
       this.bossBannerTimer = 0;
-      this.bossCutscene = { step: 0, animTime: 0, popTime: 0 };
+      this.bossCutscene = { mode: 'intro', step: 0, animTime: 0, popTime: 0 };
       this.enemies.push(this.createEnemy('vickey', wave.lockX + this.viewW - 140, this.laneTop + 125));
       // Two palace henchmen
       for (let i = 0; i < Math.min(2, count - 1); i++) {
@@ -1337,6 +1366,10 @@ export class BeatEmUpEngine {
 
     drawables.sort((a, b) => a.z - b.z);
     drawables.forEach((d) => d.draw());
+
+    if (this.bossOutroPos || this.bossTransform) {
+      this.drawBossAlienTransform();
+    }
 
     if (this.policeSpecial) {
       this.drawPoliceSpecial();
@@ -1925,11 +1958,91 @@ export class BeatEmUpEngine {
     }
   }
 
+  private drawBossAlienTransform(): void {
+    const ctx = this.ctx;
+    const bt = this.bossTransform;
+    const pos = bt ?? this.bossOutroPos;
+    if (!pos) return;
+
+    const ds = this.getDepthScale(pos.z);
+    const sx = pos.x - this.cameraX;
+    const sy = pos.z;
+
+    const humanFname = this.sprites.getEnemyFrame('vickey', 'down', 0);
+    const humanImg = this.sprites.get(humanFname);
+    const alienImg = this.sprites.get('boss_alien_dead.png');
+
+    ctx.save();
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.48)';
+    ctx.beginPath();
+    ctx.ellipse(sx, sy + 4, 62 * ds, 12 * ds, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (!bt) {
+      // During outro dialogue before transformation: Vickey lies defeated
+      if (humanImg) {
+        this.drawSprite(humanImg, sx, sy, 1.42 * ds, pos.facing, false);
+      }
+      ctx.restore();
+      return;
+    }
+
+    // 3-second natural morph from Vickey Clone into dead Alien
+    const progress = Math.max(0, Math.min(1, bt.timer / bt.duration));
+    const jitter = Math.sin(bt.timer * 48) * (1 - progress) * 5;
+    const pulse = 1 + Math.sin(bt.timer * 24) * 0.06 * (1 - progress);
+
+    // Bio-luminescent green/purple transformation aura
+    const auraAlpha = Math.sin(progress * Math.PI) * 0.65;
+    if (auraAlpha > 0.02) {
+      const grad = ctx.createRadialGradient(sx, sy - 22 * ds, 10, sx, sy - 22 * ds, 95 * ds);
+      grad.addColorStop(0, `rgba(74, 222, 128, ${auraAlpha})`);
+      grad.addColorStop(0.55, `rgba(168, 85, 247, ${auraAlpha * 0.6})`);
+      grad.addColorStop(1, 'rgba(74, 222, 128, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 22 * ds, 95 * ds, 46 * ds, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Cross-fade & organic stretch between human sprite (0..0.6) and alien sprite (0.35..1.0)
+    const humanAlpha = Math.max(0, 1 - progress / 0.6);
+    if (humanImg && humanAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = humanAlpha;
+      ctx.translate(sx + jitter, sy);
+      ctx.scale(pos.facing * (1 + progress * 0.2), 1 - progress * 0.25);
+      const scale = 1.42 * ds * pulse;
+      const w = humanImg.width * scale;
+      const h = humanImg.height * scale;
+      ctx.drawImage(humanImg, -w / 2, -h, w, h);
+      ctx.restore();
+    }
+
+    const alienAlpha = Math.max(0, Math.min(1, (progress - 0.3) / 0.55));
+    if (alienImg && alienAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = alienAlpha;
+      const settleScale = 0.85 + 0.15 * Math.min(1, (progress - 0.3) / 0.7);
+      const scale = 1.18 * ds * settleScale * pulse;
+      ctx.translate(sx + jitter * 0.4, sy + 4);
+      ctx.scale(pos.facing, 1);
+      const w = alienImg.width * scale;
+      const h = alienImg.height * scale;
+      ctx.drawImage(alienImg, -w / 2, -h, w, h);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
   private renderBossCutscene(ctx: CanvasRenderingContext2D, w: number, h: number, compact: boolean): void {
     const cs = this.bossCutscene;
     if (!cs) return;
-    const line = BOSS_DIALOGUE[Math.min(cs.step, BOSS_DIALOGUE.length - 1)];
-    const isSaroj = line.speaker === 'saroj';
+    const linesList = cs.mode === 'intro' ? CHARACTER_STORIES.saroj.bossIntroDialogue : CHARACTER_STORIES.saroj.bossOutroDialogue;
+    const line = linesList[Math.min(cs.step, linesList.length - 1)];
+    const isSaroj = line.speaker === 'player';
 
     ctx.save();
 

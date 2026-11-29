@@ -1,5 +1,6 @@
 import './style.css';
 import { SoundEngine } from './audio';
+import { CHARACTER_STORIES, CharacterStory } from './characterStories';
 import { BeatEmUpEngine } from './engine';
 import { SpriteBank } from './sprites';
 import { renderKathmanduStage } from './stageRenderer';
@@ -200,8 +201,10 @@ function renderFighterSelectScreen(): void {
     const cleanName = nameInput.value.trim().toUpperCase() || 'SAROJ';
     setStoredPlayerName(cleanName);
     await persistence.initPlayer(cleanName);
-    overlay.innerHTML = '';
-    engine.startNewGame(140, 100, 7, 0, null);
+    showCharacterPrologue(CHARACTER_STORIES.saroj, () => {
+      overlay.innerHTML = '';
+      engine.startNewGame(140, 100, 7, 0, null);
+    });
   });
 
   document.getElementById('btn-continue')?.addEventListener('click', async () => {
@@ -223,6 +226,47 @@ function renderFighterSelectScreen(): void {
   document.getElementById('btn-mute')?.addEventListener('click', (e) => {
     const muted = sound.toggleMute();
     (e.target as HTMLButtonElement).textContent = muted ? 'MUSIC: OFF' : 'MUSIC: ON';
+  });
+}
+
+function showCharacterPrologue(story: CharacterStory, onDone: () => void): void {
+  const paragraphsHtml = story.prologueParagraphs.map((p) => `<p>${p}</p>`).join('');
+  overlay.innerHTML = `
+    <div class="prologue-stage">
+      <div class="prologue-stars"></div>
+      <div class="prologue-fade-top"></div>
+      <div class="prologue-perspective">
+        <div class="prologue-crawl" id="prologue-crawl">
+          <h2>${story.prologueTitle}</h2>
+          <h3>${story.prologueSubtitle}</h3>
+          ${paragraphsHtml}
+        </div>
+      </div>
+      <button id="btn-skip-prologue" class="prologue-skip-btn">SKIP [Z / TAP] ▶</button>
+    </div>
+  `;
+
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    window.clearTimeout(autoTimer);
+    window.removeEventListener('keydown', onKey);
+    onDone();
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    if (['KeyZ', 'Enter', 'Space', 'Escape'].includes(e.code)) {
+      e.preventDefault();
+      finish();
+    }
+  };
+
+  const autoTimer = window.setTimeout(finish, 18800);
+  window.addEventListener('keydown', onKey);
+  document.getElementById('btn-skip-prologue')?.addEventListener('click', finish);
+  document.querySelector('.prologue-stage')?.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).id !== 'btn-skip-prologue') finish();
   });
 }
 
