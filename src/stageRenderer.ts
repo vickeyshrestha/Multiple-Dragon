@@ -233,19 +233,50 @@ function drawValleySkyline(ctx: CanvasRenderingContext2D, scrollX: number, time:
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = '#23162a';
     const bldgs = [40, 95, 160, 440, 520, 610, 720, 810, 910, 1020, 1110];
     bldgs.forEach((bx, idx) => {
-      const h = 48 + (idx % 3) * 26;
-      ctx.fillRect(ox + bx, base - h, 62, h + 40);
+      const h = 54 + (idx % 3) * 28;
+      const bw = 60;
+      const depth = 12;
+      // Front face
+      ctx.fillStyle = '#23162a';
+      ctx.fillRect(ox + bx, base - h, bw, h + 40);
+      // 3D shaded side face
+      ctx.fillStyle = '#160d1c';
+      ctx.beginPath();
+      ctx.moveTo(ox + bx + bw, base - h);
+      ctx.lineTo(ox + bx + bw + depth, base - h + 6);
+      ctx.lineTo(ox + bx + bw + depth, base + 40);
+      ctx.lineTo(ox + bx + bw, base + 40);
+      ctx.closePath();
+      ctx.fill();
+
+      // Pitched 3D roof on alternating buildings
       if (idx % 2 === 0) {
+        ctx.fillStyle = '#2d1c36';
         ctx.beginPath();
-        ctx.moveTo(ox + bx - 8, base - h);
-        ctx.lineTo(ox + bx + 31, base - h - 18);
-        ctx.lineTo(ox + bx + 70, base - h);
+        ctx.moveTo(ox + bx - 6, base - h);
+        ctx.lineTo(ox + bx + bw / 2, base - h - 18);
+        ctx.lineTo(ox + bx + bw + 6, base - h);
         ctx.closePath();
         ctx.fill();
+      } else {
+        ctx.fillStyle = '#31203b';
+        ctx.fillRect(ox + bx - 2, base - h - 4, bw + 4, 4);
       }
+
+      // Glowing dusk windows
+      const rows = h > 80 ? 3 : 2;
+      for (let wr = 0; wr < rows; wr++) {
+        for (let wc = 0; wc < 3; wc++) {
+          const lit = (idx + wr + wc) % 3 !== 0;
+          ctx.fillStyle = lit ? 'rgba(251, 191, 36, 0.42)' : 'rgba(15, 23, 42, 0.65)';
+          ctx.fillRect(ox + bx + 8 + wc * 16, base - h + 10 + wr * 18, 9, 11);
+        }
+      }
+      // Ground-level doorway
+      ctx.fillStyle = '#120a17';
+      ctx.fillRect(ox + bx + 22, base - 16, 15, 22);
     });
 
     const flagColors = ['#2f6fed', '#f5f5f5', '#dc2626', '#16a34a', '#facc15'];
@@ -368,18 +399,97 @@ function drawNepaliShop(
   awningColor: string,
   time: number
 ): void {
-  // Shop building
+  const w = 200;
+  const h = 186;
+  const depth = 22;
+
+  // 3D shaded right-side extrusion wall
+  ctx.fillStyle = '#111827';
+  ctx.beginPath();
+  ctx.moveTo(x + w, base - h);
+  ctx.lineTo(x + w + depth, base - h + 10);
+  ctx.lineTo(x + w + depth, base);
+  ctx.lineTo(x + w, base);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fill();
+
+  // Main front shop building
   ctx.fillStyle = wallColor;
-  ctx.fillRect(x, base - 155, 200, 155);
-  // Warm interior doorway/counter
+  ctx.fillRect(x, base - h, w, h);
+
+  // Subtle brick/plaster texture lines
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.lineWidth = 1;
+  for (let ly = base - h + 18; ly < base; ly += 18) {
+    ctx.beginPath();
+    ctx.moveTo(x, ly);
+    ctx.lineTo(x + w, ly);
+    ctx.stroke();
+  }
+
+  // 3D cornice roof ledge & parapet
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(x - 4, base - h - 6, w + 8, 8);
+  ctx.fillStyle = '#1e293b';
+  ctx.beginPath();
+  ctx.moveTo(x + w + 4, base - h - 6);
+  ctx.lineTo(x + w + depth + 2, base - h + 6);
+  ctx.lineTo(x + w + depth + 2, base - h + 12);
+  ctx.lineTo(x + w + 4, base - h + 2);
+  ctx.closePath();
+  ctx.fill();
+
+  // Upper-floor carved wooden Newari windows (2nd floor)
+  for (const wx of [x + 24, x + 84, x + 144]) {
+    ctx.fillStyle = '#451a03';
+    ctx.fillRect(wx - 3, base - 172, 38, 34);
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillRect(wx + 1, base - 168, 30, 26);
+    // Wooden window mullions
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(wx + 15, base - 168, 3, 26);
+    ctx.fillRect(wx + 1, base - 156, 30, 2.5);
+    // 3D sill
+    ctx.fillStyle = '#92400e';
+    ctx.fillRect(wx - 5, base - 138, 42, 4);
+  }
+
+  // Ground-floor double wooden door & framed shop window
+  ctx.fillStyle = '#451a03';
+  ctx.fillRect(x + 18, base - 98, 80, 98);
   ctx.fillStyle = '#1c1210';
-  ctx.fillRect(x + 22, base - 95, 76, 95);
+  ctx.fillRect(x + 23, base - 93, 70, 93);
+  // Recessed wooden door panels + brass handles
+  ctx.fillStyle = '#78350f';
+  ctx.fillRect(x + 24, base - 90, 32, 88);
+  ctx.fillRect(x + 60, base - 90, 32, 88);
+  ctx.strokeStyle = '#451a03';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x + 28, base - 82, 24, 34);
+  ctx.strokeRect(x + 64, base - 82, 24, 34);
+  ctx.fillStyle = '#facc15';
+  ctx.beginPath();
+  ctx.arc(x + 52, base - 46, 2.2, 0, Math.PI * 2);
+  ctx.arc(x + 64, base - 46, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Shop display window with warm interior & muntins
+  ctx.fillStyle = '#451a03';
+  ctx.fillRect(x + 110, base - 96, 70, 56);
   ctx.fillStyle = '#f59e0b';
   ctx.fillRect(x + 114, base - 92, 62, 48);
   ctx.fillStyle = '#78350f';
-  ctx.fillRect(x + 18, base - 34, 84, 34);
+  ctx.fillRect(x + 144, base - 92, 3, 48);
+  ctx.fillRect(x + 114, base - 68, 62, 3);
+  ctx.fillRect(x + 108, base - 40, 74, 5);
 
-  // Striped Awning
+  // Awning shadow cast onto wall
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fillRect(x, base - 102, w, 9);
+
+  // Striped 3D Awning
   ctx.fillStyle = awningColor;
   ctx.beginPath();
   ctx.moveTo(x - 10, base - 102);
@@ -388,21 +498,25 @@ function drawNepaliShop(
   ctx.lineTo(x + 210, base - 102);
   ctx.closePath();
   ctx.fill();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+  for (let ax = x + 6; ax < x + 190; ax += 28) {
+    ctx.fillRect(ax, base - 124, 12, 22);
+  }
 
   // Shop Signboard
   ctx.fillStyle = '#111827';
-  ctx.fillRect(x + 20, base - 150, 160, 22);
+  ctx.fillRect(x + 20, base - 134, 160, 22);
   ctx.strokeStyle = '#facc15';
   ctx.lineWidth = 1.5;
-  ctx.strokeRect(x + 20, base - 150, 160, 22);
+  ctx.strokeRect(x + 20, base - 134, 160, 22);
   ctx.font = 'bold 11px "Rajdhani", sans-serif';
   ctx.fillStyle = '#fef08a';
   ctx.textAlign = 'center';
-  ctx.fillText(label, x + 100, base - 135);
+  ctx.fillText(label, x + 100, base - 119);
   ctx.textAlign = 'left';
 
   // Waving Nepal flag on shop roof
-  drawNepalFlag(ctx, x + 178, base - 200, time);
+  drawNepalFlag(ctx, x + 178, base - h - 46, time);
 }
 
 function drawBackgroundNpc(
@@ -731,11 +845,33 @@ function drawSwayambhuMonument(ctx: CanvasRenderingContext2D, x: number, base: n
 
 function drawPashupatinathTemple(ctx: CanvasRenderingContext2D, x: number, base: number, time: number): void {
   ctx.save();
+  // 3D shaded right-side wall
+  ctx.fillStyle = '#450a0a';
+  ctx.beginPath();
+  ctx.moveTo(x + 210, base - 165);
+  ctx.lineTo(x + 230, base - 155);
+  ctx.lineTo(x + 230, base - 14);
+  ctx.lineTo(x + 210, base - 14);
+  ctx.closePath();
+  ctx.fill();
+
   // Bagmati ghat stone steps & red-brick shrine
   ctx.fillStyle = '#a8a29e';
-  ctx.fillRect(x - 10, base - 14, 230, 14);
+  ctx.fillRect(x - 10, base - 14, 240, 14);
   ctx.fillStyle = '#7f1d1d';
   ctx.fillRect(x, base - 165, 210, 151);
+
+  // Carved wooden Aankhijhyal lattice windows flanking doorway
+  for (const wx of [x + 24, x + 150]) {
+    ctx.fillStyle = '#451a03';
+    ctx.fillRect(wx, base - 110, 36, 42);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(wx + 5, base - 105, 26, 32);
+    ctx.fillStyle = '#451a03';
+    ctx.fillRect(wx + 16, base - 105, 4, 32);
+    ctx.fillRect(wx + 5, base - 91, 26, 3);
+  }
+
   // Golden two-tiered Pashupati pagoda roofs
   const tiers = [
     { y: base - 150, w: 250, h: 28 },
@@ -755,16 +891,47 @@ function drawPashupatinathTemple(ctx: CanvasRenderingContext2D, x: number, base:
   }
   ctx.fillStyle = '#fde047';
   ctx.fillRect(x + 101, base - 266, 8, 34);
-  // Temple doorway
+  // Carved double temple doorway
+  ctx.fillStyle = '#451a03';
+  ctx.fillRect(x + 82, base - 99, 46, 85);
   ctx.fillStyle = '#291512';
   ctx.fillRect(x + 86, base - 95, 38, 81);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(x + 104, base - 95, 2, 81);
   drawNepalFlag(ctx, x + 105, base - 296, time);
   ctx.restore();
 }
 
 function drawPagodaTemple(ctx: CanvasRenderingContext2D, x: number, base: number, time: number): void {
+  // 3D shaded right-side wall
+  ctx.fillStyle = '#3f110f';
+  ctx.beginPath();
+  ctx.moveTo(x + 210, base - 165);
+  ctx.lineTo(x + 228, base - 155);
+  ctx.lineTo(x + 228, base);
+  ctx.lineTo(x + 210, base);
+  ctx.closePath();
+  ctx.fill();
+
   ctx.fillStyle = '#6f2320';
   ctx.fillRect(x, base - 165, 210, 165);
+
+  // Carved wooden doors & flanking lattice windows
+  ctx.fillStyle = '#451a03';
+  ctx.fillRect(x + 84, base - 92, 42, 92);
+  ctx.fillStyle = '#291512';
+  ctx.fillRect(x + 88, base - 88, 34, 88);
+  ctx.fillStyle = '#d97706';
+  ctx.fillRect(x + 104, base - 88, 2, 88);
+  for (const wx of [x + 26, x + 150]) {
+    ctx.fillStyle = '#451a03';
+    ctx.fillRect(wx, base - 96, 34, 38);
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(wx + 4, base - 92, 26, 30);
+    ctx.fillStyle = '#451a03';
+    ctx.fillRect(wx + 15, base - 92, 3, 30);
+    ctx.fillRect(wx + 4, base - 78, 26, 3);
+  }
   const tiers = [
     { y: base - 150, w: 250, h: 28 },
     { y: base - 210, w: 196, h: 26 },
