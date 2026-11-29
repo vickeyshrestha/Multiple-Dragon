@@ -1,13 +1,27 @@
-// Audio Engine: Uploaded MP3 background music + Web Audio API combat SFX
+// Audio Engine: Web Audio API decoded MP3 music + combat SFX (zero <audio> mobile stutter)
 export class SoundEngine {
   private ctx: AudioContext | null = null;
-  private bgm: HTMLAudioElement | null = null;
-  private bossBgm: HTMLAudioElement | null = null;
+  private bgmGain: GainNode | null = null;
+  private bgmSource: AudioBufferSourceNode | null = null;
+  private bgmBuffer: AudioBuffer | null = null;
+  private bossBuffer: AudioBuffer | null = null;
+  private bgmRawPromise: Promise<ArrayBuffer | null> | null = null;
+  private bossRawPromise: Promise<ArrayBuffer | null> | null = null;
+  private bgmDecoding = false;
+  private bossDecoding = false;
   private intentionallyPaused = true;
   public muted = false;
   public bossMode = false;
 
   constructor() {
+    if (typeof window !== 'undefined') {
+      this.bgmRawPromise = fetch('/audio/bgm.mp3')
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .catch(() => null);
+      this.bossRawPromise = fetch('/audio/boss.mp3')
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .catch(() => null);
+    }
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden) {
@@ -17,53 +31,98 @@ export class SoundEngine {
     }
   }
 
-  private ensureCtx(): AudioContext | null {
-    if (this.muted) return null;
+  private ensureCtx(allowWhenMuted = false): AudioContext | null {
+    if (this.muted && !allowWhenMuted) return null;
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
     }
+    if (!this.bgmGain) {
+      this.bgmGain = this.ctx.createGain();
+      this.bgmGain.gain.value = this.muted ? 0 : this.bossMode ? 0.5 : 0.42;
+      this.bgmGain.connect(this.ctx.destination);
+    }
     if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+      void this.ctx.resume().catch(() => {});
     }
     return this.ctx;
   }
 
-  private attachRecoveryHandlers(el: HTMLAudioElement, isBossTrack: boolean): void {
-    el.preload = 'auto';
-    el.setAttribute('playsinline', '');
-    el.addEventListener('ended', () => {
-      if (!this.muted && !this.intentionallyPaused && this.bossMode === isBossTrack) {
-        el.currentTime = 0;
-        void el.play().catch(() => {});
+  private async ensureDecodedAndPlay(forBoss: boolean): Promise<void> {
+    const ctx = this.ensureCtx(true);
+    if (!ctx) return;
+
+    if (forBoss) {
+      if (!this.bossBuffer && !this.bossDecoding) {
+        this.bossDecoding = true;
+        try {
+          if (!this.bossRawPromise) {
+            this.bossRawPromise = fetch('/audio/boss.mp3')
+              .then((r) => (r.ok ? r.arrayBuffer() : null))
+              .catch(() => null);
+          }
+          const raw = await this.bossRawPromise;
+          if (raw) {
+            this.bossBuffer = await ctx.decodeAudioData(raw.slice(0));
+          }
+        } catch {
+          // ignore decode error
+        } finally {
+          this.bossDecoding = false;
+        }
       }
-    });
-    el.addEventListener('pause', () => {
-      if (!this.muted && !this.intentionallyPaused && this.bossMode === isBossTrack && !document.hidden) {
-        window.setTimeout(() => this.resumeIfNeeded(), 180);
+      if (this.bossBuffer && this.bossMode && !this.intentionallyPaused && !this.muted) {
+        this.playBufferLoop(this.bossBuffer, 0.5);
       }
-    });
+    } else {
+      if (!this.bgmBuffer && !this.bgmDecoding) {
+        this.bgmDecoding = true;
+        try {
+          if (!this.bgmRawPromise) {
+            this.bgmRawPromise = fetch('/audio/bgm.mp3')
+              .then((r) => (r.ok ? r.arrayBuffer() : null))
+              .catch(() => null);
+          }
+          const raw = await this.bgmRawPromise;
+          if (raw) {
+            this.bgmBuffer = await ctx.decodeAudioData(raw.slice(0));
+          }
+        } catch {
+          // ignore decode error
+        } finally {
+          this.bgmDecoding = false;
+        }
+      }
+      if (this.bgmBuffer && !this.bossMode && !this.intentionallyPaused && !this.muted) {
+        this.playBufferLoop(this.bgmBuffer, 0.42);
+      }
+    }
   }
 
-  private ensureBgm(): HTMLAudioElement {
-    if (!this.bgm) {
-      this.bgm = new Audio('/audio/bgm.mp3');
-      this.bgm.loop = true;
-      this.bgm.volume = 0.42;
-      this.attachRecoveryHandlers(this.bgm, false);
-    }
-    return this.bgm;
+  private playBufferLoop(buffer: AudioBuffer, volume: number): void {
+    const ctx = this.ensureCtx(true);
+    if (!ctx || !this.bgmGain) return;
+    this.stopCurrentSource();
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    this.bgmGain.gain.setValueAtTime(this.muted ? 0 : volume, ctx.currentTime);
+    src.connect(this.bgmGain);
+    src.start(0);
+    this.bgmSource = src;
   }
 
-  private ensureBossBgm(): HTMLAudioElement {
-    if (!this.bossBgm) {
-      this.bossBgm = new Audio('/audio/boss.mp3');
-      this.bossBgm.loop = true;
-      this.bossBgm.volume = 0.5;
-      this.attachRecoveryHandlers(this.bossBgm, true);
+  private stopCurrentSource(): void {
+    if (this.bgmSource) {
+      try {
+        this.bgmSource.stop();
+        this.bgmSource.disconnect();
+      } catch {
+        // ignore if already stopped
+      }
+      this.bgmSource = null;
     }
-    return this.bossBgm;
   }
 
   public resumeIfNeeded(): void {
@@ -71,57 +130,47 @@ export class SoundEngine {
     if (this.ctx && this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
     }
-    const active = this.bossMode ? this.ensureBossBgm() : this.ensureBgm();
-    active.muted = this.muted;
-    if (active.paused) {
-      void active.play().catch(() => {});
+    if (!this.bgmSource) {
+      void this.ensureDecodedAndPlay(this.bossMode);
     }
   }
 
   toggleMute(): boolean {
     this.muted = !this.muted;
-    const active = this.bossMode ? this.ensureBossBgm() : this.ensureBgm();
-    this.ensureBgm().muted = this.muted;
-    this.ensureBossBgm().muted = this.muted;
-    if (!this.muted && active.paused) {
-      this.intentionallyPaused = false;
-      void active.play().catch(() => {});
+    const ctx = this.ensureCtx(true);
+    if (ctx && this.bgmGain) {
+      const targetVol = this.muted ? 0 : this.bossMode ? 0.5 : 0.42;
+      this.bgmGain.gain.setValueAtTime(targetVol, ctx.currentTime);
+    }
+    if (!this.muted && !this.intentionallyPaused && !this.bgmSource) {
+      void this.ensureDecodedAndPlay(this.bossMode);
     }
     return this.muted;
   }
 
   startMusic(): void {
+    const wasAlreadyPlayingBgm = !this.bossMode && !this.intentionallyPaused && this.bgmSource !== null;
     this.bossMode = false;
     this.intentionallyPaused = false;
-    if (this.bossBgm) {
-      this.bossBgm.pause();
-      this.bossBgm.currentTime = 0;
-    }
-    const bgm = this.ensureBgm();
-    bgm.muted = this.muted;
-    if (!this.muted && bgm.paused) {
-      void bgm.play().catch(() => {});
-    }
+    if (wasAlreadyPlayingBgm) return;
+    this.stopCurrentSource();
+    void this.ensureDecodedAndPlay(false);
   }
 
   playBossMusic(): void {
+    const wasAlreadyPlayingBoss = this.bossMode && !this.intentionallyPaused && this.bgmSource !== null;
     this.bossMode = true;
     this.intentionallyPaused = false;
-    if (this.bgm) {
-      this.bgm.pause();
-    }
-    const boss = this.ensureBossBgm();
-    boss.muted = this.muted;
-    boss.currentTime = 0;
-    if (!this.muted) {
-      void boss.play().catch(() => {});
-    }
+    if (wasAlreadyPlayingBoss) return;
+    this.stopCurrentSource();
+    void this.ensureDecodedAndPlay(true);
   }
 
   stopMusic(): void {
     this.intentionallyPaused = true;
-    if (this.bgm && this.muted) this.bgm.pause();
-    if (this.bossBgm && this.muted) this.bossBgm.pause();
+    if (this.muted) {
+      this.stopCurrentSource();
+    }
   }
 
   playPunch(heavy = false): void {
