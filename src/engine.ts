@@ -1502,34 +1502,35 @@ export class BeatEmUpEngine {
       ctx.restore();
     }
 
-    // Hit flash + floating impact text
+    // Hit flash (BloodyRoarSudeshans 10-spike impact flash) + floating impact text
     for (const sp of this.sparks) {
       const sx = sp.x - this.cameraX;
       const sy = sp.y + 18;
       const alpha = Math.max(0, sp.life / sp.maxLife);
+      const spikes = 10;
+      const outerR = Math.max(24, sp.size * 1.8) * (1.25 - alpha * 0.25);
+      const innerR = outerR * 0.32;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(sp.maxLife * 7.3);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = sp.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let k = 0; k < spikes * 2; k++) {
+        const r = k % 2 === 0 ? outerR : innerR;
+        const a = (k * Math.PI) / spikes;
+        if (k === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
       ctx.save();
       ctx.globalAlpha = alpha;
-
-      // Crisp radial hit flash (bright white core fading into impact color)
-      const flashR = 34 * (1.25 - alpha * 0.45);
-      const flashGrad = ctx.createRadialGradient(sx, sy, 2, sx, sy, flashR);
-      flashGrad.addColorStop(0, '#ffffff');
-      flashGrad.addColorStop(0.35, sp.color);
-      flashGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.fillStyle = flashGrad;
-      ctx.beginPath();
-      ctx.arc(sx, sy, flashR, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Subtle shockwave flash ring on initial impact
-      if (alpha > 0.35) {
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(sx, sy, flashR * 0.72, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
       ctx.font = 'bold 16px "Press Start 2P", monospace';
       ctx.textAlign = 'center';
       ctx.strokeStyle = '#000';

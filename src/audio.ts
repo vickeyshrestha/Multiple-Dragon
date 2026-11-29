@@ -1,17 +1,23 @@
 // Audio Engine: Uploaded MP3 background music + Web Audio API combat SFX
 export class SoundEngine {
   private ctx: AudioContext | null = null;
+  private introBgm: HTMLAudioElement | null = null;
   private bgm: HTMLAudioElement | null = null;
   private bossBgm: HTMLAudioElement | null = null;
   private intentionallyPaused = true;
   public muted = false;
   public bossMode = false;
+  public introMode = false;
 
   constructor() {
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden && !this.muted && !this.intentionallyPaused) {
-          const active = this.bossMode ? this.ensureBossBgm() : this.ensureBgm();
+          const active = this.introMode
+            ? this.ensureIntroBgm()
+            : this.bossMode
+              ? this.ensureBossBgm()
+              : this.ensureBgm();
           if (active.paused) {
             void active.play().catch(() => {});
           }
@@ -31,6 +37,17 @@ export class SoundEngine {
       void this.ctx.resume().catch(() => {});
     }
     return this.ctx;
+  }
+
+  private ensureIntroBgm(): HTMLAudioElement {
+    if (!this.introBgm) {
+      this.introBgm = new Audio('/audio/intro.mp3');
+      this.introBgm.loop = true;
+      this.introBgm.volume = 0.55;
+      this.introBgm.preload = 'auto';
+      this.introBgm.setAttribute('playsinline', '');
+    }
+    return this.introBgm;
   }
 
   private ensureBgm(): HTMLAudioElement {
@@ -64,7 +81,12 @@ export class SoundEngine {
 
   toggleMute(): boolean {
     this.muted = !this.muted;
-    const active = this.bossMode ? this.ensureBossBgm() : this.ensureBgm();
+    const active = this.introMode
+      ? this.ensureIntroBgm()
+      : this.bossMode
+        ? this.ensureBossBgm()
+        : this.ensureBgm();
+    this.ensureIntroBgm().muted = this.muted;
     this.ensureBgm().muted = this.muted;
     this.ensureBossBgm().muted = this.muted;
     if (!this.muted && active.paused) {
@@ -74,7 +96,29 @@ export class SoundEngine {
     return this.muted;
   }
 
+  playIntroMusic(): void {
+    this.introMode = true;
+    this.bossMode = false;
+    this.intentionallyPaused = false;
+    if (this.bgm) this.bgm.pause();
+    if (this.bossBgm) this.bossBgm.pause();
+    const intro = this.ensureIntroBgm();
+    intro.muted = this.muted;
+    if (!this.muted && intro.paused) {
+      void intro.play().catch(() => {});
+    }
+  }
+
+  stopIntroMusic(): void {
+    this.introMode = false;
+    if (this.introBgm) {
+      this.introBgm.pause();
+      this.introBgm.currentTime = 0;
+    }
+  }
+
   startMusic(): void {
+    this.stopIntroMusic();
     this.bossMode = false;
     this.intentionallyPaused = false;
     if (this.bossBgm) {

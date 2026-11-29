@@ -92,16 +92,18 @@ function renderGoreTitleIntro(): Promise<void> {
 function renderPressEnterScreen(): void {
   clearPressEnterListener();
   overlay.innerHTML = `
-    <div class="panel" id="press-enter-panel" style="cursor:pointer;">
-      <div class="dark-banner">
-        <div class="dragons-title">INJURED DRAGONS</div>
-        <div class="subtitle">CLASH IN KATHMANDU • NARAYANHITI PALACE</div>
-      </div>
-      <button id="btn-press-enter" class="press-enter-btn">
-        <span>PRESS START / TAP HERE</span>
-      </button>
-      <div style="font-size:13px;color:#94a3b8;margin-top:8px;">
-        DEFEND KATHMANDU • DEFEAT VICKEY SHRESTHA
+    <div class="press-start-bg" id="press-enter-bg">
+      <div class="panel" id="press-enter-panel" style="cursor:pointer;">
+        <div class="dark-banner">
+          <div class="dragons-title">INJURED DRAGONS</div>
+          <div class="subtitle">CLASH IN KATHMANDU • NARAYANHITI PALACE</div>
+        </div>
+        <button id="btn-press-enter" class="press-enter-btn">
+          <span>PRESS START / TAP HERE</span>
+        </button>
+        <div style="font-size:13px;color:#94a3b8;margin-top:8px;">
+          DEFEND KATHMANDU • DEFEAT VICKEY SHRESTHA
+        </div>
       </div>
     </div>
   `;
@@ -119,7 +121,7 @@ function renderPressEnterScreen(): void {
     }
   };
   window.addEventListener('keydown', pressEnterListener);
-  document.getElementById('press-enter-panel')?.addEventListener('click', proceed);
+  document.getElementById('press-enter-bg')?.addEventListener('click', proceed);
 }
 
 function renderFighterSelectScreen(): void {
@@ -436,7 +438,17 @@ async function boot(): Promise<void> {
 
   bindTouchControls();
 
-  // Run 4-second silent intro in parallel with preloading sprites + Supabase
+  // Start intro music immediately (and unlock on first tap/key if browser blocks autoplay)
+  sound.playIntroMusic();
+  const unlockIntroAudio = () => {
+    if (sound.introMode) {
+      sound.playIntroMusic();
+    }
+  };
+  window.addEventListener('pointerdown', unlockIntroAudio, { once: true });
+  window.addEventListener('keydown', unlockIntroAudio, { once: true });
+
+  // Run 4-second intro banner in parallel with preloading sprites + Supabase
   await Promise.all([
     renderVickeyIntro(),
     sprites.loadAll(),
