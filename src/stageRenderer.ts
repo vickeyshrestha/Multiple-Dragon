@@ -1121,21 +1121,35 @@ function drawPokharaBackgroundTank(
     ctx.fill();
   }
 
-  // Tank hull (olive camo)
-  ctx.fillStyle = '#3f6212';
+  // Tank hull (Nepal Police tactical navy)
+  ctx.fillStyle = '#1e3a8a';
   ctx.fillRect(tx - 70, ty - 48, 140, 22);
-  ctx.fillStyle = '#4d7c0f';
+  ctx.fillStyle = '#2563eb';
   ctx.fillRect(tx - 58, ty - 54, 116, 10);
+
+  // "NEPAL POLICE" lettering on hull
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 10px "Press Start 2P", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('NEPAL POLICE', tx, ty - 32);
+  ctx.textAlign = 'left';
 
   // Turret + Barrel aimed toward the boss arena
   const recoil = muzzleFlash > 0 ? Math.sin(muzzleFlash * Math.PI * 6) * 8 : 0;
-  ctx.fillStyle = '#365314';
+  ctx.fillStyle = '#172554';
   ctx.fillRect(tx - 34 + recoil * 0.4, ty - 74, 68, 22);
   // Cannon barrel
-  ctx.fillStyle = '#1a2e05';
-  ctx.fillRect(tx + 30 + recoil, ty - 68, 66, 9);
   ctx.fillStyle = '#0f172a';
+  ctx.fillRect(tx + 30 + recoil, ty - 68, 66, 9);
+  ctx.fillStyle = '#334155';
   ctx.fillRect(tx + 92 + recoil, ty - 70, 10, 13);
+
+  // Flashing red/blue police beacon on turret
+  const sirenCol = Math.floor(time * 8) % 2 === 0 ? '#ef4444' : '#38bdf8';
+  ctx.fillStyle = sirenCol;
+  ctx.beginPath();
+  ctx.arc(tx + 16 + recoil * 0.4, ty - 79, 5, 0, Math.PI * 2);
+  ctx.fill();
 
   // Muzzle flash when firing every 10s
   if (muzzleFlash > 0) {

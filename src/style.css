@@ -634,6 +634,18 @@ body {
     display: flex;
   }
 
+  .gore-intro {
+    background:
+      linear-gradient(180deg, rgba(16, 3, 7, 0.08) 0%, rgba(5, 1, 3, 0.28) 100%),
+      url('/title-bg-mobile.jpg') center / cover no-repeat;
+  }
+
+  .press-start-bg {
+    background:
+      linear-gradient(180deg, rgba(10, 4, 12, 0.05) 0%, rgba(5, 2, 8, 0.25) 100%),
+      url('/title-bg-mobile.jpg') center / cover no-repeat;
+  }
+
   .fighter-grid {
     grid-template-columns: 1fr;
   }

@@ -29,6 +29,13 @@ const NEWS_HELI_LINES = [
   'Camera crew, zoom in on him!',
   'Breaking News: Momos in danger!',
 ];
+const TANK_POLICE_LINES = [
+  'Nepal Police here! Stop this clone!',
+  'Surrender now, Vickey Twin!',
+  'Hands up! Leave Pokhara alone!',
+  'Target locked! Firing warning shot!',
+  'Step away from Lakeside, clone!',
+];
 const Z_HIT_TOLERANCE = 36;
 const GRAVITY = 1550;
 
@@ -79,7 +86,10 @@ export class BeatEmUpEngine {
     fireTimer: number;
     muzzleFlash: number;
     shell: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
-  } = { fireTimer: 10.0, muzzleFlash: 0, shell: null };
+    speechIdx: number;
+    speechShow: number;
+    speechHide: number;
+  } = { fireTimer: 10.0, muzzleFlash: 0, shell: null, speechIdx: 0, speechShow: 3.4, speechHide: 0 };
 
   public player: Player;
   public enemies: Enemy[] = [];
@@ -306,7 +316,7 @@ export class BeatEmUpEngine {
     this.respawnDropPending = false;
     this.groundShakeTimer = 0;
     this.stageTransitionTimer = 0;
-    this.tankState = { fireTimer: 10.0, muzzleFlash: 0, shell: null };
+    this.tankState = { fireTimer: 10.0, muzzleFlash: 0, shell: null, speechIdx: 0, speechShow: 3.4, speechHide: 0 };
     this.items = [
       { id: 'item_init_1', type: 'momo', x: 2850, z: this.laneTop + 150, bobPhase: 1, ttl: 999 },
     ];
@@ -610,7 +620,19 @@ export class BeatEmUpEngine {
           }
         }
       } else {
-        // Stage 2: Background Tank fires at boss every 10 seconds
+        // Stage 2: Background Tank fires at boss every 10 seconds + random Nepal Police speech
+        if (this.tankState.speechShow > 0) {
+          this.tankState.speechShow = Math.max(0, this.tankState.speechShow - dt);
+          if (this.tankState.speechShow === 0) this.tankState.speechHide = 1.4;
+        } else if (this.tankState.speechHide > 0) {
+          this.tankState.speechHide = Math.max(0, this.tankState.speechHide - dt);
+          if (this.tankState.speechHide === 0) {
+            let next = Math.floor(Math.random() * TANK_POLICE_LINES.length);
+            if (next === this.tankState.speechIdx) next = (next + 1) % TANK_POLICE_LINES.length;
+            this.tankState.speechIdx = next;
+            this.tankState.speechShow = 3.6;
+          }
+        }
         const boss = this.enemies.find((e) => e.type === 'vickey' && e.hp > 0);
         if (this.tankState.muzzleFlash > 0) {
           this.tankState.muzzleFlash = Math.max(0, this.tankState.muzzleFlash - dt * 2.5);
@@ -1902,6 +1924,33 @@ export class BeatEmUpEngine {
       ctx.beginPath();
       ctx.arc(sx, sy, 3.5, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Nepal Police tank comic speech bubble
+    if (!this.bossCutscene && this.tankState.speechShow > 0) {
+      const tankCx = 5150 + 465 - this.cameraX;
+      const tankTopY = this.laneTop - 16 - 126;
+      if (tankCx > -140 && tankCx < this.viewW + 140) {
+        const msg = TANK_POLICE_LINES[this.tankState.speechIdx];
+        const compact = this.isMobilePortrait;
+        ctx.font = compact ? 'bold 12px "Rajdhani", sans-serif' : 'bold 14px "Rajdhani", sans-serif';
+        const bw = Math.min(compact ? 250 : 290, Math.max(170, ctx.measureText(msg).width + 26));
+        const bh = 34;
+        const bx = Math.max(12, Math.min(this.viewW - bw - 12, tankCx - bw / 2));
+        const by = tankTopY - bh - 12;
+
+        ctx.fillStyle = '#000000';
+        this.fillRoundedRect(ctx, bx + 3, by + 3, bw, bh, 9);
+        ctx.fillStyle = '#eff6ff';
+        this.fillRoundedRect(ctx, bx, by, bw, bh, 9);
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#1e3a8a';
+        this.strokeRoundedRect(ctx, bx, by, bw, bh, 9);
+
+        ctx.fillStyle = '#1e3a8a';
+        ctx.textAlign = 'center';
+        ctx.fillText(msg, bx + bw / 2, by + 22);
+      }
     }
     ctx.restore();
   }
