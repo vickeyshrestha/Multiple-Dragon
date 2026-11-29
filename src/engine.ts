@@ -1510,10 +1510,18 @@ export class BeatEmUpEngine {
     const targetX = targetPos.x - this.cameraX;
     const targetY = targetPos.z;
 
-    // Helicopter hovers in the foreground right above the boss
-    const hx = Math.max(105, Math.min(this.viewW - 105, targetX + Math.sin(t * 1.15) * (compact ? 42 : 70)));
+    // Helicopter hovers in world space above the boss arena (does not follow police-special camera pan)
+    const arenaCamX = this.policeSpecial ? this.policeSpecial.savedCamX : this.cameraX;
+    const arenaLocalTargetX = targetPos.x - arenaCamX;
+    const clampedLocalX = Math.max(
+      105,
+      Math.min(this.viewW - 105, arenaLocalTargetX + Math.sin(t * 1.15) * (compact ? 42 : 70))
+    );
+    const hx = arenaCamX + clampedLocalX - this.cameraX;
     const hy = (compact ? 215 : 138) + Math.sin(t * 2.8) * 9;
     const dir: 1 | -1 = targetX >= hx ? 1 : -1;
+
+    if (hx < -180 || hx > this.viewW + 180) return;
 
     ctx.save();
 
@@ -1634,7 +1642,7 @@ export class BeatEmUpEngine {
     ctx.restore();
 
     // 3. Random comic dialogue bubble next to the helicopter (only during live fight)
-    if (boss && !this.bossCutscene && this.newsHeliSpeech.showTimer > 0) {
+    if (boss && !this.bossCutscene && !this.policeSpecial && this.newsHeliSpeech.showTimer > 0) {
       const msg = NEWS_HELI_LINES[this.newsHeliSpeech.lineIdx];
       ctx.font = compact ? 'bold 13px "Rajdhani", sans-serif' : 'bold 15px "Rajdhani", sans-serif';
       const textW = ctx.measureText(msg).width;
