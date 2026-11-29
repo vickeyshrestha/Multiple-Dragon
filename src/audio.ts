@@ -1,47 +1,31 @@
-// Audio Engine: Web Audio API decoded MP3 music + combat SFX (zero <audio> mobile stutter)
+// Audio Engine: Uploaded MP3 background music + Web Audio API combat SFX
 export class SoundEngine {
   private ctx: AudioContext | null = null;
-  private bgmGain: GainNode | null = null;
-  private bgmSource: AudioBufferSourceNode | null = null;
-  private bgmBuffer: AudioBuffer | null = null;
-  private bossBuffer: AudioBuffer | null = null;
-  private bgmRawPromise: Promise<ArrayBuffer | null> | null = null;
-  private bossRawPromise: Promise<ArrayBuffer | null> | null = null;
-  private bgmDecoding = false;
-  private bossDecoding = false;
+  private bgm: HTMLAudioElement | null = null;
+  private bossBgm: HTMLAudioElement | null = null;
   private intentionallyPaused = true;
   public muted = false;
   public bossMode = false;
 
   constructor() {
-    if (typeof window !== 'undefined') {
-      this.bgmRawPromise = fetch('/audio/bgm.mp3')
-        .then((r) => (r.ok ? r.arrayBuffer() : null))
-        .catch(() => null);
-      this.bossRawPromise = fetch('/audio/boss.mp3')
-        .then((r) => (r.ok ? r.arrayBuffer() : null))
-        .catch(() => null);
-    }
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) {
-          this.resumeIfNeeded();
+        if (!document.hidden && !this.muted && !this.intentionallyPaused) {
+          const active = this.bossMode ? this.ensureBossBgm() : this.ensureBgm();
+          if (active.paused) {
+            void active.play().catch(() => {});
+          }
         }
       });
     }
   }
 
-  private ensureCtx(allowWhenMuted = false): AudioContext | null {
-    if (this.muted && !allowWhenMuted) return null;
+  private ensureCtx(): AudioContext | null {
+    if (this.muted) return null;
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
-    }
-    if (!this.bgmGain) {
-      this.bgmGain = this.ctx.createGain();
-      this.bgmGain.gain.value = this.muted ? 0 : this.bossMode ? 0.5 : 0.42;
-      this.bgmGain.connect(this.ctx.destination);
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
@@ -49,80 +33,26 @@ export class SoundEngine {
     return this.ctx;
   }
 
-  private async ensureDecodedAndPlay(forBoss: boolean): Promise<void> {
-    const ctx = this.ensureCtx(true);
-    if (!ctx) return;
-
-    if (forBoss) {
-      if (!this.bossBuffer && !this.bossDecoding) {
-        this.bossDecoding = true;
-        try {
-          if (!this.bossRawPromise) {
-            this.bossRawPromise = fetch('/audio/boss.mp3')
-              .then((r) => (r.ok ? r.arrayBuffer() : null))
-              .catch(() => null);
-          }
-          const raw = await this.bossRawPromise;
-          if (raw) {
-            this.bossBuffer = await ctx.decodeAudioData(raw.slice(0));
-          }
-        } catch {
-          // ignore decode error
-        } finally {
-          this.bossDecoding = false;
-        }
-      }
-      if (this.bossBuffer && this.bossMode && !this.intentionallyPaused && !this.muted) {
-        this.playBufferLoop(this.bossBuffer, 0.5);
-      }
-    } else {
-      if (!this.bgmBuffer && !this.bgmDecoding) {
-        this.bgmDecoding = true;
-        try {
-          if (!this.bgmRawPromise) {
-            this.bgmRawPromise = fetch('/audio/bgm.mp3')
-              .then((r) => (r.ok ? r.arrayBuffer() : null))
-              .catch(() => null);
-          }
-          const raw = await this.bgmRawPromise;
-          if (raw) {
-            this.bgmBuffer = await ctx.decodeAudioData(raw.slice(0));
-          }
-        } catch {
-          // ignore decode error
-        } finally {
-          this.bgmDecoding = false;
-        }
-      }
-      if (this.bgmBuffer && !this.bossMode && !this.intentionallyPaused && !this.muted) {
-        this.playBufferLoop(this.bgmBuffer, 0.42);
-      }
+  private ensureBgm(): HTMLAudioElement {
+    if (!this.bgm) {
+      this.bgm = new Audio('/audio/bgm.mp3');
+      this.bgm.loop = true;
+      this.bgm.volume = 0.42;
+      this.bgm.preload = 'auto';
+      this.bgm.setAttribute('playsinline', '');
     }
+    return this.bgm;
   }
 
-  private playBufferLoop(buffer: AudioBuffer, volume: number): void {
-    const ctx = this.ensureCtx(true);
-    if (!ctx || !this.bgmGain) return;
-    this.stopCurrentSource();
-    const src = ctx.createBufferSource();
-    src.buffer = buffer;
-    src.loop = true;
-    this.bgmGain.gain.setValueAtTime(this.muted ? 0 : volume, ctx.currentTime);
-    src.connect(this.bgmGain);
-    src.start(0);
-    this.bgmSource = src;
-  }
-
-  private stopCurrentSource(): void {
-    if (this.bgmSource) {
-      try {
-        this.bgmSource.stop();
-        this.bgmSource.disconnect();
-      } catch {
-        // ignore if already stopped
-      }
-      this.bgmSource = null;
+  private ensureBossBgm(): HTMLAudioElement {
+    if (!this.bossBgm) {
+      this.bossBgm = new Audio('/audio/boss.mp3');
+      this.bossBgm.loop = true;
+      this.bossBgm.volume = 0.5;
+      this.bossBgm.preload = 'auto';
+      this.bossBgm.setAttribute('playsinline', '');
     }
+    return this.bossBgm;
   }
 
   public resumeIfNeeded(): void {
@@ -130,47 +60,52 @@ export class SoundEngine {
     if (this.ctx && this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
     }
-    if (!this.bgmSource) {
-      void this.ensureDecodedAndPlay(this.bossMode);
-    }
   }
 
   toggleMute(): boolean {
     this.muted = !this.muted;
-    const ctx = this.ensureCtx(true);
-    if (ctx && this.bgmGain) {
-      const targetVol = this.muted ? 0 : this.bossMode ? 0.5 : 0.42;
-      this.bgmGain.gain.setValueAtTime(targetVol, ctx.currentTime);
-    }
-    if (!this.muted && !this.intentionallyPaused && !this.bgmSource) {
-      void this.ensureDecodedAndPlay(this.bossMode);
+    const active = this.bossMode ? this.ensureBossBgm() : this.ensureBgm();
+    this.ensureBgm().muted = this.muted;
+    this.ensureBossBgm().muted = this.muted;
+    if (!this.muted && active.paused) {
+      this.intentionallyPaused = false;
+      void active.play().catch(() => {});
     }
     return this.muted;
   }
 
   startMusic(): void {
-    const wasAlreadyPlayingBgm = !this.bossMode && !this.intentionallyPaused && this.bgmSource !== null;
     this.bossMode = false;
     this.intentionallyPaused = false;
-    if (wasAlreadyPlayingBgm) return;
-    this.stopCurrentSource();
-    void this.ensureDecodedAndPlay(false);
+    if (this.bossBgm) {
+      this.bossBgm.pause();
+      this.bossBgm.currentTime = 0;
+    }
+    const bgm = this.ensureBgm();
+    bgm.muted = this.muted;
+    if (!this.muted && bgm.paused) {
+      void bgm.play().catch(() => {});
+    }
   }
 
   playBossMusic(): void {
-    const wasAlreadyPlayingBoss = this.bossMode && !this.intentionallyPaused && this.bgmSource !== null;
     this.bossMode = true;
     this.intentionallyPaused = false;
-    if (wasAlreadyPlayingBoss) return;
-    this.stopCurrentSource();
-    void this.ensureDecodedAndPlay(true);
+    if (this.bgm) {
+      this.bgm.pause();
+    }
+    const boss = this.ensureBossBgm();
+    boss.muted = this.muted;
+    boss.currentTime = 0;
+    if (!this.muted) {
+      void boss.play().catch(() => {});
+    }
   }
 
   stopMusic(): void {
     this.intentionallyPaused = true;
-    if (this.muted) {
-      this.stopCurrentSource();
-    }
+    if (this.bgm && this.muted) this.bgm.pause();
+    if (this.bossBgm && this.muted) this.bossBgm.pause();
   }
 
   playPunch(heavy = false): void {
@@ -281,8 +216,12 @@ export class SoundEngine {
     this.speakGoShout();
   }
 
+  private isTouchMobile(): boolean {
+    return typeof window !== 'undefined' && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+  }
+
   private speakGoShout(): void {
-    if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (this.muted || this.isTouchMobile() || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance('GO! GO! GO! GO!');
@@ -294,8 +233,6 @@ export class SoundEngine {
         (v) => /en/i.test(v.lang) && /david|mark|alex|daniel|guy|ryan|google us english/i.test(v.name)
       );
       if (youngAdultVoice) utter.voice = youngAdultVoice;
-      utter.onend = () => this.resumeIfNeeded();
-      utter.onerror = () => this.resumeIfNeeded();
       window.speechSynthesis.speak(utter);
     } catch {
       // ignore speech synthesis restrictions
@@ -401,15 +338,13 @@ export class SoundEngine {
   }
 
   speakCopLine(text = 'Hello Dragons', pitch = 0.8, rate = 0.95): void {
-    if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (this.muted || this.isTouchMobile() || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
       utter.rate = rate;
       utter.pitch = pitch;
       utter.volume = 1.0;
-      utter.onend = () => this.resumeIfNeeded();
-      utter.onerror = () => this.resumeIfNeeded();
       window.speechSynthesis.speak(utter);
     } catch {
       // ignore speech synthesis restrictions
