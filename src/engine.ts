@@ -2280,11 +2280,11 @@ export class BeatEmUpEngine {
     const pNorm = Math.min(1, cs.popTime / 0.18);
     const popScale = pNorm < 0.7 ? 0.72 + (pNorm / 0.7) * 0.36 : 1.08 - ((pNorm - 0.7) / 0.3) * 0.08;
 
-    const cardW = compact ? 185 : 230;
-    const cardH = compact ? 225 : 285;
-    const leftX = compact ? 122 : 165;
-    const rightX = w - (compact ? 122 : 165);
-    const portraitY = compact ? 265 : h * 0.45;
+    const cardW = compact ? 164 : 230;
+    const cardH = compact ? 205 : 285;
+    const leftX = compact ? 112 : 165;
+    const rightX = w - (compact ? 112 : 165);
+    const portraitY = compact ? 250 : h * 0.45;
 
     this.drawComicPortrait(
       ctx,
@@ -2317,10 +2317,10 @@ export class BeatEmUpEngine {
     );
 
     // Comic speech bubble
-    const bw = compact ? w - 44 : 610;
-    const bh = compact ? 200 : 196;
+    const bw = compact ? w - 40 : 610;
+    const bh = compact ? 220 : 196;
     const bx = w / 2;
-    const by = compact ? 525 : h * 0.56;
+    const by = compact ? 530 : h * 0.56;
 
     ctx.save();
     ctx.translate(bx, by);
@@ -2378,16 +2378,16 @@ export class BeatEmUpEngine {
     }
 
     // Speaker tag pill at top-left of bubble
-    const tagW = isSaroj ? 120 : 196;
+    const tagW = compact ? (isSaroj ? 108 : 176) : (isSaroj ? 120 : 196);
     ctx.fillStyle = isSaroj ? '#facc15' : '#ef4444';
     this.fillRoundedRect(ctx, left + 20, top - 18, tagW, 34, 8);
     ctx.lineWidth = 3;
     ctx.strokeStyle = '#000000';
     this.strokeRoundedRect(ctx, left + 20, top - 18, tagW, 34, 8);
     ctx.fillStyle = isSaroj ? '#09090b' : '#ffffff';
-    ctx.font = 'bold 13px "Press Start 2P", monospace';
+    ctx.font = compact ? 'bold 11px "Press Start 2P", monospace' : 'bold 13px "Press Start 2P", monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(line.name, left + 20 + tagW / 2, top + 5);
+    ctx.fillText(line.name, left + 20 + tagW / 2, top + 4);
 
     // Dialogue text (word-wrapped)
     ctx.fillStyle = '#0f172a';
