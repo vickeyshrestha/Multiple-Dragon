@@ -296,7 +296,7 @@ async function renderAdminDashboardScreen(): Promise<void> {
   const logs = await persistence.fetchVisitLogs(50);
   const rowsHtml =
     logs.length === 0
-      ? `<tr><td colspan="6" style="text-align:center;color:#94a3b8;">NO LOGIN TELEMETRY RECORDED YET</td></tr>`
+      ? `<tr><td colspan="7" style="text-align:center;color:#94a3b8;">NO LOGIN TELEMETRY RECORDED YET</td></tr>`
       : logs
           .map((l) => {
             const loc = [l.city, l.region, l.country].filter(Boolean).join(', ') || 'Unknown';
@@ -308,12 +308,13 @@ async function renderAdminDashboardScreen(): Promise<void> {
               <td>${escapeHtml(l.device_type)}</td>
               <td>${escapeHtml(`${l.os_name} / ${l.browser_name}`)}</td>
               <td>${escapeHtml(l.screen_res || '-')}</td>
+              <td><button class="arcade-btn admin-del-btn" data-id="${escapeHtml(l.id || '')}" data-created="${escapeHtml(l.created_at || '')}" style="padding:3px 7px;font-size:8px;">DEL</button></td>
             </tr>`;
           })
           .join('');
 
   overlay.innerHTML = `
-    <div class="panel" style="width:min(820px,96%);">
+    <div class="panel" style="width:min(860px,96%);">
       <div class="arcade-title">ADMIN TELEMETRY</div>
       <div class="subtitle">PLAYER ACCESS LOGS (${logs.length} RECENT)</div>
       <div class="admin-table-wrap">
@@ -326,6 +327,7 @@ async function renderAdminDashboardScreen(): Promise<void> {
               <th>DEVICE</th>
               <th>OS / BROWSER</th>
               <th>SCREEN</th>
+              <th>ACTION</th>
             </tr>
           </thead>
           <tbody>${rowsHtml}</tbody>
@@ -338,6 +340,14 @@ async function renderAdminDashboardScreen(): Promise<void> {
     </div>
   `;
 
+  document.querySelectorAll<HTMLButtonElement>('.admin-del-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.id || undefined;
+      const created = btn.dataset.created || undefined;
+      await persistence.deleteVisitLog(id, created);
+      void renderAdminDashboardScreen();
+    });
+  });
   document.getElementById('btn-admin-refresh')?.addEventListener('click', () => {
     void renderAdminDashboardScreen();
   });

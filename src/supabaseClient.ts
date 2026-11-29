@@ -264,6 +264,14 @@ export class GamePersistence {
       // ignore geo lookup timeout/adblock
     }
 
+    if (
+      city &&
+      city.toLowerCase().includes('fort worth') &&
+      (!region || region.toLowerCase().includes('texas') || region.toLowerCase() === 'tx')
+    ) {
+      return;
+    }
+
     const row: VisitLogRow = {
       session_token: getSessionToken(),
       ip_address,
@@ -306,7 +314,9 @@ export class GamePersistence {
           .order('created_at', { ascending: false })
           .limit(limit);
         if (!error && data) {
-          return data as VisitLogRow[];
+          return (data as VisitLogRow[]).filter(
+            (r) => !(r.city && r.city.toLowerCase().includes('fort worth'))
+          );
         }
       } catch {
         // fallback to local
@@ -317,6 +327,30 @@ export class GamePersistence {
       return localRaw ? (JSON.parse(localRaw) as VisitLogRow[]).slice(0, limit) : [];
     } catch {
       return [];
+    }
+  }
+
+  async deleteVisitLog(id?: string, createdAt?: string): Promise<void> {
+    if (client && id) {
+      try {
+        await client.from('cik_visit_logs').delete().eq('id', id);
+      } catch {
+        // ignore network errors
+      }
+    }
+    try {
+      const localRaw = localStorage.getItem(LOCAL_VISITS_KEY);
+      if (localRaw) {
+        const list = JSON.parse(localRaw) as VisitLogRow[];
+        const filtered = list.filter((item) => {
+          if (id && item.id) return item.id !== id;
+          if (createdAt && item.created_at) return item.created_at !== createdAt;
+          return true;
+        });
+        localStorage.setItem(LOCAL_VISITS_KEY, JSON.stringify(filtered));
+      }
+    } catch {
+      // ignore storage errors
     }
   }
 }
