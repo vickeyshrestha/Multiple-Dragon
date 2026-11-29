@@ -28,9 +28,9 @@ const BOSS_DIALOGUE: BossDialogueLine[] = [
   { speaker: 'saroj', name: 'SAROJ', text: "Vickey Dai??? It's you???!!!" },
   { speaker: 'vickey', name: 'VICKEY CLONE', text: 'Wish I was your Vickey Dai... I am his clone!' },
   { speaker: 'saroj', name: 'SAROJ', text: 'Wait what?! Forget that — where is Unnati?!' },
-  { speaker: 'vickey', name: 'VICKEY CLONE', text: 'Bro, she blocked you AND the original Vickey Dai! Move on!' },
+  { speaker: 'vickey', name: 'VICKEY CLONE', text: "Who even is Unnati?! I've never met her and I honestly don't care!" },
   { speaker: 'saroj', name: 'SAROJ', text: 'She took my momos AND my jacket! Tell me where she is!' },
-  { speaker: 'vickey', name: 'VICKEY CLONE', text: "Only thing you're getting today is these hands, bhai! FIGHT!" },
+  { speaker: 'vickey', name: 'VICKEY CLONE', text: "Take it up with the momo shop, bhai! Time to catch these hands!" },
 ];
 
 const MAX_ACTIVE_ENEMIES = 6;
@@ -245,7 +245,7 @@ export class BeatEmUpEngine {
     if (this.bossCutscene.step >= BOSS_DIALOGUE.length) {
       this.bossCutscene = null;
       this.bossBannerTimer = 3.5;
-      this.sound.playGoChime();
+      this.sound.playSiren();
     }
   }
 
@@ -867,12 +867,12 @@ export class BeatEmUpEngine {
       const aliveCount = this.enemies.filter((e) => e.hp > 0 || e.state !== 'down').length;
       if (aliveCount === 0) {
         activeWave.cleared = true;
-        this.goArrowTimer = 3.5;
-        this.sound.playGoChime();
         this.saveCheckpoint(activeWave.lockX + 120);
-
         if (activeWave.isBoss) {
           this.winStage();
+        } else {
+          this.goArrowTimer = 3.5;
+          this.sound.playGoChime();
         }
       }
       return;

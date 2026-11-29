@@ -184,6 +184,7 @@ export class SoundEngine {
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.13);
+    this.speakCopLine('Go! Go! Go! Go!', 1.05, 1.18);
   }
 
   playSiren(): void {
@@ -284,12 +285,12 @@ export class SoundEngine {
     osc.stop(now + 0.38);
   }
 
-  speakCopLine(text = 'Hello Dragons', pitch = 0.8): void {
+  speakCopLine(text = 'Hello Dragons', pitch = 0.8, rate = 0.95): void {
     if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
-      utter.rate = 0.95;
+      utter.rate = rate;
       utter.pitch = pitch;
       utter.volume = 1.0;
       window.speechSynthesis.speak(utter);

@@ -30,6 +30,9 @@ export function renderKathmanduStage(
 
   // Moving Clouds, Airplane & Helicopter in sky
   drawSkyTrafficAndClouds(ctx, cameraX, time, viewW, laneTop);
+  if (cameraX >= 4550) {
+    drawBossNewsHelicopters(ctx, time, viewW, laneTop);
+  }
 
   // 2. Far Parallax: Himalayan Peaks (0.08x)
   drawHimalayas(ctx, cameraX * 0.08, viewW, laneTop);
@@ -328,7 +331,7 @@ function drawPalaceDistrict(ctx: CanvasRenderingContext2D, cameraX: number, time
   // Grand Narayanhiti Palace Complex & Ceremonial Gates (Boss Arena: x=5050..6350)
   const palaceX = 5150 - cameraX;
   if (palaceX < viewW + 200 && palaceX + 1250 > -200) {
-    drawNarayanhitiPalace(ctx, palaceX, base, time);
+    drawNarayanhitiPalace(ctx, palaceX, base, time, cameraX >= 4550);
   }
 }
 
@@ -493,7 +496,7 @@ function drawPagodaTemple(ctx: CanvasRenderingContext2D, x: number, base: number
   drawNepalFlag(ctx, x + 190, base - 210, time);
 }
 
-function drawNarayanhitiPalace(ctx: CanvasRenderingContext2D, x: number, base: number, time: number): void {
+function drawNarayanhitiPalace(ctx: CanvasRenderingContext2D, x: number, base: number, time: number, bossActive = false): void {
   ctx.fillStyle = '#e7dfd4';
   ctx.fillRect(x + 80, base - 240, 880, 240);
 
@@ -545,6 +548,231 @@ function drawNarayanhitiPalace(ctx: CanvasRenderingContext2D, x: number, base: n
   drawNepalFlag(ctx, gateX + 24, base - 260, time);
   drawNepalFlag(ctx, gateX + 296, base - 260, time);
   drawNepalFlag(ctx, x + 520, base - 470, time);
+
+  // Palace Security Guard NPCs stationed at the palace & gates during boss fight
+  if (bossActive) {
+    const guards = [
+      { gx: x + 195, dir: 1, phase: 0.2 },
+      { gx: x + 315, dir: 1, phase: 1.4 },
+      { gx: gateX + 24, dir: -1, phase: 2.3 },
+      { gx: gateX + 296, dir: 1, phase: 0.8 },
+      { gx: x + 785, dir: -1, phase: 1.9 },
+      { gx: x + 905, dir: -1, phase: 3.1 },
+    ];
+    for (const g of guards) {
+      drawPalaceSecurityGuard(ctx, g.gx, base + 2, g.dir, time, g.phase);
+    }
+  }
+}
+
+function drawPalaceSecurityGuard(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  dir: number,
+  time: number,
+  phase: number
+): void {
+  const breathe = Math.sin(time * 3.2 + phase) * 1.1;
+  const headLook = Math.sin(time * 1.8 + phase) * 1.8;
+
+  ctx.save();
+  // Ground shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.38)';
+  ctx.beginPath();
+  ctx.ellipse(x, y, 13, 4.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Polished black boots & olive/navy tactical trousers
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(x - 7, y - 5, 6, 5);
+  ctx.fillRect(x + 1, y - 5, 6, 5);
+  ctx.fillStyle = '#1e3a2f';
+  ctx.fillRect(x - 7, y - 28, 6, 23);
+  ctx.fillRect(x + 1, y - 28, 6, 23);
+
+  // Uniform tunic (dark olive-green Palace Guard)
+  ctx.fillStyle = '#2d4a3e';
+  ctx.fillRect(x - 9, y - 53 + breathe * 0.5, 18, 26);
+  // Gold ceremonial shoulder tabs & belt
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(x - 9, y - 53 + breathe * 0.5, 4, 3);
+  ctx.fillRect(x + 5, y - 53 + breathe * 0.5, 4, 3);
+  ctx.fillStyle = '#111827';
+  ctx.fillRect(x - 9, y - 33 + breathe * 0.5, 18, 4);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(x - 2, y - 33 + breathe * 0.5, 4, 4);
+
+  // Radio LED glint on chest
+  if (Math.floor(time * 4 + phase) % 2 === 0) {
+    ctx.fillStyle = '#22c55e';
+    ctx.fillRect(x + 4, y - 47 + breathe * 0.5, 2.5, 2.5);
+  }
+
+  // Head & peaked guard cap
+  ctx.fillStyle = '#d49a73';
+  ctx.beginPath();
+  ctx.arc(x + headLook * 0.4, y - 61 + breathe * 0.7, 6.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#14261f';
+  ctx.fillRect(x - 7 + headLook * 0.4, y - 70 + breathe * 0.7, 14, 6);
+  ctx.fillStyle = '#09090b';
+  ctx.fillRect(x - 7 + dir * 2 + headLook * 0.4, y - 65 + breathe * 0.7, 13, 2.5);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(x - 1 + headLook * 0.4, y - 69 + breathe * 0.7, 2.5, 2.5);
+
+  // Guard rifle / baton held at ready
+  ctx.strokeStyle = '#1f2937';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x + dir * 6, y - 42 + breathe * 0.5);
+  ctx.lineTo(x + dir * 10, y - 62 + breathe * 0.5);
+  ctx.stroke();
+  ctx.strokeStyle = '#78350f';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(x + dir * 5, y - 34 + breathe * 0.5);
+  ctx.lineTo(x + dir * 7, y - 44 + breathe * 0.5);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawBossNewsHelicopters(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  viewW: number,
+  laneTop: number
+): void {
+  const choppers = [
+    {
+      // Chopper 1: patrols left-to-right across the upper sky
+      x: ((time * 92 + 120) % (viewW + 320)) - 160,
+      y: Math.max(78, laneTop - 275 + Math.sin(time * 2.2) * 10),
+      dir: 1,
+      bodyColor: '#f8fafc',
+      stripeColor: '#dc2626',
+      label: 'NEWS 24',
+      sweepPhase: 0,
+    },
+    {
+      // Chopper 2: patrols right-to-left lower over the palace
+      x: viewW + 160 - ((time * 74 + 260) % (viewW + 320)),
+      y: Math.max(115, laneTop - 215 + Math.cos(time * 2.6 + 1.1) * 9),
+      dir: -1,
+      bodyColor: '#f1f5f9',
+      stripeColor: '#2563eb',
+      label: 'KTV LIVE',
+      sweepPhase: 2.1,
+    },
+  ];
+
+  for (const c of choppers) {
+    ctx.save();
+
+    // Sweeping spotlight cone shining down onto the palace & street arena
+    const sweepAngle = Math.sin(time * 1.9 + c.sweepPhase) * 0.36;
+    const beamLen = Math.max(260, laneTop - c.y + 180);
+    const beamTipX = c.x + Math.sin(sweepAngle) * beamLen;
+    const beamTipY = c.y + beamLen;
+    const beamGrad = ctx.createLinearGradient(c.x, c.y + 8, beamTipX, beamTipY);
+    beamGrad.addColorStop(0, 'rgba(254, 249, 195, 0.36)');
+    beamGrad.addColorStop(0.55, 'rgba(253, 224, 71, 0.14)');
+    beamGrad.addColorStop(1, 'rgba(253, 224, 71, 0)');
+    ctx.fillStyle = beamGrad;
+    ctx.beginPath();
+    ctx.moveTo(c.x + c.dir * 8, c.y + 10);
+    ctx.lineTo(beamTipX - 68, beamTipY);
+    ctx.lineTo(beamTipX + 68, beamTipY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Helicopter body
+    ctx.translate(c.x, c.y);
+    ctx.scale(c.dir, 1);
+
+    // Tail boom & tail rotor
+    ctx.fillStyle = c.bodyColor;
+    ctx.fillRect(-44, -3, 28, 5);
+    ctx.fillStyle = c.stripeColor;
+    ctx.fillRect(-46, -12, 5, 13);
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.85)';
+    ctx.lineWidth = 2;
+    const tailR = 8 + Math.sin(time * 55) * 6;
+    ctx.beginPath();
+    ctx.moveTo(-44, -10 - tailR);
+    ctx.lineTo(-44, -10 + tailR);
+    ctx.stroke();
+
+    // Main fuselage
+    ctx.fillStyle = c.bodyColor;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 26, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // News stripe
+    ctx.fillStyle = c.stripeColor;
+    ctx.fillRect(-20, 1, 34, 4);
+
+    // Cockpit glass
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.ellipse(12, -2, 10, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Camera pod & spotlight housing under nose
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(10, 11, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(12, 11, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Skids
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-16, 13);
+    ctx.lineTo(18, 13);
+    ctx.moveTo(-8, 9);
+    ctx.lineTo(-10, 13);
+    ctx.moveTo(8, 9);
+    ctx.lineTo(10, 13);
+    ctx.stroke();
+
+    // Spinning main rotor
+    const rotorW = 34 + Math.sin(time * 52 + c.sweepPhase) * 22;
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(-2, -14, 4, 4);
+    ctx.strokeStyle = 'rgba(241, 245, 249, 0.9)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-rotorW, -14);
+    ctx.lineTo(rotorW, -14);
+    ctx.stroke();
+
+    // Blinking red/white strobe
+    if (Math.floor(time * 6 + c.sweepPhase) % 2 === 0) {
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(-43, -13, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // NEWS label (un-flip if dir === -1 so text is readable)
+    ctx.save();
+    ctx.scale(c.dir, 1);
+    ctx.font = 'bold 8px "Rajdhani", sans-serif';
+    ctx.fillStyle = '#0f172a';
+    ctx.textAlign = 'center';
+    ctx.fillText(c.label, -4 * c.dir, -1);
+    ctx.restore();
+
+    ctx.restore();
+  }
 }
 
 function drawNepalFlag(ctx: CanvasRenderingContext2D, x: number, y: number, time: number): void {
