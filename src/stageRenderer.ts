@@ -7,8 +7,14 @@ export function renderKathmanduStage(
   time: number,
   viewW = 1280,
   viewH = 720,
-  laneTop = 435
+  laneTop = 435,
+  stage: 1 | 2 = 1,
+  tankMuzzleFlash = 0
 ): void {
+  if (stage === 2) {
+    renderPokharaStage(ctx, cameraX, time, viewW, viewH, laneTop, tankMuzzleFlash);
+    return;
+  }
   // 1. Himalayan Dusk Sky
   const skyGrad = ctx.createLinearGradient(0, 0, 0, laneTop);
   skyGrad.addColorStop(0, '#120d26');
@@ -685,4 +691,472 @@ function drawNepalFlag(ctx: CanvasRenderingContext2D, x: number, y: number, time
   }
   ctx.closePath();
   ctx.fill();
+}
+
+function renderPokharaStage(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  time: number,
+  viewW: number,
+  viewH: number,
+  laneTop: number,
+  tankMuzzleFlash: number
+): void {
+  // 1. Pokhara Golden-Teal Himalayan Sky
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, laneTop);
+  skyGrad.addColorStop(0, '#0c1938');
+  skyGrad.addColorStop(0.42, '#1e4068');
+  skyGrad.addColorStop(0.76, '#e07a5f');
+  skyGrad.addColorStop(1, '#fcd34d');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, viewW, laneTop);
+
+  // Pokhara Sun glow behind Machhapuchhre
+  const sunX = Math.min(viewW - 160, 860) - cameraX * 0.025;
+  const sunY = Math.max(135, laneTop - 210);
+  const sunGrad = ctx.createRadialGradient(sunX, sunY, 14, sunX, sunY, 175);
+  sunGrad.addColorStop(0, 'rgba(255, 250, 210, 0.96)');
+  sunGrad.addColorStop(0.38, 'rgba(253, 186, 116, 0.48)');
+  sunGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+  ctx.fillStyle = sunGrad;
+  ctx.fillRect(0, 30, viewW, laneTop - 30);
+
+  // Airplanes + Hot Air Balloons with Boudha Stupa Wisdom Eyes!
+  drawPokharaSky(ctx, cameraX, time, viewW, laneTop);
+
+  // 2. Far Parallax: Machhapuchhre (Fishtail Peak) & Annapurna Range
+  drawPokharaHimalayas(ctx, cameraX * 0.08, viewW, laneTop);
+
+  // 3. Midground: Phewa Lake, World Peace Pagoda, Tal Barahi Temple & Boats
+  drawPhewaLakeAndLandmarks(ctx, cameraX, time, viewW, laneTop);
+
+  // 4. Lakeside Promenade, Pokhara Shops, Daily-Life NPCs & Boss Plaza
+  drawPokharaLakeside(ctx, cameraX, time, viewW, laneTop, tankMuzzleFlash);
+
+  // 5. Playable 2.5D Lakeside Street Plane
+  const streetGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
+  streetGrad.addColorStop(0, '#334155');
+  streetGrad.addColorStop(0.14, '#3f4858');
+  streetGrad.addColorStop(0.85, '#262d38');
+  streetGrad.addColorStop(1, '#161b22');
+  ctx.fillStyle = streetGrad;
+  ctx.fillRect(0, laneTop, viewW, viewH - laneTop);
+
+  // Lakeside stone promenade curb
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(0, laneTop - 16, viewW, 18);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(0, laneTop - 18, viewW, 3);
+
+  // Paving stones & yellow road markings
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.08)';
+  ctx.lineWidth = 2;
+  const gridOffset = ((cameraX % 120) + 120) % 120;
+  for (let gx = -gridOffset; gx < viewW; gx += 120) {
+    ctx.beginPath();
+    ctx.moveTo(gx, laneTop);
+    ctx.lineTo(gx - 70, viewH);
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(250, 204, 21, 0.35)';
+  const dashOffset = ((cameraX % 150) + 150) % 150;
+  const dashY = laneTop + (viewH - laneTop) * 0.48;
+  for (let dx = -dashOffset; dx < viewW; dx += 150) {
+    ctx.fillRect(dx, dashY, 72, 5);
+  }
+}
+
+function drawPokharaSky(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  time: number,
+  viewW: number,
+  laneTop: number
+): void {
+  // Soft drifting clouds
+  ctx.fillStyle = 'rgba(255, 244, 224, 0.16)';
+  for (let i = 0; i < 5; i++) {
+    const cx = ((i * 330 - cameraX * 0.04 + time * 14) % (viewW + 260) + (viewW + 260)) % (viewW + 260) - 130;
+    const cy = 62 + (i % 3) * 34;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 62, 16, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 34, cy - 6, 44, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Pokhara Airport Planes (2 planes flying across sky)
+  const planes = [
+    { speed: 56, phase: 0.1, yBase: 76, dir: 1 },
+    { speed: 44, phase: 0.55, yBase: 128, dir: -1 },
+  ];
+  for (const pl of planes) {
+    const span = viewW + 320;
+    const raw = ((time * pl.speed + pl.phase * span) % span + span) % span;
+    const px = pl.dir === 1 ? raw - 160 : viewW + 160 - raw;
+    const py = Math.max(54, laneTop - 320 + pl.yBase + Math.sin(time * 1.4 + pl.phase) * 4);
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.scale(pl.dir, 1);
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 22, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.moveTo(-18, 0);
+    ctx.lineTo(-24, -10);
+    ctx.lineTo(-13, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(-5, -1.5, 11, 10);
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(20, 0, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Hot Air Balloons with Boudha Stupa Wisdom Eyes!
+  const balloons = [
+    { worldX: 480, yOff: 255, color: '#dc2626', stripe: '#facc15', bobPhase: 0.3, scale: 1.0 },
+    { worldX: 1650, yOff: 280, color: '#2563eb', stripe: '#fef08a', bobPhase: 1.8, scale: 0.9 },
+    { worldX: 2950, yOff: 245, color: '#059669', stripe: '#fde047', bobPhase: 3.1, scale: 1.05 },
+    { worldX: 4250, yOff: 270, color: '#9333ea', stripe: '#facc15', bobPhase: 4.4, scale: 0.95 },
+    { worldX: 5450, yOff: 260, color: '#ea580c', stripe: '#fef08a', bobPhase: 2.2, scale: 1.05 },
+  ];
+  for (const b of balloons) {
+    const bx = b.worldX - cameraX * 0.28 + Math.sin(time * 0.5 + b.bobPhase) * 18;
+    if (bx < -80 || bx > viewW + 80) continue;
+    const by = Math.max(75, laneTop - b.yOff + Math.sin(time * 1.4 + b.bobPhase) * 10);
+
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.scale(b.scale, b.scale);
+
+    // Balloon envelope
+    ctx.fillStyle = b.color;
+    ctx.beginPath();
+    ctx.arc(0, -10, 26, Math.PI, 0, false);
+    ctx.quadraticCurveTo(26, 12, 10, 24);
+    ctx.lineTo(-10, 24);
+    ctx.quadraticCurveTo(-26, 12, -26, -10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Gold band for Boudha Stupa Wisdom Eyes
+    ctx.fillStyle = b.stripe;
+    ctx.fillRect(-23, -14, 46, 15);
+
+    // Boudha Stupa Wisdom Eyes + Third Eye + Nepali Curly Nose (1)
+    ctx.fillStyle = '#0f172a';
+    // Left & right eyes
+    ctx.beginPath();
+    ctx.ellipse(-9, -6, 5.5, 2.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(9, -6, 5.5, 2.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(-9, -6, 1.8, 0, Math.PI * 2);
+    ctx.arc(9, -6, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+    // Third eye
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(0, -11, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    // Curly nose
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, -2, 2.4, Math.PI * 0.2, Math.PI * 1.6);
+    ctx.stroke();
+
+    // Ropes & basket
+    ctx.strokeStyle = '#d6d3d1';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-8, 24);
+    ctx.lineTo(-6, 34);
+    ctx.moveTo(8, 24);
+    ctx.lineTo(6, 34);
+    ctx.stroke();
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(-8, 34, 16, 10);
+    ctx.restore();
+  }
+}
+
+function drawPokharaHimalayas(ctx: CanvasRenderingContext2D, scrollX: number, viewW: number, laneTop: number): void {
+  const peaks = [
+    { x: 0, w: 320, h: 185, fishtail: false },
+    { x: 260, w: 360, h: 245, fishtail: true }, // Machhapuchhre Fishtail Peak
+    { x: 560, w: 360, h: 210, fishtail: false },
+    { x: 840, w: 410, h: 235, fishtail: false },
+    { x: 1180, w: 340, h: 200, fishtail: false },
+  ];
+  const base = laneTop - 95;
+  const span = 1480;
+  for (let rep = -1; rep <= Math.ceil(viewW / span) + 1; rep++) {
+    for (const pk of peaks) {
+      const px = pk.x + rep * span - (scrollX % span);
+      if (px + pk.w < -40 || px > viewW + 40) continue;
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.moveTo(px, base);
+      if (pk.fishtail) {
+        ctx.lineTo(px + pk.w * 0.44, base - pk.h);
+        ctx.lineTo(px + pk.w * 0.5, base - pk.h + 22);
+        ctx.lineTo(px + pk.w * 0.58, base - pk.h + 6);
+      } else {
+        ctx.lineTo(px + pk.w * 0.5, base - pk.h);
+      }
+      ctx.lineTo(px + pk.w, base);
+      ctx.closePath();
+      ctx.fill();
+
+      // Snow cap
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      if (pk.fishtail) {
+        ctx.moveTo(px + pk.w * 0.44, base - pk.h);
+        ctx.lineTo(px + pk.w * 0.5, base - pk.h + 22);
+        ctx.lineTo(px + pk.w * 0.58, base - pk.h + 6);
+        ctx.lineTo(px + pk.w * 0.68, base - pk.h * 0.58);
+        ctx.lineTo(px + pk.w * 0.5, base - pk.h * 0.65);
+        ctx.lineTo(px + pk.w * 0.32, base - pk.h * 0.58);
+      } else {
+        ctx.moveTo(px + pk.w * 0.5, base - pk.h);
+        ctx.lineTo(px + pk.w * 0.66, base - pk.h * 0.58);
+        ctx.lineTo(px + pk.w * 0.5, base - pk.h * 0.65);
+        ctx.lineTo(px + pk.w * 0.34, base - pk.h * 0.58);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+}
+
+function drawPhewaLakeAndLandmarks(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  time: number,
+  viewW: number,
+  laneTop: number
+): void {
+  const lakeTop = laneTop - 102;
+  const lakeH = 86;
+
+  // Green hills & World Peace Pagoda (Shanti Stupa) on hill
+  ctx.fillStyle = '#1e3a2f';
+  ctx.fillRect(0, lakeTop - 22, viewW, 24);
+  const stupaX = 520 - (cameraX * 0.2) % 1400;
+  if (stupaX > -120 && stupaX < viewW + 120) {
+    // White Peace Pagoda dome
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.arc(stupaX, lakeTop - 18, 22, Math.PI, 0, false);
+    ctx.fill();
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(stupaX - 4, lakeTop - 52, 8, 14);
+  }
+
+  // Phewa Lake water
+  const lakeGrad = ctx.createLinearGradient(0, lakeTop, 0, lakeTop + lakeH);
+  lakeGrad.addColorStop(0, '#0284c7');
+  lakeGrad.addColorStop(0.6, '#0369a1');
+  lakeGrad.addColorStop(1, '#0c4a6e');
+  ctx.fillStyle = lakeGrad;
+  ctx.fillRect(0, lakeTop, viewW, lakeH);
+
+  // Shimmering lake ripples
+  ctx.strokeStyle = 'rgba(254, 240, 138, 0.32)';
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 8; i++) {
+    const rx = ((i * 190 - cameraX * 0.3 + time * 16) % (viewW + 120) + (viewW + 120)) % (viewW + 120) - 60;
+    const ry = lakeTop + 14 + (i % 4) * 16;
+    ctx.beginPath();
+    ctx.moveTo(rx, ry);
+    ctx.lineTo(rx + 36, ry);
+    ctx.stroke();
+  }
+
+  // Tal Barahi Island Temple in Phewa Lake
+  const islandX = 1850 - cameraX * 0.35;
+  if (islandX > -140 && islandX < viewW + 140) {
+    ctx.fillStyle = '#15803d';
+    ctx.beginPath();
+    ctx.ellipse(islandX, lakeTop + 44, 58, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#7f1d1d';
+    ctx.fillRect(islandX - 18, lakeTop + 12, 36, 26);
+    ctx.fillStyle = '#d97706';
+    ctx.beginPath();
+    ctx.moveTo(islandX - 24, lakeTop + 14);
+    ctx.lineTo(islandX, lakeTop - 4);
+    ctx.lineTo(islandX + 24, lakeTop + 14);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Colorful wooden Phewa boats bobbing on the lake
+  const boatColors = ['#ef4444', '#facc15', '#22c55e', '#38bdf8', '#f97316'];
+  for (let i = 0; i < 5; i++) {
+    const bx = ((i * 310 + 120 - cameraX * 0.45 + Math.sin(time * 0.6 + i) * 18) % (viewW + 160) + (viewW + 160)) % (viewW + 160) - 80;
+    const by = lakeTop + 34 + (i % 2) * 18 + Math.sin(time * 2.2 + i) * 2.5;
+    ctx.fillStyle = boatColors[i];
+    ctx.beginPath();
+    ctx.moveTo(bx - 22, by);
+    ctx.lineTo(bx + 22, by);
+    ctx.lineTo(bx + 14, by + 8);
+    ctx.lineTo(bx - 14, by + 8);
+    ctx.closePath();
+    ctx.fill();
+    // Boatman silhouette
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(bx - 3, by - 9, 6, 9);
+  }
+}
+
+function drawPokharaLakeside(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  time: number,
+  viewW: number,
+  laneTop: number,
+  tankMuzzleFlash: number
+): void {
+  const base = laneTop - 16;
+
+  // Lakeside railing along the promenade
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(0, base - 14, viewW, 3);
+  const postOff = ((cameraX % 80) + 80) % 80;
+  for (let px = -postOff; px < viewW; px += 80) {
+    ctx.fillRect(px, base - 16, 4, 16);
+  }
+
+  // Pokhara Lakeside Shops & Landmarks
+  const shops = [
+    { x: 260, w: 230, h: 118, sign: 'LAKESIDE MOMO & THUKPA', wall: '#7c2d12', awning: '#facc15' },
+    { x: 980, w: 220, h: 110, sign: 'FEWA BOAT RENTALS', wall: '#075985', awning: '#38bdf8' },
+    { x: 1780, w: 240, h: 122, sign: 'POKHARA PARAGLIDING', wall: '#14532d', awning: '#fb923c' },
+    { x: 2640, w: 225, h: 114, sign: 'SARANGKOT COFFEE', wall: '#581c87', awning: '#fde047' },
+    { x: 3520, w: 240, h: 120, sign: 'HIMALAYAN TREK GEAR', wall: '#7f1d1d', awning: '#22c55e' },
+    { x: 4320, w: 230, h: 116, sign: 'LAKESIDE CAFE & MOMOS', wall: '#1e3a8a', awning: '#facc15' },
+  ];
+  for (const s of shops) {
+    const sx = s.x - cameraX;
+    if (sx + s.w < -60 || sx > viewW + 60) continue;
+    drawNepaliShop(ctx, sx, base, s.sign, s.wall, s.awning, time);
+  }
+
+  // Daily-life NPCs along Pokhara Lakeside
+  const npcs = [
+    { x: 490, kind: 'work' as const, shirt: '#facc15' },
+    { x: 1220, kind: 'sit' as const, shirt: '#38bdf8' },
+    { x: 2050, kind: 'dance' as const, shirt: '#ea580c' },
+    { x: 2910, kind: 'work' as const, shirt: '#ec4899' },
+    { x: 3800, kind: 'sit' as const, shirt: '#22c55e' },
+    { x: 4580, kind: 'dance' as const, shirt: '#f59e0b' },
+  ];
+  for (const n of npcs) {
+    const nx = n.x - cameraX;
+    if (nx < -60 || nx > viewW + 60) continue;
+    drawBackgroundNpc(ctx, nx, base + 4, n.kind, n.shirt, time);
+  }
+
+  // Stage 2 Boss Arena: Pokhara Peace Plaza + Background Tank!
+  const plazaX = 5150 - cameraX;
+  if (plazaX < viewW + 200 && plazaX + 1250 > -200) {
+    // Ceremonial Lakeside Peace Gate
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(plazaX + 280, base - 165, 42, 165);
+    ctx.fillRect(plazaX + 610, base - 165, 42, 165);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(plazaX + 272, base - 190, 388, 28);
+    ctx.fillStyle = '#facc15';
+    ctx.font = 'bold 11px "Press Start 2P", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('POKHARA PEACE PLAZA', plazaX + 466, base - 171);
+    ctx.textAlign = 'left';
+
+    drawNepalFlag(ctx, plazaX + 301, base - 236, time);
+    drawNepalFlag(ctx, plazaX + 631, base - 236, time);
+
+    // Background Military Tank stationed behind the arena!
+    if (cameraX >= 4550) {
+      drawPokharaBackgroundTank(ctx, plazaX + 465, base + 4, time, tankMuzzleFlash);
+    }
+  }
+}
+
+function drawPokharaBackgroundTank(
+  ctx: CanvasRenderingContext2D,
+  tx: number,
+  ty: number,
+  time: number,
+  muzzleFlash: number
+): void {
+  ctx.save();
+  // Ground shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.48)';
+  ctx.beginPath();
+  ctx.ellipse(tx, ty + 2, 92, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Armored treads
+  ctx.fillStyle = '#111827';
+  ctx.fillRect(tx - 78, ty - 28, 156, 28);
+  ctx.strokeStyle = '#374151';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(tx - 78, ty - 28, 156, 28);
+  for (let wx = tx - 62; wx <= tx + 62; wx += 25) {
+    ctx.fillStyle = '#4b5563';
+    ctx.beginPath();
+    ctx.arc(wx, ty - 14, 10, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Tank hull (olive camo)
+  ctx.fillStyle = '#3f6212';
+  ctx.fillRect(tx - 70, ty - 48, 140, 22);
+  ctx.fillStyle = '#4d7c0f';
+  ctx.fillRect(tx - 58, ty - 54, 116, 10);
+
+  // Turret + Barrel aimed toward the boss arena
+  const recoil = muzzleFlash > 0 ? Math.sin(muzzleFlash * Math.PI * 6) * 8 : 0;
+  ctx.fillStyle = '#365314';
+  ctx.fillRect(tx - 34 + recoil * 0.4, ty - 74, 68, 22);
+  // Cannon barrel
+  ctx.fillStyle = '#1a2e05';
+  ctx.fillRect(tx + 30 + recoil, ty - 68, 66, 9);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(tx + 92 + recoil, ty - 70, 10, 13);
+
+  // Muzzle flash when firing every 10s
+  if (muzzleFlash > 0) {
+    const fx = tx + 106 + recoil;
+    const fy = ty - 64;
+    const r = 24 + muzzleFlash * 28;
+    const grad = ctx.createRadialGradient(fx, fy, 2, fx, fy, r);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.4, '#facc15');
+    grad.addColorStop(0.8, '#ef4444');
+    grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(fx, fy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Commander hatch & Nepal flag on tank
+  ctx.fillStyle = '#1f2937';
+  ctx.fillRect(tx - 14, ty - 80, 22, 6);
+  drawNepalFlag(ctx, tx - 28, ty - 120, time);
+
+  ctx.restore();
 }

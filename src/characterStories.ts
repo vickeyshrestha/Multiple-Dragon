@@ -13,6 +13,8 @@ export interface CharacterStory {
   prologueParagraphs: string[];
   bossIntroDialogue: CharacterDialogueLine[];
   bossOutroDialogue: CharacterDialogueLine[];
+  stage2BossIntroDialogue: CharacterDialogueLine[];
+  stage2BossOutroDialogue: CharacterDialogueLine[];
 }
 
 export const CHARACTER_STORIES: Record<string, CharacterStory> = {
@@ -42,6 +44,19 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'player', name: 'SAROJ', text: 'And Unnati?! Why did your gang kidnap her?!' },
       { speaker: 'boss', name: 'VICKEY CLONE', text: 'Kidnap?! Bro, nobody kidnapped her—she got tired of your bad jokes and went to Pokhara for momos!' },
       { speaker: 'boss', name: 'VICKEY CLONE', text: 'Wait... my disguise... the human suit is melting... *GLORP!*' },
+    ],
+    stage2BossIntroDialogue: [
+      { speaker: 'player', name: 'SAROJ', text: 'Vickey Dai AGAIN?! How did you beat me to Pokhara?!' },
+      { speaker: 'boss', name: 'VICKEY TWIN', text: "Not the Kathmandu clone—I'm his TWIN! Same face, double the rent!" },
+      { speaker: 'player', name: 'SAROJ', text: 'Wait... so did YOU see Unnati?! Everyone says she is here!' },
+      { speaker: 'boss', name: 'VICKEY TWIN', text: 'Bro, I just got off a tourist bus from Lakeside! Why is everyone asking me about Unnati?!' },
+      { speaker: 'player', name: 'SAROJ', text: 'Because my olive jacket is still missing! Square up, twin!' },
+    ],
+    stage2BossOutroDialogue: [
+      { speaker: 'player', name: 'SAROJ', text: 'Okay twin clone, spill it! Where is Unnati AND my momos?!' },
+      { speaker: 'boss', name: 'VICKEY TWIN', text: 'Relax, man! She is literally at Lakeside Cafe ordering extra-spicy jhol momos... and wearing YOUR jacket!' },
+      { speaker: 'player', name: 'SAROJ', text: "SHE'S WEARING MY JACKET?! Wait... why are you turning green too?!" },
+      { speaker: 'boss', name: 'VICKEY TWIN', text: 'Uh oh... twin warranty just expired... *GLORP!*' },
     ],
   },
 };

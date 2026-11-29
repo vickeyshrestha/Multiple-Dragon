@@ -312,8 +312,8 @@ function renderEndScreen(
 
   overlay.innerHTML = `
     <div class="panel">
-      <div class="arcade-title">${victory ? 'PALACE LIBERATED!' : 'GAME OVER'}</div>
-      <div class="subtitle">${victory ? 'VICKEY DEFEATED AT NARAYANHITI GATE' : 'INJURED DRAGONS WILL RISE AGAIN'}</div>
+      <div class="arcade-title">${victory ? 'POKHARA & PALACE LIBERATED!' : 'GAME OVER'}</div>
+      <div class="subtitle">${victory ? 'BOTH VICKEY CLONES DEFEATED ACROSS NEPAL' : 'INJURED DRAGONS WILL RISE AGAIN'}</div>
       ${victoryMessageHtml}
       <div class="controls-grid">
         <div><b>FINAL SCORE:</b> ${stats.score}</div>

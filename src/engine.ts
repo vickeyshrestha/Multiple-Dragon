@@ -45,6 +45,7 @@ export class BeatEmUpEngine {
   public laneTop = 435;
   public laneBottom = 685;
   public isMobilePortrait = false;
+  public currentStage: 1 | 2 = 1;
 
   private keys = new Set<string>();
   private running = false;
@@ -73,6 +74,12 @@ export class BeatEmUpEngine {
   private newsHeliSpeech = { lineIdx: 0, showTimer: 3.4, hideTimer: 0 };
   private respawnDropPending = false;
   private groundShakeTimer = 0;
+  private stageTransitionTimer = 0;
+  private tankState: {
+    fireTimer: number;
+    muzzleFlash: number;
+    shell: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
+  } = { fireTimer: 10.0, muzzleFlash: 0, shell: null };
 
   public player: Player;
   public enemies: Enemy[] = [];
@@ -243,13 +250,21 @@ export class BeatEmUpEngine {
     }
   }
 
+  private getBossDialogueLines(mode: 'intro' | 'outro') {
+    const story = CHARACTER_STORIES.saroj;
+    if (this.currentStage === 2) {
+      return mode === 'intro' ? story.stage2BossIntroDialogue : story.stage2BossOutroDialogue;
+    }
+    return mode === 'intro' ? story.bossIntroDialogue : story.bossOutroDialogue;
+  }
+
   private advanceBossCutscene(): void {
     const cs = this.bossCutscene;
     if (!cs) return;
     this.sound.playWhoosh();
     cs.step += 1;
     cs.popTime = 0;
-    const lines = cs.mode === 'intro' ? CHARACTER_STORIES.saroj.bossIntroDialogue : CHARACTER_STORIES.saroj.bossOutroDialogue;
+    const lines = this.getBossDialogueLines(cs.mode);
     if (cs.step >= lines.length) {
       if (cs.mode === 'intro') {
         this.bossCutscene = null;
@@ -264,8 +279,16 @@ export class BeatEmUpEngine {
     }
   }
 
-  public startNewGame(startX = 140, hp = 100, lives = 7, score = 0, existingSessionId: string | null = null): void {
+  public startNewGame(
+    startX = 140,
+    hp = 100,
+    lives = 7,
+    score = 0,
+    existingSessionId: string | null = null,
+    stage: 1 | 2 = 1
+  ): void {
     this.stop();
+    this.currentStage = stage;
     this.elapsed = 0;
     this.player = this.createPlayer(startX, hp, lives, score);
     this.cameraX = Math.max(0, startX - 240);
@@ -282,6 +305,8 @@ export class BeatEmUpEngine {
     this.bossDeadAlienPos = null;
     this.respawnDropPending = false;
     this.groundShakeTimer = 0;
+    this.stageTransitionTimer = 0;
+    this.tankState = { fireTimer: 10.0, muzzleFlash: 0, shell: null };
     this.items = [
       { id: 'item_init_1', type: 'momo', x: 2850, z: this.laneTop + 150, bobPhase: 1, ttl: 999 },
     ];
@@ -294,7 +319,7 @@ export class BeatEmUpEngine {
     this.sessionId = existingSessionId;
     this.lastCheckpointSaved = -1;
     this.sound.bossMode = false;
-    this.sound.startMusic();
+    this.sound.startMusic(stage);
 
     // 7 paced waves across ~3 minutes of Kathmandu street brawling + Narayanhiti Palace Boss
     this.waves = [
@@ -533,12 +558,25 @@ export class BeatEmUpEngine {
       return;
     }
 
+    if (this.stageTransitionTimer > 0) {
+      this.stageTransitionTimer = Math.max(0, this.stageTransitionTimer - dt);
+      if (this.stageTransitionTimer === 0) {
+        this.startNewGame(140, 100, this.player.lives, this.player.score, this.sessionId, 2);
+      }
+      return;
+    }
+
     if (this.bossDeadAlienPos) {
       this.updateSparksAndItems(dt);
       if (this.bossDeadAlienPos.lingerTimer > 0) {
         this.bossDeadAlienPos.lingerTimer -= dt;
         if (this.bossDeadAlienPos.lingerTimer <= 0) {
-          this.winStage();
+          if (this.currentStage === 1) {
+            this.stageTransitionTimer = 2.8;
+            this.sound.playGoChime();
+          } else {
+            this.winStage();
+          }
         }
       }
       return;
@@ -556,18 +594,58 @@ export class BeatEmUpEngine {
     this.updateSparksAndItems(dt);
 
     if (this.enemies.some((e) => e.type === 'vickey')) {
-      if (this.newsHeliSpeech.showTimer > 0) {
-        this.newsHeliSpeech.showTimer = Math.max(0, this.newsHeliSpeech.showTimer - dt);
-        if (this.newsHeliSpeech.showTimer === 0) {
-          this.newsHeliSpeech.hideTimer = 1.25;
+      if (this.currentStage === 1) {
+        if (this.newsHeliSpeech.showTimer > 0) {
+          this.newsHeliSpeech.showTimer = Math.max(0, this.newsHeliSpeech.showTimer - dt);
+          if (this.newsHeliSpeech.showTimer === 0) {
+            this.newsHeliSpeech.hideTimer = 1.25;
+          }
+        } else if (this.newsHeliSpeech.hideTimer > 0) {
+          this.newsHeliSpeech.hideTimer = Math.max(0, this.newsHeliSpeech.hideTimer - dt);
+          if (this.newsHeliSpeech.hideTimer === 0) {
+            let next = Math.floor(Math.random() * NEWS_HELI_LINES.length);
+            if (next === this.newsHeliSpeech.lineIdx) next = (next + 1) % NEWS_HELI_LINES.length;
+            this.newsHeliSpeech.lineIdx = next;
+            this.newsHeliSpeech.showTimer = 3.5;
+          }
         }
-      } else if (this.newsHeliSpeech.hideTimer > 0) {
-        this.newsHeliSpeech.hideTimer = Math.max(0, this.newsHeliSpeech.hideTimer - dt);
-        if (this.newsHeliSpeech.hideTimer === 0) {
-          let next = Math.floor(Math.random() * NEWS_HELI_LINES.length);
-          if (next === this.newsHeliSpeech.lineIdx) next = (next + 1) % NEWS_HELI_LINES.length;
-          this.newsHeliSpeech.lineIdx = next;
-          this.newsHeliSpeech.showTimer = 3.5;
+      } else {
+        // Stage 2: Background Tank fires at boss every 10 seconds
+        const boss = this.enemies.find((e) => e.type === 'vickey' && e.hp > 0);
+        if (this.tankState.muzzleFlash > 0) {
+          this.tankState.muzzleFlash = Math.max(0, this.tankState.muzzleFlash - dt * 2.5);
+        }
+        if (this.tankState.shell) {
+          const sh = this.tankState.shell;
+          sh.t += dt;
+          if (sh.t >= sh.dur) {
+            this.tankState.shell = null;
+            if (boss && boss.hp > 0) {
+              const tankDmg = 22;
+              boss.hp = Math.max(1, boss.hp - tankDmg);
+              boss.hitFlash = 0.22;
+              this.screenShake = Math.max(this.screenShake, 7);
+              this.sound.playSlam();
+              this.spawnSpark(boss.x, boss.z - 95, `KABOOM! -${tankDmg}`, '#facc15');
+            }
+          }
+        } else if (boss && !this.policeSpecial) {
+          this.tankState.fireTimer -= dt;
+          if (this.tankState.fireTimer <= 0) {
+            this.tankState.fireTimer = 10.0;
+            this.tankState.muzzleFlash = 1.0;
+            this.sound.playSlam();
+            const tankBarrelWorldX = 5150 + 465 + 106;
+            const tankBarrelWorldY = this.laneTop - 16 - 64;
+            this.tankState.shell = {
+              sx: tankBarrelWorldX,
+              sy: tankBarrelWorldY,
+              tx: boss.x,
+              ty: boss.z - 65,
+              t: 0,
+              dur: 0.42,
+            };
+          }
         }
       }
     }
@@ -878,7 +956,13 @@ export class BeatEmUpEngine {
       brk.hitFlash = 0.14;
       this.sound.playPunch(brk.hp <= 0);
       this.screenShake = brk.hp <= 0 ? 6 : 3;
-      this.spawnSpark(brk.x, brk.z - 45, brk.hp <= 0 ? 'SMASH!' : 'CRACK!', '#facc15');
+      const breakWords = ['CRACK!', 'PUFF!', 'KABOOM!'];
+      this.spawnSpark(
+        brk.x,
+        brk.z - 45,
+        brk.hp <= 0 ? 'KABOOM!' : breakWords[Math.floor(Math.random() * breakWords.length)],
+        '#facc15'
+      );
 
       if (brk.hp <= 0) {
         this.breakables.splice(bi, 1);
@@ -914,10 +998,15 @@ export class BeatEmUpEngine {
       const heavy = isFinisher || isSpecial;
       this.sound.playPunch(heavy);
       this.screenShake = heavy ? 8 : 4;
+      const lightWords = ['CRACK!', 'PUFF!', 'POW!', 'SPLASH!'];
+      const heavyWords = ['KABOOM!', 'CRACK!', 'SPLASH!', 'PUFF!'];
+      const word = heavy
+        ? heavyWords[Math.floor(Math.random() * heavyWords.length)]
+        : lightWords[Math.floor(Math.random() * lightWords.length)];
       this.spawnSpark(
         (p.x + en.x) / 2,
         en.z - 105 + en.yOffset,
-        heavy ? 'SMASH!' : 'POW!',
+        word,
         heavy ? '#facc15' : '#fb923c'
       );
       this.spawnBlood((p.x + en.x) / 2, en.z - 105 + en.yOffset, en.z, dx >= 0 ? 1 : -1, heavy ? 18 : 11);
@@ -1383,7 +1472,16 @@ export class BeatEmUpEngine {
       ctx.translate((Math.random() - 0.5) * this.screenShake, (Math.random() - 0.5) * this.screenShake);
     }
 
-    renderKathmanduStage(ctx, this.cameraX, this.elapsed, this.viewW, this.viewH, this.laneTop);
+    renderKathmanduStage(
+      ctx,
+      this.cameraX,
+      this.elapsed,
+      this.viewW,
+      this.viewH,
+      this.laneTop,
+      this.currentStage,
+      this.tankState.muzzleFlash
+    );
 
     // Resident Evil-style expanding blood pools on the street
     for (const pool of this.bloodPools) {
@@ -1548,6 +1646,10 @@ export class BeatEmUpEngine {
   }
 
   private drawForegroundNewsHelicopter(): void {
+    if (this.currentStage !== 1) {
+      this.drawStage2TankTargeting();
+      return;
+    }
     const boss = this.enemies.find((e) => e.type === 'vickey');
     const targetPos = boss ?? this.bossTransform ?? this.bossDeadAlienPos ?? this.bossOutroPos;
     if (!targetPos) return;
@@ -1739,6 +1841,68 @@ export class BeatEmUpEngine {
       ctx.fillText(msg, bx + bw / 2, by + 23);
     }
 
+    ctx.restore();
+  }
+
+  private drawStage2TankTargeting(): void {
+    const boss = this.enemies.find((e) => e.type === 'vickey' && e.hp > 0);
+    if (!boss || this.policeSpecial) return;
+
+    const ctx = this.ctx;
+    const t = this.elapsed;
+    const bx = boss.x - this.cameraX;
+    const by = boss.z - 68;
+    const tankBarrelX = 5150 + 465 + 106 - this.cameraX;
+    const tankBarrelY = this.laneTop - 16 - 64;
+
+    ctx.save();
+    // Dashed targeting line from background tank barrel to the boss crosshair
+    ctx.setLineDash([7, 7]);
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.48)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(tankBarrelX, tankBarrelY);
+    ctx.lineTo(bx, by);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Animated tactical crossover / crosshair icon locked on Stage 2 boss
+    const pulse = 1 + Math.sin(t * 7) * 0.12;
+    const r = 22 * pulse;
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(bx, by, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(bx - r - 7, by);
+    ctx.lineTo(bx - 6, by);
+    ctx.moveTo(bx + 6, by);
+    ctx.lineTo(bx + r + 7, by);
+    ctx.moveTo(bx, by - r - 7);
+    ctx.lineTo(bx, by - 6);
+    ctx.moveTo(bx, by + 6);
+    ctx.lineTo(bx, by + r + 7);
+    ctx.stroke();
+
+    // Flying tank shell projectile
+    if (this.tankState.shell) {
+      const sh = this.tankState.shell;
+      const p = Math.min(1, sh.t / sh.dur);
+      const sx = sh.sx + (sh.tx - sh.sx) * p - this.cameraX;
+      const sy = sh.sy + (sh.ty - sh.sy) * p - Math.sin(p * Math.PI) * 32;
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -2131,10 +2295,11 @@ export class BeatEmUpEngine {
     ctx.textAlign = 'center';
     ctx.font = compact ? '10px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
     ctx.fillStyle = '#fde68a';
-    ctx.fillText(`STAGE 1: KATHMANDU  ${mins}:${secs}`, w / 2, compact ? 106 : 32);
+    const stageLabel = this.currentStage === 2 ? 'STAGE 2: POKHARA' : 'STAGE 1: KATHMANDU';
+    ctx.fillText(`${stageLabel}  ${mins}:${secs}`, w / 2, compact ? 106 : 32);
     ctx.textAlign = 'left';
 
-    // Boss Health Bar ("VICKEY - PALACE WARDEN")
+    // Boss Health Bar
     const boss = this.enemies.find((e) => e.type === 'vickey');
     if (boss) {
       const bHudW = compact ? w - 24 : 430;
@@ -2149,7 +2314,8 @@ export class BeatEmUpEngine {
       ctx.font = compact ? '10px "Press Start 2P", monospace' : '12px "Press Start 2P", monospace';
       ctx.fillStyle = '#fca5a5';
       ctx.textAlign = 'right';
-      ctx.fillText('VICKEY - PALACE WARDEN', bHudX + bHudW - 14, bHudY + 22);
+      const bossHudTitle = this.currentStage === 2 ? 'VICKEY TWIN - POKHARA' : 'VICKEY - PALACE WARDEN';
+      ctx.fillText(bossHudTitle, bHudX + bHudW - 14, bHudY + 22);
       ctx.textAlign = 'left';
 
       const bw = bHudW - 28;
@@ -2219,7 +2385,27 @@ export class BeatEmUpEngine {
       ctx.textAlign = 'center';
       ctx.font = compact ? '11px "Press Start 2P", monospace' : '18px "Press Start 2P", monospace';
       ctx.fillStyle = '#facc15';
-      ctx.fillText('HERE COMES THE BOSS - VICKEY SHRESTHA', w / 2, h * 0.28 + 50);
+      const bannerTitle =
+        this.currentStage === 2
+          ? 'HERE COMES THE BOSS - VICKEY TWIN CLONE'
+          : 'HERE COMES THE BOSS - VICKEY SHRESTHA';
+      ctx.fillText(bannerTitle, w / 2, h * 0.28 + 50);
+      ctx.textAlign = 'left';
+    }
+
+    if (this.stageTransitionTimer > 0) {
+      ctx.fillStyle = 'rgba(8, 6, 18, 0.72)';
+      ctx.fillRect(0, h * 0.34, w, 108);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(0, h * 0.34, w, 108);
+      ctx.textAlign = 'center';
+      ctx.font = compact ? '13px "Press Start 2P", monospace' : '22px "Press Start 2P", monospace';
+      ctx.fillStyle = '#facc15';
+      ctx.fillText('STAGE 1 CLEAR!', w / 2, h * 0.34 + 44);
+      ctx.font = compact ? '10px "Press Start 2P", monospace' : '14px "Press Start 2P", monospace';
+      ctx.fillStyle = '#93c5fd';
+      ctx.fillText('NEXT STOP: POKHARA LAKESIDE...', w / 2, h * 0.34 + 82);
       ctx.textAlign = 'left';
     }
 
@@ -2371,7 +2557,7 @@ export class BeatEmUpEngine {
   private renderBossCutscene(ctx: CanvasRenderingContext2D, w: number, h: number, compact: boolean): void {
     const cs = this.bossCutscene;
     if (!cs) return;
-    const linesList = cs.mode === 'intro' ? CHARACTER_STORIES.saroj.bossIntroDialogue : CHARACTER_STORIES.saroj.bossOutroDialogue;
+    const linesList = this.getBossDialogueLines(cs.mode);
     const line = linesList[Math.min(cs.step, linesList.length - 1)];
     const isSaroj = line.speaker === 'player';
 
@@ -2426,7 +2612,7 @@ export class BeatEmUpEngine {
       0.045,
       !isSaroj ? 1.05 * (!isSaroj ? popScale : 1) : 0.92,
       !isSaroj,
-      'VICKEY CLONE',
+      this.currentStage === 2 ? 'VICKEY TWIN' : 'VICKEY CLONE',
       '#ef4444',
       '#450a0a'
     );
