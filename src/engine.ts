@@ -55,6 +55,7 @@ export class BeatEmUpEngine {
   public laneBottom = 685;
   public isMobilePortrait = false;
   public currentStage: 1 | 2 = 1;
+  public selectedFighter: 'saroj' | 'kiran' = 'saroj';
 
   private keys = new Set<string>();
   private running = false;
@@ -70,6 +71,7 @@ export class BeatEmUpEngine {
   private sessionId: string | null = null;
   private lastCheckpointSaved = -1;
   private sarojPortrait: HTMLImageElement;
+  private kiranPortrait: HTMLImageElement;
   private vickeyPortrait: HTMLImageElement;
   private bossCutscene: {
     mode: 'intro' | 'outro';
@@ -145,6 +147,8 @@ export class BeatEmUpEngine {
 
     this.sarojPortrait = new Image();
     this.sarojPortrait.src = '/portraits/saroj.jpg';
+    this.kiranPortrait = new Image();
+    this.kiranPortrait.src = '/portraits/kiran.jpg';
     this.vickeyPortrait = new Image();
     this.vickeyPortrait.src = '/portraits/vickey.jpg';
 
@@ -272,7 +276,7 @@ export class BeatEmUpEngine {
   }
 
   private getBossDialogueLines(mode: 'intro' | 'outro') {
-    const story = CHARACTER_STORIES.saroj;
+    const story = CHARACTER_STORIES[this.selectedFighter] ?? CHARACTER_STORIES.saroj;
     if (this.currentStage === 2) {
       return mode === 'intro' ? story.stage2BossIntroDialogue : story.stage2BossOutroDialogue;
     }
@@ -306,10 +310,12 @@ export class BeatEmUpEngine {
     lives = 7,
     score = 0,
     existingSessionId: string | null = null,
-    stage: 1 | 2 = 1
+    stage: 1 | 2 = 1,
+    fighter: 'saroj' | 'kiran' = this.selectedFighter
   ): void {
     this.stop();
     this.currentStage = stage;
+    this.selectedFighter = fighter;
     this.elapsed = 0;
     this.player = this.createPlayer(startX, hp, lives, score);
     this.cameraX = Math.max(0, startX - 240);
@@ -585,7 +591,7 @@ export class BeatEmUpEngine {
     if (this.stageTransitionTimer > 0) {
       this.stageTransitionTimer = Math.max(0, this.stageTransitionTimer - dt);
       if (this.stageTransitionTimer === 0) {
-        this.startNewGame(140, 100, this.player.lives, this.player.score, this.sessionId, 2);
+        this.startNewGame(140, 100, this.player.lives, this.player.score, this.sessionId, 2, this.selectedFighter);
       }
       return;
     }
@@ -971,7 +977,7 @@ export class BeatEmUpEngine {
     const p = this.player;
     const isSpecial = p.state === 'special';
     const isFinisher = p.state === 'kick' || p.state === 'airAttack' || p.state === 'airPunch';
-    const reach = 92 + (isSpecial ? 55 : 0);
+    const reach = (this.selectedFighter === 'kiran' ? 98 : 92) + (isSpecial ? 55 : 0);
     const baseDmg = p.state === 'punch1' ? 16 : p.state === 'punch2' ? 20 : p.state === 'punch3' ? 24 : isSpecial ? 42 : 30;
 
     // Check Breakable Props (Crate, Matka, Trash Can)
@@ -2163,7 +2169,7 @@ export class BeatEmUpEngine {
 
   private drawPlayer(): void {
     const p = this.player;
-    const fname = this.sprites.getPlayerFrame(p.state, p.animTime, p.yOffset < 0, p.vy);
+    const fname = this.sprites.getPlayerFrame(p.state, p.animTime, p.yOffset < 0, p.vy, this.selectedFighter);
     const img = this.sprites.get(fname);
     if (!img) return;
 
@@ -2183,7 +2189,8 @@ export class BeatEmUpEngine {
       this.ctx.globalAlpha = 0.45;
     }
 
-    this.drawSprite(img, sx, sy, scale, p.facing, p.hitFlash > 0);
+    const koRot = this.selectedFighter === 'kiran' && (p.state === 'down' || p.state === 'falling') ? -Math.PI / 2 : 0;
+    this.drawSprite(img, sx, sy, scale, p.facing, p.hitFlash > 0, koRot);
     this.ctx.globalAlpha = 1;
 
     if (this.heroThankTimer > 0) {
@@ -2324,7 +2331,7 @@ export class BeatEmUpEngine {
 
     ctx.font = compact ? '11px "Press Start 2P", monospace' : '13px "Press Start 2P", monospace';
     ctx.fillStyle = '#facc15';
-    ctx.fillText(`SAROJ x${p.lives}`, 24, 34);
+    ctx.fillText(`${this.selectedFighter.toUpperCase()} x${p.lives}`, 24, 34);
 
     ctx.font = compact ? '10px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
     ctx.fillStyle = '#fff';
@@ -2652,7 +2659,7 @@ export class BeatEmUpEngine {
 
     this.drawComicPortrait(
       ctx,
-      this.sarojPortrait,
+      this.selectedFighter === 'kiran' ? this.kiranPortrait : this.sarojPortrait,
       leftX,
       portraitY,
       cardW,
@@ -2660,7 +2667,7 @@ export class BeatEmUpEngine {
       -0.045,
       isSaroj ? 1.05 * (isSaroj ? popScale : 1) : 0.92,
       isSaroj,
-      'SAROJ',
+      this.selectedFighter.toUpperCase(),
       '#facc15',
       '#1e293b'
     );

@@ -354,6 +354,8 @@ async function renderAdminDashboardScreen(): Promise<void> {
   document.getElementById('btn-admin-exit')?.addEventListener('click', renderMainMenuScreen);
 }
 
+let selectedFighter: 'saroj' | 'kiran' = 'saroj';
+
 function renderFighterSelectScreen(): void {
   clearPressEnterListener();
   const storedName = getStoredPlayerName();
@@ -387,7 +389,7 @@ function renderFighterSelectScreen(): void {
       <div class="subtitle">INJURED DRAGONS • STAGE 1</div>
 
       <div class="fighter-grid">
-        <div class="fighter-card">
+        <div class="fighter-card" id="card-saroj" style="cursor:pointer;${selectedFighter === 'saroj' ? 'border:2px solid #facc15;box-shadow:0 0 18px rgba(250,204,21,0.45);' : 'opacity:0.78;border:2px solid #334155;'}">
           <img class="fighter-portrait" src="/portraits/saroj.jpg" alt="Saroj" />
           <div class="fighter-info" style="flex:1;">
             <h4>SAROJ</h4>
@@ -398,11 +400,15 @@ function renderFighterSelectScreen(): void {
           <img src="/sprites/saroj_01.png" alt="Saroj Sprite" style="height:88px;object-fit:contain;" />
         </div>
 
-        <div class="fighter-card locked">
-          <div>
-            <div style="font-family:'Press Start 2P',monospace;font-size:10px;color:#94a3b8;margin-bottom:6px;">NEXT CHALLENGER</div>
-            <div style="font-size:12px;color:#64748b;">UNLOCKS IN STAGE 2</div>
+        <div class="fighter-card" id="card-kiran" style="cursor:pointer;${selectedFighter === 'kiran' ? 'border:2px solid #facc15;box-shadow:0 0 18px rgba(250,204,21,0.45);' : 'opacity:0.78;border:2px solid #334155;'}">
+          <img class="fighter-portrait" src="/portraits/kiran.jpg" alt="Kiran" />
+          <div class="fighter-info" style="flex:1;">
+            <h4>KIRAN</h4>
+            <div class="stat-line">POWER <div class="stat-bar"><span style="width:92%"></span></div></div>
+            <div class="stat-line">SPEED <div class="stat-bar"><span style="width:90%"></span></div></div>
+            <div class="stat-line">TECH <div class="stat-bar"><span style="width:94%"></span></div></div>
           </div>
+          <img src="/sprites/kiran/kiran_01.png" alt="Kiran Sprite" style="height:88px;object-fit:contain;" />
         </div>
       </div>
 
@@ -412,7 +418,7 @@ function renderFighterSelectScreen(): void {
       </div>
 
       <div class="btn-row">
-        <button id="btn-start" class="arcade-btn">FIGHT AS SAROJ!</button>
+        <button id="btn-start" class="arcade-btn">FIGHT AS ${selectedFighter.toUpperCase()}!</button>
         ${continueBtn}
         <button id="btn-back-menu" class="arcade-btn secondary">BACK</button>
         <button id="btn-mute" class="arcade-btn secondary">${sound.muted ? 'MUSIC: OFF' : 'MUSIC: ON'}</button>
@@ -429,21 +435,34 @@ function renderFighterSelectScreen(): void {
   `;
 
   const nameInput = document.getElementById('player-name') as HTMLInputElement;
+
+  document.getElementById('card-saroj')?.addEventListener('click', () => {
+    selectedFighter = 'saroj';
+    if (nameInput && nameInput.value.trim().toUpperCase() === 'KIRAN') nameInput.value = 'SAROJ';
+    renderFighterSelectScreen();
+  });
+  document.getElementById('card-kiran')?.addEventListener('click', () => {
+    selectedFighter = 'kiran';
+    if (nameInput && nameInput.value.trim().toUpperCase() === 'SAROJ') nameInput.value = 'KIRAN';
+    renderFighterSelectScreen();
+  });
+
   document.getElementById('btn-start')?.addEventListener('click', async () => {
     sound.startMusic();
-    const cleanName = nameInput.value.trim().toUpperCase() || 'SAROJ';
+    const cleanName = nameInput.value.trim().toUpperCase() || selectedFighter.toUpperCase();
     setStoredPlayerName(cleanName);
     await persistence.initPlayer(cleanName);
-    showCharacterPrologue(CHARACTER_STORIES.saroj, () => {
+    const story = CHARACTER_STORIES[selectedFighter] ?? CHARACTER_STORIES.saroj;
+    showCharacterPrologue(story, () => {
       overlay.innerHTML = '';
-      engine.startNewGame(140, 100, 7, 0, null);
+      engine.startNewGame(140, 100, 7, 0, null, 1, selectedFighter);
     });
   });
 
   document.getElementById('btn-continue')?.addEventListener('click', async () => {
     if (!activeSession) return;
     sound.startMusic();
-    const cleanName = nameInput.value.trim().toUpperCase() || 'SAROJ';
+    const cleanName = nameInput.value.trim().toUpperCase() || selectedFighter.toUpperCase();
     setStoredPlayerName(cleanName);
     await persistence.initPlayer(cleanName);
     overlay.innerHTML = '';
@@ -452,7 +471,9 @@ function renderFighterSelectScreen(): void {
       Math.max(40, activeSession.hp),
       Math.max(1, activeSession.lives),
       activeSession.score,
-      activeSession.id
+      activeSession.id,
+      1,
+      selectedFighter
     );
   });
 

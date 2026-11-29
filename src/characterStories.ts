@@ -59,4 +59,35 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'boss', name: 'VICKEY TWIN', text: 'Uh oh... twin warranty just expired... *GLORP!*' },
     ],
   },
+  kiran: {
+    id: 'kiran',
+    displayName: 'KIRAN',
+    portraitPath: '/portraits/kiran.jpg',
+    prologueTitle: 'EPISODE II',
+    prologueSubtitle: 'THE MUAY THAI MENACE',
+    prologueParagraphs: [
+      'After six intense weeks of Muay Thai training in Bangkok (and eating way too much mango sticky rice), KIRAN returns to Nepal.',
+      'Stepping off the bus at Ratnapark, he discovers Kathmandu and Pokhara overrun by suspiciously identical guys wearing maroon kurtas.',
+      'Nobody messes with his city, his gym membership, or his evening chiya spot—so KIRAN wraps his knuckles and throws flying kicks into action...',
+    ],
+    bossIntroDialogue: [
+      { speaker: 'player', name: 'KIRAN', text: 'Hold on—you look just like that guy on every Kathmandu billboard!' },
+      { speaker: 'boss', name: 'VICKEY CLONE', text: 'I am Vickey Clone! And this Palace gate is closed for Muay Thai tourists!' },
+      { speaker: 'player', name: 'KIRAN', text: 'Tourist?! Bro, I grew up two blocks from here! Ready for a flying knee?' },
+      { speaker: 'boss', name: 'VICKEY CLONE', text: 'Talk is cheap, tank-top bhai! Show me what Bangkok taught you!' },
+    ],
+    bossOutroDialogue: [
+      { speaker: 'player', name: 'KIRAN', text: 'Eight limbs of Muay Thai > one maroon kurta! Who sent you?!' },
+      { speaker: 'boss', name: 'VICKEY CLONE', text: 'Okay, okay! My twin brother is in Pokhara... and my human suit is melting... *GLORP!*' },
+    ],
+    stage2BossIntroDialogue: [
+      { speaker: 'player', name: 'KIRAN', text: 'Wait a minute... you are the Pokhara twin?!' },
+      { speaker: 'boss', name: 'VICKEY TWIN', text: 'Guilty! And unlike my Kathmandu brother, I did extra cardio!' },
+      { speaker: 'player', name: 'KIRAN', text: 'Good! That means my flying kick will have a softer landing!' },
+    ],
+    stage2BossOutroDialogue: [
+      { speaker: 'player', name: 'KIRAN', text: 'Lakeside is safe! Any other clones hiding in Nepal?!' },
+      { speaker: 'boss', name: 'VICKEY TWIN', text: 'No more clones... just a massive Pokhara traffic bill... *GLORP!*' },
+    ],
+  },
 };

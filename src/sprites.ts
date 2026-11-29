@@ -7,6 +7,7 @@ export class SpriteBank {
   async loadAll(): Promise<void> {
     const files: string[] = ['enemy_01_punch.png', 'saroj_air_punch.png', 'boss_alien_dead.png'];
     for (let i = 1; i <= 19; i++) files.push(`saroj_${String(i).padStart(2, '0')}.png`);
+    for (let i = 1; i <= 30; i++) files.push(`kiran/kiran_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 9; i++) files.push(`vickey_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 9; i++) files.push(`enemy_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 39; i++) files.push(`exp_${String(i).padStart(2, '0')}.png`);
@@ -66,7 +67,16 @@ export class SpriteBank {
     return this.images.get(fname);
   }
 
-  getPlayerFrame(state: PlayerState, animTime: number, isAirborne: boolean, vy = 0): string {
+  getPlayerFrame(
+    state: PlayerState,
+    animTime: number,
+    isAirborne: boolean,
+    vy = 0,
+    fighter: 'saroj' | 'kiran' = 'saroj'
+  ): string {
+    if (fighter === 'kiran') {
+      return this.getKiranFrame(state, animTime, isAirborne, vy);
+    }
     if (state === 'airAttack') {
       return animTime < 0.12 ? 'saroj_09.png' : 'saroj_07.png';
     }
@@ -107,6 +117,71 @@ export class SpriteBank {
         return 'saroj_19.png';
       case 'recovery':
         return animTime < 0.18 ? 'saroj_15.png' : 'saroj_13.png';
+    }
+  }
+
+  private getKiranFrame(state: PlayerState, animTime: number, isAirborne: boolean, vy: number): string {
+    // Row 5 (25..30): flyingKick
+    if (state === 'airAttack') {
+      const seq = [25, 26, 27, 28, 29, 30];
+      const idx = seq[Math.min(seq.length - 1, Math.floor((animTime / 0.36) * seq.length))];
+      return `kiran/kiran_${String(idx).padStart(2, '0')}.png`;
+    }
+    // Row 4 (19..24): flyingPunch
+    if (state === 'airPunch') {
+      const seq = [19, 20, 21, 22, 23, 24];
+      const idx = seq[Math.min(seq.length - 1, Math.floor((animTime / 0.34) * seq.length))];
+      return `kiran/kiran_${String(idx).padStart(2, '0')}.png`;
+    }
+    if (isAirborne && !['falling', 'hurt', 'down'].includes(state)) {
+      return vy < -120 ? 'kiran/kiran_26.png' : 'kiran/kiran_27.png';
+    }
+    switch (state) {
+      case 'idle': {
+        // Row 1 (1..3): Muay Thai guard stance
+        const seq = [1, 2, 3, 2];
+        const idx = seq[Math.floor(animTime * 6) % seq.length];
+        return `kiran/kiran_${String(idx).padStart(2, '0')}.png`;
+      }
+      case 'walk': {
+        // Row 1 (4..6): walking cycle
+        const seq = [4, 5, 6, 5];
+        const idx = seq[Math.floor(animTime * 9) % seq.length];
+        return `kiran/kiran_${String(idx).padStart(2, '0')}.png`;
+      }
+      case 'punch1': {
+        // Row 2 (7..8)
+        const idx = animTime < 0.09 ? 7 : 8;
+        return `kiran/kiran_${String(idx).padStart(2, '0')}.png`;
+      }
+      case 'punch2': {
+        // Row 2 (9..10)
+        const idx = animTime < 0.09 ? 9 : 10;
+        return `kiran/kiran_${String(idx).padStart(2, '0')}.png`;
+      }
+      case 'punch3': {
+        // Row 2 (11..12)
+        const idx = animTime < 0.09 ? 11 : 12;
+        return `kiran/kiran_${String(idx).padStart(2, '0')}.png`;
+      }
+      case 'kick': {
+        // Row 3 (13..18): Muay Thai kick
+        const seq = [13, 14, 15, 16, 17, 18];
+        const idx = seq[Math.min(seq.length - 1, Math.floor((animTime / 0.34) * seq.length))];
+        return `kiran/kiran_${String(idx).padStart(2, '0')}.png`;
+      }
+      case 'special': {
+        const seq = [17, 28, 22];
+        const idx = seq[Math.floor(animTime * 11) % seq.length];
+        return `kiran/kiran_${String(idx).padStart(2, '0')}.png`;
+      }
+      case 'hurt':
+        return 'kiran/kiran_01.png';
+      case 'falling':
+      case 'down':
+        return 'kiran/kiran_24.png';
+      case 'recovery':
+        return 'kiran/kiran_06.png';
     }
   }
 
