@@ -201,7 +201,7 @@ function renderFighterSelectScreen(): void {
     setStoredPlayerName(cleanName);
     await persistence.initPlayer(cleanName);
     overlay.innerHTML = '';
-    engine.startNewGame(140, 100, 3, 0, null);
+    engine.startNewGame(140, 100, 7, 0, null);
   });
 
   document.getElementById('btn-continue')?.addEventListener('click', async () => {
@@ -266,7 +266,7 @@ function renderEndScreen(
 
   document.getElementById('btn-retry')?.addEventListener('click', () => {
     overlay.innerHTML = '';
-    engine.startNewGame(140, 100, 3, 0, null);
+    engine.startNewGame(140, 100, 7, 0, null);
   });
   document.getElementById('btn-menu')?.addEventListener('click', () => {
     renderFighterSelectScreen();

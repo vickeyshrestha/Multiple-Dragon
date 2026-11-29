@@ -18,6 +18,21 @@ export interface GameCallbacks {
   onVictory: (stats: { score: number; koCount: number; timeSeconds: number; bossDefeated: boolean }) => void;
 }
 
+interface BossDialogueLine {
+  speaker: 'saroj' | 'vickey';
+  name: string;
+  text: string;
+}
+
+const BOSS_DIALOGUE: BossDialogueLine[] = [
+  { speaker: 'saroj', name: 'SAROJ', text: "Vickey Dai??? It's you???!!!" },
+  { speaker: 'vickey', name: 'VICKEY CLONE', text: 'Wish I was your Vickey Dai... I am his clone!' },
+  { speaker: 'saroj', name: 'SAROJ', text: 'Wait what?! Forget that — where is Unnati?!' },
+  { speaker: 'vickey', name: 'VICKEY CLONE', text: 'Bro, she blocked you AND the original Vickey Dai! Move on!' },
+  { speaker: 'saroj', name: 'SAROJ', text: 'She took my momos AND my jacket! Tell me where she is!' },
+  { speaker: 'vickey', name: 'VICKEY CLONE', text: "Only thing you're getting today is these hands, bhai! FIGHT!" },
+];
+
 const MAX_ACTIVE_ENEMIES = 6;
 const Z_HIT_TOLERANCE = 36;
 const GRAVITY = 1550;
@@ -49,6 +64,13 @@ export class BeatEmUpEngine {
   private heroThankTimer = 0;
   private sessionId: string | null = null;
   private lastCheckpointSaved = -1;
+  private sarojPortrait: HTMLImageElement;
+  private vickeyPortrait: HTMLImageElement;
+  private bossCutscene: {
+    step: number;
+    animTime: number;
+    popTime: number;
+  } | null = null;
 
   public player: Player;
   public enemies: Enemy[] = [];
@@ -94,7 +116,12 @@ export class BeatEmUpEngine {
     this.updateViewportMode();
     window.addEventListener('resize', () => this.updateViewportMode());
 
-    this.player = this.createPlayer(140, 100, 3, 0);
+    this.sarojPortrait = new Image();
+    this.sarojPortrait.src = '/portraits/saroj.jpg';
+    this.vickeyPortrait = new Image();
+    this.vickeyPortrait.src = '/portraits/vickey.jpg';
+
+    this.player = this.createPlayer(140, 100, 7, 0);
     this.initKeyListeners();
   }
 
@@ -169,6 +196,10 @@ export class BeatEmUpEngine {
       if (!this.keys.has(code)) {
         this.keys.add(code);
         if (!this.paused) {
+          if (this.bossCutscene) {
+            if (code === 'KeyZ') this.advanceBossCutscene();
+            return;
+          }
           if (code === 'KeyZ') this.handleAttackPress();
           if (code === 'KeyX') this.handleKickPress();
           if (code === 'KeyC') this.handleJumpPress();
@@ -195,6 +226,10 @@ export class BeatEmUpEngine {
       return;
     }
     if (pressed && this.running && !this.paused) {
+      if (this.bossCutscene) {
+        if (action === 'atk') this.advanceBossCutscene();
+        return;
+      }
       if (action === 'atk') this.handleAttackPress();
       if (action === 'kick') this.handleKickPress();
       if (action === 'jmp') this.handleJumpPress();
@@ -202,7 +237,19 @@ export class BeatEmUpEngine {
     }
   }
 
-  public startNewGame(startX = 140, hp = 100, lives = 3, score = 0, existingSessionId: string | null = null): void {
+  private advanceBossCutscene(): void {
+    if (!this.bossCutscene) return;
+    this.sound.playWhoosh();
+    this.bossCutscene.step += 1;
+    this.bossCutscene.popTime = 0;
+    if (this.bossCutscene.step >= BOSS_DIALOGUE.length) {
+      this.bossCutscene = null;
+      this.bossBannerTimer = 3.5;
+      this.sound.playGoChime();
+    }
+  }
+
+  public startNewGame(startX = 140, hp = 100, lives = 7, score = 0, existingSessionId: string | null = null): void {
     this.stop();
     this.elapsed = 0;
     this.player = this.createPlayer(startX, hp, lives, score);
@@ -214,6 +261,7 @@ export class BeatEmUpEngine {
     this.gore = [];
     this.nearItem = null;
     this.policeSpecial = null;
+    this.bossCutscene = null;
     this.items = [
       { id: 'item_init_1', type: 'momo', x: 2850, z: this.laneTop + 150, bobPhase: 1, ttl: 999 },
     ];
@@ -429,6 +477,12 @@ export class BeatEmUpEngine {
     if (this.goArrowTimer > 0) this.goArrowTimer = Math.max(0, this.goArrowTimer - dt);
     if (this.bossBannerTimer > 0) this.bossBannerTimer = Math.max(0, this.bossBannerTimer - dt);
     if (this.heroThankTimer > 0) this.heroThankTimer = Math.max(0, this.heroThankTimer - dt);
+
+    if (this.bossCutscene) {
+      this.bossCutscene.animTime += dt;
+      this.bossCutscene.popTime += dt;
+      return;
+    }
 
     if (this.policeSpecial) {
       this.updatePoliceSpecial(dt);
@@ -843,7 +897,8 @@ export class BeatEmUpEngine {
     if (wave.isBoss) {
       this.sound.playBossMusic();
       this.sound.playSiren();
-      this.bossBannerTimer = 4.0;
+      this.bossBannerTimer = 0;
+      this.bossCutscene = { step: 0, animTime: 0, popTime: 0 };
       this.enemies.push(this.createEnemy('vickey', wave.lockX + this.viewW - 140, this.laneTop + 125));
       // Two palace henchmen
       for (let i = 0; i < Math.min(2, count - 1); i++) {
@@ -1820,6 +1875,10 @@ export class BeatEmUpEngine {
       ctx.textAlign = 'left';
     }
 
+    if (this.bossCutscene) {
+      this.renderBossCutscene(ctx, w, h, compact);
+    }
+
     if (this.paused) {
       ctx.fillStyle = 'rgba(0,0,0,0.55)';
       ctx.fillRect(0, 0, w, h);
@@ -1864,5 +1923,293 @@ export class BeatEmUpEngine {
         px += ctx.measureText(pr.label).width + 16;
       }
     }
+  }
+
+  private renderBossCutscene(ctx: CanvasRenderingContext2D, w: number, h: number, compact: boolean): void {
+    const cs = this.bossCutscene;
+    if (!cs) return;
+    const line = BOSS_DIALOGUE[Math.min(cs.step, BOSS_DIALOGUE.length - 1)];
+    const isSaroj = line.speaker === 'saroj';
+
+    ctx.save();
+
+    // Comic dramatic backdrop
+    ctx.fillStyle = 'rgba(8, 6, 18, 0.78)';
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle diagonal comic speed-lines
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.08)';
+    ctx.lineWidth = 3;
+    for (let i = -h; i < w + h; i += 48) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i - h * 0.35, h);
+      ctx.stroke();
+    }
+
+    // Pop-in spring curve (0..0.18s)
+    const pNorm = Math.min(1, cs.popTime / 0.18);
+    const popScale = pNorm < 0.7 ? 0.72 + (pNorm / 0.7) * 0.36 : 1.08 - ((pNorm - 0.7) / 0.3) * 0.08;
+
+    const cardW = compact ? 185 : 230;
+    const cardH = compact ? 225 : 285;
+    const leftX = compact ? 122 : 165;
+    const rightX = w - (compact ? 122 : 165);
+    const portraitY = compact ? 265 : h * 0.45;
+
+    this.drawComicPortrait(
+      ctx,
+      this.sarojPortrait,
+      leftX,
+      portraitY,
+      cardW,
+      cardH,
+      -0.045,
+      isSaroj ? 1.05 * (isSaroj ? popScale : 1) : 0.92,
+      isSaroj,
+      'SAROJ',
+      '#facc15',
+      '#1e293b'
+    );
+
+    this.drawComicPortrait(
+      ctx,
+      this.vickeyPortrait,
+      rightX,
+      portraitY,
+      cardW,
+      cardH,
+      0.045,
+      !isSaroj ? 1.05 * (!isSaroj ? popScale : 1) : 0.92,
+      !isSaroj,
+      'VICKEY CLONE',
+      '#ef4444',
+      '#450a0a'
+    );
+
+    // Comic speech bubble
+    const bw = compact ? w - 44 : 610;
+    const bh = compact ? 200 : 196;
+    const bx = w / 2;
+    const by = compact ? 525 : h * 0.56;
+
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.scale(popScale, popScale);
+
+    const left = -bw / 2;
+    const top = -bh / 2;
+    const radius = 22;
+
+    // Hard comic drop shadow
+    ctx.fillStyle = '#000000';
+    this.fillRoundedRect(ctx, left + 8, top + 8, bw, bh, radius);
+
+    // Speech bubble body
+    ctx.fillStyle = '#fffbeb';
+    this.fillRoundedRect(ctx, left, top, bw, bh, radius);
+
+    // Speech bubble tail pointing toward speaker
+    ctx.beginPath();
+    if (compact) {
+      const tailX = isSaroj ? left + 85 : left + bw - 85;
+      ctx.moveTo(tailX - 20, top + 2);
+      ctx.lineTo(tailX + (isSaroj ? -34 : 34), top - 34);
+      ctx.lineTo(tailX + 20, top + 2);
+    } else if (isSaroj) {
+      ctx.moveTo(left + 2, -16);
+      ctx.lineTo(left - 44, -42);
+      ctx.lineTo(left + 2, 20);
+    } else {
+      ctx.moveTo(left + bw - 2, -16);
+      ctx.lineTo(left + bw + 44, -42);
+      ctx.lineTo(left + bw - 2, 20);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#fffbeb';
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#000000';
+    ctx.stroke();
+
+    // Re-stroke bubble border cleanly
+    ctx.lineWidth = 4.5;
+    ctx.strokeStyle = '#000000';
+    this.strokeRoundedRect(ctx, left, top, bw, bh, radius);
+
+    // Cover seam where tail joins bubble
+    ctx.fillStyle = '#fffbeb';
+    if (compact) {
+      const tailX = isSaroj ? left + 85 : left + bw - 85;
+      ctx.fillRect(tailX - 18, top - 2, 36, 8);
+    } else if (isSaroj) {
+      ctx.fillRect(left - 2, -14, 8, 32);
+    } else {
+      ctx.fillRect(left + bw - 6, -14, 8, 32);
+    }
+
+    // Speaker tag pill at top-left of bubble
+    const tagW = isSaroj ? 120 : 196;
+    ctx.fillStyle = isSaroj ? '#facc15' : '#ef4444';
+    this.fillRoundedRect(ctx, left + 20, top - 18, tagW, 34, 8);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#000000';
+    this.strokeRoundedRect(ctx, left + 20, top - 18, tagW, 34, 8);
+    ctx.fillStyle = isSaroj ? '#09090b' : '#ffffff';
+    ctx.font = 'bold 13px "Press Start 2P", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(line.name, left + 20 + tagW / 2, top + 5);
+
+    // Dialogue text (word-wrapped)
+    ctx.fillStyle = '#0f172a';
+    ctx.font = compact ? 'bold 21px "Rajdhani", sans-serif' : 'bold 25px "Rajdhani", sans-serif';
+    ctx.textAlign = 'left';
+    const maxTextW = bw - 48;
+    const words = line.text.split(' ');
+    const lines: string[] = [];
+    let curr = '';
+    for (const word of words) {
+      const test = curr ? `${curr} ${word}` : word;
+      if (ctx.measureText(test).width > maxTextW) {
+        if (curr) lines.push(curr);
+        curr = word;
+      } else {
+        curr = test;
+      }
+    }
+    if (curr) lines.push(curr);
+
+    const lineH = compact ? 28 : 32;
+    let ty = top + (compact ? 56 : 58);
+    for (const l of lines) {
+      ctx.fillText(l, left + 24, ty);
+      ty += lineH;
+    }
+
+    // Blinking PUNCH prompt
+    if (Math.floor(cs.animTime * 3.5) % 2 === 0) {
+      const isTouchDevice = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+      const promptText = isTouchDevice ? 'TAP PUNCH ▶' : 'PRESS PUNCH [Z] ▶';
+      ctx.font = compact ? '11px "Press Start 2P", monospace' : '12px "Press Start 2P", monospace';
+      ctx.fillStyle = '#b91c1c';
+      ctx.textAlign = 'right';
+      ctx.fillText(promptText, left + bw - 20, top + bh - 18);
+    }
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  private drawComicPortrait(
+    ctx: CanvasRenderingContext2D,
+    img: HTMLImageElement,
+    cx: number,
+    cy: number,
+    cardW: number,
+    cardH: number,
+    tilt: number,
+    scale: number,
+    active: boolean,
+    label: string,
+    accent: string,
+    bgColor: string
+  ): void {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(tilt);
+    ctx.scale(scale, scale);
+    ctx.globalAlpha = active ? 1 : 0.72;
+
+    const left = -cardW / 2;
+    const top = -cardH / 2;
+
+    // Comic drop shadow
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(left + 8, top + 8, cardW, cardH);
+
+    // Outer comic frame
+    ctx.fillStyle = active ? accent : '#475569';
+    ctx.fillRect(left, top, cardW, cardH);
+    ctx.lineWidth = 4.5;
+    ctx.strokeStyle = '#000000';
+    ctx.strokeRect(left, top, cardW, cardH);
+
+    // Inner image viewport
+    const pad = 10;
+    const iw = cardW - pad * 2;
+    const ih = cardH - pad * 2 - 34;
+    const ix = left + pad;
+    const iy = top + pad;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(ix, iy, iw, ih);
+    ctx.clip();
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(ix, iy, iw, ih);
+
+    if (img.complete && img.naturalWidth > 0) {
+      const imgAspect = img.naturalWidth / img.naturalHeight;
+      const boxAspect = iw / ih;
+      let dw = iw;
+      let dh = ih;
+      let dx = ix;
+      let dy = iy;
+      if (imgAspect > boxAspect) {
+        dh = ih;
+        dw = ih * imgAspect;
+        dx = ix - (dw - iw) / 2;
+      } else {
+        dw = iw;
+        dh = iw / imgAspect;
+        dy = iy - (dh - ih) * 0.22; // Keep faces centered higher
+      }
+      ctx.drawImage(img, dx, dy, dw, dh);
+    }
+    ctx.restore();
+
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#000000';
+    ctx.strokeRect(ix, iy, iw, ih);
+
+    // Nameplate banner at bottom of portrait
+    ctx.fillStyle = '#09090b';
+    ctx.fillRect(ix, iy + ih + 4, iw, 28);
+    ctx.fillStyle = active ? accent : '#cbd5e1';
+    ctx.font = 'bold 11px "Press Start 2P", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, 0, iy + ih + 23);
+
+    ctx.restore();
+  }
+
+  private fillRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  private strokeRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+    ctx.stroke();
   }
 }
