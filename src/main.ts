@@ -118,7 +118,7 @@ function renderPressEnterScreen(): void {
   const proceed = () => {
     clearPressEnterListener();
     sound.startMusic();
-    renderFighterSelectScreen();
+    renderMainMenuScreen();
   };
 
   pressEnterListener = (e: KeyboardEvent) => {
@@ -129,6 +129,219 @@ function renderPressEnterScreen(): void {
   };
   window.addEventListener('keydown', pressEnterListener);
   document.getElementById('press-enter-bg')?.addEventListener('click', proceed);
+}
+
+function renderMainMenuScreen(): void {
+  clearPressEnterListener();
+  overlay.innerHTML = `
+    <div class="press-start-bg">
+      <div class="panel" style="background:rgba(10,6,16,0.78);backdrop-filter:blur(4px);">
+        <div class="arcade-title">MAIN MENU</div>
+        <div class="subtitle">INJURED DRAGONS • SELECT MODE</div>
+        <div class="menu-stack">
+          <button id="menu-story" class="arcade-btn">1P STORY MODE</button>
+          <button id="menu-multi" class="arcade-btn disabled-btn" disabled>ONLINE MULTIPLAYER (COMING SOON)</button>
+          <button id="menu-credits" class="arcade-btn secondary">CREDITS</button>
+          <button id="menu-scores" class="arcade-btn secondary">HIGH SCORES</button>
+          <button id="menu-admin" class="arcade-btn secondary">ADMIN</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('menu-story')?.addEventListener('click', () => {
+    renderFighterSelectScreen();
+  });
+  document.getElementById('menu-credits')?.addEventListener('click', () => {
+    renderCreditsScreen(() => renderMainMenuScreen(), 'BACK TO MENU');
+  });
+  document.getElementById('menu-scores')?.addEventListener('click', () => {
+    void renderHighScoresScreen();
+  });
+  document.getElementById('menu-admin')?.addEventListener('click', () => {
+    renderAdminLoginScreen();
+  });
+}
+
+function renderCreditsScreen(onDone: () => void, skipLabel = 'SKIP ▶'): void {
+  clearPressEnterListener();
+  overlay.innerHTML = `
+    <div class="credits-stage">
+      <div class="credits-roll">
+        <h2>INJURED DRAGONS</h2>
+        <div class="subtitle">THE OFFICIAL VERY SERIOUS CREDITS</div>
+
+        <div class="credits-role">DIRECTED BY</div>
+        <div class="credits-name">VICKEY SHRESTHA</div>
+
+        <div class="credits-role">PRODUCED BY</div>
+        <div class="credits-name">VICKEY SHRESTHA</div>
+
+        <div class="credits-role">EXECUTIVE MOMO SUPERVISOR</div>
+        <div class="credits-name">VICKEY SHRESTHA (PAID IN BUFF MOMOS)</div>
+
+        <div class="credits-role">STUNT DOUBLES &amp; ALIEN CLONES</div>
+        <div class="credits-name">VICKEY'S CLONE &amp; HIS TWIN FROM LAKESIDE</div>
+
+        <div class="credits-role">LEAD KATHMANDU TRAFFIC CONSULTANT</div>
+        <div class="credits-name">KOTESHWOR CHOWK (STILL STUCK SINCE 2024)</div>
+
+        <div class="credits-role">MISSING JACKET &amp; UNNATI INVESTIGATOR</div>
+        <div class="credits-name">SAROJ (FLYING ECONOMY FROM CANADA)</div>
+
+        <div class="credits-role">HEAVY ARTILLERY &amp; BAD AIMING</div>
+        <div class="credits-name">NEPAL POLICE BAZOOKA &amp; TANK SQUAD</div>
+
+        <div class="credits-role">SPECIAL THANKS</div>
+        <div class="credits-name">POKHARA LAKESIDE CAFE &amp; BOUDHA HOT AIR BALLOONS</div>
+
+        <div class="credits-role">COMING IN FULL VERSION</div>
+        <div class="credits-name">MORE HEROES, MORE STAGES, &amp; ONLINE CO-OP!</div>
+      </div>
+      <button id="btn-skip-credits" class="prologue-skip-btn">${skipLabel}</button>
+    </div>
+  `;
+
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    window.clearTimeout(timer);
+    window.removeEventListener('keydown', onKey);
+    onDone();
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (['KeyZ', 'Enter', 'Space', 'Escape'].includes(e.code)) {
+      e.preventDefault();
+      finish();
+    }
+  };
+  const timer = window.setTimeout(finish, 22200);
+  window.addEventListener('keydown', onKey);
+  document.getElementById('btn-skip-credits')?.addEventListener('click', finish);
+}
+
+async function renderHighScoresScreen(): Promise<void> {
+  clearPressEnterListener();
+  topScores = await persistence.fetchTopScores(10);
+  const rowsHtml =
+    topScores.length === 0
+      ? `<div class="lb-row"><span>-</span><span>NO SCORES YET</span><span>0</span><span>0 KO</span><span>--</span></div>`
+      : topScores
+          .map(
+            (r, idx) => `
+        <div class="lb-row">
+          <span>#${idx + 1}</span>
+          <span>${escapeHtml(r.player_name)}</span>
+          <span>${r.score}</span>
+          <span>${r.ko_count} KO</span>
+          <span>${r.boss_defeated ? 'WIN' : 'KO'}</span>
+        </div>`
+          )
+          .join('');
+
+  overlay.innerHTML = `
+    <div class="panel">
+      <div class="arcade-title">HIGH SCORES</div>
+      <div class="subtitle">TOP PALACE &amp; LAKESIDE BRAWLERS</div>
+      <div class="leaderboard" style="margin-top:8px;">
+        ${rowsHtml}
+      </div>
+      <div class="btn-row">
+        <button id="btn-scores-back" class="arcade-btn secondary">BACK TO MENU</button>
+      </div>
+    </div>
+  `;
+  document.getElementById('btn-scores-back')?.addEventListener('click', renderMainMenuScreen);
+}
+
+function renderAdminLoginScreen(): void {
+  clearPressEnterListener();
+  overlay.innerHTML = `
+    <div class="panel" style="max-width:440px;">
+      <div class="arcade-title">ADMIN PORTAL</div>
+      <div class="subtitle">AUTHORIZED PERSONNEL ONLY</div>
+      <div class="name-row" style="flex-direction:column;gap:8px;margin:14px 0;">
+        <input id="admin-user" type="text" placeholder="USERNAME" style="width:240px;text-transform:none;" />
+        <input id="admin-pass" type="password" placeholder="PASSWORD" style="width:240px;text-transform:none;" />
+      </div>
+      <div id="admin-err" style="color:#ef4444;font-size:12px;min-height:18px;margin-bottom:6px;"></div>
+      <div class="btn-row">
+        <button id="btn-admin-login" class="arcade-btn">LOGIN</button>
+        <button id="btn-admin-back" class="arcade-btn secondary">BACK</button>
+      </div>
+    </div>
+  `;
+
+  const tryLogin = () => {
+    const u = (document.getElementById('admin-user') as HTMLInputElement)?.value.trim();
+    const p = (document.getElementById('admin-pass') as HTMLInputElement)?.value.trim();
+    if (u === 'vickeyshrestha' && p === 'vickeyshrestha') {
+      void renderAdminDashboardScreen();
+    } else {
+      const err = document.getElementById('admin-err');
+      if (err) err.textContent = 'INVALID USERNAME OR PASSWORD';
+    }
+  };
+
+  document.getElementById('btn-admin-login')?.addEventListener('click', tryLogin);
+  document.getElementById('admin-pass')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') tryLogin();
+  });
+  document.getElementById('btn-admin-back')?.addEventListener('click', renderMainMenuScreen);
+}
+
+async function renderAdminDashboardScreen(): Promise<void> {
+  clearPressEnterListener();
+  const logs = await persistence.fetchVisitLogs(50);
+  const rowsHtml =
+    logs.length === 0
+      ? `<tr><td colspan="6" style="text-align:center;color:#94a3b8;">NO LOGIN TELEMETRY RECORDED YET</td></tr>`
+      : logs
+          .map((l) => {
+            const loc = [l.city, l.region, l.country].filter(Boolean).join(', ') || 'Unknown';
+            const when = l.created_at ? new Date(l.created_at).toLocaleString() : '-';
+            return `<tr>
+              <td>${escapeHtml(when)}</td>
+              <td>${escapeHtml(l.ip_address || 'Hidden')}</td>
+              <td>${escapeHtml(loc)}</td>
+              <td>${escapeHtml(l.device_type)}</td>
+              <td>${escapeHtml(`${l.os_name} / ${l.browser_name}`)}</td>
+              <td>${escapeHtml(l.screen_res || '-')}</td>
+            </tr>`;
+          })
+          .join('');
+
+  overlay.innerHTML = `
+    <div class="panel" style="width:min(820px,96%);">
+      <div class="arcade-title">ADMIN TELEMETRY</div>
+      <div class="subtitle">PLAYER ACCESS LOGS (${logs.length} RECENT)</div>
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th>TIME</th>
+              <th>IP ADDRESS</th>
+              <th>GEO LOCATION</th>
+              <th>DEVICE</th>
+              <th>OS / BROWSER</th>
+              <th>SCREEN</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+      <div class="btn-row">
+        <button id="btn-admin-refresh" class="arcade-btn">REFRESH</button>
+        <button id="btn-admin-exit" class="arcade-btn secondary">BACK TO MENU</button>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('btn-admin-refresh')?.addEventListener('click', () => {
+    void renderAdminDashboardScreen();
+  });
+  document.getElementById('btn-admin-exit')?.addEventListener('click', renderMainMenuScreen);
 }
 
 function renderFighterSelectScreen(): void {
@@ -191,6 +404,7 @@ function renderFighterSelectScreen(): void {
       <div class="btn-row">
         <button id="btn-start" class="arcade-btn">FIGHT AS SAROJ!</button>
         ${continueBtn}
+        <button id="btn-back-menu" class="arcade-btn secondary">BACK</button>
         <button id="btn-mute" class="arcade-btn secondary">${sound.muted ? 'MUSIC: OFF' : 'MUSIC: ON'}</button>
       </div>
 
@@ -230,6 +444,10 @@ function renderFighterSelectScreen(): void {
       activeSession.score,
       activeSession.id
     );
+  });
+
+  document.getElementById('btn-back-menu')?.addEventListener('click', () => {
+    renderMainMenuScreen();
   });
 
   document.getElementById('btn-mute')?.addEventListener('click', (e) => {
@@ -283,6 +501,39 @@ function renderEndScreen(
   victory: boolean,
   stats: { score: number; koCount: number; timeSeconds: number; bossDefeated: boolean }
 ): void {
+  if (victory) {
+    overlay.innerHTML = `
+      <div class="panel">
+        <div class="arcade-title">POKHARA &amp; PALACE LIBERATED!</div>
+        <div class="subtitle">BOTH VICKEY CLONES DEFEATED ACROSS NEPAL</div>
+        <div style="margin:12px auto;padding:14px 16px;background:rgba(250,204,21,0.12);border:2px solid #facc15;border-radius:8px;text-align:center;">
+          <div style="font-family:'Press Start 2P',monospace;font-size:11px;color:#facc15;margin-bottom:10px;line-height:1.5;">
+            THANK YOU FOR PLAYING THIS TRIAL OF INJURED DRAGONS!
+          </div>
+          <div style="font-size:15px;color:#fef3c7;line-height:1.45;">
+            Saroj survived Kathmandu traffic, exposed two alien clones, and STILL hasn't gotten his olive jacket or two plates of buff momos back from Pokhara.
+          </div>
+          <div style="font-size:14px;color:#93c5fd;margin-top:8px;font-weight:700;">
+            More playable characters, hilarious stories, and brand-new stages will be available in the final version!
+          </div>
+        </div>
+        <div class="controls-grid">
+          <div><b>FINAL SCORE:</b> ${stats.score}</div>
+          <div><b>ENEMIES KO:</b> ${stats.koCount}</div>
+          <div><b>TIME:</b> ${Math.floor(stats.timeSeconds / 60)}:${String(stats.timeSeconds % 60).padStart(2, '0')}</div>
+          <div><b>WARDEN:</b> DEFEATED</div>
+        </div>
+      </div>
+    `;
+
+    window.setTimeout(() => {
+      renderCreditsScreen(() => {
+        void restartFromVickeyIntro();
+      });
+    }, 5000);
+    return;
+  }
+
   const rowsHtml = topScores
     .map(
       (r, idx) => `
@@ -296,25 +547,10 @@ function renderEndScreen(
     )
     .join('');
 
-  const victoryMessageHtml = victory
-    ? `<div style="margin:10px auto 12px;padding:12px 14px;background:rgba(250,204,21,0.1);border:2px solid #facc15;border-radius:8px;text-align:center;">
-         <div style="font-family:'Press Start 2P',monospace;font-size:11px;color:#facc15;margin-bottom:8px;line-height:1.5;">
-           THANK YOU FOR PLAYING THIS TRIAL OF INJURED DRAGONS!
-         </div>
-         <div style="font-size:14px;color:#fef3c7;line-height:1.45;">
-           Saroj survived Kathmandu traffic, exposed an alien clone, and STILL hasn't gotten his olive jacket or two plates of buff momos back from Pokhara.
-         </div>
-         <div style="font-size:13px;color:#93c5fd;margin-top:6px;font-weight:700;">
-           More playable characters, hilarious stories, and brand-new stages will be available in the final version!
-         </div>
-       </div>`
-    : '';
-
   overlay.innerHTML = `
     <div class="panel">
-      <div class="arcade-title">${victory ? 'POKHARA & PALACE LIBERATED!' : 'GAME OVER'}</div>
-      <div class="subtitle">${victory ? 'BOTH VICKEY CLONES DEFEATED ACROSS NEPAL' : 'INJURED DRAGONS WILL RISE AGAIN'}</div>
-      ${victoryMessageHtml}
+      <div class="arcade-title">GAME OVER</div>
+      <div class="subtitle">INJURED DRAGONS WILL RISE AGAIN</div>
       <div class="controls-grid">
         <div><b>FINAL SCORE:</b> ${stats.score}</div>
         <div><b>ENEMIES KO:</b> ${stats.koCount}</div>
@@ -323,7 +559,7 @@ function renderEndScreen(
       </div>
       <div class="btn-row">
         <button id="btn-retry" class="arcade-btn">PLAY AGAIN</button>
-        <button id="btn-menu" class="arcade-btn secondary">FIGHTER SELECT</button>
+        <button id="btn-menu" class="arcade-btn secondary">MAIN MENU</button>
       </div>
       <div class="leaderboard">
         <h3><span>HIGH SCORES</span></h3>
@@ -337,7 +573,7 @@ function renderEndScreen(
     engine.startNewGame(140, 100, 7, 0, null);
   });
   document.getElementById('btn-menu')?.addEventListener('click', () => {
-    renderFighterSelectScreen();
+    renderMainMenuScreen();
   });
 }
 
@@ -439,11 +675,19 @@ function escapeHtml(str: string): string {
   return str.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] || ch));
 }
 
+async function restartFromVickeyIntro(): Promise<void> {
+  sound.playIntroMusic();
+  await renderVickeyIntro();
+  await renderGoreTitleIntro();
+  renderPressEnterScreen();
+}
+
 async function boot(): Promise<void> {
   const ctx = canvas.getContext('2d');
   if (ctx) renderKathmanduStage(ctx, 0, 0, engine.viewW, engine.viewH, engine.laneTop);
 
   bindTouchControls();
+  void persistence.logVisitTelemetry();
 
   // Start intro music immediately (and unlock on first tap/click/key if browser blocks autoplay)
   sound.playIntroMusic();

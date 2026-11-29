@@ -7,6 +7,24 @@ const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | u
 const TOKEN_STORAGE_KEY = 'cik_session_token';
 const NAME_STORAGE_KEY = 'cik_player_name';
 const LOCAL_SCORES_KEY = 'cik_local_high_scores';
+const LOCAL_VISITS_KEY = 'cik_local_visit_logs';
+
+export interface VisitLogRow {
+  id?: string;
+  session_token: string;
+  ip_address: string | null;
+  city: string | null;
+  region: string | null;
+  country: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  device_type: string;
+  os_name: string;
+  browser_name: string;
+  screen_res: string;
+  user_agent: string;
+  created_at?: string;
+}
 
 let client: SupabaseClient | null = null;
 if (SUPABASE_URL && SUPABASE_KEY) {
@@ -194,6 +212,109 @@ export class GamePersistence {
     try {
       const localRaw = localStorage.getItem(LOCAL_SCORES_KEY);
       return localRaw ? (JSON.parse(localRaw) as HighScoreRow[]).slice(0, limit) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async logVisitTelemetry(): Promise<void> {
+    const ua = navigator.userAgent || '';
+    const isTablet = /iPad|Tablet|PlayBook|Silk/i.test(ua) || (/Android/i.test(ua) && !/Mobile/i.test(ua));
+    const isMobile = !isTablet && (/Mobi|Android|iPhone|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua));
+    const device_type = isTablet ? 'Tablet' : isMobile ? 'Mobile' : 'Desktop';
+
+    let os_name = 'Unknown';
+    if (/iPhone|iPad|iPod/i.test(ua)) os_name = 'iOS';
+    else if (/Android/i.test(ua)) os_name = 'Android';
+    else if (/Windows/i.test(ua)) os_name = 'Windows';
+    else if (/Mac OS X|Macintosh/i.test(ua)) os_name = 'macOS';
+    else if (/Linux/i.test(ua)) os_name = 'Linux';
+
+    let browser_name = 'Unknown';
+    if (/Edg\//i.test(ua)) browser_name = 'Edge';
+    else if (/OPR\//i.test(ua)) browser_name = 'Opera';
+    else if (/Chrome\//i.test(ua)) browser_name = 'Chrome';
+    else if (/Safari\//i.test(ua)) browser_name = 'Safari';
+    else if (/Firefox\//i.test(ua)) browser_name = 'Firefox';
+
+    let ip_address: string | null = null;
+    let city: string | null = null;
+    let region: string | null = null;
+    let country: string | null = null;
+    let latitude: number | null = null;
+    let longitude: number | null = null;
+
+    try {
+      const ctrl = new AbortController();
+      const timer = window.setTimeout(() => ctrl.abort(), 3200);
+      const res = await fetch('https://ipwho.is/', { signal: ctrl.signal });
+      window.clearTimeout(timer);
+      if (res.ok) {
+        const geo = await res.json();
+        if (geo && geo.success !== false) {
+          ip_address = geo.ip ?? null;
+          city = geo.city ?? null;
+          region = geo.region ?? null;
+          country = geo.country ?? null;
+          latitude = typeof geo.latitude === 'number' ? geo.latitude : null;
+          longitude = typeof geo.longitude === 'number' ? geo.longitude : null;
+        }
+      }
+    } catch {
+      // ignore geo lookup timeout/adblock
+    }
+
+    const row: VisitLogRow = {
+      session_token: getSessionToken(),
+      ip_address,
+      city,
+      region,
+      country,
+      latitude,
+      longitude,
+      device_type,
+      os_name,
+      browser_name,
+      screen_res: `${window.screen.width}x${window.screen.height}`,
+      user_agent: ua.slice(0, 240),
+    };
+
+    try {
+      const localRaw = localStorage.getItem(LOCAL_VISITS_KEY);
+      const localList: VisitLogRow[] = localRaw ? JSON.parse(localRaw) : [];
+      localList.unshift({ ...row, created_at: new Date().toISOString() });
+      localStorage.setItem(LOCAL_VISITS_KEY, JSON.stringify(localList.slice(0, 50)));
+    } catch {
+      // ignore storage errors
+    }
+
+    if (client) {
+      try {
+        await client.from('cik_visit_logs').insert(row);
+      } catch {
+        // ignore network errors
+      }
+    }
+  }
+
+  async fetchVisitLogs(limit = 40): Promise<VisitLogRow[]> {
+    if (client) {
+      try {
+        const { data, error } = await client
+          .from('cik_visit_logs')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(limit);
+        if (!error && data) {
+          return data as VisitLogRow[];
+        }
+      } catch {
+        // fallback to local
+      }
+    }
+    try {
+      const localRaw = localStorage.getItem(LOCAL_VISITS_KEY);
+      return localRaw ? (JSON.parse(localRaw) as VisitLogRow[]).slice(0, limit) : [];
     } catch {
       return [];
     }
