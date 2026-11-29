@@ -262,7 +262,7 @@ function showCharacterPrologue(story: CharacterStory, onDone: () => void): void 
     }
   };
 
-  const autoTimer = window.setTimeout(finish, 18800);
+  const autoTimer = window.setTimeout(finish, 26800);
   window.addEventListener('keydown', onKey);
   document.getElementById('btn-skip-prologue')?.addEventListener('click', finish);
   document.querySelector('.prologue-stage')?.addEventListener('click', (e) => {

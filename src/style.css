@@ -651,7 +651,7 @@ body {
   right: 0;
   transform-origin: 50% 100%;
   transform: rotateX(24deg);
-  animation: starwars-crawl 19s linear forwards;
+  animation: starwars-crawl 27s linear forwards;
   color: #facc15;
   text-align: justify;
   padding: 0 18px;

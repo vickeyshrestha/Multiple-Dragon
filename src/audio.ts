@@ -184,7 +184,26 @@ export class SoundEngine {
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.13);
-    this.speakCopLine('Go! Go! Go! Go!', 1.05, 1.18);
+    this.speakGoShout();
+  }
+
+  private speakGoShout(): void {
+    if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance('GO! GO! GO! GO!');
+      utter.rate = 1.28;
+      utter.pitch = 1.24;
+      utter.volume = 1.0;
+      const voices = window.speechSynthesis.getVoices();
+      const youngAdultVoice = voices.find(
+        (v) => /en/i.test(v.lang) && /david|mark|alex|daniel|guy|ryan|google us english/i.test(v.name)
+      );
+      if (youngAdultVoice) utter.voice = youngAdultVoice;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // ignore speech synthesis restrictions
+    }
   }
 
   playSiren(): void {
