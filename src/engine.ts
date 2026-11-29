@@ -1465,24 +1465,34 @@ export class BeatEmUpEngine {
       ctx.restore();
     }
 
-    // Hit sparks + jagged starburst
+    // Hit flash + floating impact text
     for (const sp of this.sparks) {
       const sx = sp.x - this.cameraX;
+      const sy = sp.y + 18;
       const alpha = Math.max(0, sp.life / sp.maxLife);
       ctx.save();
       ctx.globalAlpha = alpha;
-      // Starburst lines
-      ctx.strokeStyle = sp.color;
-      ctx.lineWidth = 2.5;
-      for (let a = 0; a < 8; a++) {
-        const ang = (Math.PI / 4) * a + sp.life * 4;
-        const r1 = 10;
-        const r2 = 28 * (1.2 - alpha * 0.4);
+
+      // Crisp radial hit flash (bright white core fading into impact color)
+      const flashR = 34 * (1.25 - alpha * 0.45);
+      const flashGrad = ctx.createRadialGradient(sx, sy, 2, sx, sy, flashR);
+      flashGrad.addColorStop(0, '#ffffff');
+      flashGrad.addColorStop(0.35, sp.color);
+      flashGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = flashGrad;
+      ctx.beginPath();
+      ctx.arc(sx, sy, flashR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle shockwave flash ring on initial impact
+      if (alpha > 0.35) {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(sx + Math.cos(ang) * r1, sp.y + 18 + Math.sin(ang) * r1);
-        ctx.lineTo(sx + Math.cos(ang) * r2, sp.y + 18 + Math.sin(ang) * r2);
+        ctx.arc(sx, sy, flashR * 0.72, 0, Math.PI * 2);
         ctx.stroke();
       }
+
       ctx.font = 'bold 16px "Press Start 2P", monospace';
       ctx.textAlign = 'center';
       ctx.strokeStyle = '#000';
