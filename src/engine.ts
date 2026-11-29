@@ -69,6 +69,7 @@ export class BeatEmUpEngine {
   } | null = null;
   private bossOutroPos: { x: number; z: number; facing: 1 | -1 } | null = null;
   private bossTransform: { x: number; z: number; facing: 1 | -1; timer: number; duration: number; sparkAcc: number } | null = null;
+  private bossDeadAlienPos: { x: number; z: number; facing: 1 | -1; lingerTimer: number } | null = null;
   private newsHeliSpeech = { lineIdx: 0, showTimer: 3.4, hideTimer: 0 };
 
   public player: Player;
@@ -272,6 +273,7 @@ export class BeatEmUpEngine {
     this.bossCutscene = null;
     this.bossOutroPos = null;
     this.bossTransform = null;
+    this.bossDeadAlienPos = null;
     this.items = [
       { id: 'item_init_1', type: 'momo', x: 2850, z: this.laneTop + 150, bobPhase: 1, ttl: 999 },
     ];
@@ -511,9 +513,20 @@ export class BeatEmUpEngine {
       }
       this.updateSparksAndItems(dt);
       if (bt.timer >= bt.duration) {
+        this.bossDeadAlienPos = { x: bt.x, z: bt.z, facing: bt.facing, lingerTimer: 1.8 };
         this.bossTransform = null;
         this.bossOutroPos = null;
-        this.winStage();
+      }
+      return;
+    }
+
+    if (this.bossDeadAlienPos) {
+      this.updateSparksAndItems(dt);
+      if (this.bossDeadAlienPos.lingerTimer > 0) {
+        this.bossDeadAlienPos.lingerTimer -= dt;
+        if (this.bossDeadAlienPos.lingerTimer <= 0) {
+          this.winStage();
+        }
       }
       return;
     }
@@ -1394,7 +1407,7 @@ export class BeatEmUpEngine {
     drawables.sort((a, b) => a.z - b.z);
     drawables.forEach((d) => d.draw());
 
-    if (this.bossOutroPos || this.bossTransform) {
+    if (this.bossOutroPos || this.bossTransform || this.bossDeadAlienPos) {
       this.drawBossAlienTransform();
     }
 
@@ -1484,7 +1497,7 @@ export class BeatEmUpEngine {
 
   private drawForegroundNewsHelicopter(): void {
     const boss = this.enemies.find((e) => e.type === 'vickey');
-    const targetPos = boss ?? this.bossTransform ?? this.bossOutroPos;
+    const targetPos = boss ?? this.bossTransform ?? this.bossDeadAlienPos ?? this.bossOutroPos;
     if (!targetPos) return;
 
     const ctx = this.ctx;
@@ -2177,7 +2190,8 @@ export class BeatEmUpEngine {
   private drawBossAlienTransform(): void {
     const ctx = this.ctx;
     const bt = this.bossTransform;
-    const pos = bt ?? this.bossOutroPos;
+    const deadAlien = this.bossDeadAlienPos;
+    const pos = bt ?? deadAlien ?? this.bossOutroPos;
     if (!pos) return;
 
     const ds = this.getDepthScale(pos.z);
@@ -2194,6 +2208,21 @@ export class BeatEmUpEngine {
     ctx.beginPath();
     ctx.ellipse(sx, sy + 4, 62 * ds, 12 * ds, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    if (deadAlien) {
+      if (alienImg) {
+        ctx.save();
+        const scale = 1.18 * ds;
+        ctx.translate(sx, sy + 4);
+        ctx.scale(pos.facing, 1);
+        const w = alienImg.width * scale;
+        const h = alienImg.height * scale;
+        ctx.drawImage(alienImg, -w / 2, -h, w, h);
+        ctx.restore();
+      }
+      ctx.restore();
+      return;
+    }
 
     if (!bt) {
       // During outro dialogue before transformation: Vickey lies defeated

@@ -287,10 +287,25 @@ function renderEndScreen(
     )
     .join('');
 
+  const victoryMessageHtml = victory
+    ? `<div style="margin:10px auto 12px;padding:12px 14px;background:rgba(250,204,21,0.1);border:2px solid #facc15;border-radius:8px;text-align:center;">
+         <div style="font-family:'Press Start 2P',monospace;font-size:11px;color:#facc15;margin-bottom:8px;line-height:1.5;">
+           THANK YOU FOR PLAYING THIS TRIAL OF INJURED DRAGONS!
+         </div>
+         <div style="font-size:14px;color:#fef3c7;line-height:1.45;">
+           Saroj survived Kathmandu traffic, exposed an alien clone, and STILL hasn't gotten his olive jacket or two plates of buff momos back from Pokhara.
+         </div>
+         <div style="font-size:13px;color:#93c5fd;margin-top:6px;font-weight:700;">
+           More playable characters, hilarious stories, and brand-new stages will be available in the final version!
+         </div>
+       </div>`
+    : '';
+
   overlay.innerHTML = `
     <div class="panel">
       <div class="arcade-title">${victory ? 'PALACE LIBERATED!' : 'GAME OVER'}</div>
       <div class="subtitle">${victory ? 'VICKEY DEFEATED AT NARAYANHITI GATE' : 'INJURED DRAGONS WILL RISE AGAIN'}</div>
+      ${victoryMessageHtml}
       <div class="controls-grid">
         <div><b>FINAL SCORE:</b> ${stats.score}</div>
         <div><b>ENEMIES KO:</b> ${stats.koCount}</div>
