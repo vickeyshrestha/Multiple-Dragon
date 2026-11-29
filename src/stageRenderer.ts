@@ -327,20 +327,24 @@ function drawPalaceDistrict(ctx: CanvasRenderingContext2D, cameraX: number, time
     drawPagodaTemple(ctx, pagX, base, time);
   }
 
-  // Living Background NPCs (sitting outside shops, dancing near temples, panicking/watching)
-  const npcs: Array<{ x: number; kind: 'sit' | 'dance' | 'panic' | 'work'; shirt: string }> = [
+  // Living Background NPCs (sitting outside shops, dancing near temples, panicking/watching, traditional Newari men & women)
+  const npcs: Array<{ x: number; kind: 'sit' | 'dance' | 'panic' | 'work' | 'newar_man' | 'newar_woman'; shirt: string }> = [
     { x: 465, kind: 'sit', shirt: '#f59e0b' },
-    { x: 520, kind: 'work', shirt: '#38bdf8' },
+    { x: 520, kind: 'newar_woman', shirt: '#dc2626' },
+    { x: 760, kind: 'newar_man', shirt: '#f8fafc' },
     { x: 890, kind: 'dance', shirt: '#ec4899' },
-    { x: 935, kind: 'dance', shirt: '#facc15' },
+    { x: 935, kind: 'newar_woman', shirt: '#b91c1c' },
     { x: 1240, kind: 'sit', shirt: '#22c55e' },
     { x: 1520, kind: 'panic', shirt: '#ef4444' },
-    { x: 2210, kind: 'work', shirt: '#a855f7' },
+    { x: 2080, kind: 'newar_man', shirt: '#f1f5f9' },
+    { x: 2210, kind: 'newar_woman', shirt: '#991b1b' },
     { x: 2680, kind: 'dance', shirt: '#f97316' },
-    { x: 3120, kind: 'sit', shirt: '#14b8a6' },
+    { x: 3120, kind: 'newar_man', shirt: '#e2e8f0' },
+    { x: 3360, kind: 'newar_woman', shirt: '#dc2626' },
     { x: 3530, kind: 'panic', shirt: '#eab308' },
     { x: 4120, kind: 'work', shirt: '#3b82f6' },
-    { x: 4620, kind: 'panic', shirt: '#f43f5e' },
+    { x: 4460, kind: 'newar_man', shirt: '#f8fafc' },
+    { x: 4620, kind: 'newar_woman', shirt: '#b91c1c' },
   ];
   for (const n of npcs) {
     const nx = n.x - cameraX;
@@ -405,7 +409,7 @@ function drawBackgroundNpc(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
-  kind: 'sit' | 'dance' | 'panic' | 'work',
+  kind: 'sit' | 'dance' | 'panic' | 'work' | 'newar_man' | 'newar_woman',
   shirt: string,
   time: number
 ): void {
@@ -429,27 +433,67 @@ function drawBackgroundNpc(
     ox = x + Math.sin(time * 6 + x) * 14;
     oy = y - Math.abs(Math.sin(time * 12)) * 5;
     armAngle = -1.2 + Math.sin(time * 16) * 0.45;
+  } else if (kind === 'newar_man' || kind === 'newar_woman') {
+    oy = y - Math.abs(Math.sin(time * 3.2 + x * 0.08)) * 1.5;
+    armAngle = 0.25 + Math.sin(time * 2.8 + x * 0.05) * 0.35;
   } else {
     // Daily work: sweeping/lifting rhythm
     armAngle = 0.4 + Math.sin(time * 4.5 + x) * 0.4;
   }
 
-  // Legs & shoes
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(ox - 6.5, oy - 22, 5.5, 20);
-  ctx.fillRect(ox + 1, oy - 22, 5.5, 20);
-  ctx.fillStyle = '#09090b';
-  ctx.fillRect(ox - 7.5, oy - 4, 7, 4);
-  ctx.fillRect(ox + 0.5, oy - 4, 7, 4);
+  if (kind === 'newar_woman') {
+    // Traditional Haku Patasi (black sari with crimson red border) + red cholo blouse
+    ctx.fillStyle = '#09090b';
+    ctx.fillRect(ox - 10, oy - 26, 20, 24);
+    // Bold crimson red Haku Patasi lower border & vertical pleats
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(ox - 10, oy - 7, 20, 5);
+    ctx.fillRect(ox - 1, oy - 25, 3, 22);
+    // Red cholo blouse + gold tilhari necklace
+    ctx.fillStyle = shirt;
+    ctx.fillRect(ox - 9, oy - 43, 18, 18);
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.arc(ox, oy - 39, 4.5, 0.2, Math.PI - 0.2);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  } else if (kind === 'newar_man') {
+    // Traditional Newari Daura-Suruwal / Tapalan + dark waistcoat + red patuka sash
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(ox - 6.5, oy - 22, 5.5, 20);
+    ctx.fillRect(ox + 1, oy - 22, 5.5, 20);
+    ctx.fillStyle = '#09090b';
+    ctx.fillRect(ox - 7.5, oy - 4, 7, 4);
+    ctx.fillRect(ox + 0.5, oy - 4, 7, 4);
+    // Cream tunic + dark vest
+    ctx.fillStyle = shirt;
+    ctx.fillRect(ox - 9, oy - 43, 18, 22);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(ox - 8, oy - 42, 16, 15);
+    // Red & gold Patuka waist sash
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(ox - 9, oy - 27, 18, 5);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(ox - 9, oy - 25, 18, 1.5);
+  } else {
+    // Legs & shoes
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(ox - 6.5, oy - 22, 5.5, 20);
+    ctx.fillRect(ox + 1, oy - 22, 5.5, 20);
+    ctx.fillStyle = '#09090b';
+    ctx.fillRect(ox - 7.5, oy - 4, 7, 4);
+    ctx.fillRect(ox + 0.5, oy - 4, 7, 4);
 
-  // Torso + collar
-  ctx.fillStyle = shirt;
-  ctx.fillRect(ox - 9, oy - 43, 18, 22);
-  ctx.fillStyle = 'rgba(255,255,255,0.28)';
-  ctx.fillRect(ox - 4, oy - 43, 8, 4);
+    // Torso + collar
+    ctx.fillStyle = shirt;
+    ctx.fillRect(ox - 9, oy - 43, 18, 22);
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.fillRect(ox - 4, oy - 43, 8, 4);
+  }
 
   // Arms + hands
-  ctx.strokeStyle = shirt;
+  ctx.strokeStyle = kind === 'newar_man' ? '#f8fafc' : shirt;
   ctx.lineWidth = 4.5;
   const lhX = ox - 16;
   const lhY = oy - 38 + Math.sin(armAngle) * 14;
@@ -474,12 +518,30 @@ function drawBackgroundNpc(
   ctx.arc(ox, headY, 8.5, 0, Math.PI * 2);
   ctx.fill();
 
-  // Hair or Nepali Dhaka Topi cap
-  if (kind === 'sit' || kind === 'work') {
+  // Hair / Dhaka Topi / Traditional Woman's Braided Hair & Bindi
+  if (kind === 'sit' || kind === 'work' || kind === 'newar_man') {
+    // Patterned Nepali Dhaka Topi
     ctx.fillStyle = '#b91c1c';
-    ctx.fillRect(ox - 7.5, headY - 10, 15, 6);
+    ctx.fillRect(ox - 8, headY - 11, 16, 7);
     ctx.fillStyle = '#facc15';
-    ctx.fillRect(ox - 7.5, headY - 6, 15, 1.8);
+    ctx.fillRect(ox - 8, headY - 8, 16, 2);
+    ctx.fillStyle = '#09090b';
+    ctx.fillRect(ox - 4, headY - 10, 3, 2);
+    ctx.fillRect(ox + 2, headY - 10, 3, 2);
+  } else if (kind === 'newar_woman') {
+    // Dark hair bun + red flower + tika/bindi
+    ctx.fillStyle = '#18181b';
+    ctx.beginPath();
+    ctx.arc(ox, headY - 2.5, 8.8, Math.PI, 0, false);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(ox + 7, headY - 7, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(ox + 7, headY - 8, 2, 0, Math.PI * 2);
+    ctx.arc(ox, headY - 4.8, 1.4, 0, Math.PI * 2); // Red tika
+    ctx.fill();
   } else {
     ctx.fillStyle = '#18181b';
     ctx.beginPath();
@@ -1328,13 +1390,16 @@ function drawPokharaLakeside(
     drawBatCave(ctx, cx, base, time);
   });
 
-  // Daily-life NPCs along Pokhara Lakeside
+  // Daily-life NPCs along Pokhara Lakeside (including Dhaka Topi Newari men & traditional women)
   const npcs = [
-    { x: 490, kind: 'work' as const, shirt: '#facc15' },
+    { x: 490, kind: 'newar_man' as const, shirt: '#f8fafc' },
+    { x: 650, kind: 'newar_woman' as const, shirt: '#dc2626' },
     { x: 1220, kind: 'sit' as const, shirt: '#38bdf8' },
-    { x: 2050, kind: 'dance' as const, shirt: '#ea580c' },
+    { x: 2050, kind: 'newar_woman' as const, shirt: '#b91c1c' },
+    { x: 2420, kind: 'newar_man' as const, shirt: '#f1f5f9' },
     { x: 2910, kind: 'work' as const, shirt: '#ec4899' },
-    { x: 3800, kind: 'sit' as const, shirt: '#22c55e' },
+    { x: 3800, kind: 'newar_woman' as const, shirt: '#991b1b' },
+    { x: 4050, kind: 'newar_man' as const, shirt: '#e2e8f0' },
     { x: 4580, kind: 'dance' as const, shirt: '#f59e0b' },
   ];
   for (const n of npcs) {

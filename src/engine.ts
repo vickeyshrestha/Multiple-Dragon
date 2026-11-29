@@ -4,6 +4,7 @@ import { SpriteBank } from './sprites';
 import { renderKathmanduStage, WORLD_WIDTH } from './stageRenderer';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, GoreChunk, GroundItem, HitSpark, ItemType, Player } from './types';
+import { WeatherSystem } from './weather';
 
 interface WaveZone {
   triggerX: number;
@@ -46,6 +47,7 @@ export class BeatEmUpEngine {
   private sound: SoundEngine;
   private persistence: GamePersistence;
   private callbacks: GameCallbacks;
+  private weather: WeatherSystem;
 
   public viewW = 1280;
   public viewH = 720;
@@ -133,6 +135,12 @@ export class BeatEmUpEngine {
     this.callbacks = callbacks;
 
     this.updateViewportMode();
+    this.weather = new WeatherSystem({
+      width: this.viewW,
+      height: this.viewH,
+      floorTopY: this.laneTop,
+      groundY: this.laneBottom,
+    });
     window.addEventListener('resize', () => this.updateViewportMode());
 
     this.sarojPortrait = new Image();
@@ -161,6 +169,9 @@ export class BeatEmUpEngine {
     if (this.canvas.width !== this.viewW || this.canvas.height !== this.viewH) {
       this.canvas.width = this.viewW;
       this.canvas.height = this.viewH;
+    }
+    if (this.weather) {
+      this.weather.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     }
     if (this.player) {
       this.player.z = Math.max(this.laneTop + 14, Math.min(this.laneBottom - 10, this.player.z));
@@ -330,6 +341,8 @@ export class BeatEmUpEngine {
     this.lastCheckpointSaved = -1;
     this.sound.bossMode = false;
     this.sound.startMusic(stage);
+    this.weather.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
+    this.weather.resetForStage(true);
 
     // 7 paced waves across ~3 minutes of Kathmandu street brawling + Narayanhiti Palace Boss
     this.waves = [
@@ -528,6 +541,7 @@ export class BeatEmUpEngine {
 
   private update(dt: number): void {
     this.elapsed += dt;
+    this.weather.update(dt * 60);
     if (this.groundShakeTimer > 0) {
       this.groundShakeTimer = Math.max(0, this.groundShakeTimer - dt);
       this.screenShake = 11;
@@ -716,10 +730,6 @@ export class BeatEmUpEngine {
     // Phase 3 (5.2s .. 10.05s): carStop -> cop1 -> cop2 -> cop3 -> cop4 (3s hold!) -> cop7 -> cop6
     if (t < 10.05) {
       this.cameraX = ps.leftCamX;
-      if (t >= 5.85 && !ps.voicePlayed) {
-        ps.voicePlayed = true;
-        this.sound.speakCopLine('Hello Dragons');
-      }
       if (t >= 6.45 && t - dt < 6.45) {
         this.sound.playSlam();
         this.screenShake = 12;
@@ -1504,6 +1514,7 @@ export class BeatEmUpEngine {
       this.currentStage,
       this.tankState.muzzleFlash
     );
+    this.weather.drawBackgroundWeather(ctx);
 
     // Resident Evil-style expanding blood pools on the street
     for (const pool of this.bloodPools) {
@@ -1661,6 +1672,7 @@ export class BeatEmUpEngine {
       ctx.restore();
     }
 
+    this.weather.drawForegroundWeather(ctx);
     this.drawForegroundNewsHelicopter();
 
     ctx.restore();
@@ -1995,23 +2007,25 @@ export class BeatEmUpEngine {
         ctx.fill();
         ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh, dw, dh);
 
-        // Cop speech bubble "HELLO DRAGONS!" during cop2/cop3 (5.85s..6.45s)
+        // Cop text dialogue "Good luck sir! Here comes your support" during cop2/cop3 (5.85s..6.45s)
         if (t >= 5.85 && t < 6.45) {
           ctx.save();
           const bx = tx + (this.isMobilePortrait ? 0 : 20);
-          const by = tz - dh - 22;
-          const bw = this.isMobilePortrait ? 168 : 210;
+          const by = tz - dh - 28;
+          const bw = this.isMobilePortrait ? 245 : 310;
           ctx.fillStyle = '#ffffff';
           ctx.strokeStyle = '#0f172a';
           ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.roundRect(bx - bw / 2, by - 24, bw, 34, 10);
+          ctx.roundRect(bx - bw / 2, by - 36, bw, 46, 10);
           ctx.fill();
           ctx.stroke();
-          ctx.font = this.isMobilePortrait ? 'bold 9px "Press Start 2P", monospace' : 'bold 11px "Press Start 2P", monospace';
-          ctx.fillStyle = '#dc2626';
+          ctx.font = this.isMobilePortrait ? 'bold 8px "Press Start 2P", monospace' : 'bold 9.5px "Press Start 2P", monospace';
+          ctx.fillStyle = '#1e3a8a';
           ctx.textAlign = 'center';
-          ctx.fillText('HELLO DRAGONS!', bx, by - 2);
+          ctx.fillText('GOOD LUCK SIR!', bx, by - 17);
+          ctx.fillStyle = '#dc2626';
+          ctx.fillText('HERE COMES YOUR SUPPORT!', bx, by - 1);
           ctx.restore();
         }
       }
