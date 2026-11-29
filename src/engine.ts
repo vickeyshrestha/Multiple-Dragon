@@ -71,6 +71,8 @@ export class BeatEmUpEngine {
   private bossTransform: { x: number; z: number; facing: 1 | -1; timer: number; duration: number; sparkAcc: number } | null = null;
   private bossDeadAlienPos: { x: number; z: number; facing: 1 | -1; lingerTimer: number } | null = null;
   private newsHeliSpeech = { lineIdx: 0, showTimer: 3.4, hideTimer: 0 };
+  private respawnDropPending = false;
+  private groundShakeTimer = 0;
 
   public player: Player;
   public enemies: Enemy[] = [];
@@ -278,6 +280,8 @@ export class BeatEmUpEngine {
     this.bossOutroPos = null;
     this.bossTransform = null;
     this.bossDeadAlienPos = null;
+    this.respawnDropPending = false;
+    this.groundShakeTimer = 0;
     this.items = [
       { id: 'item_init_1', type: 'momo', x: 2850, z: this.laneTop + 150, bobPhase: 1, ttl: 999 },
     ];
@@ -489,7 +493,12 @@ export class BeatEmUpEngine {
 
   private update(dt: number): void {
     this.elapsed += dt;
-    if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - dt * 28);
+    if (this.groundShakeTimer > 0) {
+      this.groundShakeTimer = Math.max(0, this.groundShakeTimer - dt);
+      this.screenShake = 11;
+    } else if (this.screenShake > 0) {
+      this.screenShake = Math.max(0, this.screenShake - dt * 28);
+    }
     if (this.goArrowTimer > 0) this.goArrowTimer = Math.max(0, this.goArrowTimer - dt);
     if (this.bossBannerTimer > 0) this.bossBannerTimer = Math.max(0, this.bossBannerTimer - dt);
     if (this.heroThankTimer > 0) this.heroThankTimer = Math.max(0, this.heroThankTimer - dt);
@@ -763,6 +772,31 @@ export class BeatEmUpEngine {
       if (p.yOffset >= 0) {
         p.yOffset = 0;
         p.vy = 0;
+        if (this.respawnDropPending) {
+          this.respawnDropPending = false;
+          this.groundShakeTimer = 2.0;
+          this.screenShake = 14;
+          this.sound.playSlam();
+          this.spawnSpark(p.x, p.z - 25, 'SHOCKWAVE!', '#facc15');
+          for (const en of this.enemies) {
+            if (en.hp <= 0 || en.state === 'down') continue;
+            const pushDir: 1 | -1 = en.x >= p.x ? 1 : -1;
+            const dmg = 14;
+            en.hp = Math.max(0, en.hp - dmg);
+            en.hitFlash = 0.25;
+            en.armor = 0;
+            en.state = 'falling';
+            en.stateTimer = 0.34;
+            en.vx = pushDir * 230;
+            if (en.hp <= 0) {
+              p.koCount++;
+              p.score += en.scoreValue;
+              this.sound.playKO();
+            } else {
+              this.spawnSpark(en.x, en.z - 95, `-${dmg}`, '#facc15');
+            }
+          }
+        }
         if (p.state === 'airAttack' || p.state === 'airPunch') {
           p.state = 'idle';
         }
@@ -1164,9 +1198,12 @@ export class BeatEmUpEngine {
     p.lives--;
     if (p.lives > 0) {
       p.hp = p.maxHp;
-      p.state = 'recovery';
-      p.stateTimer = 0.4;
-      p.invulnTimer = 2.0;
+      p.state = 'idle';
+      p.stateTimer = 0;
+      p.yOffset = -560;
+      p.vy = 180;
+      p.invulnTimer = 2.8;
+      this.respawnDropPending = true;
       this.spawnSpark(p.x, p.z - 130, `${p.lives} LIVES LEFT`, '#facc15');
     } else {
       this.stop();

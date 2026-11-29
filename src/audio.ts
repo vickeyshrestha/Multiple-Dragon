@@ -203,39 +203,58 @@ export class SoundEngine {
     const ctx = this.ensureCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(880, now);
-    gain.gain.setValueAtTime(0.1, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.13);
-    this.speakGoShout();
-  }
 
-  private isTouchMobile(): boolean {
-    return typeof window !== 'undefined' && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-  }
+    // Cadillacs and Dinosaurs (CPS-1) style staccato "GO! GO! GO! GO!" + arcade fanfare
+    const shouts = [
+      { offset: 0.0, pitchStart: 205, pitchEnd: 148, chimeHz: 523.25 },
+      { offset: 0.22, pitchStart: 218, pitchEnd: 155, chimeHz: 659.25 },
+      { offset: 0.44, pitchStart: 232, pitchEnd: 162, chimeHz: 783.99 },
+      { offset: 0.66, pitchStart: 252, pitchEnd: 170, chimeHz: 1046.5 },
+    ];
 
-  private speakGoShout(): void {
-    if (this.muted || this.isTouchMobile() || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance('GO! GO! GO! GO!');
-      utter.rate = 1.28;
-      utter.pitch = 1.24;
-      utter.volume = 1.0;
-      const voices = window.speechSynthesis.getVoices();
-      const youngAdultVoice = voices.find(
-        (v) => /en/i.test(v.lang) && /david|mark|alex|daniel|guy|ryan|google us english/i.test(v.name)
-      );
-      if (youngAdultVoice) utter.voice = youngAdultVoice;
-      window.speechSynthesis.speak(utter);
-    } catch {
-      // ignore speech synthesis restrictions
+    for (const s of shouts) {
+      const t = now + s.offset;
+
+      // 1. CPS-1 FM/Square arcade chime accent
+      const chime = ctx.createOscillator();
+      const chimeGain = ctx.createGain();
+      chime.type = 'square';
+      chime.frequency.setValueAtTime(s.chimeHz, t);
+      chimeGain.gain.setValueAtTime(0.09, t);
+      chimeGain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      chime.connect(chimeGain);
+      chimeGain.connect(ctx.destination);
+      chime.start(t);
+      chime.stop(t + 0.15);
+
+      // 2. Formant-filtered vocal synth "GO!" shout
+      const voice = ctx.createOscillator();
+      voice.type = 'sawtooth';
+      voice.frequency.setValueAtTime(s.pitchStart, t);
+      voice.frequency.exponentialRampToValueAtTime(s.pitchEnd, t + 0.16);
+
+      const f1 = ctx.createBiquadFilter();
+      f1.type = 'bandpass';
+      f1.frequency.setValueAtTime(540, t);
+      f1.Q.setValueAtTime(4.2, t);
+
+      const f2 = ctx.createBiquadFilter();
+      f2.type = 'bandpass';
+      f2.frequency.setValueAtTime(980, t);
+      f2.Q.setValueAtTime(4.5, t);
+
+      const vGain = ctx.createGain();
+      vGain.gain.setValueAtTime(0.001, t);
+      vGain.gain.linearRampToValueAtTime(0.32, t + 0.018);
+      vGain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+
+      voice.connect(f1);
+      voice.connect(f2);
+      f1.connect(vGain);
+      f2.connect(vGain);
+      vGain.connect(ctx.destination);
+      voice.start(t);
+      voice.stop(t + 0.19);
     }
   }
 
@@ -338,7 +357,8 @@ export class SoundEngine {
   }
 
   speakCopLine(text = 'Hello Dragons', pitch = 0.8, rate = 0.95): void {
-    if (this.muted || this.isTouchMobile() || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const isTouch = typeof window !== 'undefined' && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+    if (this.muted || isTouch || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
