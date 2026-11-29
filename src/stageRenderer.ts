@@ -303,12 +303,29 @@ function drawPalaceDistrict(ctx: CanvasRenderingContext2D, cameraX: number, time
     drawNepaliShop(ctx, sx, base, sh.name, sh.color, sh.awning, time);
   }
 
-  // Newari Pagoda Temples (more temples across the stage!)
-  [820, 1620, 2600, 3450, 4550].forEach((pxWorld) => {
+  // Iconic Kathmandu Landmarks along the route
+  const dharaharaX = 1850 - cameraX;
+  if (dharaharaX + 120 > 0 && dharaharaX - 120 < viewW) {
+    drawDharahara(ctx, dharaharaX, base);
+  }
+  const krishnaX = 2560 - cameraX;
+  if (krishnaX + 240 > 0 && krishnaX - 60 < viewW) {
+    drawKrishnaMandir(ctx, krishnaX, base);
+  }
+  const swayambhuX = 3420 - cameraX;
+  if (swayambhuX + 240 > 0 && swayambhuX - 80 < viewW) {
+    drawSwayambhuMonument(ctx, swayambhuX, base, time);
+  }
+  [820, 4520].forEach((pxWorld) => {
     const px = pxWorld - cameraX;
     if (px + 280 < 0 || px - 60 > viewW) return;
-    drawPagodaTemple(ctx, px, base, time);
+    drawPashupatinathTemple(ctx, px, base, time);
   });
+  // Extra Newari Pagoda Temple at x=1560
+  const pagX = 1560 - cameraX;
+  if (pagX + 280 > 0 && pagX - 60 < viewW) {
+    drawPagodaTemple(ctx, pagX, base, time);
+  }
 
   // Living Background NPCs (sitting outside shops, dancing near temples, panicking/watching)
   const npcs: Array<{ x: number; kind: 'sit' | 'dance' | 'panic' | 'work'; shirt: string }> = [
@@ -417,31 +434,114 @@ function drawBackgroundNpc(
     armAngle = 0.4 + Math.sin(time * 4.5 + x) * 0.4;
   }
 
-  // Legs
+  // Legs & shoes
   ctx.fillStyle = '#1e293b';
-  ctx.fillRect(ox - 6, oy - 22, 5, 22);
-  ctx.fillRect(ox + 1, oy - 22, 5, 22);
-  // Torso
+  ctx.fillRect(ox - 6.5, oy - 22, 5.5, 20);
+  ctx.fillRect(ox + 1, oy - 22, 5.5, 20);
+  ctx.fillStyle = '#09090b';
+  ctx.fillRect(ox - 7.5, oy - 4, 7, 4);
+  ctx.fillRect(ox + 0.5, oy - 4, 7, 4);
+
+  // Torso + collar
   ctx.fillStyle = shirt;
-  ctx.fillRect(ox - 8, oy - 42, 16, 22);
-  // Arms
+  ctx.fillRect(ox - 9, oy - 43, 18, 22);
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
+  ctx.fillRect(ox - 4, oy - 43, 8, 4);
+
+  // Arms + hands
   ctx.strokeStyle = shirt;
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 4.5;
+  const lhX = ox - 16;
+  const lhY = oy - 38 + Math.sin(armAngle) * 14;
+  const rhX = ox + 16;
+  const rhY = oy - 38 - Math.cos(armAngle) * 14;
   ctx.beginPath();
   ctx.moveTo(ox - 8, oy - 38);
-  ctx.lineTo(ox - 16, oy - 38 + Math.sin(armAngle) * 14);
+  ctx.lineTo(lhX, lhY);
   ctx.moveTo(ox + 8, oy - 38);
-  ctx.lineTo(ox + 16, oy - 38 - Math.cos(armAngle) * 14);
+  ctx.lineTo(rhX, rhY);
   ctx.stroke();
-  // Head
   ctx.fillStyle = '#d6a374';
   ctx.beginPath();
-  ctx.arc(ox, oy - 49, 6.5, 0, Math.PI * 2);
+  ctx.arc(lhX, lhY, 2.5, 0, Math.PI * 2);
+  ctx.arc(rhX, rhY, 2.5, 0, Math.PI * 2);
   ctx.fill();
-  // Nepali Dhaka Topi cap on some NPCs
+
+  // Detailed Head with Hair, Blinking Eyes, Eyebrows & Animated Mouth
+  const headY = oy - 52;
+  ctx.fillStyle = '#d6a374';
+  ctx.beginPath();
+  ctx.arc(ox, headY, 8.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Hair or Nepali Dhaka Topi cap
   if (kind === 'sit' || kind === 'work') {
     ctx.fillStyle = '#b91c1c';
-    ctx.fillRect(ox - 6, oy - 57, 12, 5);
+    ctx.fillRect(ox - 7.5, headY - 10, 15, 6);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(ox - 7.5, headY - 6, 15, 1.8);
+  } else {
+    ctx.fillStyle = '#18181b';
+    ctx.beginPath();
+    ctx.arc(ox, headY - 2, 8.5, Math.PI, 0, false);
+    ctx.fill();
+  }
+
+  // Eyes (periodic blink + subtle glance)
+  const blinkPhase = (time * 0.7 + x * 0.03) % 3.4;
+  const isBlinking = blinkPhase > 3.25;
+  const glance = Math.sin(time * 2.1 + x * 0.05) * 0.9;
+
+  if (isBlinking) {
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(ox - 5, headY - 1);
+    ctx.lineTo(ox - 1.5, headY - 1);
+    ctx.moveTo(ox + 1.5, headY - 1);
+    ctx.lineTo(ox + 5, headY - 1);
+    ctx.stroke();
+  } else {
+    // Eye whites
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.ellipse(ox - 3.2, headY - 1.2, 2.2, kind === 'panic' ? 2.4 : 1.7, 0, 0, Math.PI * 2);
+    ctx.ellipse(ox + 3.2, headY - 1.2, 2.2, kind === 'panic' ? 2.4 : 1.7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Pupils
+    ctx.fillStyle = '#09090b';
+    ctx.beginPath();
+    ctx.arc(ox - 3.2 + glance, headY - 1.2, 1.1, 0, Math.PI * 2);
+    ctx.arc(ox + 3.2 + glance, headY - 1.2, 1.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Eyebrows
+  ctx.strokeStyle = '#18181b';
+  ctx.lineWidth = 1.2;
+  const browLift = kind === 'panic' ? -2.2 : kind === 'dance' ? -0.8 : 0;
+  ctx.beginPath();
+  ctx.moveTo(ox - 5.2, headY - 3.8 + browLift);
+  ctx.lineTo(ox - 1.4, headY - 4.2 + browLift);
+  ctx.moveTo(ox + 1.4, headY - 4.2 + browLift);
+  ctx.lineTo(ox + 5.2, headY - 3.8 + browLift);
+  ctx.stroke();
+
+  // Animated Mouth
+  ctx.fillStyle = '#7f1d1d';
+  if (kind === 'panic') {
+    const openR = 1.8 + Math.abs(Math.sin(time * 12)) * 1.1;
+    ctx.beginPath();
+    ctx.ellipse(ox, headY + 4, 2.2, openR, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (kind === 'dance' || Math.sin(time * 4 + x) > 0.35) {
+    ctx.strokeStyle = '#7f1d1d';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(ox, headY + 2.6, 2.6, 0.15, Math.PI - 0.15);
+    ctx.stroke();
+  } else {
+    ctx.fillRect(ox - 2.2, headY + 3.8, 4.4, 1.4);
   }
   ctx.restore();
 }
@@ -460,6 +560,144 @@ function drawLantern(ctx: CanvasRenderingContext2D, x: number, y: number, time: 
   ctx.fillRect(x - 9, y, 18, 20);
   ctx.fillStyle = '#5c1f1c';
   ctx.fillRect(x - 13, y - 5, 26, 6);
+}
+
+function drawDharahara(ctx: CanvasRenderingContext2D, x: number, base: number): void {
+  ctx.save();
+  // Pedestal base
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(x - 36, base - 28, 72, 28);
+  // Tall white cylindrical tower
+  ctx.fillStyle = '#f1f5f9';
+  ctx.fillRect(x - 24, base - 248, 48, 220);
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(x + 6, base - 248, 18, 220);
+  // Viewing balcony ring
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(x - 32, base - 216, 64, 12);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x - 32, base - 216, 64, 12);
+  // Arched windows up the shaft
+  ctx.fillStyle = '#334155';
+  for (let wy = base - 190; wy <= base - 60; wy += 36) {
+    ctx.fillRect(x - 5, wy, 10, 16);
+  }
+  // Dome & golden gajur spire
+  ctx.fillStyle = '#cbd5e1';
+  ctx.beginPath();
+  ctx.arc(x, base - 248, 22, Math.PI, 0, false);
+  ctx.fill();
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(x - 3, base - 284, 6, 18);
+  ctx.beginPath();
+  ctx.arc(x, base - 286, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawKrishnaMandir(ctx: CanvasRenderingContext2D, x: number, base: number): void {
+  ctx.save();
+  // Stone plinth
+  ctx.fillStyle = '#78716c';
+  ctx.fillRect(x - 10, base - 20, 170, 20);
+  // Tiered Shikhara carved stone body
+  ctx.fillStyle = '#a8a29e';
+  ctx.fillRect(x + 6, base - 82, 138, 62);
+  ctx.fillStyle = '#d6d3d1';
+  ctx.fillRect(x + 22, base - 134, 106, 52);
+  ctx.fillStyle = '#e7e5e4';
+  ctx.fillRect(x + 42, base - 178, 66, 44);
+  // Central tall stone shikhara spire
+  ctx.fillStyle = '#d6d3d1';
+  ctx.beginPath();
+  ctx.moveTo(x + 48, base - 178);
+  ctx.lineTo(x + 75, base - 242);
+  ctx.lineTo(x + 102, base - 178);
+  ctx.closePath();
+  ctx.fill();
+  // Golden pinnacles (21-spire silhouette)
+  ctx.fillStyle = '#facc15';
+  [x + 16, x + 36, x + 75, x + 114, x + 134].forEach((px, idx) => {
+    const py = idx === 2 ? base - 254 : idx === 1 || idx === 3 ? base - 146 : base - 94;
+    ctx.fillRect(px - 2, py, 4, 14);
+  });
+  // Arched colonnade
+  ctx.fillStyle = '#44403c';
+  for (let i = 0; i < 4; i++) {
+    ctx.fillRect(x + 18 + i * 32, base - 64, 18, 44);
+  }
+  ctx.restore();
+}
+
+function drawSwayambhuMonument(ctx: CanvasRenderingContext2D, x: number, base: number, time: number): void {
+  ctx.save();
+  // White dome
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.arc(x + 95, base - 14, 86, Math.PI, 0, false);
+  ctx.fill();
+  ctx.fillRect(x + 9, base - 16, 172, 16);
+  // Golden Harmika cube with Wisdom Eyes
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(x + 67, base - 134, 56, 34);
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.ellipse(x + 82, base - 116, 7, 3.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(x + 108, base - 116, 7, 3.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#dc2626';
+  ctx.beginPath();
+  ctx.arc(x + 95, base - 123, 3, 0, Math.PI * 2);
+  ctx.fill();
+  // 13-step golden spire
+  ctx.fillStyle = '#eab308';
+  ctx.beginPath();
+  ctx.moveTo(x + 73, base - 134);
+  ctx.lineTo(x + 95, base - 212);
+  ctx.lineTo(x + 117, base - 134);
+  ctx.closePath();
+  ctx.fill();
+  // Prayer flags
+  const flagCols = ['#2563eb', '#f8fafc', '#dc2626', '#16a34a', '#facc15'];
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = flagCols[i % flagCols.length];
+    ctx.fillRect(x + 18 + i * 20, base - 142 + Math.sin(time * 4 + i) * 3, 12, 10);
+  }
+  ctx.restore();
+}
+
+function drawPashupatinathTemple(ctx: CanvasRenderingContext2D, x: number, base: number, time: number): void {
+  ctx.save();
+  // Bagmati ghat stone steps & red-brick shrine
+  ctx.fillStyle = '#a8a29e';
+  ctx.fillRect(x - 10, base - 14, 230, 14);
+  ctx.fillStyle = '#7f1d1d';
+  ctx.fillRect(x, base - 165, 210, 151);
+  // Golden two-tiered Pashupati pagoda roofs
+  const tiers = [
+    { y: base - 150, w: 250, h: 28 },
+    { y: base - 210, w: 196, h: 26 },
+  ];
+  for (const t of tiers) {
+    ctx.fillStyle = '#ca8a04';
+    ctx.beginPath();
+    ctx.moveTo(x + 105 - t.w / 2, t.y);
+    ctx.lineTo(x + 105 + t.w / 2, t.y);
+    ctx.lineTo(x + 105 + t.w / 2 - 22, t.y - t.h);
+    ctx.lineTo(x + 105 - t.w / 2 + 22, t.y - t.h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(x + 105 - t.w / 2 + 6, t.y - 4, t.w - 12, 5);
+  }
+  ctx.fillStyle = '#fde047';
+  ctx.fillRect(x + 101, base - 266, 8, 34);
+  // Temple doorway
+  ctx.fillStyle = '#291512';
+  ctx.fillRect(x + 86, base - 95, 38, 81);
+  drawNepalFlag(ctx, x + 105, base - 296, time);
+  ctx.restore();
 }
 
 function drawPagodaTemple(ctx: CanvasRenderingContext2D, x: number, base: number, time: number): void {
@@ -955,13 +1193,42 @@ function drawPhewaLakeAndLandmarks(
   ctx.fillRect(0, lakeTop - 22, viewW, 24);
   const stupaX = 520 - (cameraX * 0.2) % 1400;
   if (stupaX > -120 && stupaX < viewW + 120) {
-    // White Peace Pagoda dome
+    // Two-tiered White World Peace Pagoda dome & golden Buddha niche
     ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(stupaX - 34, lakeTop - 16, 68, 12);
     ctx.beginPath();
-    ctx.arc(stupaX, lakeTop - 18, 22, Math.PI, 0, false);
+    ctx.arc(stupaX, lakeTop - 16, 26, Math.PI, 0, false);
     ctx.fill();
     ctx.fillStyle = '#facc15';
-    ctx.fillRect(stupaX - 4, lakeTop - 52, 8, 14);
+    ctx.fillRect(stupaX - 6, lakeTop - 32, 12, 14);
+    ctx.fillRect(stupaX - 4, lakeTop - 60, 8, 22);
+  }
+
+  // Pumdikot Giant Lord Shiva Statue on hilltop overlooking Phewa Lake
+  const shivaX = 1120 - (cameraX * 0.22) % 1600;
+  if (shivaX > -140 && shivaX < viewW + 140) {
+    ctx.save();
+    // Lotus pedestal
+    ctx.fillStyle = '#d6d3d1';
+    ctx.fillRect(shivaX - 28, lakeTop - 18, 56, 14);
+    // Seated Shiva body (copper-bronze)
+    ctx.fillStyle = '#78716c';
+    ctx.beginPath();
+    ctx.ellipse(shivaX, lakeTop - 24, 24, 12, 0, Math.PI, 0, false);
+    ctx.fill();
+    ctx.fillRect(shivaX - 11, lakeTop - 52, 22, 26);
+    // Head + topknot
+    ctx.beginPath();
+    ctx.arc(shivaX, lakeTop - 60, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(shivaX - 4, lakeTop - 72, 8, 7);
+    // Tall golden Trishul (Trident) beside Shiva
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(shivaX + 20, lakeTop - 86, 3, 68);
+    ctx.fillRect(shivaX + 14, lakeTop - 86, 15, 3);
+    ctx.fillRect(shivaX + 14, lakeTop - 94, 3, 9);
+    ctx.fillRect(shivaX + 26, lakeTop - 94, 3, 9);
+    ctx.restore();
   }
 
   // Phewa Lake water
@@ -1053,6 +1320,13 @@ function drawPokharaLakeside(
     if (sx + s.w < -60 || sx > viewW + 60) continue;
     drawNepaliShop(ctx, sx, base, s.sign, s.wall, s.awning, time);
   }
+
+  // Bat Cave (Chamero Gufa) rocky cliff & fluttering bats in Pokhara!
+  [1460, 3160].forEach((cxWorld) => {
+    const cx = cxWorld - cameraX;
+    if (cx + 160 < 0 || cx - 60 > viewW) return;
+    drawBatCave(ctx, cx, base, time);
+  });
 
   // Daily-life NPCs along Pokhara Lakeside
   const npcs = [
@@ -1172,5 +1446,58 @@ function drawPokharaBackgroundTank(
   ctx.fillRect(tx - 14, ty - 80, 22, 6);
   drawNepalFlag(ctx, tx - 28, ty - 120, time);
 
+  ctx.restore();
+}
+
+function drawBatCave(ctx: CanvasRenderingContext2D, x: number, base: number, time: number): void {
+  ctx.save();
+  ctx.fillStyle = '#44403c';
+  ctx.beginPath();
+  ctx.moveTo(x - 10, base);
+  ctx.lineTo(x + 14, base - 118);
+  ctx.lineTo(x + 74, base - 144);
+  ctx.lineTo(x + 136, base - 112);
+  ctx.lineTo(x + 160, base);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#09090b';
+  ctx.beginPath();
+  ctx.arc(x + 75, base - 12, 42, Math.PI, 0, false);
+  ctx.lineTo(x + 117, base);
+  ctx.lineTo(x + 33, base);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#57534e';
+  [x + 54, x + 74, x + 94].forEach((sx, i) => {
+    ctx.beginPath();
+    ctx.moveTo(sx - 5, base - 46 + i * 3);
+    ctx.lineTo(sx, base - 26 + i * 2);
+    ctx.lineTo(sx + 5, base - 46 + i * 3);
+    ctx.closePath();
+    ctx.fill();
+  });
+
+  ctx.fillStyle = '#78350f';
+  ctx.fillRect(x + 30, base - 98, 90, 18);
+  ctx.fillStyle = '#fde047';
+  ctx.font = 'bold 8px "Press Start 2P", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('CHAMERO GUFA', x + 75, base - 86);
+  ctx.textAlign = 'left';
+
+  for (let i = 0; i < 4; i++) {
+    const bx = x + 75 + Math.sin(time * 2.5 + i * 1.7) * 44;
+    const by = base - 58 - i * 14 + Math.cos(time * 3.8 + i) * 10;
+    const wing = Math.sin(time * 18 + i) * 5;
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(bx - 7, by + wing);
+    ctx.lineTo(bx, by);
+    ctx.lineTo(bx + 7, by + wing);
+    ctx.stroke();
+  }
   ctx.restore();
 }
