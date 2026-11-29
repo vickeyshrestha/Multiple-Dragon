@@ -956,11 +956,11 @@ export class BeatEmUpEngine {
       brk.hitFlash = 0.14;
       this.sound.playPunch(brk.hp <= 0);
       this.screenShake = brk.hp <= 0 ? 6 : 3;
-      const breakWords = ['CRACK!', 'PUFF!', 'KABOOM!'];
+      const breakWords = ['SMASH!', 'CRACK!', 'PUFF!', 'KABOOM!'];
       this.spawnSpark(
         brk.x,
         brk.z - 45,
-        brk.hp <= 0 ? 'KABOOM!' : breakWords[Math.floor(Math.random() * breakWords.length)],
+        breakWords[Math.floor(Math.random() * breakWords.length)],
         '#facc15'
       );
 
@@ -998,8 +998,8 @@ export class BeatEmUpEngine {
       const heavy = isFinisher || isSpecial;
       this.sound.playPunch(heavy);
       this.screenShake = heavy ? 8 : 4;
-      const lightWords = ['CRACK!', 'PUFF!', 'POW!', 'SPLASH!'];
-      const heavyWords = ['KABOOM!', 'CRACK!', 'SPLASH!', 'PUFF!'];
+      const lightWords = ['POW!', 'CRACK!', 'PUFF!', 'SPLASH!'];
+      const heavyWords = ['SMASH!', 'KABOOM!', 'CRACK!', 'SPLASH!', 'PUFF!'];
       const word = heavy
         ? heavyWords[Math.floor(Math.random() * heavyWords.length)]
         : lightWords[Math.floor(Math.random() * lightWords.length)];
