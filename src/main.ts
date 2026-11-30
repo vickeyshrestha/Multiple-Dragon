@@ -101,10 +101,11 @@ function renderPressEnterScreen(): void {
   overlay.innerHTML = `
     <div class="press-start-bg" id="press-enter-bg">
       <div class="panel" id="press-enter-panel" style="cursor:pointer;">
-        <div class="dark-banner">
-          <div class="dragons-title">INJURED DRAGONS</div>
-          <div class="subtitle">CLASH IN KATHMANDU • NARAYANHITI PALACE</div>
-        </div>
+        <img
+          src="/title-banner.jpg"
+          alt="Injured Dragons From Kathmandu"
+          style="width:min(540px,100%);height:auto;border-radius:8px;mix-blend-mode:lighten;display:block;margin:0 auto 10px;"
+        />
         <button id="btn-press-enter" class="press-enter-btn">
           <span>PRESS START / TAP HERE</span>
         </button>
