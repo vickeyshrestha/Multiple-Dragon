@@ -5,7 +5,7 @@ export class SpriteBank {
   public loaded = false;
 
   async loadAll(): Promise<void> {
-    const files: string[] = ['enemy_01_punch.png', 'saroj_air_punch.png', 'boss_alien_dead.png'];
+    const files: string[] = ['enemy_01_punch.png', 'saroj_air_punch.png', 'boss_alien_dead.png', 'bg_pokhara_night.png'];
     for (let i = 1; i <= 19; i++) files.push(`saroj_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 30; i++) files.push(`kiran/kiran_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 31; i++) files.push(`kala/kala_${String(i).padStart(2, '0')}.png`);

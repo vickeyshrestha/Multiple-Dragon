@@ -15,10 +15,14 @@ export interface CharacterStory {
   stage1ArrivalText: string;
   stage2ArrivalTitle: string;
   stage2ArrivalText: string;
+  stage3ArrivalTitle: string;
+  stage3ArrivalText: string;
   bossIntroDialogue: CharacterDialogueLine[];
   bossOutroDialogue: CharacterDialogueLine[];
   stage2BossIntroDialogue: CharacterDialogueLine[];
   stage2BossOutroDialogue: CharacterDialogueLine[];
+  stage3BossIntroDialogue: CharacterDialogueLine[];
+  stage3BossOutroDialogue: CharacterDialogueLine[];
 }
 
 export const CHARACTER_STORIES: Record<string, CharacterStory> = {
@@ -40,6 +44,9 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
     stage2ArrivalTitle: 'FLIGHT TO POKHARA',
     stage2ArrivalText:
       'Boarding the Buddha Air flight to Pokhara! Lakeside Cafe, extra-spicy jhol momos, and Vickey’s twin are waiting!',
+    stage3ArrivalTitle: 'POKHARA: CIYA CAFE',
+    stage3ArrivalText:
+      'A tip points to Ciya Cafe’s rooftop lounge! Clear the street, ride the 5-floor elevator up, and settle the score with Clone #3!',
     bossIntroDialogue: [
       { speaker: 'player', name: 'SAROJ', text: "Vickey Dai??? It's you???!!!" },
       { speaker: 'boss', name: 'VICKEY CLONE', text: 'Wish I was your Vickey Dai... I am his clone!' },
@@ -68,6 +75,15 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'player', name: 'SAROJ', text: "SHE'S WEARING MY JACKET?! Wait... why are you turning green too?!" },
       { speaker: 'boss', name: 'VICKEY TWIN', text: 'Uh oh... twin warranty just expired... *GLORP!*' },
     ],
+    stage3BossIntroDialogue: [
+      { speaker: 'player', name: 'SAROJ', text: 'Wait... ANOTHER clone?! How many of you are there?!' },
+      { speaker: 'boss', name: 'VICKEY CLONE #3', text: 'I am Clone #3 — Ciya Cafe Rooftop Boss! And your olive jacket is hanging in VIP!' },
+      { speaker: 'player', name: 'SAROJ', text: 'NOBODY touches my bomber jacket AND my momo money! Square up!' },
+    ],
+    stage3BossOutroDialogue: [
+      { speaker: 'player', name: 'SAROJ', text: 'Three clones down! Now tell me—where is Unnati?!' },
+      { speaker: 'boss', name: 'VICKEY CLONE #3', text: 'She grabbed her momos and took a cab already... wait... my human suit... *GLORP!*' },
+    ],
   },
   kiran: {
     id: 'kiran',
@@ -86,6 +102,9 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
     stage2ArrivalTitle: 'FLIGHT TO POKHARA',
     stage2ArrivalText:
       'Hopping on the Pokhara flight! Kiran’s flying knees are coming straight to Lakeside for Vickey’s Pokhara twin!',
+    stage3ArrivalTitle: 'POKHARA: CIYA CAFE',
+    stage3ArrivalText:
+      'All leads point to Ciya Cafe! Fight through the street, battle up the 5-floor elevator, and face Clone #3 on the rooftop!',
     bossIntroDialogue: [
       { speaker: 'player', name: 'KIRAN', text: 'Hold on—you look just like that guy on every Kathmandu billboard!' },
       { speaker: 'boss', name: 'VICKEY CLONE', text: 'I am Vickey Clone! And this Palace gate is closed for Muay Thai tourists!' },
@@ -104,6 +123,15 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
     stage2BossOutroDialogue: [
       { speaker: 'player', name: 'KIRAN', text: 'Lakeside is safe! Any other clones hiding in Nepal?!' },
       { speaker: 'boss', name: 'VICKEY TWIN', text: 'No more clones... just a massive Pokhara traffic bill... *GLORP!*' },
+    ],
+    stage3BossIntroDialogue: [
+      { speaker: 'player', name: 'KIRAN', text: 'Let me guess—Vickey Clone #3, rooftop edition?' },
+      { speaker: 'boss', name: 'VICKEY CLONE #3', text: 'Welcome to Ciya Cafe Rooftop! No Muay Thai shorts allowed in VIP!' },
+      { speaker: 'player', name: 'KIRAN', text: 'Good thing my flying knees do not need a dress code!' },
+    ],
+    stage3BossOutroDialogue: [
+      { speaker: 'player', name: 'KIRAN', text: 'Three for three! Tell your mothership to stay out of Nepal!' },
+      { speaker: 'boss', name: 'VICKEY CLONE #3', text: 'Message received... ouch... human suit melting... *GLORP!*' },
     ],
   },
 };

@@ -9,7 +9,7 @@ export class SoundEngine {
   public muted = false;
   public bossMode = false;
   public introMode = false;
-  public currentStage: 1 | 2 = 1;
+  public currentStage: 1 | 2 | 3 = 1;
 
   constructor() {
     if (typeof document !== 'undefined') {
@@ -75,7 +75,7 @@ export class SoundEngine {
   }
 
   private ensureStageBgm(): HTMLAudioElement {
-    return this.currentStage === 2 ? this.ensureStage2Bgm() : this.ensureBgm();
+    return this.currentStage >= 2 ? this.ensureStage2Bgm() : this.ensureBgm();
   }
 
   private ensureBossBgm(): HTMLAudioElement {
@@ -140,7 +140,7 @@ export class SoundEngine {
     }
   }
 
-  startMusic(stage: 1 | 2 = this.currentStage): void {
+  startMusic(stage: 1 | 2 | 3 = this.currentStage): void {
     this.stopIntroMusic();
     this.currentStage = stage;
     this.bossMode = false;
@@ -153,7 +153,7 @@ export class SoundEngine {
       this.stage2Bgm.pause();
       this.stage2Bgm.currentTime = 0;
     }
-    if (stage === 2 && this.bgm) {
+    if (stage >= 2 && this.bgm) {
       this.bgm.pause();
       this.bgm.currentTime = 0;
     }

@@ -3,6 +3,7 @@ import { CHARACTER_STORIES } from './characterStories';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, pollGamepad, vibrateGamepad } from './gamepad';
 import { SpriteBank } from './sprites';
 import { drawNepalAirlinesPlane, renderForegroundStreetLamps, renderKathmanduStage, WORLD_WIDTH } from './stageRenderer';
+import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, GoreChunk, GroundItem, HitSpark, ItemType, Player } from './types';
 import { WeatherSystem } from './weather';
@@ -55,8 +56,18 @@ export class BeatEmUpEngine {
   public laneTop = 435;
   public laneBottom = 685;
   public isMobilePortrait = false;
-  public currentStage: 1 | 2 = 1;
+  public currentStage: 1 | 2 | 3 = 1;
   public selectedFighter: 'saroj' | 'kiran' = 'saroj';
+  private stage3Phase: 'street' | 'elevator' | 'rooftop' = 'street';
+  private stage3Elevator = {
+    mode: 'none' as 'none' | 'entering' | 'riding' | 'arrived',
+    timer: 0,
+    doorOpen: 0,
+    floor: 1,
+    rideDist: 0,
+    clearedBatches: 0,
+    nextWaveDelay: 0,
+  };
   public player2: Player | null = null;
   public p2Fighter: 'saroj' | 'kiran' = 'kiran';
   public p1Device: DeviceChoice = 'any';
@@ -106,7 +117,7 @@ export class BeatEmUpEngine {
   private bossOutroPendingPos: { x: number; z: number; facing: 1 | -1 } | null = null;
   private bossTransform: { x: number; z: number; facing: 1 | -1; timer: number; duration: number; sparkAcc: number } | null = null;
   private bossDeadAlienPos: { x: number; z: number; facing: 1 | -1; lingerTimer: number } | null = null;
-  private stageIntroCutscene: { stage: 1 | 2; timer: number; duration: number } | null = null;
+  private stageIntroCutscene: { stage: 1 | 2 | 3; timer: number; duration: number } | null = null;
   private newsHeliSpeech = { lineIdx: 0, showTimer: 3.4, hideTimer: 0 };
   private newsChannel: { name: string; color: string } = { name: 'KANTIPUR TV', color: '#dc2626' };
   private respawnDropPending = false;
@@ -398,6 +409,9 @@ export class BeatEmUpEngine {
 
   private getBossDialogueLines(mode: 'intro' | 'outro') {
     const story = CHARACTER_STORIES[this.selectedFighter] ?? CHARACTER_STORIES.saroj;
+    if (this.currentStage === 3) {
+      return mode === 'intro' ? story.stage3BossIntroDialogue : story.stage3BossOutroDialogue;
+    }
     if (this.currentStage === 2) {
       return mode === 'intro' ? story.stage2BossIntroDialogue : story.stage2BossOutroDialogue;
     }
@@ -440,7 +454,7 @@ export class BeatEmUpEngine {
     lives = 7,
     score = 0,
     existingSessionId: string | null = null,
-    stage: 1 | 2 = 1,
+    stage: 1 | 2 | 3 = 1,
     fighter: 'saroj' | 'kiran' = this.selectedFighter,
     options?: {
       twoPlayer?: boolean;
@@ -449,7 +463,7 @@ export class BeatEmUpEngine {
       p2Device?: DeviceChoice;
     }
   ): void {
-    const keepP2OnStageAdvance = stage === 2 && Boolean(this.player2 && this.player2.lives > 0);
+    const keepP2OnStageAdvance = stage >= 2 && Boolean(this.player2 && this.player2.lives > 0);
     const prevP2Lives = this.player2?.lives ?? 5;
     const prevP2Score = this.player2?.score ?? 0;
     this.stop();
@@ -539,22 +553,51 @@ export class BeatEmUpEngine {
     this.sound.bossMode = false;
     this.sound.startMusic(stage);
     this.weather.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
+    this.stage3Phase = 'street';
+    this.stage3Elevator = {
+      mode: 'none',
+      timer: 0,
+      doorOpen: 0,
+      floor: 1,
+      rideDist: 0,
+      clearedBatches: 0,
+      nextWaveDelay: 0,
+    };
+
     if (stage === 2) {
       this.weather.setPreset('rain');
     } else {
       this.weather.resetForStage(true);
     }
 
-    // 7 paced waves across ~3 minutes of Kathmandu street brawling + Narayanhiti Palace Boss
-    this.waves = [
-      { triggerX: 320, lockX: 250, count: 3, spawned: false, cleared: false },
-      { triggerX: 1120, lockX: 1050, count: 3, spawned: false, cleared: false },
-      { triggerX: 1950, lockX: 1850, count: 4, spawned: false, cleared: false },
-      { triggerX: 2800, lockX: 2700, count: 3, spawned: false, cleared: false },
-      { triggerX: 3650, lockX: 3550, count: 4, spawned: false, cleared: false },
-      { triggerX: 4480, lockX: 4380, count: 4, spawned: false, cleared: false },
-      { triggerX: 5220, lockX: 5120, count: 3, spawned: false, cleared: false, isBoss: true },
-    ];
+    if (stage === 3) {
+      this.items = [{ id: 'item_s3_1', type: 'tea', x: 760, z: this.laneTop + 140, bobPhase: 0, ttl: 999 }];
+      this.breakables = [
+        { id: 's3_brk_1', type: 'crate', x: 520, z: this.laneTop + 75, hp: 2, hitFlash: 0, dropType: 'momo' },
+        { id: 's3_brk_2', type: 'crate', x: 3860, z: this.laneTop + 170, hp: 2, hitFlash: 0, dropType: 'tandoori' },
+      ];
+      // Stage 3: Wave 0 (Pokhara Street) -> Waves 1..5 (5 batches inside Elevator) -> Wave 6 (Rooftop Boss Vickey Clone #3)
+      this.waves = [
+        { triggerX: 220, lockX: 140, count: 4, spawned: false, cleared: false },
+        { triggerX: 2050, lockX: 2000, count: 3, spawned: false, cleared: false },
+        { triggerX: 2050, lockX: 2000, count: 4, spawned: false, cleared: false },
+        { triggerX: 2050, lockX: 2000, count: 4, spawned: false, cleared: false },
+        { triggerX: 2050, lockX: 2000, count: 4, spawned: false, cleared: false },
+        { triggerX: 2050, lockX: 2000, count: 5, spawned: false, cleared: false },
+        { triggerX: 3580, lockX: 3450, count: 3, spawned: false, cleared: false, isBoss: true },
+      ];
+    } else {
+      // 7 paced waves across ~3 minutes of Kathmandu street brawling + Narayanhiti Palace Boss
+      this.waves = [
+        { triggerX: 320, lockX: 250, count: 3, spawned: false, cleared: false },
+        { triggerX: 1120, lockX: 1050, count: 3, spawned: false, cleared: false },
+        { triggerX: 1950, lockX: 1850, count: 4, spawned: false, cleared: false },
+        { triggerX: 2800, lockX: 2700, count: 3, spawned: false, cleared: false },
+        { triggerX: 3650, lockX: 3550, count: 4, spawned: false, cleared: false },
+        { triggerX: 4480, lockX: 4380, count: 4, spawned: false, cleared: false },
+        { triggerX: 5220, lockX: 5120, count: 3, spawned: false, cleared: false, isBoss: true },
+      ];
+    }
 
     for (const w of this.waves) {
       if (w.lockX + 350 < startX) {
@@ -958,8 +1001,12 @@ export class BeatEmUpEngine {
         if (ua.timer >= 9.0) {
           this.ufoAbduction = null;
           this.heroSurprisedTimer = 0;
-    this.fightBannerTimer = 0;
-          this.winStage();
+          this.fightBannerTimer = 0;
+          if (this.currentStage === 2) {
+            this.stageTransitionTimer = 1.2;
+          } else {
+            this.winStage();
+          }
         }
       }
       return;
@@ -968,7 +1015,8 @@ export class BeatEmUpEngine {
     if (this.stageTransitionTimer > 0) {
       this.stageTransitionTimer = Math.max(0, this.stageTransitionTimer - dt);
       if (this.stageTransitionTimer === 0) {
-        this.startNewGame(140, 100, this.player.lives, this.player.score, this.sessionId, 2, this.selectedFighter);
+        const nextStage: 1 | 2 | 3 = this.currentStage === 1 ? 2 : 3;
+        this.startNewGame(140, 100, this.player.lives, this.player.score, this.sessionId, nextStage, this.selectedFighter);
       }
       return;
     }
@@ -1010,6 +1058,9 @@ export class BeatEmUpEngine {
 
     if (this.player.lives > 0) this.updatePlayer(dt, this.player, false, this.latestP1Gp);
     if (this.player2 && this.player2.lives > 0) this.updatePlayer(dt, this.player2, true, this.latestP2Gp);
+    if (this.currentStage === 3) {
+      this.updateStage3ElevatorFlow(dt);
+    }
     this.updateWavesAndCamera();
     this.updateEnemies(dt);
     this.updateSparksAndItems(dt);
@@ -1030,7 +1081,7 @@ export class BeatEmUpEngine {
             this.newsHeliSpeech.showTimer = 3.5;
           }
         }
-      } else {
+      } else if (this.currentStage === 2) {
         // Stage 2: Background Tank fires at boss every 10 seconds + random Nepal Police speech
         if (this.tankState.speechShow > 0) {
           this.tankState.speechShow = Math.max(0, this.tankState.speechShow - dt);
@@ -1391,14 +1442,26 @@ export class BeatEmUpEngine {
       p.x += p.vx * dt;
     }
 
-    // Clamp to active screen bounds, blocking car, & lane depth
+    // Clamp to active screen bounds, blocking car, Stage 3 zone, & lane depth
     const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
-    const minX = activeWave ? activeWave.lockX + 35 : this.cameraX + 35;
+    let minX = activeWave ? activeWave.lockX + 35 : this.cameraX + 35;
+    let zoneMaxX = WORLD_WIDTH - 40;
+    if (this.currentStage === 3) {
+      if (this.stage3Phase === 'street') {
+        zoneMaxX = this.waves[0]?.cleared ? 1320 : 1240;
+      } else if (this.stage3Phase === 'elevator') {
+        minX = 2130;
+        zoneMaxX = 2970;
+      } else {
+        minX = Math.max(minX, 3425);
+        zoneMaxX = 4460;
+      }
+    }
     const blockingCar = this.breakables.find((b) => b.type === 'car' && b.hp > 0);
     const carDh = ((this.viewH - 10) - (this.laneTop - 105)) / 0.78;
     const carEdgeOffset = carDh * (214 / 188) * 0.41;
-    const carMaxX = blockingCar ? blockingCar.x - carEdgeOffset : WORLD_WIDTH - 40;
-    const maxX = Math.min(activeWave ? activeWave.lockX + this.viewW - 35 : WORLD_WIDTH - 40, carMaxX);
+    const carMaxX = blockingCar ? blockingCar.x - carEdgeOffset : zoneMaxX;
+    const maxX = Math.min(activeWave ? activeWave.lockX + this.viewW - 35 : zoneMaxX, carMaxX);
     p.x = Math.max(minX, Math.min(maxX, p.x));
     p.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, p.z));
 
@@ -1618,7 +1681,25 @@ export class BeatEmUpEngine {
           ? Math.max(this.player.x, this.player2.x)
           : this.player2.x
         : this.player.x;
-    const targetCam = Math.max(this.cameraX, Math.min(WORLD_WIDTH - this.viewW, leadX - this.viewW * 0.36));
+
+    if (this.currentStage === 3 && this.stage3Phase === 'elevator') {
+      this.cameraX = 2000;
+      const nextElevWave = this.waves.slice(1, 6).find((w) => !w.spawned);
+      if (nextElevWave && this.stage3Elevator.mode === 'riding' && this.stage3Elevator.nextWaveDelay <= 0) {
+        nextElevWave.spawned = true;
+        this.spawnWaveEnemies(nextElevWave);
+      }
+      return;
+    }
+
+    const minCam = this.currentStage === 3 && this.stage3Phase === 'rooftop' ? 3400 : 0;
+    const maxCam =
+      this.currentStage === 3
+        ? this.stage3Phase === 'street'
+          ? Math.max(0, 1460 - this.viewW)
+          : Math.max(3400, 4520 - this.viewW)
+        : WORLD_WIDTH - this.viewW;
+    const targetCam = Math.max(minCam, Math.max(this.cameraX, Math.min(maxCam, leadX - this.viewW * 0.36)));
     this.cameraX += (targetCam - this.cameraX) * 0.14;
 
     // Trigger next wave
@@ -1626,6 +1707,110 @@ export class BeatEmUpEngine {
     if (nextWave) {
       nextWave.spawned = true;
       this.spawnWaveEnemies(nextWave);
+    }
+  }
+
+  private updateStage3ElevatorFlow(dt: number): void {
+    const el = this.stage3Elevator;
+    if (this.stage3Phase === 'street') {
+      const streetCleared = Boolean(this.waves[0]?.cleared);
+      if (streetCleared && el.mode === 'none') {
+        el.doorOpen = Math.min(1, el.doorOpen + dt * 1.4);
+        const p2Ready = !this.player2 || this.player2.lives <= 0 || this.player2.x >= 1160;
+        if (this.player.x >= 1225 && (p2Ready || this.player.x >= 1275)) {
+          el.mode = 'entering';
+          el.timer = 0;
+          this.sound.playGoChime();
+          this.spawnSpark(1290, this.laneTop + 10, 'GOING UP!', '#facc15');
+        }
+      } else if (el.mode === 'entering') {
+        el.timer += dt;
+        el.doorOpen = Math.max(0, 1 - el.timer * 1.6);
+        this.player.x += (1295 - this.player.x) * Math.min(1, dt * 6);
+        this.player.state = 'walk';
+        if (this.player2) {
+          this.player2.x += (1270 - this.player2.x) * Math.min(1, dt * 6);
+        }
+        if (el.timer >= 0.85) {
+          this.stage3Phase = 'elevator';
+          el.mode = 'riding';
+          el.timer = 0;
+          el.doorOpen = 0;
+          el.floor = 2;
+          el.clearedBatches = 0;
+          el.nextWaveDelay = 0.7;
+          this.cameraX = 2000;
+          this.player.x = 2320;
+          this.player.z = (this.laneTop + this.laneBottom) * 0.52;
+          this.player.state = 'idle';
+          if (this.player2) {
+            this.player2.x = 2240;
+            this.player2.z = Math.min(this.laneBottom - 16, this.player.z + 24);
+            this.player2.state = 'idle';
+          }
+          this.items.push({
+            id: `elev_momo_${Date.now()}`,
+            type: 'momo_plate',
+            x: 2550,
+            z: (this.laneTop + this.laneBottom) * 0.55,
+            bobPhase: 0,
+            ttl: 60,
+          });
+        }
+      }
+      return;
+    }
+
+    if (this.stage3Phase === 'elevator') {
+      const doneBatches = this.waves.slice(1, 6).filter((w) => w.cleared).length;
+      if (doneBatches > el.clearedBatches) {
+        el.clearedBatches = doneBatches;
+        el.floor = Math.min(11, 2 + doneBatches * 2);
+        el.nextWaveDelay = 0.85;
+        this.sound.playPickup();
+        this.spawnSpark(this.player.x, this.player.z - 125, `BATCH ${doneBatches}/5 CLEARED!`, '#22c55e');
+        if (doneBatches === 3) {
+          this.items.push({
+            id: `elev_heal_${Date.now()}`,
+            type: 'tandoori',
+            x: 2550,
+            z: (this.laneTop + this.laneBottom) * 0.55,
+            bobPhase: 0,
+            ttl: 60,
+          });
+        }
+      }
+      if (el.nextWaveDelay > 0) {
+        el.nextWaveDelay = Math.max(0, el.nextWaveDelay - dt);
+      }
+      if (el.mode === 'riding') {
+        el.rideDist += dt * 240;
+        if (doneBatches >= 5) {
+          el.mode = 'arrived';
+          el.timer = 0;
+          el.floor = 11;
+          this.sound.playGoChime();
+          this.spawnSpark(2550, this.laneTop + 20, 'ROOFTOP ARRIVED!', '#facc15');
+        }
+      } else if (el.mode === 'arrived') {
+        el.timer += dt;
+        el.doorOpen = Math.min(1, el.timer / 1.1);
+        if (el.timer >= 1.45) {
+          this.stage3Phase = 'rooftop';
+          el.mode = 'none';
+          this.cameraX = 3400;
+          this.player.x = 3515;
+          this.player.z = (this.laneTop + this.laneBottom) * 0.55;
+          this.player.facing = 1;
+          this.player.state = 'idle';
+          if (this.player2) {
+            this.player2.x = 3475;
+            this.player2.z = Math.min(this.laneBottom - 16, this.player.z + 24);
+            this.player2.facing = 1;
+            this.player2.state = 'idle';
+          }
+        }
+      }
     }
   }
 
@@ -2182,30 +2367,87 @@ export class BeatEmUpEngine {
       ctx.translate((Math.random() - 0.5) * this.screenShake, (Math.random() - 0.5) * this.screenShake);
     }
 
-    const stage2Boss = this.currentStage === 2 ? this.enemies.find((e) => e.type === 'vickey' && e.hp > 0) : undefined;
-    const colonelShout =
-      Boolean(stage2Boss) &&
-      !this.bossCutscene &&
-      !this.policeSpecial &&
-      this.tankState.fireTimer <= 1.0 &&
-      this.tankState.fireTimer > 0;
-    renderKathmanduStage(
-      ctx,
-      this.cameraX,
-      this.elapsed,
-      this.viewW,
-      this.viewH,
-      this.laneTop,
-      this.currentStage,
-      this.tankState.muzzleFlash,
-      this.tankState.facing,
-      this.tankState.smokeTimer,
-      colonelShout,
-      this.sprites.get('props/narayanhiti_palace.png'),
-      this.sprites.get('props/dharahara.png')
-    );
-    this.weather.drawBackgroundWeather(ctx);
-    this.drawPokharaPuddles();
+    if (this.currentStage === 3) {
+      const bgNightImg = this.sprites.get('bg_pokhara_night.png');
+      if (this.stage3Phase === 'street') {
+        renderKathmanduStage(
+          ctx,
+          this.cameraX,
+          this.elapsed,
+          this.viewW,
+          this.viewH,
+          this.laneTop,
+          2,
+          0,
+          -1,
+          0,
+          false,
+          this.sprites.get('props/narayanhiti_palace.png'),
+          this.sprites.get('props/dharahara.png')
+        );
+        renderStage3StreetBuilding(
+          ctx,
+          this.cameraX,
+          this.elapsed,
+          this.viewW,
+          this.viewH,
+          this.laneTop,
+          this.laneBottom,
+          this.stage3Elevator.doorOpen,
+          Boolean(this.waves[0]?.cleared) && this.stage3Elevator.mode === 'none'
+        );
+      } else if (this.stage3Phase === 'elevator') {
+        renderStage3Elevator(
+          ctx,
+          this.elapsed,
+          this.viewW,
+          this.viewH,
+          this.laneTop,
+          this.laneBottom,
+          this.stage3Elevator.floor,
+          this.stage3Elevator.rideDist,
+          this.stage3Elevator.doorOpen,
+          this.stage3Elevator.mode === 'riding',
+          bgNightImg
+        );
+      } else {
+        renderStage3Rooftop(
+          ctx,
+          this.cameraX,
+          this.elapsed,
+          this.viewW,
+          this.viewH,
+          this.laneTop,
+          this.laneBottom,
+          bgNightImg
+        );
+      }
+    } else {
+      const stage2Boss = this.currentStage === 2 ? this.enemies.find((e) => e.type === 'vickey' && e.hp > 0) : undefined;
+      const colonelShout =
+        Boolean(stage2Boss) &&
+        !this.bossCutscene &&
+        !this.policeSpecial &&
+        this.tankState.fireTimer <= 1.0 &&
+        this.tankState.fireTimer > 0;
+      renderKathmanduStage(
+        ctx,
+        this.cameraX,
+        this.elapsed,
+        this.viewW,
+        this.viewH,
+        this.laneTop,
+        this.currentStage,
+        this.tankState.muzzleFlash,
+        this.tankState.facing,
+        this.tankState.smokeTimer,
+        colonelShout,
+        this.sprites.get('props/narayanhiti_palace.png'),
+        this.sprites.get('props/dharahara.png')
+      );
+      this.weather.drawBackgroundWeather(ctx);
+      this.drawPokharaPuddles();
+    }
 
     // Resident Evil-style expanding blood pools on the street
     for (const pool of this.bloodPools) {
@@ -2371,17 +2613,20 @@ export class BeatEmUpEngine {
     this.weather.drawForegroundWeather(ctx);
     this.drawForegroundNewsHelicopter();
     this.drawUfoAbduction();
-    renderForegroundStreetLamps(ctx, this.cameraX, this.elapsed, this.viewW, this.viewH, this.currentStage);
+    if (this.currentStage !== 3 || this.stage3Phase === 'street') {
+      renderForegroundStreetLamps(ctx, this.cameraX, this.elapsed, this.viewW, this.viewH, this.currentStage === 3 ? 2 : this.currentStage);
+    }
 
     ctx.restore();
     this.drawArcadeHud();
   }
 
   private drawForegroundNewsHelicopter(): void {
-    if (this.currentStage !== 1) {
+    if (this.currentStage === 2) {
       this.drawStage2TankTargeting();
       return;
     }
+    if (this.currentStage !== 1) return;
     const boss = this.enemies.find((e) => e.type === 'vickey');
     const targetPos = boss ?? this.bossTransform ?? this.bossDeadAlienPos ?? this.ufoAbduction ?? this.bossOutroPos;
     if (!targetPos) return;
@@ -3109,7 +3354,11 @@ export class BeatEmUpEngine {
       const msg =
         this.currentStage === 1
           ? 'WAIT... AN ALIEN?! A UFO JUST TOOK HIM! TO POKHARA!'
-          : 'WHOA!! ANOTHER ALIEN?! THAT UFO TOOK HIM... NEPAL IS SAFE!';
+          : this.currentStage === 2
+            ? 'ANOTHER ALIEN?! NEXT STOP: POKHARA CIYA CAFE!'
+            : this.selectedFighter === 'saroj'
+              ? 'THREE ALIEN CLONES?! TIME TO GRAB MY JACKET & MOMOS!'
+              : 'ANOTHER UFO?! POKHARA & MY CHIYA SPOT ARE FINALLY SAFE!';
       ctx.font = 'bold 11px "Rajdhani", sans-serif';
       const bw = Math.min(this.viewW - 40, ctx.measureText(msg).width + 26);
       const bx = Math.max(bw / 2 + 12, Math.min(this.viewW - bw / 2 - 12, sx));
@@ -3319,7 +3568,12 @@ export class BeatEmUpEngine {
     ctx.textAlign = 'center';
     ctx.font = compact ? '10px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
     ctx.fillStyle = '#fde68a';
-    const stageLabel = this.currentStage === 2 ? 'STAGE 2: POKHARA' : 'STAGE 1: KATHMANDU';
+    const stageLabel =
+      this.currentStage === 3
+        ? 'STAGE 3: CIYA CAFE'
+        : this.currentStage === 2
+          ? 'STAGE 2: POKHARA'
+          : 'STAGE 1: KATHMANDU';
     ctx.fillText(`${stageLabel}  ${mins}:${secs}`, w / 2, compact ? 106 : 32);
     ctx.textAlign = 'left';
 
@@ -3445,7 +3699,12 @@ export class BeatEmUpEngine {
       ctx.font = compact ? '10px "Press Start 2P", monospace' : '12px "Press Start 2P", monospace';
       ctx.fillStyle = '#fca5a5';
       ctx.textAlign = 'right';
-      const bossHudTitle = this.currentStage === 2 ? 'VICKEY TWIN - POKHARA' : 'VICKEY - PALACE WARDEN';
+      const bossHudTitle =
+        this.currentStage === 3
+          ? 'VICKEY CLONE #3 - ROOFTOP'
+          : this.currentStage === 2
+            ? 'VICKEY TWIN - POKHARA'
+            : 'VICKEY - PALACE WARDEN';
       ctx.fillText(bossHudTitle, bHudX + bHudW - 14, bHudY + 22);
       ctx.textAlign = 'left';
 
@@ -4007,7 +4266,7 @@ export class BeatEmUpEngine {
       0.045,
       !isSaroj ? 1.05 * (!isSaroj ? popScale : 1) : 0.92,
       !isSaroj,
-      this.currentStage === 2 ? 'VICKEY TWIN' : 'VICKEY CLONE',
+      this.currentStage === 3 ? 'VICKEY CLONE #3' : this.currentStage === 2 ? 'VICKEY TWIN' : 'VICKEY CLONE',
       '#ef4444',
       '#450a0a'
     );
@@ -4129,10 +4388,12 @@ export class BeatEmUpEngine {
     const sc = this.stageIntroCutscene;
     if (!sc) return;
     const t = sc.timer;
-    const isPokhara = sc.stage === 2;
+    const isPokhara = sc.stage >= 2;
     const story = CHARACTER_STORIES[this.selectedFighter] ?? CHARACTER_STORIES.saroj;
-    const title = isPokhara ? story.stage2ArrivalTitle : story.stage1ArrivalTitle;
-    const body = isPokhara ? story.stage2ArrivalText : story.stage1ArrivalText;
+    const title =
+      sc.stage === 3 ? story.stage3ArrivalTitle : sc.stage === 2 ? story.stage2ArrivalTitle : story.stage1ArrivalTitle;
+    const body =
+      sc.stage === 3 ? story.stage3ArrivalText : sc.stage === 2 ? story.stage2ArrivalText : story.stage1ArrivalText;
 
     ctx.save();
     // Dramatic sky backdrop
