@@ -233,97 +233,53 @@ export function drawChitwanRhino(
   rhino: ChitwanRhino,
   cameraX: number,
   elapsed: number,
-  ds: number
+  ds: number,
+  rhinoImg?: HTMLImageElement
 ): void {
   const rx = rhino.x - cameraX;
   const ry = rhino.z;
   const isCharging = rhino.state === 'charging';
-  const step = isCharging ? Math.sin(elapsed * 22) * 8 : Math.sin(elapsed * 5) * 3;
+  const bob = isCharging ? Math.abs(Math.sin(elapsed * 20)) * -6 : Math.abs(Math.sin(elapsed * 5)) * -2;
+  const tilt = isCharging ? 0.08 : Math.sin(elapsed * 4) * 0.015;
 
   ctx.save();
   ctx.translate(rx, ry);
 
   // Ground shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.42)';
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
   ctx.beginPath();
-  ctx.ellipse(0, 4, 58 * ds, 14 * ds, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 4, 88 * ds, 18 * ds, 0, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.scale(rhino.facing * ds, ds);
 
   // Dust kick when charging
   if (isCharging) {
-    ctx.fillStyle = 'rgba(253, 224, 71, 0.45)';
-    for (let d = 0; d < 3; d++) {
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.5)';
+    for (let d = 0; d < 4; d++) {
       ctx.beginPath();
-      ctx.arc(-52 - d * 16 - ((elapsed * 90) % 18), -6 - d * 5, 8 + d * 3, 0, Math.PI * 2);
+      ctx.arc(-84 - d * 18 - ((elapsed * 110) % 20), -8 - d * 6, 9 + d * 3, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 
-  // Back legs
-  ctx.fillStyle = '#334155';
-  ctx.fillRect(-34 - step, -24, 14, 24);
-  ctx.fillRect(18 + step, -24, 14, 24);
-
-  // Heavy armored rhino torso (One-Horned Chitwan Rhino plates)
-  ctx.fillStyle = '#475569';
-  ctx.beginPath();
-  ctx.ellipse(0, -38, 52, 28, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-
-  // Armor fold lines
-  ctx.strokeStyle = '#334155';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(-14, -64);
-  ctx.quadraticCurveTo(-18, -38, -10, -14);
-  ctx.moveTo(20, -62);
-  ctx.quadraticCurveTo(16, -38, 22, -16);
-  ctx.stroke();
-
-  // Front legs
-  ctx.fillStyle = '#475569';
-  ctx.fillRect(-26 + step, -22, 14, 22);
-  ctx.fillRect(24 - step, -22, 14, 22);
-
-  // Rhino head (lowered when charging!)
-  ctx.save();
-  ctx.translate(46, isCharging ? -28 : -38);
-  ctx.rotate(isCharging ? 0.25 : 0);
-  ctx.fillStyle = '#475569';
-  ctx.beginPath();
-  ctx.ellipse(10, 0, 22, 16, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  // Iconic Single Horn!
-  ctx.fillStyle = '#e2e8f0';
-  ctx.beginPath();
-  ctx.moveTo(20, -6);
-  ctx.lineTo(36, -24);
-  ctx.lineTo(29, -3);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = '#64748b';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  // Eye (red when charging!)
-  ctx.fillStyle = isCharging ? '#ef4444' : '#0f172a';
-  ctx.beginPath();
-  ctx.arc(10, -5, 3, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  if (rhinoImg) {
+    const rw = 205;
+    const rh = (rhinoImg.height / rhinoImg.width) * rw;
+    ctx.save();
+    ctx.translate(0, bob);
+    ctx.rotate(tilt);
+    ctx.drawImage(rhinoImg, -rw / 2, -rh + 8, rw, rh);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = '#475569';
+    ctx.beginPath();
+    ctx.ellipse(0, -38 + bob, 60, 30, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   ctx.restore();
 
-  // Warning / Docile indicator
   if (isCharging) {
     ctx.save();
     ctx.font = 'bold 11px "Press Start 2P", monospace';
@@ -331,8 +287,8 @@ export function drawChitwanRhino(
     ctx.strokeStyle = '#09090b';
     ctx.lineWidth = 3;
     ctx.textAlign = 'center';
-    ctx.strokeText('! RHINO CHARGE !', rx, ry - 82 * ds);
-    ctx.fillText('! RHINO CHARGE !', rx, ry - 82 * ds);
+    ctx.strokeText('! RHINO CHARGE !', rx, ry - 110 * ds);
+    ctx.fillText('! RHINO CHARGE !', rx, ry - 110 * ds);
     ctx.restore();
   }
 }

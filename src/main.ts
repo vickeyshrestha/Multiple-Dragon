@@ -362,6 +362,7 @@ function renderOptionsScreen(from2PMenu = false): void {
 
 function renderCreditsScreen(onDone: () => void, skipLabel = 'SKIP ▶'): void {
   clearPressEnterListener();
+  sound.playEndingMusic();
   overlay.innerHTML = `
     <div class="credits-stage">
       <div class="credits-roll">
@@ -405,6 +406,7 @@ function renderCreditsScreen(onDone: () => void, skipLabel = 'SKIP ▶'): void {
     finished = true;
     window.clearTimeout(timer);
     window.removeEventListener('keydown', onKey);
+    sound.stopEndingMusic();
     onDone();
   };
   const onKey = (e: KeyboardEvent) => {

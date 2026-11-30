@@ -35,6 +35,7 @@ export class SpriteBank {
       'props/narayanhiti_palace.png',
       'props/dharahara.png',
       'props/ufo.png',
+      'props/rhino.png',
       'props/puddle_1.png',
       'props/puddle_2.png',
       'props/puddle_3.png',

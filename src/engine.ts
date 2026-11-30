@@ -504,6 +504,7 @@ export class BeatEmUpEngine {
       } else if (cs.mode === 'apology') {
         this.bossCutscene = null;
         this.epilogueTimer = 0.001;
+        this.sound.playEndingMusic();
         this.sound.playGoChime();
       } else {
         this.bossCutscene = null;
@@ -2973,7 +2974,11 @@ export class BeatEmUpEngine {
       drawables.push({ z: en.z, draw: () => this.drawEnemy(en) });
     }
     for (const r of this.rhinos) {
-      drawables.push({ z: r.z, draw: () => drawChitwanRhino(ctx, r, this.cameraX, this.elapsed, this.getDepthScale(r.z)) });
+      drawables.push({
+        z: r.z,
+        draw: () =>
+          drawChitwanRhino(ctx, r, this.cameraX, this.elapsed, this.getDepthScale(r.z), this.sprites.get('props/rhino.png')),
+      });
     }
 
     drawables.sort((a, b) => a.z - b.z);
