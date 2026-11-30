@@ -12,7 +12,8 @@ export function renderKathmanduStage(
   tankMuzzleFlash = 0,
   tankFacing: 1 | -1 = -1,
   tankSmoke = 0,
-  colonelShout = false
+  colonelShout = false,
+  palaceImg?: HTMLImageElement
 ): void {
   if (stage === 2) {
     renderPokharaStage(
@@ -61,7 +62,7 @@ export function renderKathmanduStage(
   drawValleySkyline(ctx, cameraX * 0.22, time, viewW, laneTop);
 
   // 4. Midground: Narayanhiti Palace Wall, Nepali Shops, Temples, Flags & Living NPCs
-  drawPalaceDistrict(ctx, cameraX, time, viewW, laneTop);
+  drawPalaceDistrict(ctx, cameraX, time, viewW, laneTop, palaceImg);
 
   // 5. Playable 2.5D Street Plane (Durbar Marg / Narayanhiti Avenue)
   const streetGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
@@ -284,7 +285,14 @@ function drawValleySkyline(ctx: CanvasRenderingContext2D, scrollX: number, time:
   }
 }
 
-function drawPalaceDistrict(ctx: CanvasRenderingContext2D, cameraX: number, time: number, viewW: number, laneTop: number): void {
+function drawPalaceDistrict(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  time: number,
+  viewW: number,
+  laneTop: number,
+  palaceImg?: HTMLImageElement
+): void {
   const base = laneTop - 18;
   const wallStart = -cameraX;
 
@@ -405,7 +413,7 @@ function drawPalaceDistrict(ctx: CanvasRenderingContext2D, cameraX: number, time
   // Grand Narayanhiti Palace Complex & Ceremonial Gates (Boss Arena: x=5050..6350)
   const palaceX = 5150 - cameraX;
   if (palaceX < viewW + 200 && palaceX + 1250 > -200) {
-    drawNarayanhitiPalace(ctx, palaceX, base, time, cameraX >= 4550);
+    drawNarayanhitiPalace(ctx, palaceX, base, time, cameraX >= 4550, palaceImg);
   }
 }
 
@@ -1398,7 +1406,50 @@ function drawPagodaTemple(ctx: CanvasRenderingContext2D, x: number, base: number
   drawNepalFlag(ctx, x + 190, base - 210, time);
 }
 
-function drawNarayanhitiPalace(ctx: CanvasRenderingContext2D, x: number, base: number, time: number, bossActive = false): void {
+function drawNarayanhitiPalace(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  base: number,
+  time: number,
+  bossActive = false,
+  palaceImg?: HTMLImageElement
+): void {
+  if (palaceImg && palaceImg.complete && palaceImg.naturalWidth > 0) {
+    const dw = 780;
+    const dh = Math.round((palaceImg.height / palaceImg.width) * dw);
+    const px = x + 130;
+    const py = base - dh + 4;
+
+    // Subtle ground contact shadow & warm Kathmandu dusk atmospheric blend
+    ctx.save();
+    ctx.fillStyle = 'rgba(20, 12, 16, 0.35)';
+    ctx.fillRect(px - 12, base - 10, dw + 24, 14);
+    ctx.filter = 'brightness(0.88) sepia(0.14) saturate(0.95)';
+    ctx.drawImage(palaceImg, px, py, dw, dh);
+    ctx.restore();
+
+    // Warm sunset rim glow along palace base to blend with sidewalk
+    const blendGrad = ctx.createLinearGradient(0, base - 45, 0, base + 4);
+    blendGrad.addColorStop(0, 'rgba(65, 32, 36, 0)');
+    blendGrad.addColorStop(1, 'rgba(42, 24, 29, 0.42)');
+    ctx.fillStyle = blendGrad;
+    ctx.fillRect(px, base - 45, dw, 49);
+
+    // Palace Security Guard NPCs stationed at the wings during boss fight
+    if (bossActive) {
+      const guards = [
+        { gx: x + 175, dir: 1, phase: 0.2 },
+        { gx: x + 285, dir: 1, phase: 1.4 },
+        { gx: x + 760, dir: -1, phase: 1.9 },
+        { gx: x + 870, dir: -1, phase: 3.1 },
+      ];
+      for (const g of guards) {
+        drawPalaceSecurityGuard(ctx, g.gx, base + 2, g.dir, time, g.phase);
+      }
+    }
+    return;
+  }
+
   ctx.fillStyle = '#e7dfd4';
   ctx.fillRect(x + 80, base - 240, 880, 240);
 

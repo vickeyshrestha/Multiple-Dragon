@@ -1664,7 +1664,8 @@ export class BeatEmUpEngine {
       this.tankState.muzzleFlash,
       this.tankState.facing,
       this.tankState.smokeTimer,
-      colonelShout
+      colonelShout,
+      this.sprites.get('props/narayanhiti_palace.png')
     );
     this.weather.drawBackgroundWeather(ctx);
 
