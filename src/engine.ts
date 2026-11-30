@@ -1983,6 +1983,42 @@ export class BeatEmUpEngine {
     }
   }
 
+  public continueInPlace(): void {
+    const revive = (pl: Player, lives: number, isP2: boolean) => {
+      pl.lives = lives;
+      pl.hp = pl.maxHp;
+      pl.state = 'idle';
+      pl.stateTimer = 0;
+      pl.animTime = 0;
+      pl.yOffset = -560;
+      pl.vy = 180;
+      pl.vx = 0;
+      pl.vz = 0;
+      pl.invulnTimer = 3.2;
+      pl.specialUses = Math.max(2, pl.specialUses);
+      if (isP2) this.p2RespawnDropPending = true;
+      else this.respawnDropPending = true;
+      this.spawnSpark(pl.x, pl.z - 130, 'CONTINUE!', '#22c55e');
+    };
+
+    revive(this.player, 7, false);
+    if (this.player2) {
+      revive(this.player2, 5, true);
+    }
+
+    this.paused = false;
+    this.running = true;
+    this.lastTs = performance.now();
+    this.sound.resumeIfNeeded();
+    if (this.enemies.some((e) => e.type === 'vickey')) {
+      this.sound.playBossMusic();
+    } else {
+      this.sound.startMusic(this.currentStage);
+    }
+    this.sound.playGoChime();
+    this.rafId = requestAnimationFrame((ts) => this.loop(ts));
+  }
+
   private winStage(): void {
     this.stop();
     const p = this.player;

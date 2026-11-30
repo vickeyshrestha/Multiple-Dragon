@@ -706,16 +706,17 @@ function renderEndScreen(
 
   overlay.innerHTML = `
     <div class="panel">
-      <div class="arcade-title">GAME OVER</div>
-      <div class="subtitle">INJURED DRAGONS WILL RISE AGAIN</div>
+      <div class="arcade-title">CONTINUE?</div>
+      <div class="subtitle">UNLIMITED CONTINUES • RESUME RIGHT WHERE YOU FELL</div>
       <div class="controls-grid">
-        <div><b>FINAL SCORE:</b> ${stats.score}</div>
+        <div><b>CURRENT SCORE:</b> ${stats.score}</div>
         <div><b>ENEMIES KO:</b> ${stats.koCount}</div>
         <div><b>TIME:</b> ${Math.floor(stats.timeSeconds / 60)}:${String(stats.timeSeconds % 60).padStart(2, '0')}</div>
-        <div><b>WARDEN:</b> ${stats.bossDefeated ? 'DEFEATED' : 'SURVIVED'}</div>
+        <div><b>WARDEN:</b> ${stats.bossDefeated ? 'DEFEATED' : 'STILL STANDING'}</div>
       </div>
       <div class="btn-row">
-        <button id="btn-retry" class="arcade-btn">PLAY AGAIN</button>
+        <button id="btn-continue" class="arcade-btn">CONTINUE (RIGHT HERE)</button>
+        <button id="btn-retry" class="arcade-btn secondary">RESTART STAGE 1</button>
         <button id="btn-menu" class="arcade-btn secondary">MAIN MENU</button>
       </div>
       <div class="leaderboard">
@@ -725,6 +726,10 @@ function renderEndScreen(
     </div>
   `;
 
+  document.getElementById('btn-continue')?.addEventListener('click', () => {
+    overlay.innerHTML = '';
+    engine.continueInPlace();
+  });
   document.getElementById('btn-retry')?.addEventListener('click', () => {
     overlay.innerHTML = '';
     engine.startNewGame(140, 100, 7, 0, null);
