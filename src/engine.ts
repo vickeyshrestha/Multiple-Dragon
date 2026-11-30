@@ -1,7 +1,7 @@
 import { SoundEngine } from './audio';
 import { CHARACTER_STORIES } from './characterStories';
 import { SpriteBank } from './sprites';
-import { renderKathmanduStage, WORLD_WIDTH } from './stageRenderer';
+import { drawNepalAirlinesPlane, renderKathmanduStage, WORLD_WIDTH } from './stageRenderer';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, GoreChunk, GroundItem, HitSpark, ItemType, Player } from './types';
 import { WeatherSystem } from './weather';
@@ -84,6 +84,7 @@ export class BeatEmUpEngine {
   private bossDeadAlienPos: { x: number; z: number; facing: 1 | -1; lingerTimer: number } | null = null;
   private stageIntroCutscene: { stage: 1 | 2; timer: number; duration: number } | null = null;
   private newsHeliSpeech = { lineIdx: 0, showTimer: 3.4, hideTimer: 0 };
+  private newsChannel: { name: string; color: string } = { name: 'KANTIPUR TV', color: '#dc2626' };
   private respawnDropPending = false;
   private groundShakeTimer = 0;
   private stageTransitionTimer = 0;
@@ -351,6 +352,15 @@ export class BeatEmUpEngine {
     this.groundShakeTimer = 0;
     this.stageTransitionTimer = 0;
     this.stageIntroCutscene = startX <= 200 ? { stage, timer: 0, duration: 5.2 } : null;
+    const channels = [
+      { name: 'KANTIPUR TV', color: '#dc2626' },
+      { name: 'AP1 HD', color: '#2563eb' },
+      { name: 'NEWS 24', color: '#b91c1c' },
+      { name: 'AVENUE TV', color: '#059669' },
+      { name: 'IMAGE NEWS', color: '#d97706' },
+      { name: 'HIMALAYA TV', color: '#7c3aed' },
+    ];
+    this.newsChannel = channels[Math.floor(Math.random() * channels.length)];
     this.tankState = { fireTimer: 10.0, muzzleFlash: 0, smokeTimer: 0, facing: -1, shell: null, speechIdx: 0, speechShow: 3.4, speechHide: 0 };
     this.items = [
       { id: 'item_init_1', type: 'momo', x: 2850, z: this.laneTop + 150, bobPhase: 1, ttl: 999 },
@@ -1790,92 +1800,147 @@ export class BeatEmUpEngine {
     ctx.ellipse(targetX, targetY + 2, 92, 26, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // 2. Foreground News Helicopter
+    // 2. Detailed 3D Foreground News Helicopter (random real Nepali TV channel)
     ctx.save();
     ctx.translate(hx, hy);
     const heliScale = compact ? 1.2 : 1.5;
     ctx.scale(dir * heliScale, heliScale);
 
-    // Tail boom & tail rotor
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(-48, -3, 30, 5.5);
-    ctx.fillStyle = '#dc2626';
-    ctx.fillRect(-50, -13, 5.5, 14);
+    // 3D Tail boom (cylindrical gradient) & swept tail fin
+    const tailGrad = ctx.createLinearGradient(0, -4, 0, 4);
+    tailGrad.addColorStop(0, '#ffffff');
+    tailGrad.addColorStop(0.6, '#e2e8f0');
+    tailGrad.addColorStop(1, '#64748b');
+    ctx.fillStyle = tailGrad;
+    ctx.beginPath();
+    ctx.moveTo(-20, -4.5);
+    ctx.lineTo(-52, -2);
+    ctx.lineTo(-52, 3);
+    ctx.lineTo(-20, 4.5);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = this.newsChannel.color;
+    ctx.beginPath();
+    ctx.moveTo(-48, -2);
+    ctx.lineTo(-58, -16);
+    ctx.lineTo(-49, -16);
+    ctx.lineTo(-42, -2);
+    ctx.closePath();
+    ctx.fill();
+
     ctx.strokeStyle = 'rgba(226, 232, 240, 0.9)';
     ctx.lineWidth = 2;
     const tailR = 9 + Math.sin(t * 58) * 6;
     ctx.beginPath();
-    ctx.moveTo(-48, -11 - tailR);
-    ctx.lineTo(-48, -11 + tailR);
+    ctx.moveTo(-51, -11 - tailR);
+    ctx.lineTo(-51, -11 + tailR);
     ctx.stroke();
 
-    // Main fuselage
-    ctx.fillStyle = '#f8fafc';
+    // Top turbine engine cowling & exhaust pipe
+    const engGrad = ctx.createLinearGradient(0, -17, 0, -9);
+    engGrad.addColorStop(0, '#64748b');
+    engGrad.addColorStop(1, '#1e293b');
+    ctx.fillStyle = engGrad;
     ctx.beginPath();
-    ctx.ellipse(0, 0, 28, 12, 0, 0, Math.PI * 2);
+    ctx.roundRect(-16, -16, 24, 7.5, 3);
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(-19, -14, 5, 4);
+
+    // 3D Main Fuselage with cylindrical shading
+    const bodyGrad = ctx.createLinearGradient(0, -13, 0, 13);
+    bodyGrad.addColorStop(0, '#ffffff');
+    bodyGrad.addColorStop(0.55, '#f1f5f9');
+    bodyGrad.addColorStop(0.85, '#cbd5e1');
+    bodyGrad.addColorStop(1, '#64748b');
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 30, 12.5, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.4;
     ctx.stroke();
 
-    // Red NEWS 24 stripe
-    ctx.fillStyle = '#dc2626';
-    ctx.fillRect(-22, 1, 36, 4.5);
+    // Side sliding door seam & accent channel stripe
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-14, -7, 13, 14);
+    ctx.fillStyle = this.newsChannel.color;
+    ctx.fillRect(-24, 2, 38, 4.5);
 
-    // Cockpit glass
-    ctx.fillStyle = '#38bdf8';
+    // 3D Curved Cockpit Glass with pilot silhouette & sky glint
+    const glassGrad = ctx.createLinearGradient(6, -9, 25, 6);
+    glassGrad.addColorStop(0, '#7dd3fc');
+    glassGrad.addColorStop(0.5, '#0284c7');
+    glassGrad.addColorStop(1, '#0f172a');
+    ctx.fillStyle = glassGrad;
     ctx.beginPath();
-    ctx.ellipse(13, -2, 11, 6.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(14, -2, 12, 7.2, -0.08, 0, Math.PI * 2);
+    ctx.fill();
+    // Pilot head silhouette inside cockpit
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+    ctx.beginPath();
+    ctx.arc(12, -1, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    // Glass specular highlight
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+    ctx.beginPath();
+    ctx.ellipse(16, -5.5, 5, 1.8, -0.25, 0, Math.PI * 2);
     ctx.fill();
 
-    // Camera pod & spotlight housing under nose
+    // Gimballed 3D Camera Pod & Spotlight Housing under nose
     ctx.fillStyle = '#0f172a';
     ctx.beginPath();
-    ctx.arc(12, 12, 5, 0, Math.PI * 2);
+    ctx.arc(13, 12.5, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.arc(13.5, 12.5, 3.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#fef08a';
     ctx.beginPath();
-    ctx.arc(14, 12, 2.5, 0, Math.PI * 2);
+    ctx.arc(15.5, 12.5, 2.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Landing skids
-    ctx.strokeStyle = '#64748b';
-    ctx.lineWidth = 2;
+    // 3D Landing Skids with cross-tubes
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.moveTo(-18, 14);
-    ctx.lineTo(19, 14);
-    ctx.moveTo(-8, 10);
-    ctx.lineTo(-10, 14);
-    ctx.moveTo(8, 10);
-    ctx.lineTo(10, 14);
+    ctx.moveTo(-19, 15);
+    ctx.lineTo(20, 15);
+    ctx.moveTo(-9, 10.5);
+    ctx.lineTo(-11, 15);
+    ctx.moveTo(8, 10.5);
+    ctx.lineTo(10, 15);
     ctx.stroke();
 
-    // Spinning main rotor
-    const rotorW = 38 + Math.sin(t * 54) * 24;
+    // Spinning 3D Main Rotor + Hub
+    const rotorW = 40 + Math.sin(t * 54) * 24;
     ctx.fillStyle = '#334155';
-    ctx.fillRect(-2.5, -15, 5, 4);
+    ctx.fillRect(-3, -20, 6, 5);
     ctx.strokeStyle = 'rgba(241, 245, 249, 0.92)';
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.moveTo(-rotorW, -15);
-    ctx.lineTo(rotorW, -15);
+    ctx.moveTo(-rotorW, -20);
+    ctx.lineTo(rotorW, -20);
     ctx.stroke();
 
     // Blinking red strobe
     if (Math.floor(t * 6) % 2 === 0) {
       ctx.fillStyle = '#ef4444';
       ctx.beginPath();
-      ctx.arc(-47, -14, 3, 0, Math.PI * 2);
+      ctx.arc(-53, -16, 3, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // NEWS 24 label
+    // Random Real Nepali News Channel Badge
     ctx.save();
     ctx.scale(dir, 1);
-    ctx.font = 'bold 7.5px "Rajdhani", sans-serif';
+    ctx.font = 'bold 6.5px "Rajdhani", sans-serif';
     ctx.fillStyle = '#0f172a';
     ctx.textAlign = 'center';
-    ctx.fillText('NEWS 24', -5 * dir, -1.5);
+    ctx.fillText(this.newsChannel.name, -6 * dir, -1.5);
     ctx.restore();
 
     ctx.restore();
@@ -2954,51 +3019,7 @@ export class BeatEmUpEngine {
         : horizonY + 45;
     const planeAngle = t < 2.8 ? 0.16 * (1 - landP) : 0;
 
-    ctx.save();
-    ctx.translate(planeX, planeY);
-    ctx.rotate(planeAngle);
-    // Fuselage
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 56, 12, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Tail fin (Nepal crimson & blue)
-    ctx.fillStyle = '#dc2626';
-    ctx.beginPath();
-    ctx.moveTo(-42, -2);
-    ctx.lineTo(-58, -28);
-    ctx.lineTo(-34, -2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#1d4ed8';
-    ctx.fillRect(-44, 0, 74, 3.5);
-    // Wings & engines
-    ctx.fillStyle = '#cbd5e1';
-    ctx.beginPath();
-    ctx.moveTo(-8, 2);
-    ctx.lineTo(14, 2);
-    ctx.lineTo(-4, 22);
-    ctx.lineTo(-20, 22);
-    ctx.closePath();
-    ctx.fill();
-    // Cockpit & passenger windows
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath();
-    ctx.ellipse(42, -3, 9, 4.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    for (let wx = -26; wx <= 24; wx += 8) {
-      ctx.fillRect(wx, -5, 4, 3.5);
-    }
-    // Landing gear
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(-14, 10);
-    ctx.lineTo(-14, 19);
-    ctx.moveTo(26, 10);
-    ctx.lineTo(26, 19);
-    ctx.stroke();
-    ctx.restore();
+    drawNepalAirlinesPlane(ctx, planeX, planeY, 1.08, 1, planeAngle, true, t);
 
     // Tire smoke puff right at touchdown (2.75s..3.5s)
     if (t >= 2.75 && t <= 3.6) {

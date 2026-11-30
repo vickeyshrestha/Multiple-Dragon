@@ -122,66 +122,17 @@ function drawSkyTrafficAndClouds(
     ctx.fill();
   }
 
-  // Distant Commercial Airplane flying left-to-right (Tribhuvan Airport approach)
-  const planeSpan = viewW + 360;
-  const px = ((time * 48 - cameraX * 0.06) % planeSpan + planeSpan) % planeSpan - 120;
-  const py = Math.max(48, laneTop - 320);
-  ctx.save();
-  ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
-  ctx.beginPath();
-  ctx.ellipse(px, py, 22, 4.5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // Wings & tail
-  ctx.beginPath();
-  ctx.moveTo(px - 4, py);
-  ctx.lineTo(px - 14, py - 11);
-  ctx.lineTo(px + 2, py);
-  ctx.moveTo(px - 16, py);
-  ctx.lineTo(px - 23, py - 8);
-  ctx.lineTo(px - 19, py);
-  ctx.fill();
-  // Blinking nav light
-  if (Math.floor(time * 4) % 2 === 0) {
-    ctx.fillStyle = '#ef4444';
-    ctx.beginPath();
-    ctx.arc(px + 18, py, 2.2, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
+  // Distant Nepal Airlines Jet flying left-to-right (Tribhuvan Airport approach)
+  const planeSpan = viewW + 420;
+  const px = ((time * 52 - cameraX * 0.06) % planeSpan + planeSpan) % planeSpan - 150;
+  const py = Math.max(52, laneTop - 320);
+  drawNepalAirlinesPlane(ctx, px, py, 0.56, 1, -0.03, false, time);
 
-  // Patrolling Helicopter flying right-to-left with spinning rotor
+  // Patrolling Private Nepali Helicopter (Simrik Air) flying right-to-left
   const heliSpan = viewW + 420;
   const hx = heliSpan - (((time * 68 + 180) % heliSpan + heliSpan) % heliSpan) - 100;
   const hy = Math.max(85, laneTop - 255 + Math.sin(time * 2.5) * 6);
-  ctx.save();
-  ctx.fillStyle = '#1e293b';
-  ctx.beginPath();
-  ctx.ellipse(hx, hy, 18, 8, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // Tail boom & rotor
-  ctx.fillRect(hx + 14, hy - 2, 22, 3.5);
-  ctx.fillRect(hx + 33, hy - 8, 3, 10);
-  // Cockpit glass
-  ctx.fillStyle = '#38bdf8';
-  ctx.beginPath();
-  ctx.ellipse(hx - 8, hy - 1, 7, 4.5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // Spinning main rotor blur
-  const rotorW = 24 + Math.sin(time * 45) * 18;
-  ctx.strokeStyle = 'rgba(226, 232, 240, 0.85)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(hx - rotorW, hy - 11);
-  ctx.lineTo(hx + rotorW, hy - 11);
-  ctx.stroke();
-  // Skids
-  ctx.strokeStyle = '#64748b';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(hx - 12, hy + 10);
-  ctx.lineTo(hx + 12, hy + 10);
-  ctx.stroke();
-  ctx.restore();
+  drawNepaliHelicopter(ctx, hx, hy, 0.68, -1, 'SIMRIK AIR', '#dc2626', '#1d4ed8', time);
 }
 
 function drawHimalayas(ctx: CanvasRenderingContext2D, scrollX: number, viewW: number, laneTop: number): void {
@@ -1705,38 +1656,24 @@ function drawPokharaSky(
     ctx.fill();
   }
 
-  // Pokhara Airport Planes (2 planes flying across sky)
+  // Pokhara Airport Nepal Airlines Planes & Private Nepali Helicopter
   const planes = [
-    { speed: 56, phase: 0.1, yBase: 76, dir: 1 },
-    { speed: 44, phase: 0.55, yBase: 128, dir: -1 },
+    { speed: 56, phase: 0.1, yBase: 72, dir: 1 as const, scale: 0.56 },
+    { speed: 44, phase: 0.55, yBase: 124, dir: -1 as const, scale: 0.48 },
   ];
   for (const pl of planes) {
-    const span = viewW + 320;
+    const span = viewW + 380;
     const raw = ((time * pl.speed + pl.phase * span) % span + span) % span;
-    const px = pl.dir === 1 ? raw - 160 : viewW + 160 - raw;
+    const px = pl.dir === 1 ? raw - 180 : viewW + 180 - raw;
     const py = Math.max(54, laneTop - 320 + pl.yBase + Math.sin(time * 1.4 + pl.phase) * 4);
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.scale(pl.dir, 1);
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 22, 4.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#dc2626';
-    ctx.beginPath();
-    ctx.moveTo(-18, 0);
-    ctx.lineTo(-24, -10);
-    ctx.lineTo(-13, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(-5, -1.5, 11, 10);
-    ctx.fillStyle = '#ef4444';
-    ctx.beginPath();
-    ctx.arc(20, 0, 2.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    drawNepalAirlinesPlane(ctx, px, py, pl.scale, pl.dir, -0.02, false, time);
   }
+
+  // Private Nepali Helicopter (Fishtail Air) over Phewa Lake
+  const pHeliSpan = viewW + 460;
+  const phx = pHeliSpan - (((time * 60 + 240) % pHeliSpan + pHeliSpan) % pHeliSpan) - 120;
+  const phy = Math.max(95, laneTop - 210 + Math.sin(time * 2.1) * 7);
+  drawNepaliHelicopter(ctx, phx, phy, 0.66, -1, 'FISHTAIL AIR', '#eab308', '#dc2626', time);
 
   // Hot Air Balloons with Boudha Stupa Wisdom Eyes!
   const balloons = [
@@ -2431,5 +2368,304 @@ function drawBatCave(ctx: CanvasRenderingContext2D, x: number, base: number, tim
     ctx.lineTo(bx + 7, by + wing);
     ctx.stroke();
   }
+  ctx.restore();
+}
+
+/**
+ * Draws an authentic 3D-shaded Nepal Airlines commercial jet with crimson tail,
+ * white moon/sun emblem, blue/red cheatlines, turbofan engines, and nav strobes.
+ */
+export function drawNepalAirlinesPlane(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  scale: number,
+  dir: 1 | -1,
+  angle: number,
+  withGear: boolean,
+  time: number
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(dir * scale, scale);
+  ctx.rotate(angle);
+
+  // Far-side wing (darker 3D depth)
+  ctx.fillStyle = '#94a3b8';
+  ctx.beginPath();
+  ctx.moveTo(-4, -4);
+  ctx.lineTo(14, -4);
+  ctx.lineTo(-10, -22);
+  ctx.lineTo(-22, -22);
+  ctx.closePath();
+  ctx.fill();
+
+  // Tail fin with 3D bevel + Nepal Airlines crimson & white Sun/Moon emblem
+  ctx.fillStyle = '#b91c1c';
+  ctx.beginPath();
+  ctx.moveTo(-42, -2);
+  ctx.lineTo(-62, -32);
+  ctx.lineTo(-46, -32);
+  ctx.lineTo(-28, -2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#dc2626';
+  ctx.beginPath();
+  ctx.moveTo(-42, -2);
+  ctx.lineTo(-58, -32);
+  ctx.lineTo(-46, -32);
+  ctx.lineTo(-30, -2);
+  ctx.closePath();
+  ctx.fill();
+
+  // Horizontal rear stabilizer
+  ctx.fillStyle = '#cbd5e1';
+  ctx.beginPath();
+  ctx.moveTo(-42, 0);
+  ctx.lineTo(-56, 7);
+  ctx.lineTo(-44, 7);
+  ctx.lineTo(-34, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  // White Nepal Airlines Sun & Crescent Moon on tail fin
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(-45, -18, 4.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#dc2626';
+  ctx.beginPath();
+  ctx.arc(-43.8, -19.2, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(-45, -11, 3.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 3D Cylindrical Fuselage (top specular highlight -> mid white -> underbelly shadow)
+  const fuseGrad = ctx.createLinearGradient(0, -13, 0, 13);
+  fuseGrad.addColorStop(0, '#ffffff');
+  fuseGrad.addColorStop(0.55, '#f1f5f9');
+  fuseGrad.addColorStop(0.85, '#cbd5e1');
+  fuseGrad.addColorStop(1, '#64748b');
+  ctx.fillStyle = fuseGrad;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 58, 12.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // Nepal Airlines blue & crimson cheatlines
+  ctx.fillStyle = '#1d4ed8';
+  ctx.fillRect(-46, -0.5, 84, 3.2);
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(-46, 2.7, 78, 1.8);
+
+  // "NEPAL AIRLINES" fuselage lettering
+  if (scale >= 0.45) {
+    ctx.save();
+    ctx.scale(dir, 1);
+    ctx.fillStyle = '#1e3a8a';
+    ctx.font = 'bold 5.5px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('NEPAL AIRLINES', -4 * dir, -2.5);
+    ctx.restore();
+  }
+
+  // Cockpit wrap-around windshield with specular highlight
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.ellipse(43, -3.5, 9.5, 4.8, 0.12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#38bdf8';
+  ctx.beginPath();
+  ctx.ellipse(43.5, -4, 7.5, 3.2, 0.12, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Passenger cabin windows
+  ctx.fillStyle = '#1e293b';
+  for (let wx = -28; wx <= 28; wx += 6) {
+    ctx.fillRect(wx, -5.5, 3.5, 3);
+  }
+
+  // Near-side 3D Swept Wing & Turbofan Jet Engine
+  const wingGrad = ctx.createLinearGradient(0, 2, 0, 24);
+  wingGrad.addColorStop(0, '#f8fafc');
+  wingGrad.addColorStop(1, '#94a3b8');
+  ctx.fillStyle = wingGrad;
+  ctx.beginPath();
+  ctx.moveTo(-6, 2);
+  ctx.lineTo(16, 2);
+  ctx.lineTo(-8, 23);
+  ctx.lineTo(-24, 23);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+
+  // Under-wing turbofan engine pod with 3D intake ring
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(0, 8, 13, 7);
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(4, 8, 9, 7);
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.ellipse(13, 11.5, 2.5, 3.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Optional Landing Gear
+  if (withGear) {
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-14, 11);
+    ctx.lineTo(-14, 20);
+    ctx.moveTo(28, 11);
+    ctx.lineTo(28, 20);
+    ctx.stroke();
+    ctx.fillStyle = '#09090b';
+    ctx.beginPath();
+    ctx.arc(-14, 21, 3.2, 0, Math.PI * 2);
+    ctx.arc(28, 21, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Blinking navigation strobe
+  if (Math.floor(time * 4) % 2 === 0) {
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(-50, -31, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#22c55e';
+    ctx.beginPath();
+    ctx.arc(-14, 22, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Draws a 3D-shaded private Nepali helicopter (Simrik Air, Fishtail Air, Altitude Air, etc.)
+ */
+export function drawNepaliHelicopter(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  scale: number,
+  dir: 1 | -1,
+  company: string,
+  primaryColor: string,
+  accentColor: string,
+  time: number
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(dir * scale, scale);
+
+  // Tail boom with 3D cylindrical shading & vertical tail fin
+  const tailGrad = ctx.createLinearGradient(0, -4, 0, 4);
+  tailGrad.addColorStop(0, '#ffffff');
+  tailGrad.addColorStop(1, '#94a3b8');
+  ctx.fillStyle = tailGrad;
+  ctx.beginPath();
+  ctx.moveTo(-16, -4);
+  ctx.lineTo(-50, -2);
+  ctx.lineTo(-50, 3);
+  ctx.lineTo(-16, 4);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = accentColor;
+  ctx.beginPath();
+  ctx.moveTo(-46, -2);
+  ctx.lineTo(-55, -15);
+  ctx.lineTo(-47, -15);
+  ctx.lineTo(-40, -2);
+  ctx.closePath();
+  ctx.fill();
+
+  // Spinning tail rotor
+  const tailR = 8 + Math.sin(time * 58) * 5;
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.9)';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(-50, -10 - tailR);
+  ctx.lineTo(-50, -10 + tailR);
+  ctx.stroke();
+
+  // Top turbine engine cowling & exhaust
+  ctx.fillStyle = '#475569';
+  ctx.beginPath();
+  ctx.roundRect(-14, -15, 22, 7, 3);
+  ctx.fill();
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(-17, -13, 5, 4);
+
+  // 3D Fuselage body
+  const bodyGrad = ctx.createLinearGradient(0, -11, 0, 12);
+  bodyGrad.addColorStop(0, '#ffffff');
+  bodyGrad.addColorStop(0.45, primaryColor);
+  bodyGrad.addColorStop(1, '#1e293b');
+  ctx.fillStyle = bodyGrad;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 26, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // Accent livery stripe
+  ctx.fillStyle = accentColor;
+  ctx.fillRect(-20, 2, 34, 4);
+
+  // 3D Curved Cockpit Glass + reflection glint
+  const glassGrad = ctx.createLinearGradient(6, -8, 22, 6);
+  glassGrad.addColorStop(0, '#7dd3fc');
+  glassGrad.addColorStop(0.5, '#0284c7');
+  glassGrad.addColorStop(1, '#0f172a');
+  ctx.fillStyle = glassGrad;
+  ctx.beginPath();
+  ctx.ellipse(13, -2, 10.5, 7, -0.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.beginPath();
+  ctx.ellipse(15, -5.5, 4.5, 1.6, -0.25, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Landing skids with 3D struts
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-16, 14);
+  ctx.lineTo(18, 14);
+  ctx.moveTo(-9, 10);
+  ctx.lineTo(-11, 14);
+  ctx.moveTo(8, 10);
+  ctx.lineTo(10, 14);
+  ctx.stroke();
+
+  // Main rotor mast + spinning 3D rotor disc
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(-2.5, -19, 5, 5);
+  const rotorW = 36 + Math.sin(time * 52) * 22;
+  ctx.strokeStyle = 'rgba(241, 245, 249, 0.9)';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(-rotorW, -19);
+  ctx.lineTo(rotorW, -19);
+  ctx.stroke();
+
+  // Company badge text
+  ctx.save();
+  ctx.scale(dir, 1);
+  ctx.font = 'bold 5.5px sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.fillText(company, -6 * dir, 0.5);
+  ctx.restore();
+
   ctx.restore();
 }
