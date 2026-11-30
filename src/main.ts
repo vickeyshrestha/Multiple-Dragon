@@ -117,7 +117,7 @@ function renderPressEnterScreen(): void {
 
   const proceed = () => {
     clearPressEnterListener();
-    sound.startMusic();
+    if (!sound.isIntroPlaying()) sound.playIntroMusic();
     renderMainMenuScreen();
   };
 
@@ -448,7 +448,6 @@ function renderFighterSelectScreen(): void {
   });
 
   document.getElementById('btn-start')?.addEventListener('click', async () => {
-    sound.startMusic();
     const cleanName = nameInput.value.trim().toUpperCase() || selectedFighter.toUpperCase();
     setStoredPlayerName(cleanName);
     await persistence.initPlayer(cleanName);
