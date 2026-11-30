@@ -450,6 +450,14 @@ body {
   border-color: #94a3b8;
 }
 
+.gp-selected {
+  outline: 3px solid #facc15 !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.75) !important;
+  transform: scale(1.03);
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
 .controls-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

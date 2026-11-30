@@ -849,21 +849,118 @@ async function boot(): Promise<void> {
   bindTouchControls();
   void persistence.logVisitTelemetry();
 
-  // Menu / UI Controller Poller (Start or A/Cross advances Press Start, Main Menu, Fighter Select, Prologue)
+  // Menu / UI Controller Poller (Up/Down/Left/Right navigation, Start/A confirm, B back, Start skips credits/prologue)
+  let menuFocusIdx = 0;
+  let lastOverlaySig = '';
+  let lastNavDirY = 0;
+  let lastNavDirX = 0;
+  let nextNavTimeY = 0;
+  let nextNavTimeX = 0;
+
+  const getMenuControls = (): HTMLElement[] =>
+    Array.from(overlay.querySelectorAll<HTMLElement>('button:not(:disabled), select:not(:disabled)')).filter(
+      (el) => el.offsetParent !== null
+    );
+
+  const applyMenuHighlight = (controls: HTMLElement[]) => {
+    controls.forEach((el, idx) => {
+      if (idx === menuFocusIdx) el.classList.add('gp-selected');
+      else el.classList.remove('gp-selected');
+    });
+  };
+
   const pollMenuGamepad = () => {
     if (overlay.innerHTML.trim() !== '') {
+      const sig = `${overlay.childElementCount}:${overlay.querySelector('.arcade-title')?.textContent ?? ''}:${getMenuControls().map((c) => c.id).join(',')}`;
+      const controls = getMenuControls();
+      if (sig !== lastOverlaySig) {
+        lastOverlaySig = sig;
+        menuFocusIdx = 0;
+      }
       const p0 = pollGamepad(0);
       const p1 = pollGamepad(1);
       const g = p0.connected && (p0.anyActive || !p1.connected) ? p0 : p1.connected ? p1 : null;
-      if (g && (g.startPressed || g.jumpPressed)) {
-        sound.resumeIfNeeded();
-        const btn =
-          document.getElementById('press-enter-bg') ||
-          document.getElementById('btn-skip-prologue') ||
-          document.getElementById('btn-start') ||
-          document.getElementById('menu-story');
-        if (btn) btn.click();
+      if (controls.length > 0 && (p0.connected || p1.connected)) {
+        menuFocusIdx = Math.max(0, Math.min(controls.length - 1, menuFocusIdx));
+        applyMenuHighlight(controls);
       }
+      if (g) {
+        const now = performance.now();
+
+        // Up / Down navigation across menu buttons and option selects
+        if (g.mz !== 0 && controls.length > 0) {
+          if (g.mz !== lastNavDirY || now >= nextNavTimeY) {
+            menuFocusIdx = (menuFocusIdx + (g.mz > 0 ? 1 : -1) + controls.length) % controls.length;
+            applyMenuHighlight(controls);
+            controls[menuFocusIdx]?.scrollIntoView({ block: 'nearest' });
+            nextNavTimeY = now + (g.mz !== lastNavDirY ? 260 : 140);
+          }
+          lastNavDirY = g.mz;
+        } else {
+          lastNavDirY = 0;
+          nextNavTimeY = 0;
+        }
+
+        // Left / Right: cycle <select> options or switch fighter cards on Fighter Select
+        if (g.mx !== 0) {
+          if (g.mx !== lastNavDirX || now >= nextNavTimeX) {
+            const focused = controls[menuFocusIdx];
+            if (focused && focused.tagName === 'SELECT') {
+              const sel = focused as HTMLSelectElement;
+              if (sel.options.length > 0) {
+                sel.selectedIndex = (sel.selectedIndex + (g.mx > 0 ? 1 : -1) + sel.options.length) % sel.options.length;
+                sel.dispatchEvent(new Event('change', { bubbles: true }));
+              }
+            } else if (document.getElementById('card-saroj') && document.getElementById('card-kiran')) {
+              const targetCard = g.mx < 0 ? document.getElementById('card-saroj') : document.getElementById('card-kiran');
+              targetCard?.click();
+            }
+            nextNavTimeX = now + (g.mx !== lastNavDirX ? 260 : 160);
+          }
+          lastNavDirX = g.mx;
+        } else {
+          lastNavDirX = 0;
+          nextNavTimeX = 0;
+        }
+
+        // Start or A/Cross confirms / skips credits & prologue
+        if (g.startPressed || g.jumpPressed) {
+          sound.resumeIfNeeded();
+          const specialScreenBtn =
+            document.getElementById('press-enter-bg') ||
+            document.getElementById('btn-skip-credits') ||
+            document.getElementById('btn-skip-prologue');
+          if (specialScreenBtn) {
+            specialScreenBtn.click();
+          } else {
+            const focused = controls[menuFocusIdx];
+            if (focused) {
+              if (focused.tagName === 'SELECT') {
+                const sel = focused as HTMLSelectElement;
+                if (sel.options.length > 0) {
+                  sel.selectedIndex = (sel.selectedIndex + 1) % sel.options.length;
+                  sel.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+              } else {
+                focused.click();
+              }
+            }
+          }
+        } else if (g.specialPressed) {
+          const backBtn =
+            document.getElementById('opt-back') ||
+            document.getElementById('btn-back-menu') ||
+            document.getElementById('btn-scores-back') ||
+            document.getElementById('btn-admin-back') ||
+            document.getElementById('btn-admin-exit') ||
+            document.getElementById('btn-menu');
+          backBtn?.click();
+        }
+      }
+    } else {
+      lastOverlaySig = '';
+      lastNavDirY = 0;
+      lastNavDirX = 0;
     }
     requestAnimationFrame(pollMenuGamepad);
   };

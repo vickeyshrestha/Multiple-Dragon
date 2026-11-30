@@ -1603,10 +1603,11 @@ export class BeatEmUpEngine {
       this.bossBannerTimer = 0;
       this.bossIntroPending = true;
       this.enemies.push(this.createEnemy('vickey', wave.lockX + this.viewW + 40, this.laneTop + 125));
-      // Two palace henchmen
+      // Always spawn 2 of Kala, Kalyani, or Rekha during the boss fight
+      const ladyVillains: EnemyType[] = (['kala', 'kalyani', 'rekha'] as EnemyType[]).sort(() => Math.random() - 0.5);
       for (let i = 0; i < Math.min(2, count - 1); i++) {
         this.enemies.push(
-          this.createEnemy(types[i % types.length], wave.lockX + 100 + i * (this.viewW - 220), this.laneTop + 55 + i * 110)
+          this.createEnemy(ladyVillains[i % ladyVillains.length], wave.lockX + 100 + i * (this.viewW - 220), this.laneTop + 55 + i * 110)
         );
       }
       return;
@@ -3056,7 +3057,17 @@ export class BeatEmUpEngine {
     if (!img) return;
 
     const ds = this.getDepthScale(en.z);
-    const scale = (en.type === 'vickey' ? 1.42 : 1.24) * ds;
+    const baseScale =
+      en.type === 'vickey'
+        ? 1.42
+        : en.type === 'kala'
+          ? 1.7
+          : en.type === 'kalyani'
+            ? 1.35
+            : en.type === 'rekha'
+              ? 1.34
+              : 1.24;
+    const scale = baseScale * ds;
     const walkBob = en.state === 'walk' ? Math.abs(Math.sin(en.animTime * 11)) * -4 : 0;
     const attackOffset =
       en.state === 'punch' ? en.facing * 14 * ds : en.state === 'windup' ? -en.facing * 6 * ds : 0;
