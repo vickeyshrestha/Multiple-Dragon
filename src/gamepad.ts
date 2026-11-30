@@ -78,7 +78,7 @@ export function pollGamepad(index: number): GamepadInput {
   const kickPressed = justPressed(3);  // Xbox Y / PS Triangle
   const jumpPressed = justPressed(0);  // Xbox A / PS Cross
   const specialPressed = justPressed(1) || justPressed(5); // Xbox B / PS Circle / RB
-  const startPressed = justPressed(9); // Menu / Options
+  const startPressed = justPressed(9) || justPressed(16); // Menu / Options / Guide
 
   const anyBtn = cur.some(Boolean);
   const anyActive = anyBtn || mx !== 0 || mz !== 0;
@@ -130,7 +130,7 @@ export function drawGamepadButtonIcon(
   ctx.stroke();
 
   ctx.fillStyle = brand === 'playstation' ? cfg.bg : '#ffffff';
-  ctx.font = `bold ${Math.round(radius * 1.15)}px sans-serif`;
+  ctx.font = `bold ${Math.round(radius * 1.2)}px sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(cfg.label, x, y + 0.5);

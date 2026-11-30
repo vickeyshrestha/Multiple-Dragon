@@ -63,6 +63,8 @@ export class BeatEmUpEngine {
   public p2Device: DeviceChoice = 'keyboard';
   public p1ActiveBrand: 'keyboard' | ControllerBrand = 'keyboard';
   public p2ActiveBrand: 'keyboard' | ControllerBrand = 'keyboard';
+  public p2UsesMainKeys = false;
+  private p1ActivePadIndex = 0;
 
   private keys = new Set<string>();
   private running = false;
@@ -237,7 +239,11 @@ export class BeatEmUpEngine {
     };
   }
 
-  public joinPlayer2(): void {
+  public joinPlayer2(
+    mode: 'numpad' | 'mainKeys' | 'gamepad' = 'numpad',
+    padIdx = 0,
+    padBrand: ControllerBrand = 'xbox'
+  ): void {
     if (this.isMobilePortrait || this.player2) return;
     this.p2Fighter = this.selectedFighter === 'saroj' ? 'kiran' : 'saroj';
     const spawnX = Math.max(this.cameraX + 55, Math.min(this.cameraX + this.viewW - 55, this.player.x - 65));
@@ -245,7 +251,26 @@ export class BeatEmUpEngine {
     this.player2.z = Math.min(this.laneBottom - 20, Math.max(this.laneTop + 20, this.player.z + 24));
     this.player2.specialUses = 2;
     this.player2.invulnTimer = 2.0;
-    this.p2ActiveBrand = this.p2Device === 'gamepad0' || this.p2Device === 'gamepad1' ? 'xbox' : 'keyboard';
+
+    if (mode === 'gamepad') {
+      // Lock P1 to keyboard so P1 keeps using keyboard, and bind P2 to this controller
+      this.p1Device = 'keyboard';
+      this.p1ActiveBrand = 'keyboard';
+      this.p2Device = padIdx === 1 ? 'gamepad1' : 'gamepad0';
+      this.p2ActiveBrand = padBrand;
+      this.p2UsesMainKeys = false;
+    } else if (mode === 'mainKeys') {
+      // Lock P1 to his active controller, and bind P2 to main keyboard keys (Arrows + Z/X/C/A)
+      this.p1Device = this.p1ActivePadIndex === 1 ? 'gamepad1' : 'gamepad0';
+      this.p2Device = 'keyboard';
+      this.p2ActiveBrand = 'keyboard';
+      this.p2UsesMainKeys = true;
+    } else {
+      this.p2Device = 'keyboard';
+      this.p2ActiveBrand = 'keyboard';
+      this.p2UsesMainKeys = false;
+    }
+
     this.sound.playGoChime();
     this.spawnSpark(this.player2.x, this.player2.z - 125, 'P2 JOINED!', '#38bdf8');
   }
@@ -259,7 +284,7 @@ export class BeatEmUpEngine {
       if (!this.running) return;
       this.sound.resumeIfNeeded();
 
-      const p2UsingKb = Boolean(this.player2) && this.p2Device === 'keyboard';
+      const p2UsingKb = Boolean(this.player2) && this.p2Device === 'keyboard' && !this.p2UsesMainKeys;
       if (code === 'Escape' || (code === 'KeyP' && !p2UsingKb)) {
         this.paused = !this.paused;
         return;
@@ -272,10 +297,16 @@ export class BeatEmUpEngine {
       if (!this.keys.has(code)) {
         this.keys.add(code);
         if (!this.paused) {
-          // Drop-in Player 2 anytime during 1P mode on PC via Numpad 0
-          if (code === 'Numpad0' && !this.isMobilePortrait && !this.player2 && !this.stageIntroCutscene && !this.bossCutscene && !this.ufoAbduction) {
-            this.joinPlayer2();
-            return;
+          // Drop-in Player 2 anytime during 1P mode on PC via Numpad 0 (or Enter if P1 is on Controller)
+          if (!this.isMobilePortrait && !this.player2 && !this.stageIntroCutscene && !this.bossCutscene && !this.bossIntroPending && !this.ufoAbduction) {
+            if (code === 'Numpad0') {
+              this.joinPlayer2('numpad');
+              return;
+            }
+            if (code === 'Enter' && this.p1ActiveBrand !== 'keyboard') {
+              this.joinPlayer2('mainKeys');
+              return;
+            }
           }
 
           if (this.stageIntroCutscene) {
@@ -303,13 +334,21 @@ export class BeatEmUpEngine {
           }
 
           if (this.player2 && this.player2.lives > 0 && this.p2Device === 'keyboard') {
-            if (['Numpad8', 'Numpad2', 'Numpad4', 'Numpad6', 'Numpad5', 'KeyU', 'KeyI', 'KeyO', 'KeyP'].includes(code)) {
+            if (this.p2UsesMainKeys) {
               this.p2ActiveBrand = 'keyboard';
+              if (code === 'KeyZ') this.handleAttackPress(this.player2);
+              if (code === 'KeyX') this.handleKickPress(this.player2);
+              if (code === 'KeyC' || code === 'Space') this.handleJumpPress(this.player2);
+              if (code === 'KeyA') this.handleSpecialPress(this.player2);
+            } else {
+              if (['Numpad8', 'Numpad2', 'Numpad4', 'Numpad6', 'Numpad5', 'KeyU', 'KeyI', 'KeyO', 'KeyP'].includes(code)) {
+                this.p2ActiveBrand = 'keyboard';
+              }
+              if (code === 'KeyU') this.handleAttackPress(this.player2);
+              if (code === 'KeyI') this.handleKickPress(this.player2);
+              if (code === 'KeyO') this.handleJumpPress(this.player2);
+              if (code === 'KeyP') this.handleSpecialPress(this.player2);
             }
-            if (code === 'KeyU') this.handleAttackPress(this.player2);
-            if (code === 'KeyI') this.handleKickPress(this.player2);
-            if (code === 'KeyO') this.handleJumpPress(this.player2);
-            if (code === 'KeyP') this.handleSpecialPress(this.player2);
           }
         }
       }
@@ -436,6 +475,7 @@ export class BeatEmUpEngine {
     }
     this.p1ActiveBrand = this.p1Device === 'gamepad0' || this.p1Device === 'gamepad1' ? 'xbox' : 'keyboard';
     this.p2ActiveBrand = this.p2Device === 'gamepad0' || this.p2Device === 'gamepad1' ? 'xbox' : 'keyboard';
+    this.p2UsesMainKeys = false;
     this.p2RespawnDropPending = false;
     this.cameraX = Math.max(0, startX - 240);
     this.enemies = [];
@@ -549,42 +589,73 @@ export class BeatEmUpEngine {
 
     // Poll P1 controller (in 1P 'any' mode, check pad 0 then pad 1)
     let gp1: GamepadInput | null = null;
+    let gp1Idx = 0;
     if (this.p1Device === 'any') {
       const p0 = pollGamepad(0);
       const p1 = pollGamepad(1);
-      gp1 = p0.connected ? (p0.anyActive || !p1.connected ? p0 : p1) : p1.connected ? p1 : null;
+      if (p0.connected && (p0.anyActive || !p1.connected)) {
+        gp1 = p0;
+        gp1Idx = 0;
+      } else if (p1.connected) {
+        gp1 = p1;
+        gp1Idx = 1;
+      }
     } else if (this.p1Device === 'gamepad0') {
       gp1 = pollGamepad(0);
+      gp1Idx = 0;
     } else if (this.p1Device === 'gamepad1') {
       gp1 = pollGamepad(1);
+      gp1Idx = 1;
     }
     this.latestP1Gp = gp1 && gp1.connected ? gp1 : null;
 
-    if (this.latestP1Gp && this.latestP1Gp.anyActive) {
-      this.p1ActiveBrand = this.latestP1Gp.brand;
-      this.sound.resumeIfNeeded();
-    }
-
-    if (this.latestP1Gp && !this.paused) {
+    if (this.latestP1Gp) {
       const g = this.latestP1Gp;
+
+      // If P1 is currently on Keyboard and P2 hasn't joined yet, pressing Start on a controller joins P2 on that controller!
+      if (
+        !this.player2 &&
+        this.p1ActiveBrand === 'keyboard' &&
+        g.startPressed &&
+        !this.paused &&
+        !this.stageIntroCutscene &&
+        !this.bossCutscene &&
+        !this.bossIntroPending &&
+        !this.ufoAbduction
+      ) {
+        this.joinPlayer2('gamepad', gp1Idx, g.brand);
+        this.latestP1Gp = null;
+        return;
+      }
+
+      if (g.anyActive) {
+        this.p1ActiveBrand = g.brand;
+        this.p1ActivePadIndex = gp1Idx;
+        this.sound.resumeIfNeeded();
+      }
+
+      // Pause / Resume works even while paused!
       if (g.startPressed) {
         this.paused = !this.paused;
         return;
       }
-      if (this.stageIntroCutscene && this.stageIntroCutscene.timer >= 0.6 && (g.punchPressed || g.jumpPressed)) {
-        this.stageIntroCutscene = null;
-        this.sound.playWhoosh();
-        return;
-      }
-      if (this.bossCutscene && g.punchPressed) {
-        this.advanceBossCutscene();
-        return;
-      }
-      if (!this.stageIntroCutscene && !this.bossCutscene && !this.bossIntroPending && this.player.lives > 0) {
-        if (g.punchPressed) this.handleAttackPress(this.player);
-        if (g.kickPressed) this.handleKickPress(this.player);
-        if (g.jumpPressed) this.handleJumpPress(this.player);
-        if (g.specialPressed) this.handleSpecialPress(this.player);
+
+      if (!this.paused) {
+        if (this.stageIntroCutscene && this.stageIntroCutscene.timer >= 0.6 && (g.punchPressed || g.jumpPressed)) {
+          this.stageIntroCutscene = null;
+          this.sound.playWhoosh();
+          return;
+        }
+        if (this.bossCutscene && g.punchPressed) {
+          this.advanceBossCutscene();
+          return;
+        }
+        if (!this.stageIntroCutscene && !this.bossCutscene && !this.bossIntroPending && this.player.lives > 0) {
+          if (g.punchPressed) this.handleAttackPress(this.player);
+          if (g.kickPressed) this.handleKickPress(this.player);
+          if (g.jumpPressed) this.handleJumpPress(this.player);
+          if (g.specialPressed) this.handleSpecialPress(this.player);
+        }
       }
     }
 
@@ -598,6 +669,10 @@ export class BeatEmUpEngine {
         if (raw.anyActive) {
           this.p2ActiveBrand = raw.brand;
           this.sound.resumeIfNeeded();
+        }
+        if (raw.startPressed) {
+          this.paused = !this.paused;
+          return;
         }
         if (!this.paused && !this.stageIntroCutscene && !this.bossCutscene && !this.bossIntroPending && this.player2.lives > 0) {
           if (raw.punchPressed) this.handleAttackPress(this.player2);
@@ -1275,10 +1350,17 @@ export class BeatEmUpEngine {
           if (this.keys.has('ArrowDown')) mz += 1;
         }
       } else if (this.p2Device === 'keyboard') {
-        if (this.keys.has('Numpad4')) mx -= 1;
-        if (this.keys.has('Numpad6')) mx += 1;
-        if (this.keys.has('Numpad8')) mz -= 1;
-        if (this.keys.has('Numpad2') || this.keys.has('Numpad5')) mz += 1;
+        if (this.p2UsesMainKeys) {
+          if (this.keys.has('ArrowLeft')) mx -= 1;
+          if (this.keys.has('ArrowRight')) mx += 1;
+          if (this.keys.has('ArrowUp')) mz -= 1;
+          if (this.keys.has('ArrowDown')) mz += 1;
+        } else {
+          if (this.keys.has('Numpad4')) mx -= 1;
+          if (this.keys.has('Numpad6')) mx += 1;
+          if (this.keys.has('Numpad8')) mz -= 1;
+          if (this.keys.has('Numpad2') || this.keys.has('Numpad5')) mz += 1;
+        }
       }
       if (gpInput && (gpInput.mx !== 0 || gpInput.mz !== 0)) {
         mx = gpInput.mx;
@@ -3057,21 +3139,24 @@ export class BeatEmUpEngine {
     ctx.fillStyle = '#cbd5e1';
     ctx.fillText(`KO:${p.koCount}`, 24 + hpW + 12, 56);
 
-    // P1 Active Device Icon Strip on PC (auto-switches between Keyboard, Xbox, PlayStation)
+    // P1 Active Device Icon Strip on PC (bigger & clearer in 2P mode too)
     if (!compact) {
       ctx.save();
-      ctx.fillStyle = 'rgba(12, 9, 20, 0.72)';
-      ctx.fillRect(12, 90, 215, 24);
-      ctx.font = '8px "Press Start 2P", monospace';
-      ctx.fillStyle = '#94a3b8';
+      ctx.fillStyle = 'rgba(12, 9, 20, 0.8)';
+      ctx.fillRect(12, 90, 290, 32);
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(12, 90, 290, 32);
+      ctx.font = 'bold 10px "Press Start 2P", monospace';
+      ctx.fillStyle = '#e2e8f0';
       if (this.p1ActiveBrand === 'keyboard') {
-        ctx.fillText('P1 KB: Z X C A', 20, 106);
+        ctx.fillText('P1 KB: Z X C A', 22, 111);
       } else {
-        ctx.fillText(this.p1ActiveBrand === 'playstation' ? 'P1 PS:' : 'P1 XBOX:', 20, 106);
-        drawGamepadButtonIcon(ctx, 108, 102, this.p1ActiveBrand, 'punch', 8);
-        drawGamepadButtonIcon(ctx, 130, 102, this.p1ActiveBrand, 'kick', 8);
-        drawGamepadButtonIcon(ctx, 152, 102, this.p1ActiveBrand, 'jump', 8);
-        drawGamepadButtonIcon(ctx, 174, 102, this.p1ActiveBrand, 'special', 8);
+        ctx.fillText(this.p1ActiveBrand === 'playstation' ? 'P1 PS:' : 'P1 XBOX:', 22, 111);
+        drawGamepadButtonIcon(ctx, 134, 106, this.p1ActiveBrand, 'punch', 11);
+        drawGamepadButtonIcon(ctx, 162, 106, this.p1ActiveBrand, 'kick', 11);
+        drawGamepadButtonIcon(ctx, 190, 106, this.p1ActiveBrand, 'jump', 11);
+        drawGamepadButtonIcon(ctx, 218, 106, this.p1ActiveBrand, 'special', 11);
       }
       ctx.restore();
     }
@@ -3121,20 +3206,23 @@ export class BeatEmUpEngine {
       ctx.fillStyle = '#cbd5e1';
       ctx.fillText(`KO:${p2.koCount}`, p2X + 12 + hpW + 12, 56);
 
-      // P2 Active Device Icon Strip
+      // P2 Active Device Icon Strip (bigger & clearer)
       ctx.save();
-      ctx.fillStyle = 'rgba(12, 9, 20, 0.72)';
-      ctx.fillRect(w - 227, 90, 215, 24);
-      ctx.font = '8px "Press Start 2P", monospace';
-      ctx.fillStyle = '#94a3b8';
+      ctx.fillStyle = 'rgba(12, 9, 20, 0.8)';
+      ctx.fillRect(w - 302, 90, 290, 32);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(w - 302, 90, 290, 32);
+      ctx.font = 'bold 10px "Press Start 2P", monospace';
+      ctx.fillStyle = '#e2e8f0';
       if (this.p2ActiveBrand === 'keyboard') {
-        ctx.fillText('P2 KB: NUM + U I O P', w - 219, 106);
+        ctx.fillText(this.p2UsesMainKeys ? 'P2 KB: Z X C A' : 'P2 KB: NUM + U I O P', w - 292, 111);
       } else {
-        ctx.fillText(this.p2ActiveBrand === 'playstation' ? 'P2 PS:' : 'P2 XBOX:', w - 219, 106);
-        drawGamepadButtonIcon(ctx, w - 131, 102, this.p2ActiveBrand, 'punch', 8);
-        drawGamepadButtonIcon(ctx, w - 109, 102, this.p2ActiveBrand, 'kick', 8);
-        drawGamepadButtonIcon(ctx, w - 87, 102, this.p2ActiveBrand, 'jump', 8);
-        drawGamepadButtonIcon(ctx, w - 65, 102, this.p2ActiveBrand, 'special', 8);
+        ctx.fillText(this.p2ActiveBrand === 'playstation' ? 'P2 PS:' : 'P2 XBOX:', w - 292, 111);
+        drawGamepadButtonIcon(ctx, w - 180, 106, this.p2ActiveBrand, 'punch', 11);
+        drawGamepadButtonIcon(ctx, w - 152, 106, this.p2ActiveBrand, 'kick', 11);
+        drawGamepadButtonIcon(ctx, w - 124, 106, this.p2ActiveBrand, 'jump', 11);
+        drawGamepadButtonIcon(ctx, w - 96, 106, this.p2ActiveBrand, 'special', 11);
       }
       ctx.restore();
     }
@@ -3168,23 +3256,27 @@ export class BeatEmUpEngine {
       ctx.strokeRect(bx, bHudY + 32, bw, 18);
     }
 
-    // Blinking "P2 PRESS NUM 0" on PC (or "INSERT COIN" on Mobile) when P2 has not joined yet
+    // Blinking P2 Join Prompt on PC (or "INSERT COIN" on Mobile) when P2 has not joined yet
     if (!p2 && Math.floor(this.elapsed * 2.4) % 2 === 0) {
       ctx.save();
-      ctx.font = compact ? '9px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
+      ctx.font = compact ? '9px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
       ctx.textAlign = 'right';
       const coinX = compact ? w - 26 : w - 20;
       const coinY = compact ? 75 : boss ? 100 : 34;
-      const promptText = compact ? 'INSERT COIN' : 'P2 PRESS NUM 0';
+      const promptText = compact
+        ? 'INSERT COIN'
+        : this.p1ActiveBrand === 'keyboard'
+          ? 'P2: NUM 0 / PAD START'
+          : 'P2: ENTER / NUM 0';
 
       if (!compact) {
-        const pillW = 204;
-        const pillH = 26;
-        ctx.fillStyle = 'rgba(12, 9, 20, 0.78)';
-        this.fillRoundedRect(ctx, coinX - pillW + 8, coinY - 19, pillW, pillH, 6);
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+        const pillW = 248;
+        const pillH = 28;
+        ctx.fillStyle = 'rgba(12, 9, 20, 0.82)';
+        this.fillRoundedRect(ctx, coinX - pillW + 8, coinY - 20, pillW, pillH, 6);
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.78)';
         ctx.lineWidth = 1.5;
-        this.strokeRoundedRect(ctx, coinX - pillW + 8, coinY - 19, pillW, pillH, 6);
+        this.strokeRoundedRect(ctx, coinX - pillW + 8, coinY - 20, pillW, pillH, 6);
       }
 
       ctx.strokeStyle = '#000';
@@ -3192,6 +3284,23 @@ export class BeatEmUpEngine {
       ctx.strokeText(promptText, coinX, coinY);
       ctx.fillStyle = compact ? '#fde047' : '#38bdf8';
       ctx.fillText(promptText, coinX, coinY);
+      ctx.restore();
+    }
+
+    if (this.paused) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(8, 6, 18, 0.65)';
+      ctx.fillRect(0, 0, w, h);
+      ctx.textAlign = 'center';
+      ctx.font = compact ? 'bold 22px "Press Start 2P", monospace' : 'bold 34px "Press Start 2P", monospace';
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = 6;
+      ctx.strokeText('PAUSED', w / 2, h * 0.46);
+      ctx.fillStyle = '#facc15';
+      ctx.fillText('PAUSED', w / 2, h * 0.46);
+      ctx.font = compact ? '10px "Press Start 2P", monospace' : '12px "Press Start 2P", monospace';
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillText('PRESS START OR ESC TO RESUME', w / 2, h * 0.54);
       ctx.restore();
     }
 

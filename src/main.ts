@@ -2,7 +2,7 @@ import './style.css';
 import { SoundEngine } from './audio';
 import { CHARACTER_STORIES, CharacterStory } from './characterStories';
 import { BeatEmUpEngine } from './engine';
-import { DeviceChoice, getConnectedGamepads } from './gamepad';
+import { DeviceChoice, getConnectedGamepads, pollGamepad } from './gamepad';
 import { SpriteBank } from './sprites';
 import { GamePersistence, getStoredPlayerName, setStoredPlayerName } from './supabaseClient';
 import { HighScoreRow, SavedSession } from './types';
@@ -848,6 +848,26 @@ async function boot(): Promise<void> {
 
   bindTouchControls();
   void persistence.logVisitTelemetry();
+
+  // Menu / UI Controller Poller (Start or A/Cross advances Press Start, Main Menu, Fighter Select, Prologue)
+  const pollMenuGamepad = () => {
+    if (overlay.innerHTML.trim() !== '') {
+      const p0 = pollGamepad(0);
+      const p1 = pollGamepad(1);
+      const g = p0.connected && (p0.anyActive || !p1.connected) ? p0 : p1.connected ? p1 : null;
+      if (g && (g.startPressed || g.jumpPressed)) {
+        sound.resumeIfNeeded();
+        const btn =
+          document.getElementById('press-enter-bg') ||
+          document.getElementById('btn-skip-prologue') ||
+          document.getElementById('btn-start') ||
+          document.getElementById('menu-story');
+        if (btn) btn.click();
+      }
+    }
+    requestAnimationFrame(pollMenuGamepad);
+  };
+  requestAnimationFrame(pollMenuGamepad);
 
   // Start intro music immediately (and unlock on first tap/click/key if browser blocks autoplay)
   sound.playIntroMusic();
