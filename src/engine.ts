@@ -2062,8 +2062,8 @@ export class BeatEmUpEngine {
         ctx.fill();
         ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh, dw, dh);
 
-        // Cop text dialogue "Good luck sir! Here comes your support" during cop2/cop3 (5.85s..6.45s)
-        if (t >= 5.85 && t < 6.45) {
+        // Cop text dialogue "Good luck sir! Here comes your support" while on police truck screen (5.6s..10.05s)
+        if (t >= 5.6 && t < 10.05) {
           ctx.save();
           const bx = tx + (this.isMobilePortrait ? 0 : 20);
           const by = tz - dh - 28;
