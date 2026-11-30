@@ -82,6 +82,7 @@ export class BeatEmUpEngine {
   private bossOutroPos: { x: number; z: number; facing: 1 | -1 } | null = null;
   private bossTransform: { x: number; z: number; facing: 1 | -1; timer: number; duration: number; sparkAcc: number } | null = null;
   private bossDeadAlienPos: { x: number; z: number; facing: 1 | -1; lingerTimer: number } | null = null;
+  private stageIntroCutscene: { stage: 1 | 2; timer: number; duration: number } | null = null;
   private newsHeliSpeech = { lineIdx: 0, showTimer: 3.4, hideTimer: 0 };
   private respawnDropPending = false;
   private groundShakeTimer = 0;
@@ -231,6 +232,13 @@ export class BeatEmUpEngine {
       if (!this.keys.has(code)) {
         this.keys.add(code);
         if (!this.paused) {
+          if (this.stageIntroCutscene) {
+            if (this.stageIntroCutscene.timer >= 0.6 && ['KeyZ', 'Enter', 'Space'].includes(code)) {
+              this.stageIntroCutscene = null;
+              this.sound.playWhoosh();
+            }
+            return;
+          }
           if (this.bossCutscene) {
             if (code === 'KeyZ') this.advanceBossCutscene();
             return;
@@ -264,6 +272,13 @@ export class BeatEmUpEngine {
       return;
     }
     if (pressed && this.running && !this.paused) {
+      if (this.stageIntroCutscene) {
+        if (this.stageIntroCutscene.timer >= 0.6 && action === 'atk') {
+          this.stageIntroCutscene = null;
+          this.sound.playWhoosh();
+        }
+        return;
+      }
       if (this.bossCutscene) {
         if (action === 'atk') this.advanceBossCutscene();
         return;
@@ -333,6 +348,7 @@ export class BeatEmUpEngine {
     this.respawnDropPending = false;
     this.groundShakeTimer = 0;
     this.stageTransitionTimer = 0;
+    this.stageIntroCutscene = startX <= 200 ? { stage, timer: 0, duration: 5.2 } : null;
     this.tankState = { fireTimer: 10.0, muzzleFlash: 0, shell: null, speechIdx: 0, speechShow: 3.4, speechHide: 0 };
     this.items = [
       { id: 'item_init_1', type: 'momo', x: 2850, z: this.laneTop + 150, bobPhase: 1, ttl: 999 },
@@ -557,6 +573,14 @@ export class BeatEmUpEngine {
     if (this.goArrowTimer > 0) this.goArrowTimer = Math.max(0, this.goArrowTimer - dt);
     if (this.bossBannerTimer > 0) this.bossBannerTimer = Math.max(0, this.bossBannerTimer - dt);
     if (this.heroThankTimer > 0) this.heroThankTimer = Math.max(0, this.heroThankTimer - dt);
+
+    if (this.stageIntroCutscene) {
+      this.stageIntroCutscene.timer += dt;
+      if (this.stageIntroCutscene.timer >= this.stageIntroCutscene.duration) {
+        this.stageIntroCutscene = null;
+      }
+      return;
+    }
 
     if (this.bossCutscene) {
       this.bossCutscene.animTime += dt;
@@ -2484,6 +2508,10 @@ export class BeatEmUpEngine {
       ctx.textAlign = 'left';
     }
 
+    if (this.stageIntroCutscene) {
+      this.renderStageIntroCutscene(ctx, w, h, compact);
+    }
+
     if (this.bossCutscene) {
       this.renderBossCutscene(ctx, w, h, compact);
     }
@@ -2802,6 +2830,227 @@ export class BeatEmUpEngine {
     }
 
     ctx.restore();
+    ctx.restore();
+  }
+
+  private renderStageIntroCutscene(ctx: CanvasRenderingContext2D, w: number, h: number, compact: boolean): void {
+    const sc = this.stageIntroCutscene;
+    if (!sc) return;
+    const t = sc.timer;
+    const isPokhara = sc.stage === 2;
+    const story = CHARACTER_STORIES[this.selectedFighter] ?? CHARACTER_STORIES.saroj;
+    const title = isPokhara ? story.stage2ArrivalTitle : story.stage1ArrivalTitle;
+    const body = isPokhara ? story.stage2ArrivalText : story.stage1ArrivalText;
+
+    ctx.save();
+    // Dramatic sky backdrop
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    if (isPokhara) {
+      sky.addColorStop(0, '#0c1938');
+      sky.addColorStop(0.5, '#1e4068');
+      sky.addColorStop(1, '#e07a5f');
+    } else {
+      sky.addColorStop(0, '#120d26');
+      sky.addColorStop(0.55, '#4b1f44');
+      sky.addColorStop(1, '#c85038');
+    }
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Distant Himalayas silhouette
+    const horizonY = compact ? h * 0.44 : h * 0.52;
+    ctx.fillStyle = isPokhara ? '#1e293b' : '#261830';
+    ctx.beginPath();
+    ctx.moveTo(0, horizonY);
+    ctx.lineTo(w * 0.18, horizonY - 120);
+    ctx.lineTo(w * 0.36, horizonY - 40);
+    ctx.lineTo(w * 0.54, horizonY - (isPokhara ? 155 : 130)); // Fishtail / Himalayas
+    if (isPokhara) {
+      ctx.lineTo(w * 0.58, horizonY - 135);
+      ctx.lineTo(w * 0.63, horizonY - 150);
+    }
+    ctx.lineTo(w * 0.82, horizonY - 45);
+    ctx.lineTo(w, horizonY - 110);
+    ctx.lineTo(w, horizonY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Snow caps
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.88)';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.18, horizonY - 120);
+    ctx.lineTo(w * 0.12, horizonY - 75);
+    ctx.lineTo(w * 0.24, horizonY - 75);
+    ctx.closePath();
+    ctx.fill();
+
+    // Airport Runway & Control Tower
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(0, horizonY, w, h - horizonY);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(0, horizonY + 18, w, 74);
+    // Dashed runway centerline
+    ctx.fillStyle = '#f8fafc';
+    for (let rx = 24; rx < w; rx += 64) {
+      ctx.fillRect(rx, horizonY + 52, 34, 4);
+    }
+    // Blinking runway edge lights
+    const blinkOn = Math.floor(t * 5) % 2 === 0;
+    for (let rx = 30; rx < w; rx += 72) {
+      ctx.fillStyle = blinkOn ? '#facc15' : '#713f12';
+      ctx.beginPath();
+      ctx.arc(rx, horizonY + 22, 3.5, 0, Math.PI * 2);
+      ctx.arc(rx, horizonY + 86, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Airport Terminal Sign
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(w - (compact ? 195 : 260), horizonY - 52, compact ? 180 : 240, 44);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(w - (compact ? 195 : 260), horizonY - 52, compact ? 180 : 240, 44);
+    ctx.fillStyle = '#facc15';
+    ctx.font = compact ? '9px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(
+      isPokhara ? 'POKHARA AIRPORT' : 'KATHMANDU TIA',
+      w - (compact ? 105 : 140),
+      horizonY - 25
+    );
+    ctx.textAlign = 'left';
+
+    // Animated Descending & Landing Airplane (0..2.8s descend, 2.8..5.2s taxi)
+    const landP = Math.min(1, t / 2.8);
+    const easeLand = 1 - Math.pow(1 - landP, 2);
+    const taxiP = Math.max(0, (t - 2.8) / 2.4);
+    const planeX =
+      t < 2.8
+        ? -80 + (w * 0.52 + 80) * easeLand
+        : w * 0.52 + taxiP * (w * 0.42);
+    const planeY =
+      t < 2.8
+        ? horizonY - 190 + 235 * easeLand
+        : horizonY + 45;
+    const planeAngle = t < 2.8 ? 0.16 * (1 - landP) : 0;
+
+    ctx.save();
+    ctx.translate(planeX, planeY);
+    ctx.rotate(planeAngle);
+    // Fuselage
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 56, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Tail fin (Nepal crimson & blue)
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.moveTo(-42, -2);
+    ctx.lineTo(-58, -28);
+    ctx.lineTo(-34, -2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#1d4ed8';
+    ctx.fillRect(-44, 0, 74, 3.5);
+    // Wings & engines
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.moveTo(-8, 2);
+    ctx.lineTo(14, 2);
+    ctx.lineTo(-4, 22);
+    ctx.lineTo(-20, 22);
+    ctx.closePath();
+    ctx.fill();
+    // Cockpit & passenger windows
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.ellipse(42, -3, 9, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    for (let wx = -26; wx <= 24; wx += 8) {
+      ctx.fillRect(wx, -5, 4, 3.5);
+    }
+    // Landing gear
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-14, 10);
+    ctx.lineTo(-14, 19);
+    ctx.moveTo(26, 10);
+    ctx.lineTo(26, 19);
+    ctx.stroke();
+    ctx.restore();
+
+    // Tire smoke puff right at touchdown (2.75s..3.5s)
+    if (t >= 2.75 && t <= 3.6) {
+      const sp = (t - 2.75) / 0.85;
+      ctx.fillStyle = `rgba(241, 245, 249, ${(1 - sp) * 0.7})`;
+      ctx.beginPath();
+      ctx.arc(planeX - 18 - sp * 35, horizonY + 62, 10 + sp * 18, 0, Math.PI * 2);
+      ctx.arc(planeX + 18 - sp * 20, horizonY + 62, 8 + sp * 14, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Bottom Story Card with Hero Portrait & Arrival Text
+    const cardW = compact ? w - 28 : 740;
+    const cardH = compact ? 185 : 152;
+    const cardX = (w - cardW) / 2;
+    const cardY = h - cardH - (compact ? 36 : 28);
+
+    ctx.fillStyle = 'rgba(9, 7, 16, 0.9)';
+    this.fillRoundedRect(ctx, cardX, cardY, cardW, cardH, 14);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 3;
+    this.strokeRoundedRect(ctx, cardX, cardY, cardW, cardH, 14);
+
+    // Portrait thumbnail
+    const pSize = compact ? 86 : 112;
+    const pImg = this.selectedFighter === 'kiran' ? this.kiranPortrait : this.sarojPortrait;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cardX + 14, cardY + (cardH - pSize) / 2, pSize, pSize);
+    ctx.clip();
+    if (pImg.complete && pImg.naturalWidth > 0) {
+      ctx.drawImage(pImg, cardX + 14, cardY + (cardH - pSize) / 2, pSize, pSize);
+    }
+    ctx.restore();
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cardX + 14, cardY + (cardH - pSize) / 2, pSize, pSize);
+
+    // Title & Story text
+    const tx = cardX + pSize + 28;
+    const maxW = cardW - pSize - 44;
+    ctx.fillStyle = '#facc15';
+    ctx.font = compact ? 'bold 10px "Press Start 2P", monospace' : 'bold 13px "Press Start 2P", monospace';
+    ctx.fillText(title, tx, cardY + 32);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = compact ? 'bold 16px "Rajdhani", sans-serif' : 'bold 20px "Rajdhani", sans-serif';
+    const words = body.split(' ');
+    const lines: string[] = [];
+    let cur = '';
+    for (const wd of words) {
+      const test = cur ? `${cur} ${wd}` : wd;
+      if (ctx.measureText(test).width > maxW) {
+        if (cur) lines.push(cur);
+        cur = wd;
+      } else {
+        cur = test;
+      }
+    }
+    if (cur) lines.push(cur);
+    let ly = cardY + 60;
+    for (const ln of lines) {
+      ctx.fillText(ln, tx, ly);
+      ly += compact ? 22 : 26;
+    }
+
+    if (t >= 0.6 && Math.floor(t * 3) % 2 === 0) {
+      ctx.fillStyle = '#93c5fd';
+      ctx.font = compact ? '9px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText('PUNCH / TAP TO SKIP ▶', cardX + cardW - 16, cardY + cardH - 12);
+    }
     ctx.restore();
   }
 

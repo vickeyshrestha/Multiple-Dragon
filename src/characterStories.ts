@@ -11,6 +11,10 @@ export interface CharacterStory {
   prologueTitle: string;
   prologueSubtitle: string;
   prologueParagraphs: string[];
+  stage1ArrivalTitle: string;
+  stage1ArrivalText: string;
+  stage2ArrivalTitle: string;
+  stage2ArrivalText: string;
   bossIntroDialogue: CharacterDialogueLine[];
   bossOutroDialogue: CharacterDialogueLine[];
   stage2BossIntroDialogue: CharacterDialogueLine[];
@@ -30,6 +34,12 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       'Even worse—she still has his favorite olive bomber jacket AND never paid him back for two plates of buff momos.',
       'Booking the cheapest economy flight with three suspicious layovers, SAROJ flies back to Nepal to clean up the streets and get answers...',
     ],
+    stage1ArrivalTitle: 'TOUCHDOWN: KATHMANDU (FROM CANADA)',
+    stage1ArrivalText:
+      'Three economy layovers and zero sleep later, Saroj lands at Tribhuvan Airport! Time to clean up Kathmandu and get his olive jacket back!',
+    stage2ArrivalTitle: 'FLIGHT TO POKHARA',
+    stage2ArrivalText:
+      'Boarding the Buddha Air flight to Pokhara! Lakeside Cafe, extra-spicy jhol momos, and Vickey’s twin are waiting!',
     bossIntroDialogue: [
       { speaker: 'player', name: 'SAROJ', text: "Vickey Dai??? It's you???!!!" },
       { speaker: 'boss', name: 'VICKEY CLONE', text: 'Wish I was your Vickey Dai... I am his clone!' },
@@ -70,6 +80,12 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       'Stepping off the bus at Ratnapark, he discovers Kathmandu and Pokhara overrun by suspiciously identical guys wearing maroon kurtas.',
       'Nobody messes with his city, his gym membership, or his evening chiya spot—so KIRAN wraps his knuckles and throws flying kicks into action...',
     ],
+    stage1ArrivalTitle: 'ARRIVAL: KATHMANDU',
+    stage1ArrivalText:
+      'Fresh off his flight from Bangkok Muay Thai camp, Kiran touches down in Kathmandu ready to test his eight limbs on the streets!',
+    stage2ArrivalTitle: 'FLIGHT TO POKHARA',
+    stage2ArrivalText:
+      'Hopping on the Pokhara flight! Kiran’s flying knees are coming straight to Lakeside for Vickey’s Pokhara twin!',
     bossIntroDialogue: [
       { speaker: 'player', name: 'KIRAN', text: 'Hold on—you look just like that guy on every Kathmandu billboard!' },
       { speaker: 'boss', name: 'VICKEY CLONE', text: 'I am Vickey Clone! And this Palace gate is closed for Muay Thai tourists!' },
