@@ -13,7 +13,8 @@ export function renderKathmanduStage(
   tankFacing: 1 | -1 = -1,
   tankSmoke = 0,
   colonelShout = false,
-  palaceImg?: HTMLImageElement
+  palaceImg?: HTMLImageElement,
+  dharaharaImg?: HTMLImageElement
 ): void {
   if (stage === 2) {
     renderPokharaStage(
@@ -62,7 +63,7 @@ export function renderKathmanduStage(
   drawValleySkyline(ctx, cameraX * 0.22, time, viewW, laneTop);
 
   // 4. Midground: Narayanhiti Palace Wall, Nepali Shops, Temples, Flags & Living NPCs
-  drawPalaceDistrict(ctx, cameraX, time, viewW, laneTop, palaceImg);
+  drawPalaceDistrict(ctx, cameraX, time, viewW, laneTop, palaceImg, dharaharaImg);
 
   // 5. Playable 2.5D Street Plane (Durbar Marg / Narayanhiti Avenue)
   const streetGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
@@ -291,7 +292,8 @@ function drawPalaceDistrict(
   time: number,
   viewW: number,
   laneTop: number,
-  palaceImg?: HTMLImageElement
+  palaceImg?: HTMLImageElement,
+  dharaharaImg?: HTMLImageElement
 ): void {
   const base = laneTop - 18;
   const wallStart = -cameraX;
@@ -340,7 +342,7 @@ function drawPalaceDistrict(
   // Iconic Kathmandu Landmarks along the route
   const dharaharaX = 1850 - cameraX;
   if (dharaharaX + 120 > 0 && dharaharaX - 120 < viewW) {
-    drawDharahara(ctx, dharaharaX, base);
+    drawDharahara(ctx, dharaharaX, base, dharaharaImg);
   }
   const krishnaX = 2560 - cameraX;
   if (krishnaX + 240 > 0 && krishnaX - 60 < viewW) {
@@ -383,7 +385,7 @@ function drawPalaceDistrict(
   for (const n of npcs) {
     const nx = n.x - cameraX;
     if (nx < -40 || nx > viewW + 40) continue;
-    drawBackgroundNpc(ctx, nx, base + 4, n.kind, n.shirt, time);
+    drawBackgroundNpc(ctx, nx, base + 4, n.kind, n.shirt, time, n.x);
   }
 
   // Street food vendors cooking momo / chatpate
@@ -393,7 +395,7 @@ function drawPalaceDistrict(
   ].forEach((v) => {
     const vx = v.x - cameraX;
     if (vx < -140 || vx > viewW + 140) return;
-    drawStreetFoodVendor(ctx, vx, base + 4, time, v.label);
+    drawStreetFoodVendor(ctx, vx, base + 4, time, v.label, v.x);
   });
 
   // Ornate Nepali Background Street Lamps & Sidewalk Props along Kathmandu Avenue (placed clear of shop signs)
@@ -544,17 +546,17 @@ function drawNepaliShop(
     ctx.fillRect(ax, base - 124, 12, 22);
   }
 
-  // Neon-lit Shop Signboard (all stages, extra vibrant in Pokhara)
+  // Neon-lit Shop Signboard (thick neon tubing, all stages, extra vibrant in Pokhara)
   const neonColors = ['#ec4899', '#38bdf8', '#22c55e', '#facc15', '#a855f7'];
   const neonCol = isPokhara ? neonColors[label.length % neonColors.length] : awningColor;
-  const flicker = 0.88 + Math.sin(time * 7 + x * 0.05) * 0.12;
+  const flicker = 0.9 + Math.sin(time * 5 + label.length) * 0.1;
   ctx.save();
   ctx.fillStyle = '#090d16';
   ctx.fillRect(x + 20, base - 134, 160, 22);
   ctx.shadowColor = neonCol;
-  ctx.shadowBlur = isPokhara ? 14 * flicker : 8 * flicker;
+  ctx.shadowBlur = isPokhara ? 20 * flicker : 12 * flicker;
   ctx.strokeStyle = neonCol;
-  ctx.lineWidth = isPokhara ? 2 : 1.6;
+  ctx.lineWidth = isPokhara ? 3.2 : 2.5;
   ctx.strokeRect(x + 20, base - 134, 160, 22);
   ctx.font = 'bold 11px "Rajdhani", sans-serif';
   ctx.fillStyle = isPokhara ? '#ffffff' : '#fef08a';
@@ -562,25 +564,45 @@ function drawNepaliShop(
   ctx.fillText(label, x + 100, base - 119);
   ctx.textAlign = 'left';
 
-  // Decorative Neon Accent Strip & "OPEN" sign in Pokhara
+  // Thick 3D Neon Tubing surrounding ALL corners (front face + 3D side extrusion) in Pokhara
   if (isPokhara) {
     const altNeon = neonColors[(label.length + 2) % neonColors.length];
     ctx.shadowColor = altNeon;
-    ctx.shadowBlur = 12;
+    ctx.shadowBlur = 22;
     ctx.strokeStyle = altNeon;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 4.2;
+
+    // Front building perimeter (all 4 corners)
+    ctx.strokeRect(x + 2, base - h + 2, w - 4, h - 4);
+    // 3D right-side extrusion corners
     ctx.beginPath();
-    ctx.moveTo(x + 6, base - h + 6);
-    ctx.lineTo(x + 6, base - 102);
-    ctx.moveTo(x + w - 6, base - h + 6);
-    ctx.lineTo(x + w - 6, base - 102);
+    ctx.moveTo(x + w - 2, base - h + 2);
+    ctx.lineTo(x + w + depth - 1, base - h + 11);
+    ctx.lineTo(x + w + depth - 1, base - 2);
+    ctx.lineTo(x + w - 2, base - 2);
     ctx.stroke();
+
+    // Bright white inner neon core for true glowing 3D tube look
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(x + 2, base - h + 2, w - 4, h - 4);
+    ctx.beginPath();
+    ctx.moveTo(x + w - 2, base - h + 2);
+    ctx.lineTo(x + w + depth - 1, base - h + 11);
+    ctx.lineTo(x + w + depth - 1, base - 2);
+    ctx.stroke();
+
     // Glowing neon "OPEN" window sign
+    ctx.shadowColor = neonCol;
+    ctx.shadowBlur = 14;
+    ctx.strokeStyle = neonCol;
+    ctx.lineWidth = 2.5;
     ctx.fillStyle = '#090d16';
     ctx.fillRect(x + 132, base - 78, 36, 15);
     ctx.strokeRect(x + 132, base - 78, 36, 15);
     ctx.font = 'bold 8px sans-serif';
-    ctx.fillStyle = altNeon;
+    ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.fillText('OPEN', x + 150, base - 68);
     ctx.textAlign = 'left';
@@ -599,7 +621,8 @@ function drawBackgroundNpc(
   y: number,
   kind: 'sit' | 'dance' | 'panic' | 'work' | 'newar_man' | 'newar_woman',
   shirt: string,
-  time: number
+  time: number,
+  seed = 0
 ): void {
   ctx.save();
   let ox = x;
@@ -613,20 +636,20 @@ function drawBackgroundNpc(
     ctx.fillRect(x - 14, y - 10, 4, 10);
     ctx.fillRect(x + 10, y - 10, 4, 10);
     oy = y - 8;
-    armAngle = Math.sin(time * 3) * 0.25;
+    armAngle = Math.sin(time * 3 + seed * 0.02) * 0.25;
   } else if (kind === 'dance') {
-    oy = y - Math.abs(Math.sin(time * 7 + x * 0.1)) * 7;
-    armAngle = Math.sin(time * 8 + x * 0.1) * 0.9;
+    oy = y - Math.abs(Math.sin(time * 6 + seed * 0.1)) * 7;
+    armAngle = Math.sin(time * 7 + seed * 0.1) * 0.9;
   } else if (kind === 'panic') {
-    ox = x + Math.sin(time * 6 + x) * 14;
-    oy = y - Math.abs(Math.sin(time * 12)) * 5;
-    armAngle = -1.2 + Math.sin(time * 16) * 0.45;
+    ox = x + Math.sin(time * 4.5 + seed * 0.07) * 10;
+    oy = y - Math.abs(Math.sin(time * 9 + seed * 0.05)) * 4;
+    armAngle = -1.2 + Math.sin(time * 12 + seed * 0.03) * 0.45;
   } else if (kind === 'newar_man' || kind === 'newar_woman') {
-    oy = y - Math.abs(Math.sin(time * 3.2 + x * 0.08)) * 1.5;
-    armAngle = 0.25 + Math.sin(time * 2.8 + x * 0.05) * 0.35;
+    oy = y - Math.abs(Math.sin(time * 3.2 + seed * 0.08)) * 1.5;
+    armAngle = 0.25 + Math.sin(time * 2.8 + seed * 0.05) * 0.35;
   } else {
     // Daily work: sweeping/lifting rhythm
-    armAngle = 0.4 + Math.sin(time * 4.5 + x) * 0.4;
+    armAngle = 0.4 + Math.sin(time * 4.5 + seed * 0.06) * 0.4;
   }
 
   if (kind === 'newar_woman') {
@@ -737,10 +760,10 @@ function drawBackgroundNpc(
     ctx.fill();
   }
 
-  // Eyes (periodic blink + subtle glance)
-  const blinkPhase = (time * 0.7 + x * 0.03) % 3.4;
+  // Eyes (periodic blink + subtle glance using stable world seed)
+  const blinkPhase = (time * 0.7 + seed * 0.03) % 3.4;
   const isBlinking = blinkPhase > 3.25;
-  const glance = Math.sin(time * 2.1 + x * 0.05) * 0.9;
+  const glance = Math.sin(time * 2.1 + seed * 0.05) * 0.9;
 
   if (isBlinking) {
     ctx.strokeStyle = '#18181b';
@@ -801,12 +824,13 @@ function drawStreetFoodVendor(
   x: number,
   y: number,
   time: number,
-  label: string
+  label: string,
+  seed = 0
 ): void {
   ctx.save();
 
   // Vendor standing behind the cart, stirring/tossing food
-  const stir = Math.sin(time * 6.5 + x * 0.02);
+  const stir = Math.sin(time * 6.5 + seed * 0.02);
   const vx = x - 10;
   const vy = y - 6;
 
@@ -1143,7 +1167,25 @@ function drawLantern(ctx: CanvasRenderingContext2D, x: number, y: number, time: 
   ctx.fillRect(x - 13, y - 5, 26, 6);
 }
 
-function drawDharahara(ctx: CanvasRenderingContext2D, x: number, base: number): void {
+function drawDharahara(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  base: number,
+  dharaharaImg?: HTMLImageElement
+): void {
+  if (dharaharaImg && dharaharaImg.complete && dharaharaImg.naturalWidth > 0) {
+    const dh = 340;
+    const dw = Math.round((dharaharaImg.width / dharaharaImg.height) * dh);
+    ctx.save();
+    ctx.fillStyle = 'rgba(20, 12, 16, 0.32)';
+    ctx.beginPath();
+    ctx.ellipse(x, base + 2, dw * 0.48, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.filter = 'brightness(0.92) sepia(0.08)';
+    ctx.drawImage(dharaharaImg, x - dw / 2, base - dh + 4, dw, dh);
+    ctx.restore();
+    return;
+  }
   ctx.save();
   // 3D Pedestal base (front + shaded right side)
   ctx.fillStyle = '#cbd5e1';
@@ -2162,7 +2204,7 @@ function drawPokharaLakeside(
   for (const n of npcs) {
     const nx = n.x - cameraX;
     if (nx < -60 || nx > viewW + 60) continue;
-    drawBackgroundNpc(ctx, nx, base + 4, n.kind, n.shirt, time);
+    drawBackgroundNpc(ctx, nx, base + 4, n.kind, n.shirt, time, n.x);
   }
 
   // Pokhara Lakeside street food vendors
@@ -2172,7 +2214,7 @@ function drawPokharaLakeside(
   ].forEach((v) => {
     const vx = v.x - cameraX;
     if (vx < -140 || vx > viewW + 140) return;
-    drawStreetFoodVendor(ctx, vx, base + 4, time, v.label);
+    drawStreetFoodVendor(ctx, vx, base + 4, time, v.label, v.x);
   });
 
   // Background Pokhara Party Street Lamps with multi-color god rays (placed clear of shop & cave signs)
@@ -3161,18 +3203,18 @@ function drawPokharaShoreWaves(
   viewW: number,
   viewH: number
 ): void {
-  // Beach-like water surge rising onto the bottom edge of the street and pulling back
+  // Beach-like water surge rising well onto the bottom edge of the street and pulling back
   const surge = Math.sin(time * 1.35); // -1 (receded) .. +1 (washed up onto street)
-  const waveDepth = 22 + surge * 16; // 6px .. 38px up from bottom edge
+  const waveDepth = 52 + surge * 26; // 26px .. 78px up from bottom edge
   const baseWaveY = viewH - waveDepth;
 
   ctx.save();
   // Wet pavement sheen where water washes in and out
-  const wetGrad = ctx.createLinearGradient(0, viewH - 46, 0, viewH);
+  const wetGrad = ctx.createLinearGradient(0, viewH - 96, 0, viewH);
   wetGrad.addColorStop(0, 'rgba(14, 165, 233, 0)');
-  wetGrad.addColorStop(1, 'rgba(14, 165, 233, 0.22)');
+  wetGrad.addColorStop(1, 'rgba(14, 165, 233, 0.26)');
   ctx.fillStyle = wetGrad;
-  ctx.fillRect(0, viewH - 46, viewW, 46);
+  ctx.fillRect(0, viewH - 96, viewW, 96);
 
   // Translucent turquoise lake wave body
   const waterGrad = ctx.createLinearGradient(0, baseWaveY, 0, viewH);

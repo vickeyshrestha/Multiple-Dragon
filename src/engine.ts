@@ -1697,7 +1697,8 @@ export class BeatEmUpEngine {
       this.tankState.facing,
       this.tankState.smokeTimer,
       colonelShout,
-      this.sprites.get('props/narayanhiti_palace.png')
+      this.sprites.get('props/narayanhiti_palace.png'),
+      this.sprites.get('props/dharahara.png')
     );
     this.weather.drawBackgroundWeather(ctx);
 
