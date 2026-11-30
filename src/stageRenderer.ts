@@ -2989,6 +2989,6 @@ export function renderForegroundStreetLamps(
   const endIdx = Math.ceil((parallaxX + viewW + 120) / step);
   for (let i = startIdx; i <= endIdx; i++) {
     const sx = i * step - parallaxX;
-    drawStreetLamp(ctx, sx, viewH + 6, time, 0.28, 1.38);
+    drawStreetLamp(ctx, sx, viewH - 18, time, 0.52, 1.52);
   }
 }
