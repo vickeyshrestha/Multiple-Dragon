@@ -383,11 +383,11 @@ export class BeatEmUpEngine {
       { id: 'brk_3', type: 'crate', x: 3450, z: this.laneTop + 65, hp: 2, hitFlash: 0, dropType: 'tea' },
       { id: 'brk_4', type: 'crate', x: 4650, z: this.laneTop + 175, hp: 2, hitFlash: 0, dropType: 'tandoori' },
     ];
-    if (startX <= 4940) {
+    if (startX <= 5150) {
       this.breakables.push({
         id: 'sf_bonus_car',
         type: 'car',
-        x: 4960,
+        x: 5210,
         z: (this.laneTop + this.laneBottom) * 0.5,
         hp: 20,
         maxHp: 20,
@@ -913,19 +913,25 @@ export class BeatEmUpEngine {
         }
       }
 
-      // Also smash any crates on screen
+      // Also smash any crates on screen (leave wrecked car on street)
       for (let bi = this.breakables.length - 1; bi >= 0; bi--) {
         const brk = this.breakables[bi];
+        if (brk.hp <= 0) continue;
         if (brk.x >= ps.savedCamX && brk.x <= ps.savedCamX + this.viewW) {
-          this.breakables.splice(bi, 1);
+          if (brk.type === 'car') {
+            brk.hp = 0;
+          } else {
+            this.breakables.splice(bi, 1);
+          }
           if (brk.dropType !== 'none') {
             this.items.push({
               id: `brk_drop_${Date.now()}_${Math.random()}`,
               type: brk.dropType,
-              x: brk.x,
+              x: brk.type === 'car' ? brk.x + 210 : brk.x,
               z: brk.z,
               bobPhase: 0,
               ttl: 30,
+              ...(brk.type === 'car' ? { startX: brk.x + 20, startZ: brk.z, jumpTimer: 0, jumpDur: 0.55 } : {}),
             });
           }
         }
@@ -1045,7 +1051,7 @@ export class BeatEmUpEngine {
     const minX = activeWave ? activeWave.lockX + 35 : this.cameraX + 35;
     const blockingCar = this.breakables.find((b) => b.type === 'car' && b.hp > 0);
     const carRoadH = Math.max(180, this.laneBottom - this.laneTop - 12);
-    const carEdgeOffset = carRoadH * 1.48 * (212 / 188) * 0.43;
+    const carEdgeOffset = carRoadH * 1.66 * (212 / 188) * 0.43;
     const carMaxX = blockingCar ? blockingCar.x - carEdgeOffset : WORLD_WIDTH - 40;
     const maxX = Math.min(activeWave ? activeWave.lockX + this.viewW - 35 : WORLD_WIDTH - 40, carMaxX);
     p.x = Math.max(minX, Math.min(maxX, p.x));
@@ -1067,7 +1073,7 @@ export class BeatEmUpEngine {
     // Check Breakable Props (Crate, SF-Style Blocking Car)
     for (let bi = this.breakables.length - 1; bi >= 0; bi--) {
       const brk = this.breakables[bi];
-      if (p.attackHitIds.has(brk.id)) continue;
+      if (brk.hp <= 0 || p.attackHitIds.has(brk.id)) continue;
       const zTol = brk.type === 'car' ? 145 : Z_HIT_TOLERANCE + 10;
       if (Math.abs(brk.z - p.z) > zTol) continue;
       const dx = brk.x - p.x;
@@ -1099,7 +1105,9 @@ export class BeatEmUpEngine {
 
       if (brk.hp <= 0) {
         const wasCar = brk.type === 'car';
-        this.breakables.splice(bi, 1);
+        if (!wasCar) {
+          this.breakables.splice(bi, 1);
+        }
         p.score += wasCar ? 1500 : 150;
         if (wasCar) {
           p.lives += 1;
@@ -1113,10 +1121,11 @@ export class BeatEmUpEngine {
           this.items.push({
             id: `brk_drop_${Date.now()}_${Math.random()}`,
             type: brk.dropType,
-            x: brk.x,
+            x: wasCar ? brk.x + 215 : brk.x,
             z: brk.z,
             bobPhase: 0,
             ttl: 30,
+            ...(wasCar ? { startX: brk.x + 20, startZ: brk.z, jumpTimer: 0, jumpDur: 0.55 } : {}),
           });
         }
       }
@@ -1576,13 +1585,17 @@ export class BeatEmUpEngine {
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
       it.bobPhase += dt * 4;
+      if (it.jumpDur && it.jumpTimer !== undefined && it.jumpTimer < it.jumpDur) {
+        it.jumpTimer = Math.min(it.jumpDur, it.jumpTimer + dt);
+      }
       it.ttl -= dt;
       if (it.ttl <= 0) {
         this.items.splice(i, 1);
         continue;
       }
-      // Auto pick up when player walks over item
-      if (Math.abs(it.x - this.player.x) < 48 && Math.abs(it.z - this.player.z) < 36 && this.player.yOffset > -28) {
+      // Auto pick up when player walks over item (after jump-out finishes)
+      const landed = !it.jumpDur || it.jumpTimer === undefined || it.jumpTimer >= it.jumpDur;
+      if (landed && Math.abs(it.x - this.player.x) < 48 && Math.abs(it.z - this.player.z) < 36 && this.player.yOffset > -28) {
         this.items.splice(i, 1);
         this.applyItemPickup(it);
       }
@@ -2360,19 +2373,19 @@ export class BeatEmUpEngine {
     const yTop = this.laneTop + 6;
     const yBot = this.laneBottom - 6;
     const roadH = Math.max(180, yBot - yTop);
-    const centerY = (yTop + yBot) * 0.5;
 
     if (img) {
-      const dh = roadH * 1.48;
+      const dh = roadH * 1.66;
       const dw = img.width * (dh / img.height);
+      const drawY = (this.laneTop - 4) - dh * 0.16 + shakeY;
       ctx.save();
       if (brk.hitFlash > 0) ctx.filter = 'brightness(1.85)';
-      ctx.drawImage(img, sx + shakeX - dw / 2, centerY + shakeY - dh * 0.56, dw, dh);
+      ctx.drawImage(img, sx + shakeX - dw / 2, drawY, dw, dh);
       ctx.restore();
     }
 
-    // Street Fighter-style Car HP Bar & Prompt when player approaches
-    if (Math.abs(this.player.x - brk.x) < 520) {
+    // Street Fighter-style Car HP Bar & Prompt when player approaches (hide once wrecked)
+    if (brk.hp > 0 && Math.abs(this.player.x - brk.x) < 520) {
       ctx.save();
       const barW = 140;
       const barH = 11;
@@ -2405,10 +2418,19 @@ export class BeatEmUpEngine {
   }
 
   private drawItem(item: GroundItem): void {
-    const sx = item.x - this.cameraX;
-    const sy = item.z + Math.sin(item.bobPhase) * 4;
+    let worldX = item.x;
+    let worldZ = item.z;
+    let arcY = Math.sin(item.bobPhase) * 4;
+    if (item.jumpDur && item.jumpTimer !== undefined && item.jumpTimer < item.jumpDur && item.startX !== undefined && item.startZ !== undefined) {
+      const jp = item.jumpTimer / item.jumpDur;
+      worldX = item.startX + (item.x - item.startX) * jp;
+      worldZ = item.startZ + (item.z - item.startZ) * jp;
+      arcY = -Math.sin(jp * Math.PI) * 90;
+    }
+    const sx = worldX - this.cameraX;
+    const sy = worldZ + arcY;
     const ctx = this.ctx;
-    const ds = this.getDepthScale(item.z);
+    const ds = this.getDepthScale(worldZ);
 
     const map: Record<ItemType, { file: string; h: number }> = {
       momo: { file: 'props/prop_momo.png', h: 36 },

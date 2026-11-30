@@ -91,6 +91,10 @@ export interface GroundItem {
   z: number;
   bobPhase: number;
   ttl: number;
+  startX?: number;
+  startZ?: number;
+  jumpTimer?: number;
+  jumpDur?: number;
 }
 
 export interface HitSpark {
