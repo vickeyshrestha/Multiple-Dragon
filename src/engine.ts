@@ -404,7 +404,11 @@ export class BeatEmUpEngine {
     this.sound.bossMode = false;
     this.sound.startMusic(stage);
     this.weather.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
-    this.weather.resetForStage(true);
+    if (stage === 2) {
+      this.weather.setPreset('rain');
+    } else {
+      this.weather.resetForStage(true);
+    }
 
     // 7 paced waves across ~3 minutes of Kathmandu street brawling + Narayanhiti Palace Boss
     this.waves = [
@@ -1725,6 +1729,7 @@ export class BeatEmUpEngine {
       this.sprites.get('props/dharahara.png')
     );
     this.weather.drawBackgroundWeather(ctx);
+    this.drawPokharaPuddles();
 
     // Resident Evil-style expanding blood pools on the street
     for (const pool of this.bloodPools) {
@@ -2980,6 +2985,75 @@ export class BeatEmUpEngine {
     }
 
     ctx.restore();
+  }
+
+  private drawPokharaPuddles(): void {
+    if (this.currentStage !== 2 || this.weather.preset !== 'rain') return;
+    const ctx = this.ctx;
+    const roadSpan = Math.max(180, this.laneBottom - this.laneTop);
+    const puddles = [
+      { x: 520, zFrac: 0.45, idx: 2, scale: 0.34, rot: -0.06, phase: 0.1 },
+      { x: 1380, zFrac: 0.68, idx: 4, scale: 0.31, rot: 0.08, phase: 1.4 },
+      { x: 2260, zFrac: 0.38, idx: 5, scale: 0.35, rot: -0.09, phase: 2.3 },
+      { x: 3180, zFrac: 0.62, idx: 3, scale: 0.27, rot: 0.05, phase: 0.7 },
+      { x: 4060, zFrac: 0.48, idx: 1, scale: 0.36, rot: -0.04, phase: 1.9 },
+      { x: 5580, zFrac: 0.66, idx: 2, scale: 0.34, rot: 0.07, phase: 2.8 },
+    ];
+
+    for (const pd of puddles) {
+      const sx = pd.x - this.cameraX;
+      if (sx < -160 || sx > this.viewW + 160) continue;
+      const sy = this.laneTop + roadSpan * pd.zFrac;
+      const ds = this.getDepthScale(sy);
+      const img = this.sprites.get(`props/puddle_${pd.idx}.png`);
+      if (!img) continue;
+
+      const dw = img.width * pd.scale * ds;
+      const dh = img.height * pd.scale * 0.56 * ds;
+
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(pd.rot);
+
+      // Subtle dark wet-asphalt underlay so puddle blends naturally with road color
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.38)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, dw * 0.48, dh * 0.46, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.globalAlpha = 0.72;
+      ctx.filter = 'brightness(0.82) saturate(0.82)';
+      ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+      ctx.filter = 'none';
+
+      // Extra water splashes & expanding ripples when raindrops hit the puddle
+      for (let s = 0; s < 2; s++) {
+        const sp = (this.elapsed * 1.45 + pd.phase + s * 0.5) % 1;
+        const rx = (s === 0 ? -0.18 : 0.2) * dw;
+        const ry = (s === 0 ? 0.08 : -0.1) * dh;
+        const ringR = (6 + sp * 22) * ds;
+
+        ctx.globalAlpha = (1 - sp) * 0.75;
+        ctx.strokeStyle = '#bae6fd';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(rx, ry, ringR, ringR * 0.42, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Tiny splashing water droplets arcing upward on impact
+        if (sp < 0.45) {
+          const dp = sp / 0.45;
+          const arcY = -Math.sin(dp * Math.PI) * 14 * ds;
+          ctx.fillStyle = '#e0f2fe';
+          ctx.beginPath();
+          ctx.arc(rx - dp * 8 * ds, ry + arcY, 1.8 * ds, 0, Math.PI * 2);
+          ctx.arc(rx + dp * 8 * ds, ry + arcY * 0.85, 1.5 * ds, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      ctx.restore();
+    }
   }
 
   private drawUfoAbduction(): void {
