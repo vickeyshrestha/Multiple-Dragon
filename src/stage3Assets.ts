@@ -269,8 +269,8 @@ export function renderStage3Elevator(
       const bot0 = laneBottom + (laneTop - laneBottom) * t0;
       const bot1 = laneBottom + (laneTop - laneBottom) * t1;
 
-      // Recessed wood panel highlight
-      ctx.fillStyle = p % 2 === 0 ? 'rgba(180, 83, 9, 0.22)' : 'rgba(20, 10, 5, 0.24)';
+      // Recessed wood panel highlight + wood grain streaks
+      ctx.fillStyle = p % 2 === 0 ? 'rgba(180, 83, 9, 0.28)' : 'rgba(120, 53, 15, 0.24)';
       ctx.beginPath();
       ctx.moveTo(x0, top0 + 18 * (1 - t0 * 0.4));
       ctx.lineTo(x1, top1 + 18 * (1 - t1 * 0.4));
@@ -279,8 +279,20 @@ export function renderStage3Elevator(
       ctx.closePath();
       ctx.fill();
 
+      // Subtle vertical wood grain & bevel trim
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.14)';
+      ctx.lineWidth = 1;
+      for (let g = 1; g <= 3; g++) {
+        const gx = x0 + ((x1 - x0) * g) / 4;
+        const gt = t0 + ((t1 - t0) * g) / 4;
+        ctx.beginPath();
+        ctx.moveTo(gx, winY * gt + 22 * (1 - gt * 0.4));
+        ctx.lineTo(gx, laneBottom + (laneTop - laneBottom) * gt - 18 * (1 - gt * 0.4));
+        ctx.stroke();
+      }
+
       // Brushed steel vertical seam strip
-      ctx.strokeStyle = 'rgba(203, 213, 225, 0.45)';
+      ctx.strokeStyle = 'rgba(203, 213, 225, 0.55)';
       ctx.lineWidth = 2.5 - t0;
       ctx.beginPath();
       ctx.moveTo(x0, top0);
@@ -370,7 +382,7 @@ export function renderStage3Elevator(
       const bx0 = w1Left + ((w1Right - w1Left) * c) / cols;
       const bx1 = w1Left + ((w1Right - w1Left) * (c + 1)) / cols;
 
-      ctx.fillStyle = (r + c) % 2 === 0 ? 'rgba(51, 65, 85, 0.72)' : 'rgba(15, 23, 42, 0.78)';
+      ctx.fillStyle = (r + c) % 2 === 0 ? 'rgba(71, 85, 105, 0.78)' : 'rgba(15, 23, 42, 0.84)';
       ctx.beginPath();
       ctx.moveTo(tx0, y0);
       ctx.lineTo(tx1, y0);
@@ -379,8 +391,15 @@ export function renderStage3Elevator(
       ctx.closePath();
       ctx.fill();
 
-      ctx.strokeStyle = 'rgba(234, 179, 8, 0.22)';
-      ctx.lineWidth = 1;
+      // Subtle granite speckle & polished sheen inside each tile
+      const cxTile = (tx0 + tx1 + bx0 + bx1) * 0.25;
+      const cyTile = (y0 + y1) * 0.5;
+      ctx.fillStyle = (r + c) % 2 === 0 ? 'rgba(226, 232, 240, 0.18)' : 'rgba(148, 163, 184, 0.14)';
+      ctx.fillRect(cxTile - 6, cyTile - 2, 4, 2);
+      ctx.fillRect(cxTile + 4, cyTile + 1, 3, 2);
+
+      ctx.strokeStyle = 'rgba(234, 179, 8, 0.28)';
+      ctx.lineWidth = 1.2;
       ctx.stroke();
     }
   }

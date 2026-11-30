@@ -160,6 +160,13 @@ export class BeatEmUpEngine {
     bombardTriggered: boolean;
     bombardSpawnAcc: number;
     explosions: Array<{ x: number; y: number; r: number; life: number; maxLife: number }>;
+    isStage3Upper?: boolean;
+    savedStage3Phase?: 'street' | 'elevator' | 'rooftop';
+    savedFloor?: number;
+    savedRideDist?: number;
+    animFloor?: number;
+    animRideDist?: number;
+    stage3SpecialView?: 'elevator_down' | 'street' | 'rocket_up' | 'restore';
   } | null = null;
 
   constructor(
@@ -838,7 +845,8 @@ export class BeatEmUpEngine {
     this.sound.playSiren();
 
     const savedCamX = this.cameraX;
-    const leftCamX = savedCamX - 5600;
+    const isStage3Upper = this.currentStage === 3 && (this.stage3Phase === 'elevator' || this.stage3Phase === 'rooftop');
+    const leftCamX = isStage3Upper ? 0 : savedCamX - 5600;
     this.policeSpecial = {
       timer: 0,
       savedCamX,
@@ -852,6 +860,13 @@ export class BeatEmUpEngine {
       bombardTriggered: false,
       bombardSpawnAcc: 0,
       explosions: [],
+      isStage3Upper,
+      savedStage3Phase: this.stage3Phase,
+      savedFloor: this.stage3Elevator.floor,
+      savedRideDist: this.stage3Elevator.rideDist,
+      animFloor: this.stage3Elevator.floor,
+      animRideDist: this.stage3Elevator.rideDist,
+      stage3SpecialView: isStage3Upper ? 'elevator_down' : undefined,
     };
   }
 
@@ -1155,17 +1170,40 @@ export class BeatEmUpEngine {
       if (ps.explosions[i].life <= 0) ps.explosions.splice(i, 1);
     }
 
-    // Phase 1 (0.0s .. 4.0s): Camera scrolls left for 4 full seconds until complete stop
+    // Phase 1 (0.0s .. 4.0s):
+    // Normal: Camera scrolls left for 4s.
+    // Stage 3 Elevator/Rooftop: Elevator descends to street bottom (0..2.2s), then camera turns left to street (2.2..4.0s)!
     if (t < 4.0) {
-      const k = Math.min(1, t / 4.0);
-      const ease = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-      this.cameraX = ps.savedCamX + (ps.leftCamX - ps.savedCamX) * ease;
+      if (ps.isStage3Upper) {
+        const streetCamX = Math.max(0, 1460 - this.viewW);
+        if (t < 2.2) {
+          ps.stage3SpecialView = 'elevator_down';
+          this.cameraX = 2000;
+          const kDown = Math.min(1, t / 2.2);
+          ps.animRideDist = (ps.savedRideDist ?? 0) - kDown * 1200;
+          ps.animFloor = Math.max(1, Math.round((ps.savedFloor ?? 11) - ((ps.savedFloor ?? 11) - 1) * kDown));
+        } else {
+          if (ps.stage3SpecialView === 'elevator_down') {
+            this.sound.playSlam();
+            this.screenShake = 8;
+          }
+          ps.stage3SpecialView = 'street';
+          const kPan = Math.min(1, (t - 2.2) / 1.8);
+          const ease = kPan < 0.5 ? 2 * kPan * kPan : 1 - Math.pow(-2 * kPan + 2, 2) / 2;
+          this.cameraX = streetCamX + (ps.leftCamX - streetCamX) * ease;
+        }
+      } else {
+        const k = Math.min(1, t / 4.0);
+        const ease = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+        this.cameraX = ps.savedCamX + (ps.leftCamX - ps.savedCamX) * ease;
+      }
       return;
     }
 
     // Phase 2 (4.0s .. 5.2s): Smooth roll-in with carmove.png until truck reaches center of screen
     const centerTruckX = ps.leftCamX + this.viewW / 2;
     if (t < 5.2) {
+      if (ps.isStage3Upper) ps.stage3SpecialView = 'street';
       this.cameraX = ps.leftCamX;
       if (!ps.enginePlayed) {
         ps.enginePlayed = true;
@@ -1193,17 +1231,32 @@ export class BeatEmUpEngine {
       return;
     }
 
-    // Phase 4 (10.05s .. 14.05s): Camera strictly follows the bazooka ammo across the screen for 4 seconds!
+    // Phase 4 (10.05s .. 14.05s): Camera strictly follows the bazooka ammo!
     if (!ps.missileSoundPlayed) {
       ps.missileSoundPlayed = true;
       this.sound.playMissileIncoming(4.0);
     }
 
-    const kBack = Math.min(1, (t - 10.05) / 4.0);
-    const rocketStartX = ps.leftCamX + this.viewW * 0.72;
-    const rocketEndX = ps.savedCamX + this.viewW * 0.55;
-    const rocketWorldX = rocketStartX + (rocketEndX - rocketStartX) * kBack;
-    this.cameraX = Math.max(ps.leftCamX, Math.min(ps.savedCamX, rocketWorldX - this.viewW * 0.45));
+    if (ps.isStage3Upper) {
+      const streetRightCam = Math.max(0, 1460 - this.viewW);
+      if (t < 12.2) {
+        ps.stage3SpecialView = 'rocket_up';
+        const kStreet = Math.min(1, (t - 10.05) / 2.15);
+        this.cameraX = ps.leftCamX + (streetRightCam - ps.leftCamX) * kStreet;
+      } else if (t < 14.05) {
+        ps.stage3SpecialView = 'restore';
+        this.cameraX = ps.savedCamX;
+      } else {
+        ps.stage3SpecialView = 'restore';
+        this.cameraX = ps.savedCamX;
+      }
+    } else {
+      const kBack = Math.min(1, (t - 10.05) / 4.0);
+      const rocketStartX = ps.leftCamX + this.viewW * 0.72;
+      const rocketEndX = ps.savedCamX + this.viewW * 0.55;
+      const rocketWorldX = rocketStartX + (rocketEndX - rocketStartX) * kBack;
+      this.cameraX = Math.max(ps.leftCamX, Math.min(ps.savedCamX, rocketWorldX - this.viewW * 0.45));
+    }
 
     // Phase 5 (14.05s .. 17.05s): 3 full seconds of continuous ground bombardment + flying meat & blood!
     if (t >= 14.05) {
@@ -2382,7 +2435,17 @@ export class BeatEmUpEngine {
 
     if (this.currentStage === 3) {
       const bgNightImg = this.sprites.get('bg_pokhara_night.png');
-      if (this.stage3Phase === 'street') {
+      const psView = this.policeSpecial?.isStage3Upper ? this.policeSpecial.stage3SpecialView : undefined;
+      const activePhase =
+        psView === 'street' || psView === 'rocket_up'
+          ? 'street'
+          : psView === 'elevator_down'
+            ? 'elevator'
+            : this.stage3Phase;
+      const activeFloor = psView === 'elevator_down' ? (this.policeSpecial?.animFloor ?? 1) : this.stage3Elevator.floor;
+      const activeRide = psView === 'elevator_down' ? (this.policeSpecial?.animRideDist ?? 0) : this.stage3Elevator.rideDist;
+
+      if (activePhase === 'street') {
         renderKathmanduStage(
           ctx,
           this.cameraX,
@@ -2406,10 +2469,10 @@ export class BeatEmUpEngine {
           this.viewH,
           this.laneTop,
           this.laneBottom,
-          this.stage3Elevator.doorOpen,
-          Boolean(this.waves[0]?.cleared) && this.stage3Elevator.mode === 'none'
+          psView ? 0 : this.stage3Elevator.doorOpen,
+          !psView && Boolean(this.waves[0]?.cleared) && this.stage3Elevator.mode === 'none'
         );
-      } else if (this.stage3Phase === 'elevator') {
+      } else if (activePhase === 'elevator') {
         renderStage3Elevator(
           ctx,
           this.elapsed,
@@ -2417,10 +2480,10 @@ export class BeatEmUpEngine {
           this.viewH,
           this.laneTop,
           this.laneBottom,
-          this.stage3Elevator.floor,
-          this.stage3Elevator.rideDist,
-          this.stage3Elevator.doorOpen,
-          this.stage3Elevator.mode === 'riding',
+          activeFloor,
+          activeRide,
+          psView ? 0 : this.stage3Elevator.doorOpen,
+          psView === 'elevator_down' || this.stage3Elevator.mode === 'riding',
           bgNightImg
         );
       } else {
@@ -3147,18 +3210,53 @@ export class BeatEmUpEngine {
 
         const rw = this.isMobilePortrait ? 126 : 210;
         const rh = this.isMobilePortrait ? 30 : 50;
-        const diveT = Math.max(0, Math.min(1, (t - 12.45) / 1.6));
-        const diveAngle = diveT * 0.68;
-        for (let r = 0; r < 3; r++) {
-          const rx = (leadRocketWorldX - r * (this.isMobilePortrait ? 70 : 115)) - this.cameraX - rw / 2;
-          const baseY = tz - (this.isMobilePortrait ? 145 : 245) + (r - 1) * (this.isMobilePortrait ? 30 : 48);
-          const groundTargetY = this.laneTop + 80 + r * 45;
-          const ry = baseY + (groundTargetY - baseY) * (diveT * diveT);
-          ctx.save();
-          ctx.translate(rx + rw / 2, ry + rh / 2);
-          ctx.rotate(diveAngle);
-          ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
-          ctx.restore();
+        if (ps.isStage3Upper) {
+          if (t < 12.2) {
+            // Rockets shoot right and climb upward toward the Ciya Cafe rooftop
+            const streetRightCam = Math.max(0, 1460 - this.viewW);
+            const climbT = Math.max(0, Math.min(1, (t - 10.05) / 2.15));
+            const wx =
+              t < 10.05
+                ? muzzleX + (midScreenX - muzzleX) * (1 - Math.pow(1 - Math.min(1, (t - 6.45) / 1.1), 2))
+                : midScreenX + (streetRightCam + this.viewW * 0.92 - midScreenX) * climbT;
+            const angle = t < 10.05 ? -0.18 : -0.56;
+            for (let r = 0; r < 3; r++) {
+              const rx = wx - r * (this.isMobilePortrait ? 70 : 115) - this.cameraX - rw / 2;
+              const baseY = tz - (this.isMobilePortrait ? 145 : 245) + (r - 1) * (this.isMobilePortrait ? 28 : 42);
+              const ry = baseY - climbT * (this.viewH * 0.65);
+              ctx.save();
+              ctx.translate(rx + rw / 2, ry + rh / 2);
+              ctx.rotate(angle);
+              ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
+              ctx.restore();
+            }
+          } else {
+            // Dive from top-left into the elevator / rooftop target area
+            const diveT = Math.max(0, Math.min(1, (t - 12.2) / 1.85));
+            for (let r = 0; r < 3; r++) {
+              const rx = this.viewW * (0.15 + 0.52 * diveT) - r * 75 - rw / 2;
+              const ry = -60 + (this.laneTop + 85 + r * 42 + 60) * (diveT * diveT);
+              ctx.save();
+              ctx.translate(rx + rw / 2, ry + rh / 2);
+              ctx.rotate(0.62);
+              ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
+              ctx.restore();
+            }
+          }
+        } else {
+          const diveT = Math.max(0, Math.min(1, (t - 12.45) / 1.6));
+          const diveAngle = diveT * 0.68;
+          for (let r = 0; r < 3; r++) {
+            const rx = (leadRocketWorldX - r * (this.isMobilePortrait ? 70 : 115)) - this.cameraX - rw / 2;
+            const baseY = tz - (this.isMobilePortrait ? 145 : 245) + (r - 1) * (this.isMobilePortrait ? 30 : 48);
+            const groundTargetY = this.laneTop + 80 + r * 45;
+            const ry = baseY + (groundTargetY - baseY) * (diveT * diveT);
+            ctx.save();
+            ctx.translate(rx + rw / 2, ry + rh / 2);
+            ctx.rotate(diveAngle);
+            ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
+            ctx.restore();
+          }
         }
       }
     }
