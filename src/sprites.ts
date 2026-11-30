@@ -9,6 +9,8 @@ export class SpriteBank {
     for (let i = 1; i <= 19; i++) files.push(`saroj_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 30; i++) files.push(`kiran/kiran_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 31; i++) files.push(`kala/kala_${String(i).padStart(2, '0')}.png`);
+    for (let i = 1; i <= 25; i++) files.push(`kalyani/kalyani_${String(i).padStart(2, '0')}.png`);
+    for (let i = 1; i <= 27; i++) files.push(`rekha/rekha_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 9; i++) files.push(`vickey_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 9; i++) files.push(`enemy_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 39; i++) files.push(`exp_${String(i).padStart(2, '0')}.png`);
@@ -266,6 +268,100 @@ export class SpriteBank {
           return animTime < 0.35 ? 'kala/kala_30.png' : 'kala/kala_31.png';
         default:
           return 'kala/kala_01.png';
+      }
+    }
+
+    if (type === 'kalyani') {
+      switch (state) {
+        case 'idle': {
+          const seq = ['kalyani/kalyani_01.png', 'kalyani/kalyani_02.png'];
+          return seq[Math.floor(animTime * 4) % seq.length];
+        }
+        case 'walk': {
+          const seq = [
+            'kalyani/kalyani_03.png',
+            'kalyani/kalyani_04.png',
+            'kalyani/kalyani_05.png',
+            'kalyani/kalyani_06.png',
+            'kalyani/kalyani_07.png',
+          ];
+          return seq[Math.floor(animTime * 9) % seq.length];
+        }
+        case 'windup':
+          return 'kalyani/kalyani_10.png';
+        case 'punch':
+          return animTime < 0.14 ? 'kalyani/kalyani_12.png' : 'kalyani/kalyani_08.png';
+        case 'kick': {
+          const seq = ['kalyani/kalyani_13.png', 'kalyani/kalyani_14.png', 'kalyani/kalyani_15.png'];
+          return seq[Math.min(seq.length - 1, Math.floor(animTime * 9))];
+        }
+        case 'baton': {
+          const seq = ['kalyani/kalyani_10.png', 'kalyani/kalyani_11.png', 'kalyani/kalyani_08.png', 'kalyani/kalyani_09.png'];
+          return seq[Math.min(seq.length - 1, Math.floor(animTime * 11))];
+        }
+        case 'sweep':
+          return animTime < 0.16 ? 'kalyani/kalyani_20.png' : 'kalyani/kalyani_09.png';
+        case 'flying':
+        case 'charge': {
+          const seq = ['kalyani/kalyani_16.png', 'kalyani/kalyani_17.png', 'kalyani/kalyani_18.png', 'kalyani/kalyani_19.png'];
+          return seq[Math.min(seq.length - 1, Math.floor(animTime * 8))];
+        }
+        case 'hurt':
+          return Math.floor(animTime * 10) % 2 === 0 ? 'kalyani/kalyani_21.png' : 'kalyani/kalyani_22.png';
+        case 'falling':
+          return animTime < 0.18 ? 'kalyani/kalyani_22.png' : 'kalyani/kalyani_23.png';
+        case 'down':
+          return animTime < 0.35 ? 'kalyani/kalyani_24.png' : 'kalyani/kalyani_25.png';
+        default:
+          return 'kalyani/kalyani_01.png';
+      }
+    }
+
+    if (type === 'rekha') {
+      switch (state) {
+        case 'idle': {
+          const seq = ['rekha/rekha_01.png', 'rekha/rekha_02.png'];
+          return seq[Math.floor(animTime * 4) % seq.length];
+        }
+        case 'walk': {
+          const seq = [
+            'rekha/rekha_03.png',
+            'rekha/rekha_04.png',
+            'rekha/rekha_05.png',
+            'rekha/rekha_06.png',
+            'rekha/rekha_07.png',
+          ];
+          return seq[Math.floor(animTime * 9) % seq.length];
+        }
+        case 'windup':
+          return 'rekha/rekha_10.png';
+        case 'punch': {
+          const seq = ['rekha/rekha_08.png', 'rekha/rekha_09.png', 'rekha/rekha_10.png', 'rekha/rekha_11.png', 'rekha/rekha_12.png'];
+          return seq[Math.min(seq.length - 1, Math.floor(animTime * 13))];
+        }
+        case 'kick': {
+          const seq = ['rekha/rekha_13.png', 'rekha/rekha_14.png', 'rekha/rekha_15.png'];
+          return seq[Math.min(seq.length - 1, Math.floor(animTime * 9))];
+        }
+        case 'baton': {
+          const seq = ['rekha/rekha_16.png', 'rekha/rekha_17.png', 'rekha/rekha_22.png'];
+          return seq[Math.min(seq.length - 1, Math.floor(animTime * 9))];
+        }
+        case 'sweep':
+          return animTime < 0.18 ? 'rekha/rekha_21.png' : 'rekha/rekha_15.png';
+        case 'flying':
+        case 'charge': {
+          const seq = ['rekha/rekha_16.png', 'rekha/rekha_18.png', 'rekha/rekha_19.png', 'rekha/rekha_20.png', 'rekha/rekha_21.png'];
+          return seq[Math.min(seq.length - 1, Math.floor(animTime * 9))];
+        }
+        case 'hurt':
+          return Math.floor(animTime * 10) % 2 === 0 ? 'rekha/rekha_23.png' : 'rekha/rekha_24.png';
+        case 'falling':
+          return animTime < 0.18 ? 'rekha/rekha_24.png' : 'rekha/rekha_25.png';
+        case 'down':
+          return animTime < 0.35 ? 'rekha/rekha_26.png' : 'rekha/rekha_27.png';
+        default:
+          return 'rekha/rekha_01.png';
       }
     }
 

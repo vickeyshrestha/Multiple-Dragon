@@ -1594,7 +1594,7 @@ export class BeatEmUpEngine {
   }
 
   private spawnWaveEnemies(wave: WaveZone): void {
-    const types: EnemyType[] = ['thug1', 'thug2', 'thug3', 'kala'];
+    const types: EnemyType[] = ['thug1', 'thug2', 'thug3', 'kala', 'rekha', 'kalyani'];
     const count = Math.min(MAX_ACTIVE_ENEMIES - this.enemies.length, wave.count);
 
     if (wave.isBoss) {
@@ -1630,9 +1630,12 @@ export class BeatEmUpEngine {
       thug2: { name: 'HOODIE BRUISER', hp: 175, dmg: 23, spd: 132, score: 360 },
       thug3: { name: 'PALACE ENFORCER', hp: 130, dmg: 18, spd: 165, score: 285 },
       kala: { name: 'KALA - SYNDICATE ENFORCER', hp: 145, dmg: 19, spd: 205, score: 340 },
+      rekha: { name: 'REKHA - SHADOW STRIKER', hp: 150, dmg: 20, spd: 215, score: 360 },
+      kalyani: { name: 'KALYANI - WHIP ASSASSIN', hp: 148, dmg: 21, spd: 210, score: 355 },
       vickey: { name: 'VICKEY SHRESTHA - PALACE WARDEN', hp: 1240, dmg: 44, spd: 175, score: 5000 },
     };
     const c = configs[type];
+    const isAgileLady = type === 'kala' || type === 'rekha' || type === 'kalyani';
     return {
       id: `${type}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       type,
@@ -1652,7 +1655,7 @@ export class BeatEmUpEngine {
       invulnTimer: 0,
       hitFlash: 0,
       armor: 0,
-      aiCooldown: 0.4 + Math.random() * 0.5,
+      aiCooldown: isAgileLady ? 0.18 + Math.random() * 0.24 : 0.4 + Math.random() * 0.5,
       attackHitPlayer: false,
       scoreValue: c.score,
       damage: c.dmg,
@@ -1666,9 +1669,20 @@ export class BeatEmUpEngine {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const en = this.enemies[i];
       const p = p2 && (p1.lives <= 0 || Math.abs(p2.x - en.x) < Math.abs(p1.x - en.x)) ? p2 : p1;
+      const isAgileLady = en.type === 'kala' || en.type === 'rekha' || en.type === 'kalyani';
       en.animTime += dt;
       if (en.hitFlash > 0) en.hitFlash -= dt;
       if (en.aiCooldown > 0) en.aiCooldown -= dt;
+
+      // Smooth vertical jump arc for airborne enemies (e.g. Kala, Rekha, Kalyani flying attacks)
+      if (en.yOffset < 0 || en.vy < 0) {
+        en.vy += GRAVITY * dt;
+        en.yOffset += en.vy * dt;
+        if (en.yOffset >= 0) {
+          en.yOffset = 0;
+          en.vy = 0;
+        }
+      }
 
       if (this.bossIntroPending) {
         if (en.type === 'vickey') {
@@ -1742,23 +1756,25 @@ export class BeatEmUpEngine {
           if (en.type === 'vickey' && Math.random() < 0.48) {
             en.state = Math.abs(dx) > 170 ? 'charge' : 'slam';
             en.stateTimer = en.state === 'charge' ? 0.65 : 0.48;
-          } else if (en.type === 'kala') {
+          } else if (isAgileLady) {
             const r = Math.random();
-            if (Math.abs(dx) > 125 && r < 0.35) {
+            if ((Math.abs(dx) > 105 && r < 0.52) || r < 0.24) {
               en.state = 'flying';
-              en.stateTimer = 0.46;
-            } else if (r < 0.52) {
+              en.stateTimer = 0.56;
+              en.vy = -440;
+              en.yOffset = -1;
+            } else if (r < 0.48) {
               en.state = 'kick';
-              en.stateTimer = 0.38;
-            } else if (r < 0.75) {
+              en.stateTimer = 0.4;
+            } else if (r < 0.72) {
               en.state = 'baton';
-              en.stateTimer = 0.36;
-            } else if (r < 0.88) {
+              en.stateTimer = 0.4;
+            } else if (r < 0.86) {
               en.state = 'sweep';
-              en.stateTimer = 0.36;
+              en.stateTimer = 0.38;
             } else {
               en.state = 'punch';
-              en.stateTimer = 0.34;
+              en.stateTimer = 0.36;
             }
           } else {
             en.state = 'punch';
@@ -1776,7 +1792,11 @@ export class BeatEmUpEngine {
           en.x += en.facing * 420 * dt;
           en.armor = 1;
         } else if (en.state === 'flying') {
-          en.x += en.facing * 290 * dt;
+          en.x += en.facing * 285 * dt;
+          const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
+          const eMinX = activeWave ? activeWave.lockX + 35 : this.cameraX + 25;
+          const eMaxX = activeWave ? activeWave.lockX + this.viewW - 35 : WORLD_WIDTH - 40;
+          en.x = Math.max(eMinX, Math.min(eMaxX, en.x));
         } else if (en.state === 'slam') {
           en.armor = 1;
           if (en.animTime >= 0.25 && en.animTime <= 0.33 && !en.attackHitPlayer) {
@@ -1808,7 +1828,9 @@ export class BeatEmUpEngine {
         if (en.stateTimer <= 0) {
           en.state = 'idle';
           en.armor = 0;
-          en.aiCooldown = en.type === 'vickey' ? 0.35 : 0.55;
+          en.yOffset = 0;
+          en.vy = 0;
+          en.aiCooldown = en.type === 'vickey' ? 0.35 : isAgileLady ? 0.22 + Math.random() * 0.14 : 0.55;
         }
         continue;
       }
@@ -1817,11 +1839,20 @@ export class BeatEmUpEngine {
       if (Math.abs(dx) > 26) {
         en.facing = dx > 0 ? 1 : -1;
       }
-      const desiredDist = en.type === 'vickey' ? 92 : 68;
-      if (Math.abs(dx) <= desiredDist && Math.abs(dz) <= 24 && en.aiCooldown <= 0) {
+      const desiredDist = en.type === 'vickey' ? 92 : en.type === 'kalyani' ? 84 : isAgileLady ? 76 : 68;
+      // Agile ladies (Kala, Rekha, Kalyani) aggressively leap into flying attacks from mid-range
+      if (isAgileLady && Math.abs(dx) > desiredDist && Math.abs(dx) <= 215 && Math.abs(dz) <= 32 && en.aiCooldown <= 0 && Math.random() < 0.065) {
+        en.facing = dx >= 0 ? 1 : -1;
+        en.state = 'flying';
+        en.stateTimer = 0.56;
+        en.vy = -440;
+        en.yOffset = -1;
+        en.animTime = 0;
+        en.attackHitPlayer = false;
+      } else if (Math.abs(dx) <= desiredDist && Math.abs(dz) <= 24 && en.aiCooldown <= 0) {
         en.facing = dx >= 0 ? 1 : -1;
         en.state = 'windup';
-        en.stateTimer = en.type === 'vickey' ? 0.34 : 0.38;
+        en.stateTimer = en.type === 'vickey' ? 0.34 : isAgileLady ? 0.22 : 0.38;
         en.armor = en.type === 'vickey' ? 1 : 0;
         en.animTime = 0;
       } else {
