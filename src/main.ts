@@ -109,8 +109,8 @@ function renderPressEnterScreen(): void {
         <button id="btn-press-enter" class="press-enter-btn">
           <span>PRESS START / TAP HERE</span>
         </button>
-        <div style="font-size:13px;color:#94a3b8;margin-top:8px;">
-          DEFEND KATHMANDU • DEFEAT VICKEY SHRESTHA
+        <div style="font-size:10px;color:#94a3b8;margin-top:12px;letter-spacing:0.6px;opacity:0.85;">
+          &copy; 2026 A GAME BY VICKEY SHRESTHA &bull; ALL RIGHTS RESERVED
         </div>
       </div>
     </div>
