@@ -69,7 +69,16 @@ export class BeatEmUpEngine {
   private bossBannerTimer = 0;
   private heroThankTimer = 0;
   private heroSurprisedTimer = 0;
-  private ufoAbduction: { x: number; z: number; facing: 1 | -1; timer: number } | null = null;
+  private ufoAbduction: {
+    x: number;
+    z: number;
+    facing: 1 | -1;
+    timer: number;
+    heliX: number;
+    heliY: number;
+    bumpTriggered: boolean;
+    blastTriggered: boolean;
+  } | null = null;
   private sessionId: string | null = null;
   private lastCheckpointSaved = -1;
   private sarojPortrait: HTMLImageElement;
@@ -676,17 +685,39 @@ export class BeatEmUpEngine {
       const prevT = ua.timer;
       ua.timer += dt;
       this.updateSparksAndItems(dt);
-      if (prevT < 5.0 && ua.timer >= 5.0) {
-        this.heroSurprisedTimer = 4.0;
-        this.spawnSpark(this.player.x, this.player.z - 150, 'WHOA!!', '#38bdf8');
-        this.sound.playGoChime();
-      }
-      if (ua.timer >= 9.0) {
-        this.ufoAbduction = null;
-        this.heroSurprisedTimer = 0;
-        if (this.currentStage === 1) {
+
+      if (this.currentStage === 1) {
+        if (!ua.bumpTriggered && ua.timer >= 1.0) {
+          ua.bumpTriggered = true;
+          this.screenShake = 10;
+          this.sound.playSlam();
+          this.spawnSpark(ua.heliX + this.cameraX, ua.heliY, 'CLANG!', '#facc15');
+        }
+        if (!ua.blastTriggered && ua.timer >= 2.85) {
+          ua.blastTriggered = true;
+          this.screenShake = 14;
+          this.sound.playSlam();
+          this.sound.playKO();
+        }
+        if (prevT < 7.8 && ua.timer >= 7.8) {
+          this.heroSurprisedTimer = 4.0;
+          this.spawnSpark(this.player.x, this.player.z - 150, 'WHOA!!', '#38bdf8');
+          this.sound.playGoChime();
+        }
+        if (ua.timer >= 11.8) {
+          this.ufoAbduction = null;
+          this.heroSurprisedTimer = 0;
           this.stageTransitionTimer = 1.2;
-        } else {
+        }
+      } else {
+        if (prevT < 5.0 && ua.timer >= 5.0) {
+          this.heroSurprisedTimer = 4.0;
+          this.spawnSpark(this.player.x, this.player.z - 150, 'WHOA!!', '#38bdf8');
+          this.sound.playGoChime();
+        }
+        if (ua.timer >= 9.0) {
+          this.ufoAbduction = null;
+          this.heroSurprisedTimer = 0;
           this.winStage();
         }
       }
@@ -708,7 +739,23 @@ export class BeatEmUpEngine {
         if (this.bossDeadAlienPos.lingerTimer <= 0) {
           const dead = this.bossDeadAlienPos;
           this.bossDeadAlienPos = null;
-          this.ufoAbduction = { x: dead.x, z: dead.z, facing: dead.facing, timer: 0 };
+          const compact = this.isMobilePortrait;
+          const localTargetX = dead.x - this.cameraX;
+          const clampedX = Math.max(
+            105,
+            Math.min(this.viewW - 105, localTargetX + Math.sin(this.elapsed * 1.15) * (compact ? 42 : 70))
+          );
+          const initHy = (compact ? 215 : 138) + Math.sin(this.elapsed * 2.8) * 9;
+          this.ufoAbduction = {
+            x: dead.x,
+            z: dead.z,
+            facing: dead.facing,
+            timer: 0,
+            heliX: clampedX,
+            heliY: initHy,
+            bumpTriggered: false,
+            blastTriggered: false,
+          };
         }
       }
       return;
@@ -1902,7 +1949,7 @@ export class BeatEmUpEngine {
       return;
     }
     const boss = this.enemies.find((e) => e.type === 'vickey');
-    const targetPos = boss ?? this.bossTransform ?? this.bossDeadAlienPos ?? this.bossOutroPos;
+    const targetPos = boss ?? this.bossTransform ?? this.bossDeadAlienPos ?? this.ufoAbduction ?? this.bossOutroPos;
     if (!targetPos) return;
 
     const ctx = this.ctx;
@@ -1911,22 +1958,106 @@ export class BeatEmUpEngine {
     const targetX = targetPos.x - this.cameraX;
     const targetY = targetPos.z;
 
-    // Helicopter hovers in world space above the boss arena (does not follow police-special camera pan)
+    const ua = this.ufoAbduction;
+    // Helicopter hovers in world space above the boss arena (or locks to crash trajectory when bumped by UFO)
     const arenaCamX = this.policeSpecial ? this.policeSpecial.savedCamX : this.cameraX;
     const arenaLocalTargetX = targetPos.x - arenaCamX;
     const clampedLocalX = Math.max(
       105,
       Math.min(this.viewW - 105, arenaLocalTargetX + Math.sin(t * 1.15) * (compact ? 42 : 70))
     );
-    const hx = arenaCamX + clampedLocalX - this.cameraX;
-    const hy = (compact ? 215 : 138) + Math.sin(t * 2.8) * 9;
+    let hx = ua ? ua.heliX : arenaCamX + clampedLocalX - this.cameraX;
+    let hy = ua ? ua.heliY : (compact ? 215 : 138) + Math.sin(t * 2.8) * 9;
     const dir: 1 | -1 = targetX >= hx ? 1 : -1;
+
+    // If UFO has bumped the helicopter (t >= 1.0s), animate tail fire, spin, drop behind mountain, and blast!
+    const mountainRidgeY = this.laneTop - 105;
+    if (ua && ua.timer >= 1.0) {
+      const crashT = ua.timer - 1.0;
+      const crashDur = 1.95;
+      const crashP = Math.min(1, crashT / crashDur);
+      const crashX = ua.heliX - crashP * 115;
+
+      // Mountain blast at 2.85s .. 3.85s
+      if (ua.timer >= 2.85 && ua.timer < 3.9) {
+        const bp = (ua.timer - 2.85) / 1.05;
+        const bx = ua.heliX - 115;
+        const by = mountainRidgeY + 6;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, this.viewW, mountainRidgeY + 12);
+        ctx.clip();
+
+        // Fireball & smoke plume rising from behind mountain
+        const fireR = (28 + Math.sin(bp * Math.PI) * 54) * (1 - bp * 0.25);
+        const fireGrad = ctx.createRadialGradient(bx, by - bp * 26, 4, bx, by - bp * 26, fireR);
+        fireGrad.addColorStop(0, `rgba(254, 240, 138, ${(1 - bp) * 0.95})`);
+        fireGrad.addColorStop(0.45, `rgba(249, 115, 22, ${(1 - bp) * 0.85})`);
+        fireGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        ctx.fillStyle = fireGrad;
+        ctx.beginPath();
+        ctx.arc(bx, by - bp * 26, fireR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Expanding dark blast smoke behind ridge
+        ctx.fillStyle = `rgba(30, 41, 59, ${(1 - bp) * 0.75})`;
+        ctx.beginPath();
+        ctx.arc(bx - 16, by - 22 - bp * 48, 22 + bp * 28, 0, Math.PI * 2);
+        ctx.arc(bx + 18, by - 18 - bp * 42, 18 + bp * 24, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      if (crashT >= crashDur) return;
+
+      const crashY = ua.heliY + crashP * crashP * (mountainRidgeY + 65 - ua.heliY);
+      const spinAngle = crashP * Math.PI * 3.8;
+      const crashScale = (compact ? 1.2 : 1.5) * (1 - crashP * 0.45);
+
+      ctx.save();
+      // Clip at mountain ridge so helicopter visibly drops behind the mountain
+      ctx.beginPath();
+      ctx.rect(0, 0, this.viewW, mountainRidgeY + 10);
+      ctx.clip();
+
+      ctx.translate(crashX, crashY);
+      ctx.rotate(spinAngle);
+      ctx.scale(dir * crashScale, crashScale);
+
+      // Tail fire & dark smoke trail
+      for (let f = 0; f < 4; f++) {
+        ctx.fillStyle = f % 2 === 0 ? 'rgba(249, 115, 22, 0.85)' : 'rgba(250, 204, 21, 0.85)';
+        ctx.beginPath();
+        ctx.arc(-50 - f * 8, -4 + Math.sin(t * 30 + f) * 4, 7 - f * 1.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.65)';
+      ctx.beginPath();
+      ctx.arc(-68, -8, 11, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Simplified spinning fuselage during crash
+      ctx.fillStyle = '#f1f5f9';
+      ctx.fillRect(-52, -3, 32, 6);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 28, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = this.newsChannel.color;
+      ctx.fillRect(-24, 2, 38, 4.5);
+      ctx.fillStyle = '#0284c7';
+      ctx.beginPath();
+      ctx.ellipse(14, -2, 11, 6.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
 
     if (hx < -180 || hx > this.viewW + 180) return;
 
     ctx.save();
 
-    // 1. Spotlight beam following the boss on the ground
+    // 1. Spotlight beam following the boss on the ground (off once UFO arrives)
+    if (!ua) {
     const noseX = hx + dir * 20;
     const noseY = hy + 16;
     const beamGrad = ctx.createLinearGradient(noseX, noseY, targetX, targetY);
@@ -1947,10 +2078,11 @@ export class BeatEmUpEngine {
     poolGrad.addColorStop(0, 'rgba(254, 249, 195, 0.34)');
     poolGrad.addColorStop(0.65, 'rgba(253, 224, 71, 0.16)');
     poolGrad.addColorStop(1, 'rgba(253, 224, 71, 0)');
-    ctx.fillStyle = poolGrad;
-    ctx.beginPath();
-    ctx.ellipse(targetX, targetY + 2, 92, 26, 0, 0, Math.PI * 2);
-    ctx.fill();
+      ctx.fillStyle = poolGrad;
+      ctx.beginPath();
+      ctx.ellipse(targetX, targetY + 2, 92, 26, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // 2. Detailed 3D Foreground News Helicopter (random real Nepali TV channel)
     ctx.save();
@@ -2434,36 +2566,30 @@ export class BeatEmUpEngine {
       ctx.restore();
     }
 
-    // Street Fighter-style Car HP Bar & Prompt when player approaches (hide once wrecked)
-    if (brk.hp > 0 && Math.abs(this.player.x - brk.x) < 520) {
-      ctx.save();
-      const barW = 140;
-      const barH = 11;
-      const bx = sx - barW / 2;
-      const by = topTarget - 14;
-
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-      ctx.fillRect(bx - 3, by - 3, barW + 6, barH + 6);
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(bx, by, barW, barH);
-      const hpGrad = ctx.createLinearGradient(bx, by, bx + barW, by);
-      hpGrad.addColorStop(0, '#facc15');
-      hpGrad.addColorStop(1, '#ef4444');
-      ctx.fillStyle = hpGrad;
-      ctx.fillRect(bx, by, barW * ratio, barH);
-      ctx.strokeStyle = '#f8fafc';
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(bx - 3, by - 3, barW + 6, barH + 6);
-
-      if (Math.floor(this.elapsed * 3.5) % 2 === 0) {
-        ctx.font = 'bold 10px "Press Start 2P", monospace';
+    // Blinking "ATTACK!" pointer above the car (no car health bar)
+    if (brk.hp > 0 && Math.abs(this.player.x - brk.x) < 560) {
+      if (Math.floor(this.elapsed * 3.8) % 2 === 0) {
+        ctx.save();
+        const py = topTarget - 14 + Math.sin(this.elapsed * 8) * 4;
+        ctx.font = 'bold 12px "Press Start 2P", monospace';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#09090b';
-        ctx.fillText('SMASH CAR! [1UP + FULL HP]', sx + 1, by - 9);
+        ctx.fillText('ATTACK!', sx + 2, py + 2);
         ctx.fillStyle = '#facc15';
-        ctx.fillText('SMASH CAR! [1UP + FULL HP]', sx, by - 10);
+        ctx.fillText('ATTACK!', sx, py);
+        // Downward pointer arrow pointing to the car
+        ctx.fillStyle = '#ef4444';
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(sx - 10, py + 8);
+        ctx.lineTo(sx + 10, py + 8);
+        ctx.lineTo(sx, py + 20);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
       }
-      ctx.restore();
     }
   }
 
@@ -3066,20 +3192,53 @@ export class BeatEmUpEngine {
     const targetX = ua.x - this.cameraX;
     const hoverY = compact ? 145 : 118;
 
+    const hasHeliCrash = this.currentStage === 1;
+    const beamStart = hasHeliCrash ? 4.1 : 1.3;
+    const pullStart = hasHeliCrash ? 4.4 : 1.6;
+    const beamEnd = hasHeliCrash ? 6.6 : 3.8;
+    const departEnd = hasHeliCrash ? 7.8 : 5.0;
+
     let ufoX = targetX;
     let ufoY = hoverY;
-    if (t < 1.3) {
-      const p = Math.min(1, t / 1.3);
-      const ease = 1 - Math.pow(1 - p, 3);
-      ufoX = targetX + (this.viewW - targetX + 180) * (1 - ease);
-      ufoY = -120 + (hoverY + 120) * ease;
-    } else if (t >= 3.8 && t < 5.0) {
-      const p = (t - 3.8) / 1.2;
-      const ease = p * p;
-      ufoX = targetX + (this.viewW - targetX + 220) * ease;
-      ufoY = hoverY - 260 * ease;
-    } else if (t >= 5.0) {
-      return;
+    if (hasHeliCrash) {
+      if (t < 1.0) {
+        // Swoop in to bump the news helicopter
+        const p = Math.min(1, t / 1.0);
+        const ease = 1 - Math.pow(1 - p, 3);
+        ufoX = ua.heliX + (this.viewW - ua.heliX + 180) * (1 - ease);
+        ufoY = -120 + (ua.heliY + 120) * ease;
+      } else if (t < 3.4) {
+        // Hover & watch helicopter crash + blast behind mountain before moving to alien body
+        ufoX = ua.heliX + Math.sin(t * 4) * 5;
+        ufoY = ua.heliY - 12;
+      } else if (t < beamStart) {
+        // Glide over to hover above the dead alien body
+        const p = (t - 3.4) / (beamStart - 3.4);
+        const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+        ufoX = ua.heliX + (targetX - ua.heliX) * ease;
+        ufoY = ua.heliY - 12 + (hoverY - (ua.heliY - 12)) * ease;
+      } else if (t >= beamEnd && t < departEnd) {
+        const p = (t - beamEnd) / (departEnd - beamEnd);
+        const ease = p * p;
+        ufoX = targetX + (this.viewW - targetX + 220) * ease;
+        ufoY = hoverY - 260 * ease;
+      } else if (t >= departEnd) {
+        return;
+      }
+    } else {
+      if (t < 1.3) {
+        const p = Math.min(1, t / 1.3);
+        const ease = 1 - Math.pow(1 - p, 3);
+        ufoX = targetX + (this.viewW - targetX + 180) * (1 - ease);
+        ufoY = -120 + (hoverY + 120) * ease;
+      } else if (t >= beamEnd && t < departEnd) {
+        const p = (t - beamEnd) / (departEnd - beamEnd);
+        const ease = p * p;
+        ufoX = targetX + (this.viewW - targetX + 220) * ease;
+        ufoY = hoverY - 260 * ease;
+      } else if (t >= departEnd) {
+        return;
+      }
     }
 
     const ufoImg = this.sprites.get('props/ufo.png');
@@ -3087,9 +3246,13 @@ export class BeatEmUpEngine {
     const ds = this.getDepthScale(ua.z);
     const groundY = ua.z;
 
-    if (t >= 1.3 && t < 3.8) {
+    if (t >= beamStart && t < beamEnd) {
       const beamAlpha =
-        t < 1.6 ? (t - 1.3) / 0.3 : t > 3.5 ? Math.max(0, (3.8 - t) / 0.3) : 1;
+        t < beamStart + 0.3
+          ? (t - beamStart) / 0.3
+          : t > beamEnd - 0.3
+            ? Math.max(0, (beamEnd - t) / 0.3)
+            : 1;
       const pulse = 0.8 + Math.sin(t * 16) * 0.15;
 
       ctx.save();
@@ -3119,8 +3282,8 @@ export class BeatEmUpEngine {
       ctx.restore();
     }
 
-    if (t < 3.65 && alienImg) {
-      const pullP = t < 1.6 ? 0 : Math.min(1, (t - 1.6) / 2.0);
+    if (t < beamEnd - 0.15 && alienImg) {
+      const pullP = t < pullStart ? 0 : Math.min(1, (t - pullStart) / 2.0);
       const easePull = pullP * pullP;
       const bodyY = groundY + 4 - easePull * (groundY - ufoY - 12);
       const shrink = 1 - easePull * 0.72;
