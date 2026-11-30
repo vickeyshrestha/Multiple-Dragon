@@ -388,7 +388,7 @@ export class BeatEmUpEngine {
         id: 'sf_bonus_car',
         type: 'car',
         x: 4960,
-        z: this.laneTop + 135,
+        z: (this.laneTop + this.laneBottom) * 0.5,
         hp: 20,
         maxHp: 20,
         hitFlash: 0,
@@ -1046,7 +1046,7 @@ export class BeatEmUpEngine {
     const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
     const minX = activeWave ? activeWave.lockX + 35 : this.cameraX + 35;
     const blockingCar = this.breakables.find((b) => b.type === 'car' && b.hp > 0);
-    const carMaxX = blockingCar ? blockingCar.x - 88 : WORLD_WIDTH - 40;
+    const carMaxX = blockingCar ? blockingCar.x - 95 : WORLD_WIDTH - 40;
     const maxX = Math.min(activeWave ? activeWave.lockX + this.viewW - 35 : WORLD_WIDTH - 40, carMaxX);
     p.x = Math.max(minX, Math.min(maxX, p.x));
     p.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, p.z));
@@ -2342,160 +2342,234 @@ export class BeatEmUpEngine {
     ctx.restore();
   }
 
-  private drawBreakableCar(sx: number, z: number, ds: number, brk: BreakableProp): void {
+  private drawBreakableCar(sx: number, _z: number, _ds: number, brk: BreakableProp): void {
     const ctx = this.ctx;
     const maxHp = brk.maxHp || 20;
     const ratio = Math.max(0, brk.hp / maxHp);
     const shakeX = brk.hitFlash > 0 ? Math.sin(this.elapsed * 95) * 6 : 0;
-    const tilt = ratio <= 0.25 ? 0.045 : ratio <= 0.5 ? 0.02 : 0;
+    const shakeY = brk.hitFlash > 0 ? Math.cos(this.elapsed * 85) * 3 : 0;
+
+    // Fit vertically across the entire playable road (laneTop -> laneBottom)
+    const yTop = this.laneTop + 6;
+    const yBot = this.laneBottom - 6;
+    const roadH = Math.max(180, yBot - yTop);
+    const centerY = (yTop + yBot) * 0.5;
+    const scaleY = roadH / 236;
+    const scaleX = Math.max(0.95, scaleY * 0.96);
 
     ctx.save();
-    ctx.translate(sx + shakeX, z + 10);
-    ctx.scale(ds, ds);
+    ctx.translate(sx + shakeX, centerY + shakeY);
+    ctx.scale(scaleX, scaleY);
 
-    // 3D Ground Shadow across the street
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+    // 3D Ground Shadow under vertical car
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.58)';
     ctx.beginPath();
-    ctx.ellipse(0, 6, 118, 32, 0, 0, Math.PI * 2);
+    ctx.ellipse(-6, 4, 62, 118, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.rotate(tilt);
+    if (ratio <= 0.25) ctx.rotate(0.035);
     if (brk.hitFlash > 0) ctx.filter = 'brightness(1.85)';
 
-    // Car underbody / chassis
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(-102, -34, 204, 24);
+    // 3D Left-Side Tires (visible on the side facing the player)
+    [-68, 66].forEach((wy) => {
+      const flat = ratio <= 0.25 ? 0.72 : 1;
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath();
+      ctx.ellipse(-52, wy, 10 * flat, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath();
+      ctx.ellipse(-53, wy, 4.5 * flat, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+    });
 
-    // 3D Car Body Lower Hull (metallic crimson -> dark shadow)
-    const bodyGrad = ctx.createLinearGradient(0, -68, 0, -14);
-    bodyGrad.addColorStop(0, ratio <= 0.25 ? '#7f1d1d' : '#ef4444');
-    bodyGrad.addColorStop(0.55, ratio <= 0.25 ? '#450a0a' : '#dc2626');
-    bodyGrad.addColorStop(1, '#450a0a');
-    ctx.fillStyle = bodyGrad;
+    // Right-Side Tire edges peeking out
+    [-68, 66].forEach((wy) => {
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(44, wy - 16, 7, 32);
+    });
+
+    // 3D Left Side Panel (facing the player for true 3D depth)
+    const sideGrad = ctx.createLinearGradient(-56, 0, -34, 0);
+    sideGrad.addColorStop(0, '#450a0a');
+    sideGrad.addColorStop(0.5, ratio <= 0.25 ? '#7f1d1d' : '#991b1b');
+    sideGrad.addColorStop(1, '#dc2626');
+    ctx.fillStyle = sideGrad;
     ctx.beginPath();
-    ctx.moveTo(-104, -22);
-    ctx.lineTo(-100, -54);
-    ctx.lineTo(-62, -62);
-    ctx.lineTo(66, -62);
-    ctx.lineTo(104, -44);
-    ctx.lineTo(106, -22);
+    ctx.moveTo(-48, -106);
+    ctx.lineTo(-34, -114);
+    ctx.lineTo(-34, 110);
+    ctx.lineTo(-48, 102);
     ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    // 3D Roof / Cabin
-    const roofGrad = ctx.createLinearGradient(0, -104, 0, -60);
-    roofGrad.addColorStop(0, '#fca5a5');
-    roofGrad.addColorStop(0.35, ratio <= 0.25 ? '#7f1d1d' : '#dc2626');
-    roofGrad.addColorStop(1, '#7f1d1d');
-    ctx.fillStyle = roofGrad;
+    // Side door seams & handles on 3D left face
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(-64, -60);
-    ctx.lineTo(-38, -98);
-    ctx.lineTo(36, -98);
-    ctx.lineTo(64, -60);
+    ctx.moveTo(-48, -6);
+    ctx.lineTo(-34, -6);
+    ctx.moveTo(-48, 42);
+    ctx.lineTo(-34, 42);
+    ctx.stroke();
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(-43, -2, 3, 9);
+    ctx.fillRect(-43, 46, 3, 9);
+
+    // Top Body Shell (Trunk -> Cabin -> Hood -> Front Fascia)
+    const topGrad = ctx.createLinearGradient(-34, -114, 48, 114);
+    topGrad.addColorStop(0, ratio <= 0.25 ? '#7f1d1d' : '#ef4444');
+    topGrad.addColorStop(0.55, ratio <= 0.25 ? '#450a0a' : '#dc2626');
+    topGrad.addColorStop(1, '#7f1d1d');
+    ctx.fillStyle = topGrad;
+    ctx.beginPath();
+    ctx.roundRect(-35, -114, 82, 224, [14, 14, 18, 18]);
+    ctx.fill();
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    // Hood contour lines (or exposed charred engine block if <= 25% HP)
+    if (ratio > 0.25) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-20, 48);
+      ctx.lineTo(-16, 98);
+      ctx.moveTo(32, 48);
+      ctx.lineTo(28, 98);
+      ctx.stroke();
+    } else {
+      // Exposed smashed engine bay
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-24, 52, 60, 46);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(-14, 60, 40, 28);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(-6, 66, 24, 14);
+    }
+
+    // Rear Trunk & Taillights (at yTop)
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(-31, -112, 16, 6);
+    ctx.fillRect(27, -112, 16, 6);
+
+    // 3D Roof & Glass Cabin
+    // Rear Window
+    ctx.fillStyle = ratio > 0.5 ? '#1e3a8a' : '#09090b';
+    ctx.beginPath();
+    ctx.moveTo(-26, -78);
+    ctx.lineTo(38, -78);
+    ctx.lineTo(32, -52);
+    ctx.lineTo(-20, -52);
     ctx.closePath();
     ctx.fill();
+
+    // Main Roof Panel (crumpled when damaged)
+    const roofGrad = ctx.createLinearGradient(-22, -52, 34, 10);
+    roofGrad.addColorStop(0, '#fca5a5');
+    roofGrad.addColorStop(0.5, ratio <= 0.25 ? '#7f1d1d' : '#dc2626');
+    roofGrad.addColorStop(1, '#991b1b');
+    ctx.fillStyle = roofGrad;
+    ctx.beginPath();
+    ctx.roundRect(-22, -54, 56, 66, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1.4;
     ctx.stroke();
 
-    // Side & Windshield Windows (intact -> cracked -> shattered)
+    // Front Windshield (intact -> cracked -> shattered)
     if (ratio > 0.5) {
-      const winGrad = ctx.createLinearGradient(0, -94, 0, -62);
+      const winGrad = ctx.createLinearGradient(0, 12, 0, 48);
       winGrad.addColorStop(0, '#7dd3fc');
       winGrad.addColorStop(1, '#1e3a8a');
       ctx.fillStyle = winGrad;
     } else {
-      // Shattered dark interior
       ctx.fillStyle = '#09090b';
     }
-    // Rear window + Front window
     ctx.beginPath();
-    ctx.moveTo(-54, -63);
-    ctx.lineTo(-35, -92);
-    ctx.lineTo(-4, -92);
-    ctx.lineTo(-4, -63);
-    ctx.closePath();
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(4, -63);
-    ctx.lineTo(4, -92);
-    ctx.lineTo(33, -92);
-    ctx.lineTo(54, -63);
+    ctx.moveTo(-22, 12);
+    ctx.lineTo(34, 12);
+    ctx.lineTo(40, 48);
+    ctx.lineTo(-28, 48);
     ctx.closePath();
     ctx.fill();
 
-    // Cracked glass lines when damaged (50..75%)
+    // Side Windows (left 3D side)
+    ctx.fillStyle = ratio > 0.5 ? '#38bdf8' : '#09090b';
+    ctx.beginPath();
+    ctx.moveTo(-33, -46);
+    ctx.lineTo(-24, -46);
+    ctx.lineTo(-24, 38);
+    ctx.lineTo(-33, 38);
+    ctx.closePath();
+    ctx.fill();
+
+    // Side mirrors (left mirror knocked off below 50%)
+    if (ratio > 0.5) {
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(-44, 24, 10, 7);
+    }
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(46, 24, 9, 7);
+
+    // Cracked windshield lines (50%..75%)
     if (ratio <= 0.75 && ratio > 0.5) {
       ctx.strokeStyle = '#e2e8f0';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.moveTo(-40, -78);
-      ctx.lineTo(-22, -68);
-      ctx.lineTo(-14, -84);
-      ctx.moveTo(16, -72);
-      ctx.lineTo(34, -85);
-      ctx.lineTo(42, -66);
+      ctx.moveTo(-14, 18);
+      ctx.lineTo(8, 34);
+      ctx.lineTo(-6, 44);
+      ctx.moveTo(16, 16);
+      ctx.lineTo(28, 38);
       ctx.stroke();
     }
 
-    // Dents & scorch marks as HP drops
+    // Dents & scorch marks
     if (ratio <= 0.75) {
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.5)';
       ctx.beginPath();
-      ctx.ellipse(-28, -42, 18, 7, 0.15, 0, Math.PI * 2);
-      ctx.ellipse(38, -38, 16, 6, -0.2, 0, Math.PI * 2);
+      ctx.ellipse(-40, 14, 6, 22, 0, 0, Math.PI * 2);
+      ctx.ellipse(12, 72, 18, 12, 0.2, 0, Math.PI * 2);
       ctx.fill();
     }
-    if (ratio <= 0.5) {
-      // Crumpled door & missing panel
-      ctx.fillStyle = '#18181b';
-      ctx.fillRect(-10, -56, 36, 26);
-      ctx.strokeStyle = '#94a3b8';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(-10, -56, 36, 26);
-    }
 
-    // Front & Rear Bumpers (knocked off below 75%)
+    // 3D Front Bumper, Grille & Headlights (at yBot facing bottom curb)
     if (ratio > 0.75) {
       ctx.fillStyle = '#cbd5e1';
-      ctx.fillRect(-108, -28, 12, 9);
-      ctx.fillRect(96, -28, 14, 9);
+      ctx.fillRect(-38, 104, 88, 11);
     }
-
-    // Headlight & Taillight
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(-16, 98, 44, 10);
+    // Headlights
     ctx.fillStyle = ratio > 0.5 ? '#fef08a' : '#475569';
-    ctx.fillRect(96, -42, 8, 9);
-    ctx.fillStyle = '#ef4444';
-    ctx.fillRect(-103, -46, 7, 10);
-
-    // 3D Wheels & Alloy Rims (flat/bent below 25%)
-    [-64, 62].forEach((wx) => {
-      const wheelH = ratio <= 0.25 ? 14 : 20;
-      ctx.fillStyle = '#09090b';
-      ctx.beginPath();
-      ctx.ellipse(wx, -16, 20, wheelH, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#94a3b8';
-      ctx.beginPath();
-      ctx.ellipse(wx, -16, 10, wheelH * 0.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-    });
+    ctx.fillRect(-34, 98, 14, 8);
+    ctx.fillRect(32, 98, 14, 8);
+    // Nepal Number Plate
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(-8, 107, 28, 6);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 4.5px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('BA 12 4488', 6, 111.5);
 
     // Engine smoke when HP <= 50%
     if (ratio <= 0.5) {
       const smokeCount = ratio <= 0.25 ? 5 : 3;
       for (let s = 0; s < smokeCount; s++) {
-        const phase = (this.elapsed * 1.1 + s * 0.22) % 1;
-        const smX = 58 + Math.sin(this.elapsed * 4 + s) * 10;
-        const smY = -62 - phase * 55;
+        const phase = (this.elapsed * 1.15 + s * 0.22) % 1;
+        const smX = 6 + Math.sin(this.elapsed * 4 + s) * 14;
+        const smY = 72 - phase * 65;
         ctx.fillStyle =
           ratio <= 0.25
-            ? `rgba(30, 41, 59, ${(1 - phase) * 0.7})`
+            ? `rgba(30, 41, 59, ${(1 - phase) * 0.72})`
             : `rgba(203, 213, 225, ${(1 - phase) * 0.55})`;
         ctx.beginPath();
-        ctx.arc(smX, smY, 7 + phase * 12, 0, Math.PI * 2);
+        ctx.arc(smX, smY, 8 + phase * 14, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -2505,12 +2579,12 @@ export class BeatEmUpEngine {
     // Street Fighter-style Car HP Bar & Prompt when player approaches
     if (Math.abs(this.player.x - brk.x) < 520) {
       ctx.save();
-      const barW = 136;
+      const barW = 140;
       const barH = 11;
       const bx = sx - barW / 2;
-      const by = z - 126 * ds;
+      const by = yTop - 22;
 
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
       ctx.fillRect(bx - 3, by - 3, barW + 6, barH + 6);
       ctx.fillStyle = '#1e293b';
       ctx.fillRect(bx, by, barW, barH);
