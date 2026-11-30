@@ -1206,23 +1206,40 @@ export class BeatEmUpEngine {
     if (activeWave) {
       // Smoothly pan camera to wave lockX
       this.cameraX += (activeWave.lockX - this.cameraX) * 0.1;
-      const aliveCount = this.enemies.filter((e) => e.hp > 0 || e.state !== 'down').length;
-      if (aliveCount === 0) {
-        if (activeWave.isBoss) {
-          if (this.bossOutroDelayTimer <= 0 && !this.bossCutscene) {
+
+      if (activeWave.isBoss) {
+        const boss = this.enemies.find((e) => e.type === 'vickey');
+        // If boss dies (or is already dead), immediately KO all remaining non-boss enemies on screen
+        if (!boss || boss.hp <= 0) {
+          for (const other of this.enemies) {
+            if (other.type !== 'vickey' && other.hp > 0) {
+              other.hp = 0;
+              other.state = 'falling';
+              other.stateTimer = 0.35;
+              other.vx = other.x >= this.player.x ? 180 : -180;
+              this.player.koCount++;
+              this.player.score += other.scoreValue;
+              this.spawnGore(other.x, other.z - 80, other.z, 10);
+              this.spawnSpark(other.x, other.z - 110, 'KO!', '#facc15');
+            }
+          }
+          if ((!boss || boss.state === 'down') && this.bossOutroDelayTimer <= 0 && !this.bossCutscene) {
             this.saveCheckpoint(activeWave.lockX + 120);
-            const boss = this.enemies.find((e) => e.type === 'vickey');
             this.bossOutroPendingPos = boss
               ? { x: boss.x, z: boss.z, facing: boss.facing }
               : { x: this.cameraX + this.viewW * 0.68, z: this.laneTop + 125, facing: -1 };
             this.bossOutroDelayTimer = 2.0;
           }
-        } else {
-          activeWave.cleared = true;
-          this.saveCheckpoint(activeWave.lockX + 120);
-          this.goArrowTimer = 3.5;
-          this.sound.playGoChime();
         }
+        return;
+      }
+
+      const aliveCount = this.enemies.filter((e) => e.hp > 0 || e.state !== 'down').length;
+      if (aliveCount === 0) {
+        activeWave.cleared = true;
+        this.saveCheckpoint(activeWave.lockX + 120);
+        this.goArrowTimer = 3.5;
+        this.sound.playGoChime();
       }
       return;
     }
