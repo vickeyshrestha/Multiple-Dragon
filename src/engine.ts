@@ -1594,7 +1594,7 @@ export class BeatEmUpEngine {
   }
 
   private spawnWaveEnemies(wave: WaveZone): void {
-    const types: EnemyType[] = ['thug1', 'thug2', 'thug3'];
+    const types: EnemyType[] = ['thug1', 'thug2', 'thug3', 'kala'];
     const count = Math.min(MAX_ACTIVE_ENEMIES - this.enemies.length, wave.count);
 
     if (wave.isBoss) {
@@ -1629,6 +1629,7 @@ export class BeatEmUpEngine {
       thug1: { name: 'STREET PUNK', hp: 105, dmg: 14, spd: 180, score: 225 },
       thug2: { name: 'HOODIE BRUISER', hp: 175, dmg: 23, spd: 132, score: 360 },
       thug3: { name: 'PALACE ENFORCER', hp: 130, dmg: 18, spd: 165, score: 285 },
+      kala: { name: 'KALA - SYNDICATE ENFORCER', hp: 145, dmg: 19, spd: 205, score: 340 },
       vickey: { name: 'VICKEY SHRESTHA - PALACE WARDEN', hp: 1240, dmg: 44, spd: 175, score: 5000 },
     };
     const c = configs[type];
@@ -1741,6 +1742,24 @@ export class BeatEmUpEngine {
           if (en.type === 'vickey' && Math.random() < 0.48) {
             en.state = Math.abs(dx) > 170 ? 'charge' : 'slam';
             en.stateTimer = en.state === 'charge' ? 0.65 : 0.48;
+          } else if (en.type === 'kala') {
+            const r = Math.random();
+            if (Math.abs(dx) > 125 && r < 0.35) {
+              en.state = 'flying';
+              en.stateTimer = 0.46;
+            } else if (r < 0.52) {
+              en.state = 'kick';
+              en.stateTimer = 0.38;
+            } else if (r < 0.75) {
+              en.state = 'baton';
+              en.stateTimer = 0.36;
+            } else if (r < 0.88) {
+              en.state = 'sweep';
+              en.stateTimer = 0.36;
+            } else {
+              en.state = 'punch';
+              en.stateTimer = 0.34;
+            }
           } else {
             en.state = 'punch';
             en.stateTimer = 0.32;
@@ -1751,11 +1770,13 @@ export class BeatEmUpEngine {
         continue;
       }
 
-      if (['punch', 'slam', 'charge'].includes(en.state)) {
+      if (['punch', 'kick', 'baton', 'sweep', 'flying', 'slam', 'charge'].includes(en.state)) {
         en.stateTimer -= dt;
         if (en.state === 'charge') {
           en.x += en.facing * 420 * dt;
           en.armor = 1;
+        } else if (en.state === 'flying') {
+          en.x += en.facing * 290 * dt;
         } else if (en.state === 'slam') {
           en.armor = 1;
           if (en.animTime >= 0.25 && en.animTime <= 0.33 && !en.attackHitPlayer) {
@@ -1766,7 +1787,7 @@ export class BeatEmUpEngine {
         }
 
         // Hit check against player
-        const reach = en.state === 'slam' ? 145 : en.type === 'vickey' ? 105 : 78;
+        const reach = en.state === 'slam' ? 145 : en.state === 'baton' || en.state === 'flying' ? 96 : en.type === 'vickey' ? 105 : 78;
         if (
           !en.attackHitPlayer &&
           p.invulnTimer <= 0 &&
@@ -1776,7 +1797,12 @@ export class BeatEmUpEngine {
           (en.state === 'slam' || dx * en.facing >= -15)
         ) {
           en.attackHitPlayer = true;
-          this.damagePlayer(en.damage, en.facing, en.state === 'slam' || en.state === 'charge', p);
+          this.damagePlayer(
+            en.damage,
+            en.facing,
+            en.state === 'slam' || en.state === 'charge' || en.state === 'flying' || en.state === 'sweep',
+            p
+          );
         }
 
         if (en.stateTimer <= 0) {

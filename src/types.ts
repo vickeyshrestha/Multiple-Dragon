@@ -15,13 +15,17 @@ export type PlayerState =
   | 'down'
   | 'recovery';
 
-export type EnemyType = 'thug1' | 'thug2' | 'thug3' | 'vickey';
+export type EnemyType = 'thug1' | 'thug2' | 'thug3' | 'kala' | 'vickey';
 
 export type EnemyState =
   | 'idle'
   | 'walk'
   | 'windup'
   | 'punch'
+  | 'kick'
+  | 'baton'
+  | 'sweep'
+  | 'flying'
   | 'slam'
   | 'charge'
   | 'hurt'

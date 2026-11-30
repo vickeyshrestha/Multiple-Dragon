@@ -8,6 +8,7 @@ export class SpriteBank {
     const files: string[] = ['enemy_01_punch.png', 'saroj_air_punch.png', 'boss_alien_dead.png'];
     for (let i = 1; i <= 19; i++) files.push(`saroj_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 30; i++) files.push(`kiran/kiran_${String(i).padStart(2, '0')}.png`);
+    for (let i = 1; i <= 31; i++) files.push(`kala/kala_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 9; i++) files.push(`vickey_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 9; i++) files.push(`enemy_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 39; i++) files.push(`exp_${String(i).padStart(2, '0')}.png`);
@@ -223,6 +224,48 @@ export class SpriteBank {
           return 'vickey_08.png';
         case 'down':
           return 'vickey_09.png';
+      }
+    }
+
+    if (type === 'kala') {
+      switch (state) {
+        case 'idle': {
+          const seq = ['kala/kala_01.png', 'kala/kala_02.png', 'kala/kala_03.png', 'kala/kala_02.png'];
+          return seq[Math.floor(animTime * 5) % seq.length];
+        }
+        case 'walk': {
+          const seq = ['kala/kala_04.png', 'kala/kala_05.png', 'kala/kala_06.png', 'kala/kala_07.png'];
+          return seq[Math.floor(animTime * 8) % seq.length];
+        }
+        case 'windup':
+          return 'kala/kala_18.png';
+        case 'punch': {
+          const seq = ['kala/kala_12.png', 'kala/kala_13.png', 'kala/kala_14.png'];
+          return seq[Math.min(seq.length - 1, Math.floor(animTime * 9))];
+        }
+        case 'kick': {
+          const seq = ['kala/kala_15.png', 'kala/kala_16.png', 'kala/kala_17.png'];
+          return seq[Math.min(seq.length - 1, Math.floor(animTime * 8))];
+        }
+        case 'baton':
+          return animTime < 0.14 ? 'kala/kala_18.png' : 'kala/kala_19.png';
+        case 'sweep':
+          return 'kala/kala_20.png';
+        case 'flying':
+        case 'charge':
+          return animTime < 0.22 ? 'kala/kala_21.png' : 'kala/kala_22.png';
+        case 'hurt': {
+          const seq = ['kala/kala_23.png', 'kala/kala_24.png', 'kala/kala_25.png', 'kala/kala_26.png'];
+          return seq[Math.min(seq.length - 1, Math.floor(animTime * 11))];
+        }
+        case 'falling': {
+          const seq = ['kala/kala_27.png', 'kala/kala_28.png', 'kala/kala_29.png'];
+          return seq[Math.min(seq.length - 1, Math.floor(animTime * 7))];
+        }
+        case 'down':
+          return animTime < 0.35 ? 'kala/kala_30.png' : 'kala/kala_31.png';
+        default:
+          return 'kala/kala_01.png';
       }
     }
 
