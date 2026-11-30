@@ -68,6 +68,8 @@ export class BeatEmUpEngine {
   private goArrowTimer = 0;
   private bossBannerTimer = 0;
   private heroThankTimer = 0;
+  private heroSurprisedTimer = 0;
+  private ufoAbduction: { x: number; z: number; facing: 1 | -1; timer: number } | null = null;
   private sessionId: string | null = null;
   private lastCheckpointSaved = -1;
   private sarojPortrait: HTMLImageElement;
@@ -360,6 +362,8 @@ export class BeatEmUpEngine {
     this.bossOutroPos = null;
     this.bossTransform = null;
     this.bossDeadAlienPos = null;
+    this.ufoAbduction = null;
+    this.heroSurprisedTimer = 0;
     this.respawnDropPending = false;
     this.groundShakeTimer = 0;
     this.stageTransitionTimer = 0;
@@ -609,6 +613,7 @@ export class BeatEmUpEngine {
     if (this.goArrowTimer > 0) this.goArrowTimer = Math.max(0, this.goArrowTimer - dt);
     if (this.bossBannerTimer > 0) this.bossBannerTimer = Math.max(0, this.bossBannerTimer - dt);
     if (this.heroThankTimer > 0) this.heroThankTimer = Math.max(0, this.heroThankTimer - dt);
+    if (this.heroSurprisedTimer > 0) this.heroSurprisedTimer = Math.max(0, this.heroSurprisedTimer - dt);
 
     if (this.stageIntroCutscene) {
       this.stageIntroCutscene.timer += dt;
@@ -655,9 +660,31 @@ export class BeatEmUpEngine {
       }
       this.updateSparksAndItems(dt);
       if (bt.timer >= bt.duration) {
-        this.bossDeadAlienPos = { x: bt.x, z: bt.z, facing: bt.facing, lingerTimer: 1.8 };
+        this.bossDeadAlienPos = { x: bt.x, z: bt.z, facing: bt.facing, lingerTimer: 1.0 };
         this.bossTransform = null;
         this.bossOutroPos = null;
+      }
+      return;
+    }
+
+    if (this.ufoAbduction) {
+      const ua = this.ufoAbduction;
+      const prevT = ua.timer;
+      ua.timer += dt;
+      this.updateSparksAndItems(dt);
+      if (prevT < 5.0 && ua.timer >= 5.0) {
+        this.heroSurprisedTimer = 4.0;
+        this.spawnSpark(this.player.x, this.player.z - 150, 'WHOA!!', '#38bdf8');
+        this.sound.playGoChime();
+      }
+      if (ua.timer >= 9.0) {
+        this.ufoAbduction = null;
+        this.heroSurprisedTimer = 0;
+        if (this.currentStage === 1) {
+          this.stageTransitionTimer = 1.2;
+        } else {
+          this.winStage();
+        }
       }
       return;
     }
@@ -675,12 +702,9 @@ export class BeatEmUpEngine {
       if (this.bossDeadAlienPos.lingerTimer > 0) {
         this.bossDeadAlienPos.lingerTimer -= dt;
         if (this.bossDeadAlienPos.lingerTimer <= 0) {
-          if (this.currentStage === 1) {
-            this.stageTransitionTimer = 2.8;
-            this.sound.playGoChime();
-          } else {
-            this.winStage();
-          }
+          const dead = this.bossDeadAlienPos;
+          this.bossDeadAlienPos = null;
+          this.ufoAbduction = { x: dead.x, z: dead.z, facing: dead.facing, timer: 0 };
         }
       }
       return;
@@ -1860,6 +1884,7 @@ export class BeatEmUpEngine {
 
     this.weather.drawForegroundWeather(ctx);
     this.drawForegroundNewsHelicopter();
+    this.drawUfoAbduction();
     renderForegroundStreetLamps(ctx, this.cameraX, this.elapsed, this.viewW, this.viewH, this.currentStage);
 
     ctx.restore();
@@ -2500,7 +2525,29 @@ export class BeatEmUpEngine {
     this.drawSprite(img, sx, sy, scale, p.facing, p.hitFlash > 0, koRot);
     this.ctx.globalAlpha = 1;
 
-    if (this.heroThankTimer > 0) {
+    if (this.heroSurprisedTimer > 0) {
+      const ctx = this.ctx;
+      ctx.save();
+      const by = sy - img.height * scale - 28;
+      const msg =
+        this.currentStage === 1
+          ? 'WAIT... AN ALIEN?! A UFO JUST TOOK HIM! TO POKHARA!'
+          : 'WHOA!! ANOTHER ALIEN?! THAT UFO TOOK HIM... NEPAL IS SAFE!';
+      ctx.font = 'bold 11px "Rajdhani", sans-serif';
+      const bw = Math.min(this.viewW - 40, ctx.measureText(msg).width + 26);
+      const bx = Math.max(bw / 2 + 12, Math.min(this.viewW - bw / 2 - 12, sx));
+      ctx.fillStyle = '#fefce8';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(bx - bw / 2, by - 28, bw, 34, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.textAlign = 'center';
+      ctx.fillText(msg, bx, by - 7);
+      ctx.restore();
+    } else if (this.heroThankTimer > 0) {
       const ctx = this.ctx;
       ctx.save();
       const by = sy - img.height * scale - 24;
@@ -2933,6 +2980,97 @@ export class BeatEmUpEngine {
     }
 
     ctx.restore();
+  }
+
+  private drawUfoAbduction(): void {
+    const ua = this.ufoAbduction;
+    if (!ua) return;
+
+    const ctx = this.ctx;
+    const t = ua.timer;
+    const compact = this.viewW < 760;
+    const targetX = ua.x - this.cameraX;
+    const hoverY = compact ? 145 : 118;
+
+    let ufoX = targetX;
+    let ufoY = hoverY;
+    if (t < 1.3) {
+      const p = Math.min(1, t / 1.3);
+      const ease = 1 - Math.pow(1 - p, 3);
+      ufoX = targetX + (this.viewW - targetX + 180) * (1 - ease);
+      ufoY = -120 + (hoverY + 120) * ease;
+    } else if (t >= 3.8 && t < 5.0) {
+      const p = (t - 3.8) / 1.2;
+      const ease = p * p;
+      ufoX = targetX + (this.viewW - targetX + 220) * ease;
+      ufoY = hoverY - 260 * ease;
+    } else if (t >= 5.0) {
+      return;
+    }
+
+    const ufoImg = this.sprites.get('props/ufo.png');
+    const alienImg = this.sprites.get('boss_alien_dead.png');
+    const ds = this.getDepthScale(ua.z);
+    const groundY = ua.z;
+
+    if (t >= 1.3 && t < 3.8) {
+      const beamAlpha =
+        t < 1.6 ? (t - 1.3) / 0.3 : t > 3.5 ? Math.max(0, (3.8 - t) / 0.3) : 1;
+      const pulse = 0.8 + Math.sin(t * 16) * 0.15;
+
+      ctx.save();
+      const beamGrad = ctx.createLinearGradient(ufoX, ufoY + 25, targetX, groundY + 8);
+      beamGrad.addColorStop(0, `rgba(74, 222, 128, ${0.58 * beamAlpha * pulse})`);
+      beamGrad.addColorStop(0.55, `rgba(56, 189, 248, ${0.32 * beamAlpha * pulse})`);
+      beamGrad.addColorStop(1, `rgba(74, 222, 128, ${0.12 * beamAlpha})`);
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(ufoX - 24, ufoY + 22);
+      ctx.lineTo(ufoX + 24, ufoY + 22);
+      ctx.lineTo(targetX + 86 * ds, groundY + 8);
+      ctx.lineTo(targetX - 86 * ds, groundY + 8);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(134, 239, 172, ${0.75 * beamAlpha})`;
+      ctx.lineWidth = 2;
+      for (let r = 0; r < 3; r++) {
+        const rp = (t * 1.4 + r * 0.33) % 1;
+        const ry = groundY - rp * (groundY - ufoY - 25);
+        const rx = 24 + (1 - rp) * 58 * ds;
+        ctx.beginPath();
+        ctx.ellipse(targetX, ry, rx, rx * 0.24, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    if (t < 3.65 && alienImg) {
+      const pullP = t < 1.6 ? 0 : Math.min(1, (t - 1.6) / 2.0);
+      const easePull = pullP * pullP;
+      const bodyY = groundY + 4 - easePull * (groundY - ufoY - 12);
+      const shrink = 1 - easePull * 0.72;
+      const alpha = pullP > 0.85 ? Math.max(0, 1 - (pullP - 0.85) / 0.15) : 1;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const scale = 1.18 * ds * shrink;
+      ctx.translate(targetX, bodyY);
+      ctx.scale(ua.facing, 1);
+      const aw = alienImg.width * scale;
+      const ah = alienImg.height * scale;
+      ctx.drawImage(alienImg, -aw / 2, -ah, aw, ah);
+      ctx.restore();
+    }
+
+    if (ufoImg) {
+      const ufoW = compact ? 210 : 270;
+      const ufoH = ufoImg.height * (ufoW / ufoImg.width);
+      const bob = Math.sin(t * 4.5) * 4;
+      ctx.save();
+      ctx.drawImage(ufoImg, ufoX - ufoW / 2, ufoY - ufoH / 2 + bob, ufoW, ufoH);
+      ctx.restore();
+    }
   }
 
   private renderBossCutscene(ctx: CanvasRenderingContext2D, w: number, h: number, compact: boolean): void {
