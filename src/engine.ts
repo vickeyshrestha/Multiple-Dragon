@@ -1836,12 +1836,22 @@ export class BeatEmUpEngine {
 
     // Shuffle enemy types and deal round-robin to minimize duplicate villains on screen
     const shuffled = [...types].sort(() => Math.random() - 0.5);
+    const inElevator = this.currentStage === 3 && this.stage3Phase === 'elevator';
     for (let i = 0; i < count; i++) {
       const t = shuffled[i % shuffled.length];
-      const fromRight = i % 2 === 0;
-      const sx = fromRight ? wave.lockX + this.viewW + 40 + i * 35 : wave.lockX - 40 - i * 35;
       const sz = this.laneTop + 35 + ((i * 53) % Math.max(80, this.laneBottom - this.laneTop - 60));
-      this.enemies.push(this.createEnemy(t, sx, sz));
+      if (inElevator) {
+        // In Stage 3 elevator, enemies drop straight down from the roof hatch
+        const sx = 2230 + ((i + 0.5) / Math.max(1, count)) * 640 + (Math.random() - 0.5) * 40;
+        const en = this.createEnemy(t, sx, sz);
+        en.yOffset = -540 - i * 85;
+        en.vy = 160;
+        this.enemies.push(en);
+      } else {
+        const fromRight = i % 2 === 0;
+        const sx = fromRight ? wave.lockX + this.viewW + 40 + i * 35 : wave.lockX - 40 - i * 35;
+        this.enemies.push(this.createEnemy(t, sx, sz));
+      }
     }
   }
 
@@ -1914,7 +1924,7 @@ export class BeatEmUpEngine {
       if (en.hitFlash > 0) en.hitFlash -= dt;
       if (en.aiCooldown > 0) en.aiCooldown -= dt;
 
-      // Smooth vertical jump arc for airborne enemies (e.g. Kala, Rekha, Kalyani flying attacks)
+      // Smooth vertical jump arc / roof-drop physics for airborne enemies
       if (en.yOffset < 0 || en.vy < 0) {
         en.vy += GRAVITY * dt;
         en.yOffset += en.vy * dt;
@@ -1922,6 +1932,9 @@ export class BeatEmUpEngine {
           en.yOffset = 0;
           en.vy = 0;
         }
+      }
+      if (en.yOffset < 0 && en.state === 'idle') {
+        continue;
       }
 
       if (this.bossIntroPending) {
