@@ -3123,17 +3123,30 @@ export class BeatEmUpEngine {
   }
 
   private drawPokharaPuddles(): void {
-    if (this.currentStage !== 2 || this.weather.preset !== 'rain') return;
+    const isPokhara = this.currentStage === 2;
+    const isRaining = this.weather.preset === 'rain';
+    if (isPokhara && !isRaining) return;
+    if (!isPokhara && this.weather.preset === 'snow') return;
+
     const ctx = this.ctx;
     const roadSpan = Math.max(180, this.laneBottom - this.laneTop);
-    const puddles = [
-      { x: 520, zFrac: 0.45, idx: 2, scale: 0.34, rot: -0.06, phase: 0.1 },
-      { x: 1380, zFrac: 0.68, idx: 4, scale: 0.31, rot: 0.08, phase: 1.4 },
-      { x: 2260, zFrac: 0.38, idx: 5, scale: 0.35, rot: -0.09, phase: 2.3 },
-      { x: 3180, zFrac: 0.62, idx: 3, scale: 0.27, rot: 0.05, phase: 0.7 },
-      { x: 4060, zFrac: 0.48, idx: 1, scale: 0.36, rot: -0.04, phase: 1.9 },
-      { x: 5580, zFrac: 0.66, idx: 2, scale: 0.34, rot: 0.07, phase: 2.8 },
-    ];
+    const puddles = isPokhara
+      ? [
+          { x: 520, zFrac: 0.45, idx: 2, scale: 0.34, rot: -0.06, phase: 0.1 },
+          { x: 1380, zFrac: 0.68, idx: 4, scale: 0.31, rot: 0.08, phase: 1.4 },
+          { x: 2260, zFrac: 0.38, idx: 5, scale: 0.35, rot: -0.09, phase: 2.3 },
+          { x: 3180, zFrac: 0.62, idx: 3, scale: 0.27, rot: 0.05, phase: 0.7 },
+          { x: 4060, zFrac: 0.48, idx: 1, scale: 0.36, rot: -0.04, phase: 1.9 },
+          { x: 5580, zFrac: 0.66, idx: 2, scale: 0.34, rot: 0.07, phase: 2.8 },
+        ]
+      : [
+          { x: 580, zFrac: 0.56, idx: 4, scale: 0.33, rot: 0.05, phase: 0.3 },
+          { x: 1460, zFrac: 0.42, idx: 2, scale: 0.31, rot: -0.07, phase: 1.6 },
+          { x: 2380, zFrac: 0.65, idx: 5, scale: 0.35, rot: 0.06, phase: 2.1 },
+          { x: 3260, zFrac: 0.46, idx: 3, scale: 0.26, rot: -0.05, phase: 0.9 },
+          { x: 4180, zFrac: 0.61, idx: 1, scale: 0.34, rot: 0.04, phase: 1.8 },
+          { x: 5640, zFrac: 0.52, idx: 4, scale: 0.32, rot: -0.06, phase: 2.6 },
+        ];
 
     for (const pd of puddles) {
       const sx = pd.x - this.cameraX;
@@ -3150,40 +3163,53 @@ export class BeatEmUpEngine {
       ctx.translate(sx, sy);
       ctx.rotate(pd.rot);
 
-      // Subtle dark wet-asphalt underlay so puddle blends naturally with road color
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.38)';
+      // Subtle wet-asphalt underlay matched to each stage's street color
+      ctx.fillStyle = isPokhara ? 'rgba(15, 23, 42, 0.38)' : 'rgba(42, 30, 36, 0.46)';
       ctx.beginPath();
       ctx.ellipse(0, 0, dw * 0.48, dh * 0.46, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.globalAlpha = 0.72;
-      ctx.filter = 'brightness(0.82) saturate(0.82)';
+      ctx.globalAlpha = isPokhara ? 0.72 : 0.66;
+      ctx.filter = isPokhara
+        ? 'brightness(0.82) saturate(0.82)'
+        : 'brightness(0.76) sepia(0.32) hue-rotate(-14deg) saturate(0.78)';
       ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
       ctx.filter = 'none';
 
-      // Extra water splashes & expanding ripples when raindrops hit the puddle
-      for (let s = 0; s < 2; s++) {
-        const sp = (this.elapsed * 1.45 + pd.phase + s * 0.5) % 1;
-        const rx = (s === 0 ? -0.18 : 0.2) * dw;
-        const ry = (s === 0 ? 0.08 : -0.1) * dh;
-        const ringR = (6 + sp * 22) * ds;
-
-        ctx.globalAlpha = (1 - sp) * 0.75;
-        ctx.strokeStyle = '#bae6fd';
-        ctx.lineWidth = 1.4;
+      // Warm dusk sky tint on Kathmandu puddles so cool water blends naturally with sunset street
+      if (!isPokhara) {
+        ctx.globalAlpha = 0.16;
+        ctx.fillStyle = '#f59e0b';
         ctx.beginPath();
-        ctx.ellipse(rx, ry, ringR, ringR * 0.42, 0, 0, Math.PI * 2);
-        ctx.stroke();
+        ctx.ellipse(0, 0, dw * 0.38, dh * 0.34, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
-        // Tiny splashing water droplets arcing upward on impact
-        if (sp < 0.45) {
-          const dp = sp / 0.45;
-          const arcY = -Math.sin(dp * Math.PI) * 14 * ds;
-          ctx.fillStyle = '#e0f2fe';
+      // Extra water splashes & expanding ripples when raindrops hit the puddle
+      if (isRaining) {
+        for (let s = 0; s < 2; s++) {
+          const sp = (this.elapsed * 1.45 + pd.phase + s * 0.5) % 1;
+          const rx = (s === 0 ? -0.18 : 0.2) * dw;
+          const ry = (s === 0 ? 0.08 : -0.1) * dh;
+          const ringR = (6 + sp * 22) * ds;
+
+          ctx.globalAlpha = (1 - sp) * 0.75;
+          ctx.strokeStyle = isPokhara ? '#bae6fd' : '#fde68a';
+          ctx.lineWidth = 1.4;
           ctx.beginPath();
-          ctx.arc(rx - dp * 8 * ds, ry + arcY, 1.8 * ds, 0, Math.PI * 2);
-          ctx.arc(rx + dp * 8 * ds, ry + arcY * 0.85, 1.5 * ds, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.ellipse(rx, ry, ringR, ringR * 0.42, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Tiny splashing water droplets arcing upward on impact
+          if (sp < 0.45) {
+            const dp = sp / 0.45;
+            const arcY = -Math.sin(dp * Math.PI) * 14 * ds;
+            ctx.fillStyle = isPokhara ? '#e0f2fe' : '#fef3c7';
+            ctx.beginPath();
+            ctx.arc(rx - dp * 8 * ds, ry + arcY, 1.8 * ds, 0, Math.PI * 2);
+            ctx.arc(rx + dp * 8 * ds, ry + arcY * 0.85, 1.5 * ds, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       }
 
