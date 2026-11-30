@@ -437,7 +437,8 @@ function drawNepaliShop(
   label: string,
   wallColor: string,
   awningColor: string,
-  time: number
+  time: number,
+  isPokhara = false
 ): void {
   const w = 200;
   const h = 186;
@@ -543,17 +544,53 @@ function drawNepaliShop(
     ctx.fillRect(ax, base - 124, 12, 22);
   }
 
-  // Shop Signboard
-  ctx.fillStyle = '#111827';
+  // Neon-lit Shop Signboard (all stages, extra vibrant in Pokhara)
+  const neonColors = ['#ec4899', '#38bdf8', '#22c55e', '#facc15', '#a855f7'];
+  const neonCol = isPokhara ? neonColors[label.length % neonColors.length] : awningColor;
+  const flicker = 0.88 + Math.sin(time * 7 + x * 0.05) * 0.12;
+  ctx.save();
+  ctx.fillStyle = '#090d16';
   ctx.fillRect(x + 20, base - 134, 160, 22);
-  ctx.strokeStyle = '#facc15';
-  ctx.lineWidth = 1.5;
+  ctx.shadowColor = neonCol;
+  ctx.shadowBlur = isPokhara ? 14 * flicker : 8 * flicker;
+  ctx.strokeStyle = neonCol;
+  ctx.lineWidth = isPokhara ? 2 : 1.6;
   ctx.strokeRect(x + 20, base - 134, 160, 22);
   ctx.font = 'bold 11px "Rajdhani", sans-serif';
-  ctx.fillStyle = '#fef08a';
+  ctx.fillStyle = isPokhara ? '#ffffff' : '#fef08a';
   ctx.textAlign = 'center';
   ctx.fillText(label, x + 100, base - 119);
   ctx.textAlign = 'left';
+
+  // Decorative Neon Accent Strip & "OPEN" sign in Pokhara
+  if (isPokhara) {
+    const altNeon = neonColors[(label.length + 2) % neonColors.length];
+    ctx.shadowColor = altNeon;
+    ctx.shadowBlur = 12;
+    ctx.strokeStyle = altNeon;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(x + 6, base - h + 6);
+    ctx.lineTo(x + 6, base - 102);
+    ctx.moveTo(x + w - 6, base - h + 6);
+    ctx.lineTo(x + w - 6, base - 102);
+    ctx.stroke();
+    // Glowing neon "OPEN" window sign
+    ctx.fillStyle = '#090d16';
+    ctx.fillRect(x + 132, base - 78, 36, 15);
+    ctx.strokeRect(x + 132, base - 78, 36, 15);
+    ctx.font = 'bold 8px sans-serif';
+    ctx.fillStyle = altNeon;
+    ctx.textAlign = 'center';
+    ctx.fillText('OPEN', x + 150, base - 68);
+    ctx.textAlign = 'left';
+  }
+  ctx.restore();
+
+  // Decorative twinkling Christmas / festoon string lights on shop eaves
+  if (isPokhara || label.includes('MOMO') || label.includes('THAKALI')) {
+    drawStringLights(ctx, x + 6, base - h + 8, w - 12, time, x);
+  }
 
   // Waving Nepal flag on shop roof
   drawNepalFlag(ctx, x + 178, base - h - 46, time);
@@ -1733,6 +1770,9 @@ function renderPokharaStage(
   for (let dx = -dashOffset; dx < viewW; dx += 150) {
     ctx.fillRect(dx, dashY, 72, 5);
   }
+
+  // Beach-like Phewa Lake waves washing onto the bottom edge of the street & receding
+  drawPokharaShoreWaves(ctx, cameraX, time, viewW, viewH);
 }
 
 function drawPokharaSky(
@@ -2103,7 +2143,7 @@ function drawPokharaLakeside(
   for (const s of shops) {
     const sx = s.x - cameraX;
     if (sx + s.w < -60 || sx > viewW + 60) continue;
-    drawNepaliShop(ctx, sx, base, s.sign, s.wall, s.awning, time);
+    drawNepaliShop(ctx, sx, base, s.sign, s.wall, s.awning, time, true);
   }
 
   // Bat Cave (Chamero Gufa) rocky cliff & fluttering bats in Pokhara!
@@ -2141,13 +2181,14 @@ function drawPokharaLakeside(
     drawStreetFoodVendor(ctx, vx, base + 4, time, v.label);
   });
 
-  // Background Street Lamps & Lakeside Props along Pokhara Promenade (placed clear of shop & cave signs)
+  // Background Pokhara Party Street Lamps with multi-color god rays (placed clear of shop & cave signs)
+  let pLampIdx = 0;
   for (let lxWorld = 220; lxWorld <= 4900; lxWorld += 360) {
     if (shops.some((s) => lxWorld >= s.x - 24 && lxWorld <= s.x + s.w + 24)) continue;
     if ([1460, 3160].some((cx) => lxWorld >= cx - 20 && lxWorld <= cx + 170)) continue;
     const lx = lxWorld - cameraX;
-    if (lx < -80 || lx > viewW + 80) continue;
-    drawStreetLamp(ctx, lx, base - 2, time, 1, 1);
+    if (lx < -120 || lx > viewW + 120) continue;
+    drawPokharaPartyLamp(ctx, lx, base - 2, time, pLampIdx++, 1, 1);
     if (lxWorld % 720 === 220) {
       drawSidewalkProp(ctx, lx + 48, base + 2, 'bench');
     } else if (lxWorld % 1080 === 580) {
@@ -2984,7 +3025,8 @@ export function renderForegroundStreetLamps(
   cameraX: number,
   time: number,
   viewW: number,
-  viewH: number
+  viewH: number,
+  stage: 1 | 2 = 1
 ): void {
   const step = 480;
   const parallaxX = cameraX * 1.14;
@@ -2992,6 +3034,183 @@ export function renderForegroundStreetLamps(
   const endIdx = Math.ceil((parallaxX + viewW + 120) / step);
   for (let i = startIdx; i <= endIdx; i++) {
     const sx = i * step - parallaxX;
-    drawStreetLamp(ctx, sx, viewH - 18, time, 0.52, 1.52);
+    if (stage === 2) {
+      drawPokharaPartyLamp(ctx, sx, viewH - 18, time, Math.abs(i), 0.52, 1.52);
+    } else {
+      drawStreetLamp(ctx, sx, viewH - 18, time, 0.52, 1.52);
+    }
   }
+}
+
+/**
+ * Pokhara party-city street lamp with multi-colored volumetric god rays pointing down.
+ */
+function drawPokharaPartyLamp(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  base: number,
+  time: number,
+  colorIdx: number,
+  alpha = 1,
+  scale = 1
+): void {
+  const palette = [
+    [236, 72, 153],  // Hot Pink
+    [56, 189, 248],  // Electric Cyan
+    [168, 85, 247],  // Neon Violet
+    [34, 197, 94],   // Party Lime
+    [250, 204, 21],  // Gold
+    [249, 115, 22],  // Sunset Orange
+  ];
+  const [r, g, b] = palette[(colorIdx + Math.floor(time * 0.25)) % palette.length];
+  const pulse = 0.72 + Math.sin(time * 4.5 + colorIdx * 1.3) * 0.18;
+
+  ctx.save();
+  ctx.translate(x, base);
+  ctx.scale(scale, scale);
+  if (alpha < 1) ctx.globalAlpha = alpha;
+
+  // Volumetric God-Ray light cone pointing down toward the street
+  const headX = 24;
+  const headY = -142;
+  const rayGrad = ctx.createLinearGradient(headX, headY, headX + 8, 8);
+  rayGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${0.52 * pulse})`);
+  rayGrad.addColorStop(0.65, `rgba(${r}, ${g}, ${b}, ${0.22 * pulse})`);
+  rayGrad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+  ctx.fillStyle = rayGrad;
+  ctx.beginPath();
+  ctx.moveTo(headX - 8, headY + 4);
+  ctx.lineTo(headX + 8, headY + 4);
+  ctx.lineTo(headX + 54, 10);
+  ctx.lineTo(headX - 44, 10);
+  ctx.closePath();
+  ctx.fill();
+
+  // Illuminated party pool on the pavement
+  ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${0.24 * pulse})`;
+  ctx.beginPath();
+  ctx.ellipse(headX + 5, 4, 42, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Sleek modern lakeside pedestal & curved steel pole
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-7, -16, 14, 16);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(-3, -148, 6, 132);
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(0, -144);
+  ctx.quadraticCurveTo(16, -162, headX, headY);
+  ctx.stroke();
+
+  // Spotlight housing & glowing colored lens
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.moveTo(headX - 10, headY - 6);
+  ctx.lineTo(headX + 10, headY - 6);
+  ctx.lineTo(headX + 13, headY + 4);
+  ctx.lineTo(headX - 13, headY + 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+  ctx.beginPath();
+  ctx.ellipse(headX, headY + 4, 9, 3.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawStringLights(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  time: number,
+  seed: number
+): void {
+  const bulbs = ['#ef4444', '#facc15', '#22c55e', '#38bdf8', '#ec4899'];
+  ctx.save();
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.75)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.quadraticCurveTo(x + width * 0.5, y + 12, x + width, y);
+  ctx.stroke();
+
+  const count = Math.max(6, Math.floor(width / 16));
+  for (let i = 1; i < count; i++) {
+    const t = i / count;
+    const bx = x + width * t;
+    const by = y + 4 * t * (1 - t) * 12;
+    const col = bulbs[(i + Math.floor(seed)) % bulbs.length];
+    const on = Math.sin(time * 5 + i * 1.4 + seed) > -0.35;
+    if (on) {
+      ctx.fillStyle = col;
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 7;
+    } else {
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
+      ctx.shadowBlur = 0;
+    }
+    ctx.beginPath();
+    ctx.arc(bx, by + 2.5, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawPokharaShoreWaves(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  time: number,
+  viewW: number,
+  viewH: number
+): void {
+  // Beach-like water surge rising onto the bottom edge of the street and pulling back
+  const surge = Math.sin(time * 1.35); // -1 (receded) .. +1 (washed up onto street)
+  const waveDepth = 22 + surge * 16; // 6px .. 38px up from bottom edge
+  const baseWaveY = viewH - waveDepth;
+
+  ctx.save();
+  // Wet pavement sheen where water washes in and out
+  const wetGrad = ctx.createLinearGradient(0, viewH - 46, 0, viewH);
+  wetGrad.addColorStop(0, 'rgba(14, 165, 233, 0)');
+  wetGrad.addColorStop(1, 'rgba(14, 165, 233, 0.22)');
+  ctx.fillStyle = wetGrad;
+  ctx.fillRect(0, viewH - 46, viewW, 46);
+
+  // Translucent turquoise lake wave body
+  const waterGrad = ctx.createLinearGradient(0, baseWaveY, 0, viewH);
+  waterGrad.addColorStop(0, 'rgba(56, 189, 248, 0.58)');
+  waterGrad.addColorStop(0.55, 'rgba(2, 132, 199, 0.72)');
+  waterGrad.addColorStop(1, 'rgba(12, 74, 110, 0.85)');
+  ctx.fillStyle = waterGrad;
+  ctx.beginPath();
+  ctx.moveTo(0, viewH);
+  for (let wx = 0; wx <= viewW + 24; wx += 24) {
+    const wy =
+      baseWaveY +
+      Math.sin((wx + cameraX * 0.9) * 0.025 + time * 2.2) * 4.5 +
+      Math.cos((wx + cameraX * 0.5) * 0.015 - time * 1.4) * 3;
+    ctx.lineTo(wx, wy);
+  }
+  ctx.lineTo(viewW, viewH);
+  ctx.closePath();
+  ctx.fill();
+
+  // Frothy white beach foam crest
+  ctx.strokeStyle = `rgba(240, 249, 255, ${0.55 + Math.max(0, surge) * 0.3})`;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  for (let wx = 0; wx <= viewW + 24; wx += 24) {
+    const wy =
+      baseWaveY +
+      Math.sin((wx + cameraX * 0.9) * 0.025 + time * 2.2) * 4.5 +
+      Math.cos((wx + cameraX * 0.5) * 0.015 - time * 1.4) * 3;
+    if (wx === 0) ctx.moveTo(wx, wy);
+    else ctx.lineTo(wx, wy);
+  }
+  ctx.stroke();
+  ctx.restore();
 }

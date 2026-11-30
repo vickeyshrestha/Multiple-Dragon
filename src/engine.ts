@@ -1859,7 +1859,7 @@ export class BeatEmUpEngine {
 
     this.weather.drawForegroundWeather(ctx);
     this.drawForegroundNewsHelicopter();
-    renderForegroundStreetLamps(ctx, this.cameraX, this.elapsed, this.viewW, this.viewH);
+    renderForegroundStreetLamps(ctx, this.cameraX, this.elapsed, this.viewW, this.viewH, this.currentStage);
 
     ctx.restore();
     this.drawArcadeHud();
