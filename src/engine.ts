@@ -1869,9 +1869,9 @@ export class BeatEmUpEngine {
       thug1: { name: randomPunkName(), hp: 105, dmg: 14, spd: 180, score: 225 },
       thug2: { name: randomPunkName(), hp: 175, dmg: 23, spd: 132, score: 360 },
       thug3: { name: randomPunkName(), hp: 130, dmg: 18, spd: 165, score: 285 },
-      kala: { name: 'KALA', hp: 130, dmg: 15, spd: 182, score: 340 },
-      rekha: { name: 'REKHA', hp: 135, dmg: 16, spd: 188, score: 360 },
-      kalyani: { name: 'KALYANI', hp: 132, dmg: 16, spd: 185, score: 355 },
+      kala: { name: 'KALA', hp: 105, dmg: 12, spd: 160, score: 340 },
+      rekha: { name: 'REKHA', hp: 110, dmg: 13, spd: 165, score: 360 },
+      kalyani: { name: 'KALYANI', hp: 108, dmg: 13, spd: 162, score: 355 },
       vickey: { name: 'VICKEY SHRESTHA', hp: 1240, dmg: 44, spd: 175, score: 5000 },
     };
     const c = configs[type];
@@ -1895,7 +1895,7 @@ export class BeatEmUpEngine {
       invulnTimer: 0,
       hitFlash: 0,
       armor: 0,
-      aiCooldown: isAgileLady ? 0.42 + Math.random() * 0.35 : 0.4 + Math.random() * 0.5,
+      aiCooldown: isAgileLady ? 0.65 + Math.random() * 0.45 : 0.4 + Math.random() * 0.5,
       attackHitPlayer: false,
       scoreValue: c.score,
       damage: c.dmg,
@@ -2072,7 +2072,7 @@ export class BeatEmUpEngine {
           en.armor = 0;
           en.yOffset = 0;
           en.vy = 0;
-          en.aiCooldown = en.type === 'vickey' ? 0.35 : isAgileLady ? 0.55 + Math.random() * 0.3 : 0.55;
+          en.aiCooldown = en.type === 'vickey' ? 0.35 : isAgileLady ? 0.85 + Math.random() * 0.35 : 0.55;
         }
         continue;
       }
@@ -2083,7 +2083,7 @@ export class BeatEmUpEngine {
       }
       const desiredDist = en.type === 'vickey' ? 92 : en.type === 'kalyani' ? 84 : isAgileLady ? 76 : 68;
       // Agile ladies (Kala, Rekha, Kalyani) occasionally leap into flying attacks from mid-range
-      if (isAgileLady && Math.abs(dx) > desiredDist && Math.abs(dx) <= 215 && Math.abs(dz) <= 32 && en.aiCooldown <= 0 && Math.random() < 0.022) {
+      if (isAgileLady && Math.abs(dx) > desiredDist && Math.abs(dx) <= 215 && Math.abs(dz) <= 32 && en.aiCooldown <= 0 && Math.random() < 0.011) {
         en.facing = dx >= 0 ? 1 : -1;
         en.state = 'flying';
         en.stateTimer = 0.56;
@@ -2094,7 +2094,7 @@ export class BeatEmUpEngine {
       } else if (Math.abs(dx) <= desiredDist && Math.abs(dz) <= 24 && en.aiCooldown <= 0) {
         en.facing = dx >= 0 ? 1 : -1;
         en.state = 'windup';
-        en.stateTimer = en.type === 'vickey' ? 0.34 : isAgileLady ? 0.36 : 0.38;
+        en.stateTimer = en.type === 'vickey' ? 0.34 : isAgileLady ? 0.46 : 0.38;
         en.armor = en.type === 'vickey' ? 1 : 0;
         en.animTime = 0;
       } else {
