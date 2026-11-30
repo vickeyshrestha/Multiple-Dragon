@@ -9,7 +9,7 @@ export class SoundEngine {
   public muted = false;
   public bossMode = false;
   public introMode = false;
-  public currentStage: 1 | 2 | 3 = 1;
+  public currentStage: 1 | 2 | 3 | 4 = 1;
 
   constructor() {
     if (typeof document !== 'undefined') {
@@ -140,7 +140,7 @@ export class SoundEngine {
     }
   }
 
-  startMusic(stage: 1 | 2 | 3 = this.currentStage): void {
+  startMusic(stage: 1 | 2 | 3 | 4 = this.currentStage): void {
     this.stopIntroMusic();
     this.currentStage = stage;
     this.bossMode = false;

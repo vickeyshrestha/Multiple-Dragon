@@ -17,12 +17,17 @@ export interface CharacterStory {
   stage2ArrivalText: string;
   stage3ArrivalTitle: string;
   stage3ArrivalText: string;
+  stage4ArrivalTitle: string;
+  stage4ArrivalText: string;
   bossIntroDialogue: CharacterDialogueLine[];
   bossOutroDialogue: CharacterDialogueLine[];
   stage2BossIntroDialogue: CharacterDialogueLine[];
   stage2BossOutroDialogue: CharacterDialogueLine[];
   stage3BossIntroDialogue: CharacterDialogueLine[];
   stage3BossOutroDialogue: CharacterDialogueLine[];
+  stage4BossIntroDialogue: CharacterDialogueLine[];
+  stage4BossOutroDialogue: CharacterDialogueLine[];
+  alienApologyDialogue: CharacterDialogueLine[];
 }
 
 export const CHARACTER_STORIES: Record<string, CharacterStory> = {
@@ -47,6 +52,9 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
     stage3ArrivalTitle: 'POKHARA: CIYA CAFE',
     stage3ArrivalText:
       'A tip points to Ciya Cafe’s rooftop lounge! Clear the street, ride the 5-floor elevator up, and settle the score with Clone #3!',
+    stage4ArrivalTitle: 'FINAL STAGE: CHITWAN',
+    stage4ArrivalText:
+      'Blazing Chitwan heat, wild one-horned rhinos roaming Sauraha, and the legendary Rajesh Hamal ahead! Time for the final showdown!',
     bossIntroDialogue: [
       { speaker: 'player', name: 'SAROJ', text: "Vickey Dai??? It's you???!!!" },
       { speaker: 'boss', name: 'VICKEY CLONE', text: 'Wish I was your Vickey Dai... I am his clone!' },
@@ -81,8 +89,25 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'player', name: 'SAROJ', text: 'NOBODY touches my bomber jacket AND my momo money! Square up!' },
     ],
     stage3BossOutroDialogue: [
-      { speaker: 'player', name: 'SAROJ', text: 'Three clones down! Now tell me—where is Unnati?!' },
-      { speaker: 'boss', name: 'VICKEY CLONE #3', text: 'She grabbed her momos and took a cab already... wait... my human suit... *GLORP!*' },
+      { speaker: 'player', name: 'SAROJ', text: 'Three clones down! Now tell me—where is Unnati AND the real Vickey Dai?!' },
+      { speaker: 'boss', name: 'VICKEY CLONE #3', text: 'The final trail leads straight down to CHITWAN! Wait... my human suit... *GLORP!*' },
+    ],
+    stage4BossIntroDialogue: [
+      { speaker: 'player', name: 'SAROJ', text: 'RAJESH DAI?! Even the Maha Nayak is blocking Sauraha?!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Haha! Nobody storms past the Chitwan rhinos without testing their fists against me, bhai!' },
+      { speaker: 'player', name: 'SAROJ', text: 'With full respect, Dai—I need to find Unnati, my jacket, and Vickey Dai!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Then show me your Dragon spirit, Saroj! Guard up!' },
+    ],
+    stage4BossOutroDialogue: [
+      { speaker: 'player', name: 'SAROJ', text: 'Whew! Fighting Rajesh Dai in 40-degree Chitwan sun is no joke!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Well fought, bhai! Look up in the sky—those visitors owe you the real truth!' },
+    ],
+    alienApologyDialogue: [
+      { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'Please forgive us, brave earthling! No more clones—we are leaving Nepal for good!' },
+      { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'Also... Unnati got married last month and is living a super happy life! Forget her, Saroj, and be happy with your olive jacket and extra-spicy momos!' },
+      { speaker: 'player', name: 'SAROJ', text: 'WAIT... SHE GOT MARRIED?! Honestly... more buff momos for me and my jacket fits great! Deal!' },
+      { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'And the lost Vickey Dai? He is safe and training hard somewhere in the world to join the Dragons’ fight soon!' },
+      { speaker: 'player', name: 'SAROJ', text: 'Vickey Dai is training to join us?! Tell him we will save him a hot plate of momos!' },
     ],
   },
   kiran: {
@@ -105,6 +130,9 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
     stage3ArrivalTitle: 'POKHARA: CIYA CAFE',
     stage3ArrivalText:
       'All leads point to Ciya Cafe! Fight through the street, battle up the 5-floor elevator, and face Clone #3 on the rooftop!',
+    stage4ArrivalTitle: 'FINAL STAGE: CHITWAN',
+    stage4ArrivalText:
+      'Scorching Chitwan heat, wild rhinos on the safari road, and the legendary Rajesh Hamal waiting at the end! Let’s finish this!',
     bossIntroDialogue: [
       { speaker: 'player', name: 'KIRAN', text: 'Hold on—you look just like that guy on every Kathmandu billboard!' },
       { speaker: 'boss', name: 'VICKEY CLONE', text: 'I am Vickey Clone! And this Palace gate is closed for Muay Thai tourists!' },
@@ -130,8 +158,23 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'player', name: 'KIRAN', text: 'Good thing my flying knees do not need a dress code!' },
     ],
     stage3BossOutroDialogue: [
-      { speaker: 'player', name: 'KIRAN', text: 'Three for three! Tell your mothership to stay out of Nepal!' },
-      { speaker: 'boss', name: 'VICKEY CLONE #3', text: 'Message received... ouch... human suit melting... *GLORP!*' },
+      { speaker: 'player', name: 'KIRAN', text: 'Three for three! Where is the last boss hiding?!' },
+      { speaker: 'boss', name: 'VICKEY CLONE #3', text: 'Chitwan... the final showdown awaits in CHITWAN... *GLORP!*' },
+    ],
+    stage4BossIntroDialogue: [
+      { speaker: 'player', name: 'KIRAN', text: 'Rajesh Dai?! Legend of Nepal! Why are you standing guard in Chitwan?' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'A true Muay Thai fighter must test his eight limbs against a legend! Show me your flying knee, bhai!' },
+    ],
+    stage4BossOutroDialogue: [
+      { speaker: 'player', name: 'KIRAN', text: 'What a battle! Respect to the Maha Nayak of Nepal!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Respect, Kiran! Look up—those space travelers have a message for you!' },
+    ],
+    alienApologyDialogue: [
+      { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'Forgive us, Muay Thai champion! No more clones in Kathmandu, Pokhara, or Chitwan!' },
+      { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'As an apology, we prepaid your Ratnapark chiya stall for life—and repaired the 40 street signs you kicked!' },
+      { speaker: 'player', name: 'KIRAN', text: 'FREE CHIYA FOR LIFE?! Space bros, you are officially forgiven!' },
+      { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'And about the lost Vickey Dai—he is training hard somewhere in the world to join the Dragons’ fight soon!' },
+      { speaker: 'player', name: 'KIRAN', text: 'Vickey Dai is training to join the Dragons?! We will be ready for the next chapter!' },
     ],
   },
 };

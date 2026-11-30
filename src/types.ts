@@ -15,7 +15,7 @@ export type PlayerState =
   | 'down'
   | 'recovery';
 
-export type EnemyType = 'thug1' | 'thug2' | 'thug3' | 'kala' | 'rekha' | 'kalyani' | 'vickey';
+export type EnemyType = 'thug1' | 'thug2' | 'thug3' | 'kala' | 'rekha' | 'kalyani' | 'vickey' | 'rajesh';
 
 export type EnemyState =
   | 'idle'

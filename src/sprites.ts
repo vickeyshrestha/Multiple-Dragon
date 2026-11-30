@@ -11,6 +11,7 @@ export class SpriteBank {
     for (let i = 1; i <= 31; i++) files.push(`kala/kala_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 25; i++) files.push(`kalyani/kalyani_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 27; i++) files.push(`rekha/rekha_${String(i).padStart(2, '0')}.png`);
+    for (let i = 1; i <= 31; i++) files.push(`rajesh/rajesh_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 9; i++) files.push(`vickey_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 9; i++) files.push(`enemy_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 39; i++) files.push(`exp_${String(i).padStart(2, '0')}.png`);
@@ -362,6 +363,69 @@ export class SpriteBank {
           return animTime < 0.35 ? 'rekha/rekha_26.png' : 'rekha/rekha_27.png';
         default:
           return 'rekha/rekha_01.png';
+      }
+    }
+
+    if (type === 'rajesh') {
+      switch (state) {
+        case 'idle': {
+          const seq = ['rajesh/rajesh_01.png', 'rajesh/rajesh_02.png', 'rajesh/rajesh_03.png', 'rajesh/rajesh_02.png'];
+          return seq[Math.floor(animTime * 4) % seq.length];
+        }
+        case 'walk': {
+          const seq = ['rajesh/rajesh_04.png', 'rajesh/rajesh_05.png', 'rajesh/rajesh_06.png', 'rajesh/rajesh_07.png'];
+          return seq[Math.floor(animTime * 8) % seq.length];
+        }
+        case 'windup':
+          return 'rajesh/rajesh_08.png';
+        case 'punch': {
+          const seq = [
+            'rajesh/rajesh_08.png',
+            'rajesh/rajesh_09.png',
+            'rajesh/rajesh_10.png',
+            'rajesh/rajesh_11.png',
+            'rajesh/rajesh_12.png',
+            'rajesh/rajesh_13.png',
+          ];
+          return seq[Math.min(seq.length - 1, Math.floor(animTime * 14))];
+        }
+        case 'kick': {
+          const seq = [
+            'rajesh/rajesh_14.png',
+            'rajesh/rajesh_15.png',
+            'rajesh/rajesh_16.png',
+            'rajesh/rajesh_17.png',
+            'rajesh/rajesh_18.png',
+            'rajesh/rajesh_19.png',
+          ];
+          return seq[Math.min(seq.length - 1, Math.floor(animTime * 12))];
+        }
+        case 'baton':
+        case 'slam': {
+          const seq = ['rajesh/rajesh_20.png', 'rajesh/rajesh_21.png', 'rajesh/rajesh_22.png', 'rajesh/rajesh_23.png'];
+          return seq[Math.min(seq.length - 1, Math.floor(animTime * 10))];
+        }
+        case 'sweep':
+        case 'flying':
+        case 'charge': {
+          const seq = [
+            'rajesh/rajesh_26.png',
+            'rajesh/rajesh_27.png',
+            'rajesh/rajesh_28.png',
+            'rajesh/rajesh_29.png',
+            'rajesh/rajesh_30.png',
+            'rajesh/rajesh_31.png',
+          ];
+          return seq[Math.min(seq.length - 1, Math.floor(animTime * 10))];
+        }
+        case 'hurt':
+          return Math.floor(animTime * 9) % 2 === 0 ? 'rajesh/rajesh_05.png' : 'rajesh/rajesh_18.png';
+        case 'falling':
+          return 'rajesh/rajesh_24.png';
+        case 'down':
+          return 'rajesh/rajesh_31.png';
+        default:
+          return 'rajesh/rajesh_01.png';
       }
     }
 

@@ -231,6 +231,7 @@ function renderDevModeScreen(): void {
           <button id="dev-stage-1" class="arcade-btn">STAGE 1: KATHMANDU</button>
           <button id="dev-stage-2" class="arcade-btn">STAGE 2: POKHARA (THUNDERSTORM)</button>
           <button id="dev-stage-3" class="arcade-btn">STAGE 3: POKHARA, CIYA CAFE</button>
+          <button id="dev-stage-4" class="arcade-btn">FINAL STAGE: CHITWAN</button>
           <button id="btn-dev-back" class="arcade-btn secondary">BACK TO MENU</button>
         </div>
       </div>
@@ -242,7 +243,7 @@ function renderDevModeScreen(): void {
     selectedFighter = (e.target as HTMLSelectElement).value as 'saroj' | 'kiran';
   });
 
-  const launchStage = (stage: 1 | 2 | 3) => {
+  const launchStage = (stage: 1 | 2 | 3 | 4) => {
     overlay.innerHTML = '';
     engine.startNewGame(140, 100, 7, 0, null, stage, selectedFighter, {
       twoPlayer: local2PEnabled && isPcDevice(),
@@ -255,6 +256,7 @@ function renderDevModeScreen(): void {
   document.getElementById('dev-stage-1')?.addEventListener('click', () => launchStage(1));
   document.getElementById('dev-stage-2')?.addEventListener('click', () => launchStage(2));
   document.getElementById('dev-stage-3')?.addEventListener('click', () => launchStage(3));
+  document.getElementById('dev-stage-4')?.addEventListener('click', () => launchStage(4));
   document.getElementById('btn-dev-back')?.addEventListener('click', () => renderMainMenuScreen());
 }
 
