@@ -80,6 +80,9 @@ export class BeatEmUpEngine {
     popTime: number;
   } | null = null;
   private bossOutroPos: { x: number; z: number; facing: 1 | -1 } | null = null;
+  private bossIntroPending = false;
+  private bossOutroDelayTimer = 0;
+  private bossOutroPendingPos: { x: number; z: number; facing: 1 | -1 } | null = null;
   private bossTransform: { x: number; z: number; facing: 1 | -1; timer: number; duration: number; sparkAcc: number } | null = null;
   private bossDeadAlienPos: { x: number; z: number; facing: 1 | -1; lingerTimer: number } | null = null;
   private stageIntroCutscene: { stage: 1 | 2; timer: number; duration: number } | null = null;
@@ -311,10 +314,16 @@ export class BeatEmUpEngine {
     if (cs.step >= lines.length) {
       if (cs.mode === 'intro') {
         this.bossCutscene = null;
+    this.bossIntroPending = false;
+    this.bossOutroDelayTimer = 0;
+    this.bossOutroPendingPos = null;
         this.bossBannerTimer = 3.5;
         this.sound.playSiren();
       } else {
         this.bossCutscene = null;
+    this.bossIntroPending = false;
+    this.bossOutroDelayTimer = 0;
+    this.bossOutroPendingPos = null;
         const pos = this.bossOutroPos ?? { x: this.cameraX + this.viewW * 0.68, z: this.laneTop + 125, facing: -1 as const };
         this.bossTransform = { x: pos.x, z: pos.z, facing: pos.facing, timer: 0, duration: 3.0, sparkAcc: 0 };
         this.sound.playSiren();
@@ -345,6 +354,9 @@ export class BeatEmUpEngine {
     this.nearItem = null;
     this.policeSpecial = null;
     this.bossCutscene = null;
+    this.bossIntroPending = false;
+    this.bossOutroDelayTimer = 0;
+    this.bossOutroPendingPos = null;
     this.bossOutroPos = null;
     this.bossTransform = null;
     this.bossDeadAlienPos = null;
@@ -598,6 +610,20 @@ export class BeatEmUpEngine {
       this.bossCutscene.animTime += dt;
       this.bossCutscene.popTime += dt;
       return;
+    }
+
+    if (this.bossOutroDelayTimer > 0) {
+      this.bossOutroDelayTimer = Math.max(0, this.bossOutroDelayTimer - dt);
+      if (this.bossOutroDelayTimer === 0) {
+        const activeWave = this.waves.find((w) => w.spawned && !w.cleared && w.isBoss);
+        if (activeWave) activeWave.cleared = true;
+        this.bossOutroPos =
+          this.bossOutroPendingPos ?? { x: this.cameraX + this.viewW * 0.68, z: this.laneTop + 125, facing: -1 };
+        this.bossOutroPendingPos = null;
+        this.enemies = [];
+        this.bossCutscene = { mode: 'outro', step: 0, animTime: 0, popTime: 0 };
+        return;
+      }
     }
 
     if (this.bossTransform) {
@@ -1139,16 +1165,18 @@ export class BeatEmUpEngine {
       this.cameraX += (activeWave.lockX - this.cameraX) * 0.1;
       const aliveCount = this.enemies.filter((e) => e.hp > 0 || e.state !== 'down').length;
       if (aliveCount === 0) {
-        activeWave.cleared = true;
-        this.saveCheckpoint(activeWave.lockX + 120);
         if (activeWave.isBoss) {
-          const boss = this.enemies.find((e) => e.type === 'vickey');
-          this.bossOutroPos = boss
-            ? { x: boss.x, z: boss.z, facing: boss.facing }
-            : { x: this.cameraX + this.viewW * 0.68, z: this.laneTop + 125, facing: -1 };
-          this.enemies = [];
-          this.bossCutscene = { mode: 'outro', step: 0, animTime: 0, popTime: 0 };
+          if (this.bossOutroDelayTimer <= 0 && !this.bossCutscene) {
+            this.saveCheckpoint(activeWave.lockX + 120);
+            const boss = this.enemies.find((e) => e.type === 'vickey');
+            this.bossOutroPendingPos = boss
+              ? { x: boss.x, z: boss.z, facing: boss.facing }
+              : { x: this.cameraX + this.viewW * 0.68, z: this.laneTop + 125, facing: -1 };
+            this.bossOutroDelayTimer = 2.0;
+          }
         } else {
+          activeWave.cleared = true;
+          this.saveCheckpoint(activeWave.lockX + 120);
           this.goArrowTimer = 3.5;
           this.sound.playGoChime();
         }
@@ -1176,8 +1204,8 @@ export class BeatEmUpEngine {
       this.sound.playBossMusic();
       this.sound.playSiren();
       this.bossBannerTimer = 0;
-      this.bossCutscene = { mode: 'intro', step: 0, animTime: 0, popTime: 0 };
-      this.enemies.push(this.createEnemy('vickey', wave.lockX + this.viewW - 140, this.laneTop + 125));
+      this.bossIntroPending = true;
+      this.enemies.push(this.createEnemy('vickey', wave.lockX + this.viewW + 40, this.laneTop + 125));
       // Two palace henchmen
       for (let i = 0; i < Math.min(2, count - 1); i++) {
         this.enemies.push(
@@ -1240,6 +1268,28 @@ export class BeatEmUpEngine {
       if (en.hitFlash > 0) en.hitFlash -= dt;
       if (en.aiCooldown > 0) en.aiCooldown -= dt;
 
+      if (this.bossIntroPending) {
+        if (en.type === 'vickey') {
+          const dxIntro = p.x - en.x;
+          const dzIntro = p.z - en.z;
+          en.facing = dxIntro >= 0 ? 1 : -1;
+          en.state = 'walk';
+          en.x += Math.sign(dxIntro) * 155 * dt;
+          if (Math.abs(dzIntro) > 8) en.z += Math.sign(dzIntro) * 75 * dt;
+          const onScreen = en.x <= this.cameraX + this.viewW - 130;
+          if (onScreen && Math.abs(dxIntro) <= 220) {
+            this.bossIntroPending = false;
+            en.state = 'idle';
+            p.state = 'idle';
+            this.bossCutscene = { mode: 'intro', step: 0, animTime: 0, popTime: 0 };
+          }
+        } else {
+          en.state = 'idle';
+          en.facing = p.x >= en.x ? 1 : -1;
+        }
+        continue;
+      }
+
       if (en.state === 'falling') {
         en.x += en.vx * dt;
         en.stateTimer -= dt;
@@ -1251,6 +1301,9 @@ export class BeatEmUpEngine {
       }
 
       if (en.state === 'down') {
+        if (en.type === 'vickey' && en.hp <= 0 && this.bossOutroDelayTimer > 0) {
+          continue;
+        }
         en.stateTimer -= dt;
         if (en.stateTimer <= 0) {
           if (en.hp <= 0) {
