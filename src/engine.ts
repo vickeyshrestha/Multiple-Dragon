@@ -1050,8 +1050,8 @@ export class BeatEmUpEngine {
     const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
     const minX = activeWave ? activeWave.lockX + 35 : this.cameraX + 35;
     const blockingCar = this.breakables.find((b) => b.type === 'car' && b.hp > 0);
-    const carRoadH = Math.max(180, this.laneBottom - this.laneTop - 12);
-    const carEdgeOffset = carRoadH * 1.66 * (212 / 188) * 0.43;
+    const carDh = ((this.viewH - 8) - (this.laneTop - 10)) / 0.78;
+    const carEdgeOffset = carDh * (214 / 188) * 0.42;
     const carMaxX = blockingCar ? blockingCar.x - carEdgeOffset : WORLD_WIDTH - 40;
     const maxX = Math.min(activeWave ? activeWave.lockX + this.viewW - 35 : WORLD_WIDTH - 40, carMaxX);
     p.x = Math.max(minX, Math.min(maxX, p.x));
@@ -2387,14 +2387,13 @@ export class BeatEmUpEngine {
 
     const shakeX = brk.hitFlash > 0 ? Math.sin(this.elapsed * 95) * 6 : 0;
     const shakeY = brk.hitFlash > 0 ? Math.cos(this.elapsed * 85) * 3 : 0;
-    const yTop = this.laneTop + 6;
-    const yBot = this.laneBottom - 6;
-    const roadH = Math.max(180, yBot - yTop);
+    const topTarget = this.laneTop - 10;
+    const botTarget = this.viewH - 8;
 
     if (img) {
-      const dh = roadH * 1.66;
+      const dh = (botTarget - topTarget) / 0.78;
       const dw = img.width * (dh / img.height);
-      const drawY = (this.laneTop - 4) - dh * 0.16 + shakeY;
+      const drawY = topTarget - dh * 0.205 + shakeY;
       ctx.save();
       if (brk.hitFlash > 0) ctx.filter = 'brightness(1.85)';
       ctx.drawImage(img, sx + shakeX - dw / 2, drawY, dw, dh);
@@ -2407,7 +2406,7 @@ export class BeatEmUpEngine {
       const barW = 140;
       const barH = 11;
       const bx = sx - barW / 2;
-      const by = yTop - 22;
+      const by = topTarget - 16;
 
       ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
       ctx.fillRect(bx - 3, by - 3, barW + 6, barH + 6);
