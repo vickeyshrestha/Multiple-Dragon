@@ -2349,25 +2349,25 @@ export class BeatEmUpEngine {
     const shakeX = brk.hitFlash > 0 ? Math.sin(this.elapsed * 95) * 6 : 0;
     const shakeY = brk.hitFlash > 0 ? Math.cos(this.elapsed * 85) * 3 : 0;
 
-    // Fit vertically across the entire playable road (laneTop -> laneBottom)
+    // Fit diagonally across the playable road (laneTop -> laneBottom) so it sits naturally in 2.5D perspective
     const yTop = this.laneTop + 6;
     const yBot = this.laneBottom - 6;
     const roadH = Math.max(180, yBot - yTop);
     const centerY = (yTop + yBot) * 0.5;
-    const scaleY = roadH / 236;
+    const scaleY = roadH / 248;
     const scaleX = Math.max(0.95, scaleY * 0.96);
 
     ctx.save();
     ctx.translate(sx + shakeX, centerY + shakeY);
     ctx.scale(scaleX, scaleY);
+    ctx.rotate(-0.34 + (ratio <= 0.25 ? 0.04 : 0));
 
-    // 3D Ground Shadow under vertical car
+    // 3D Ground Shadow under diagonal car
     ctx.fillStyle = 'rgba(0, 0, 0, 0.58)';
     ctx.beginPath();
     ctx.ellipse(-6, 4, 62, 118, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    if (ratio <= 0.25) ctx.rotate(0.035);
     if (brk.hitFlash > 0) ctx.filter = 'brightness(1.85)';
 
     // 3D Left-Side Tires (visible on the side facing the player)
