@@ -318,7 +318,7 @@ function drawPalaceDistrict(
 
     if (wx % 480 === 0) {
       drawLantern(ctx, sx + 230, base - 175, time);
-    } else {
+    } else if (wx % 960 === 240) {
       drawNepalFlag(ctx, sx + 230, base - 184, time);
     }
   }
@@ -591,9 +591,6 @@ function drawNepaliShop(
   if (isPokhara || label.includes('MOMO') || label.includes('THAKALI')) {
     drawStringLights(ctx, x + 6, base - h + 8, w - 12, time, x);
   }
-
-  // Waving Nepal flag on shop roof
-  drawNepalFlag(ctx, x + 178, base - h - 46, time);
 }
 
 function drawBackgroundNpc(
@@ -1392,7 +1389,7 @@ function drawPashupatinathTemple(ctx: CanvasRenderingContext2D, x: number, base:
   ctx.restore();
 }
 
-function drawPagodaTemple(ctx: CanvasRenderingContext2D, x: number, base: number, time: number): void {
+function drawPagodaTemple(ctx: CanvasRenderingContext2D, x: number, base: number, _time: number): void {
   // 3D shaded right-side wall
   ctx.fillStyle = '#3f110f';
   ctx.beginPath();
@@ -1451,9 +1448,6 @@ function drawPagodaTemple(ctx: CanvasRenderingContext2D, x: number, base: number
   ctx.lineTo(x + 113, base - 262);
   ctx.closePath();
   ctx.fill();
-
-  drawNepalFlag(ctx, x + 18, base - 210, time);
-  drawNepalFlag(ctx, x + 190, base - 210, time);
 }
 
 function drawNarayanhitiPalace(
