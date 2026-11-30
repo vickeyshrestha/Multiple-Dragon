@@ -20,6 +20,7 @@ interface WaveZone {
 export interface GameCallbacks {
   onGameOver: (stats: { score: number; koCount: number; timeSeconds: number; bossDefeated: boolean }) => void;
   onVictory: (stats: { score: number; koCount: number; timeSeconds: number; bossDefeated: boolean }) => void;
+  onExitToMenu?: () => void;
 }
 
 const MAX_ACTIVE_ENEMIES = 6;
@@ -81,6 +82,8 @@ export class BeatEmUpEngine {
   private keys = new Set<string>();
   private running = false;
   private paused = false;
+  private pauseMenuIdx = 0;
+  private pauseNavDir = 0;
   private rafId = 0;
   private lastTs = 0;
   private elapsed = 0;
@@ -309,6 +312,23 @@ export class BeatEmUpEngine {
       const p2UsingKb = Boolean(this.player2) && this.p2Device === 'keyboard' && !this.p2UsesMainKeys;
       if (code === 'Escape' || (code === 'KeyP' && !p2UsingKb)) {
         this.paused = !this.paused;
+        if (this.paused) this.pauseMenuIdx = 0;
+        return;
+      }
+      if (this.paused) {
+        if (code === 'ArrowUp' || code === 'ArrowDown') {
+          this.pauseMenuIdx = this.pauseMenuIdx === 0 ? 1 : 0;
+          this.sound.playWhoosh();
+        } else if (code === 'Enter' || code === 'Space') {
+          e.preventDefault();
+          if (this.pauseMenuIdx === 0) {
+            this.paused = false;
+          } else {
+            this.paused = false;
+            this.stop();
+            this.callbacks.onExitToMenu?.();
+          }
+        }
         return;
       }
       if (code === 'KeyM') {
@@ -378,6 +398,27 @@ export class BeatEmUpEngine {
 
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
+    });
+
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (!this.running || !this.paused) return;
+      const rect = this.canvas.getBoundingClientRect();
+      const px = ((e.clientX - rect.left) / Math.max(1, rect.width)) * this.viewW;
+      const py = ((e.clientY - rect.top) / Math.max(1, rect.height)) * this.viewH;
+      const btnW = this.isMobilePortrait ? 240 : 280;
+      const btnH = 44;
+      const bx = this.viewW / 2 - btnW / 2;
+      const resumeY = this.viewH * 0.48;
+      const menuY = this.viewH * 0.48 + 58;
+      if (px >= bx && px <= bx + btnW) {
+        if (py >= resumeY && py <= resumeY + btnH) {
+          this.paused = false;
+        } else if (py >= menuY && py <= menuY + btnH) {
+          this.paused = false;
+          this.stop();
+          this.callbacks.onExitToMenu?.();
+        }
+      }
     });
   }
 
@@ -694,7 +735,34 @@ export class BeatEmUpEngine {
       // Pause / Resume works even while paused!
       if (g.startPressed) {
         this.paused = !this.paused;
+        if (this.paused) this.pauseMenuIdx = 0;
         return;
+      }
+
+      if (this.paused) {
+        if (g.mz !== 0) {
+          if (g.mz !== this.pauseNavDir) {
+            this.pauseMenuIdx = this.pauseMenuIdx === 0 ? 1 : 0;
+            this.sound.playWhoosh();
+          }
+          this.pauseNavDir = g.mz;
+        } else {
+          this.pauseNavDir = 0;
+        }
+        if (g.specialPressed) {
+          this.paused = false;
+          return;
+        }
+        if (g.jumpPressed) {
+          if (this.pauseMenuIdx === 0) {
+            this.paused = false;
+          } else {
+            this.paused = false;
+            this.stop();
+            this.callbacks.onExitToMenu?.();
+          }
+          return;
+        }
       }
 
       if (!this.paused) {
@@ -4110,23 +4178,6 @@ export class BeatEmUpEngine {
       ctx.restore();
     }
 
-    if (this.paused) {
-      ctx.save();
-      ctx.fillStyle = 'rgba(8, 6, 18, 0.65)';
-      ctx.fillRect(0, 0, w, h);
-      ctx.textAlign = 'center';
-      ctx.font = compact ? 'bold 22px "Press Start 2P", monospace' : 'bold 34px "Press Start 2P", monospace';
-      ctx.strokeStyle = '#000';
-      ctx.lineWidth = 6;
-      ctx.strokeText('PAUSED', w / 2, h * 0.46);
-      ctx.fillStyle = '#facc15';
-      ctx.fillText('PAUSED', w / 2, h * 0.46);
-      ctx.font = compact ? '10px "Press Start 2P", monospace' : '12px "Press Start 2P", monospace';
-      ctx.fillStyle = '#e2e8f0';
-      ctx.fillText('PRESS START OR ESC TO RESUME', w / 2, h * 0.54);
-      ctx.restore();
-    }
-
     // Flashing GO -> Arrow
     if (this.goArrowTimer > 0 && Math.floor(this.elapsed * 7) % 2 === 0) {
       ctx.save();
@@ -4206,13 +4257,44 @@ export class BeatEmUpEngine {
     }
 
     if (this.paused) {
-      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.save();
+      ctx.fillStyle = 'rgba(6, 5, 14, 0.72)';
       ctx.fillRect(0, 0, w, h);
+
       ctx.textAlign = 'center';
-      ctx.font = compact ? '18px "Press Start 2P", monospace' : '28px "Press Start 2P", monospace';
+      ctx.font = compact ? 'bold 22px "Press Start 2P", monospace' : 'bold 34px "Press Start 2P", monospace';
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 6;
+      ctx.strokeText('PAUSED', w / 2, h * 0.37);
       ctx.fillStyle = '#facc15';
-      ctx.fillText('PAUSED (PRESS P)', w / 2, h / 2);
-      ctx.textAlign = 'left';
+      ctx.fillText('PAUSED', w / 2, h * 0.37);
+
+      const btnW = compact ? 240 : 280;
+      const btnH = 44;
+      const bx = w / 2 - btnW / 2;
+      const opts = [
+        { label: 'RESUME GAME', y: h * 0.48 },
+        { label: 'MAIN MENU', y: h * 0.48 + 58 },
+      ];
+      opts.forEach((opt, idx) => {
+        const selected = this.pauseMenuIdx === idx;
+        ctx.fillStyle = selected ? '#dc2626' : '#1e293b';
+        ctx.strokeStyle = selected ? '#fde047' : '#64748b';
+        ctx.lineWidth = selected ? 3 : 2;
+        ctx.beginPath();
+        ctx.roundRect(bx, opt.y, btnW, btnH, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = compact ? '11px "Press Start 2P", monospace' : '13px "Press Start 2P", monospace';
+        ctx.fillStyle = selected ? '#fef08a' : '#e2e8f0';
+        ctx.fillText((selected ? '▶ ' : '') + opt.label, w / 2, opt.y + 28);
+      });
+
+      ctx.font = compact ? '8px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('UP/DOWN TO SELECT • START / ESC TO RESUME', w / 2, h * 0.48 + 132);
+      ctx.restore();
     }
 
     // Bottom Control Prompts Bar (desktop only — never inside play area on mobile)

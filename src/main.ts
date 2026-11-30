@@ -34,6 +34,11 @@ const engine = new BeatEmUpEngine(canvas, sprites, sound, persistence, {
   onVictory: (stats) => {
     void handleRunEnd(true, stats);
   },
+  onExitToMenu: () => {
+    sound.stopMusic();
+    sound.playIntroMusic();
+    renderMainMenuScreen();
+  },
 });
 
 async function handleRunEnd(
@@ -1028,8 +1033,15 @@ async function boot(): Promise<void> {
             document.getElementById('btn-scores-back') ||
             document.getElementById('btn-admin-back') ||
             document.getElementById('btn-admin-exit') ||
+            document.getElementById('btn-skip-credits') ||
             document.getElementById('btn-menu');
-          backBtn?.click();
+          if (backBtn) {
+            backBtn.click();
+          } else if (document.getElementById('btn-skip-prologue')) {
+            renderFighterSelectScreen();
+          } else if (document.getElementById('menu-story')) {
+            renderPressEnterScreen();
+          }
         }
       }
     } else {
