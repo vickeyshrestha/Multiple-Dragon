@@ -37,7 +37,7 @@ const TANK_POLICE_LINES = [
   'Target locked! Firing warning shot!',
   'Step away from Lakeside, clone!',
 ];
-const Z_HIT_TOLERANCE = 36;
+const Z_HIT_TOLERANCE = 44;
 const GRAVITY = 1550;
 
 export class BeatEmUpEngine {
@@ -988,25 +988,20 @@ export class BeatEmUpEngine {
         }
       }
 
-      // Also smash any crates on screen (leave wrecked car on street)
+      // Smash crates on screen (special attack has no effect on the blocking car)
       for (let bi = this.breakables.length - 1; bi >= 0; bi--) {
         const brk = this.breakables[bi];
-        if (brk.hp <= 0) continue;
+        if (brk.hp <= 0 || brk.type === 'car') continue;
         if (brk.x >= ps.savedCamX && brk.x <= ps.savedCamX + this.viewW) {
-          if (brk.type === 'car') {
-            brk.hp = 0;
-          } else {
-            this.breakables.splice(bi, 1);
-          }
+          this.breakables.splice(bi, 1);
           if (brk.dropType !== 'none') {
             this.items.push({
               id: `brk_drop_${Date.now()}_${Math.random()}`,
               type: brk.dropType,
-              x: brk.type === 'car' ? brk.x + 210 : brk.x,
+              x: brk.x,
               z: brk.z,
               bobPhase: 0,
               ttl: 30,
-              ...(brk.type === 'car' ? { startX: brk.x + 20, startZ: brk.z, jumpTimer: 0, jumpDur: 0.55 } : {}),
             });
           }
         }
@@ -1018,6 +1013,13 @@ export class BeatEmUpEngine {
       const en = this.enemies[i];
       if (en.state === 'falling') {
         en.x += en.vx * dt;
+        if (en.hp > 0) {
+          const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
+          const eMinX = activeWave ? activeWave.lockX + 35 : this.cameraX + 25;
+          const eMaxX = activeWave ? activeWave.lockX + this.viewW - 35 : WORLD_WIDTH - 40;
+          en.x = Math.max(eMinX, Math.min(eMaxX, en.x));
+        }
+        en.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, en.z));
         en.stateTimer -= dt;
         if (en.stateTimer <= 0) {
           en.state = 'down';
@@ -1145,10 +1147,10 @@ export class BeatEmUpEngine {
     const reach = (this.selectedFighter === 'kiran' ? 98 : 92) + (isSpecial ? 55 : 0);
     const baseDmg = p.state === 'punch1' ? 16 : p.state === 'punch2' ? 20 : p.state === 'punch3' ? 24 : isSpecial ? 42 : 30;
 
-    // Check Breakable Props (Crate, SF-Style Blocking Car)
+    // Check Breakable Props (Crate, SF-Style Blocking Car - special attack has no effect on car)
     for (let bi = this.breakables.length - 1; bi >= 0; bi--) {
       const brk = this.breakables[bi];
-      if (brk.hp <= 0 || p.attackHitIds.has(brk.id)) continue;
+      if (brk.hp <= 0 || (isSpecial && brk.type === 'car') || p.attackHitIds.has(brk.id)) continue;
       const zTol = brk.type === 'car' ? 145 : Z_HIT_TOLERANCE + 10;
       if (Math.abs(brk.z - p.z) > zTol) continue;
       const dx = brk.x - p.x;
@@ -1429,6 +1431,13 @@ export class BeatEmUpEngine {
 
       if (en.state === 'falling') {
         en.x += en.vx * dt;
+        if (en.hp > 0) {
+          const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
+          const eMinX = activeWave ? activeWave.lockX + 35 : this.cameraX + 25;
+          const eMaxX = activeWave ? activeWave.lockX + this.viewW - 35 : WORLD_WIDTH - 40;
+          en.x = Math.max(eMinX, Math.min(eMaxX, en.x));
+        }
+        en.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, en.z));
         en.stateTimer -= dt;
         if (en.stateTimer <= 0) {
           en.state = 'down';
