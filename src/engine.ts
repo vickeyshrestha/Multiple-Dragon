@@ -1630,9 +1630,9 @@ export class BeatEmUpEngine {
       thug1: { name: 'STREET PUNK', hp: 105, dmg: 14, spd: 180, score: 225 },
       thug2: { name: 'HOODIE BRUISER', hp: 175, dmg: 23, spd: 132, score: 360 },
       thug3: { name: 'PALACE ENFORCER', hp: 130, dmg: 18, spd: 165, score: 285 },
-      kala: { name: 'KALA - SYNDICATE ENFORCER', hp: 145, dmg: 19, spd: 205, score: 340 },
-      rekha: { name: 'REKHA - SHADOW STRIKER', hp: 150, dmg: 20, spd: 215, score: 360 },
-      kalyani: { name: 'KALYANI - WHIP ASSASSIN', hp: 148, dmg: 21, spd: 210, score: 355 },
+      kala: { name: 'KALA - SYNDICATE ENFORCER', hp: 130, dmg: 15, spd: 182, score: 340 },
+      rekha: { name: 'REKHA - SHADOW STRIKER', hp: 135, dmg: 16, spd: 188, score: 360 },
+      kalyani: { name: 'KALYANI - WHIP ASSASSIN', hp: 132, dmg: 16, spd: 185, score: 355 },
       vickey: { name: 'VICKEY SHRESTHA - PALACE WARDEN', hp: 1240, dmg: 44, spd: 175, score: 5000 },
     };
     const c = configs[type];
@@ -1656,7 +1656,7 @@ export class BeatEmUpEngine {
       invulnTimer: 0,
       hitFlash: 0,
       armor: 0,
-      aiCooldown: isAgileLady ? 0.18 + Math.random() * 0.24 : 0.4 + Math.random() * 0.5,
+      aiCooldown: isAgileLady ? 0.42 + Math.random() * 0.35 : 0.4 + Math.random() * 0.5,
       attackHitPlayer: false,
       scoreValue: c.score,
       damage: c.dmg,
@@ -1759,18 +1759,18 @@ export class BeatEmUpEngine {
             en.stateTimer = en.state === 'charge' ? 0.65 : 0.48;
           } else if (isAgileLady) {
             const r = Math.random();
-            if ((Math.abs(dx) > 105 && r < 0.52) || r < 0.24) {
+            if ((Math.abs(dx) > 115 && r < 0.34) || r < 0.14) {
               en.state = 'flying';
               en.stateTimer = 0.56;
               en.vy = -440;
               en.yOffset = -1;
-            } else if (r < 0.48) {
+            } else if (r < 0.42) {
               en.state = 'kick';
               en.stateTimer = 0.4;
-            } else if (r < 0.72) {
+            } else if (r < 0.68) {
               en.state = 'baton';
               en.stateTimer = 0.4;
-            } else if (r < 0.86) {
+            } else if (r < 0.84) {
               en.state = 'sweep';
               en.stateTimer = 0.38;
             } else {
@@ -1793,7 +1793,7 @@ export class BeatEmUpEngine {
           en.x += en.facing * 420 * dt;
           en.armor = 1;
         } else if (en.state === 'flying') {
-          en.x += en.facing * 285 * dt;
+          en.x += en.facing * 245 * dt;
           const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
           const eMinX = activeWave ? activeWave.lockX + 35 : this.cameraX + 25;
           const eMaxX = activeWave ? activeWave.lockX + this.viewW - 35 : WORLD_WIDTH - 40;
@@ -1831,7 +1831,7 @@ export class BeatEmUpEngine {
           en.armor = 0;
           en.yOffset = 0;
           en.vy = 0;
-          en.aiCooldown = en.type === 'vickey' ? 0.35 : isAgileLady ? 0.22 + Math.random() * 0.14 : 0.55;
+          en.aiCooldown = en.type === 'vickey' ? 0.35 : isAgileLady ? 0.55 + Math.random() * 0.3 : 0.55;
         }
         continue;
       }
@@ -1841,8 +1841,8 @@ export class BeatEmUpEngine {
         en.facing = dx > 0 ? 1 : -1;
       }
       const desiredDist = en.type === 'vickey' ? 92 : en.type === 'kalyani' ? 84 : isAgileLady ? 76 : 68;
-      // Agile ladies (Kala, Rekha, Kalyani) aggressively leap into flying attacks from mid-range
-      if (isAgileLady && Math.abs(dx) > desiredDist && Math.abs(dx) <= 215 && Math.abs(dz) <= 32 && en.aiCooldown <= 0 && Math.random() < 0.065) {
+      // Agile ladies (Kala, Rekha, Kalyani) occasionally leap into flying attacks from mid-range
+      if (isAgileLady && Math.abs(dx) > desiredDist && Math.abs(dx) <= 215 && Math.abs(dz) <= 32 && en.aiCooldown <= 0 && Math.random() < 0.022) {
         en.facing = dx >= 0 ? 1 : -1;
         en.state = 'flying';
         en.stateTimer = 0.56;
@@ -1853,7 +1853,7 @@ export class BeatEmUpEngine {
       } else if (Math.abs(dx) <= desiredDist && Math.abs(dz) <= 24 && en.aiCooldown <= 0) {
         en.facing = dx >= 0 ? 1 : -1;
         en.state = 'windup';
-        en.stateTimer = en.type === 'vickey' ? 0.34 : isAgileLady ? 0.22 : 0.38;
+        en.stateTimer = en.type === 'vickey' ? 0.34 : isAgileLady ? 0.36 : 0.38;
         en.armor = en.type === 'vickey' ? 1 : 0;
         en.animTime = 0;
       } else {
