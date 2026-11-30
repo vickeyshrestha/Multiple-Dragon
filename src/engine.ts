@@ -74,6 +74,7 @@ export class BeatEmUpEngine {
   private screenShake = 0;
   private goArrowTimer = 0;
   private bossBannerTimer = 0;
+  private fightBannerTimer = 0;
   private heroThankTimer = 0;
   private heroSurprisedTimer = 0;
   private ufoAbduction: {
@@ -288,6 +289,7 @@ export class BeatEmUpEngine {
             if (code === 'KeyZ' || code === 'KeyU') this.advanceBossCutscene();
             return;
           }
+          if (this.bossIntroPending) return;
 
           const p1AllowsKb = this.p1Device === 'any' || this.p1Device === 'keyboard';
           if (p1AllowsKb && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyZ', 'KeyX', 'KeyC', 'KeyA', 'Space'].includes(code)) {
@@ -345,6 +347,7 @@ export class BeatEmUpEngine {
         if (action === 'atk') this.advanceBossCutscene();
         return;
       }
+      if (this.bossIntroPending) return;
       if (action === 'atk') this.handleAttackPress();
       if (action === 'kick') this.handleKickPress();
       if (action === 'jmp') this.handleJumpPress();
@@ -370,10 +373,13 @@ export class BeatEmUpEngine {
     if (cs.step >= lines.length) {
       if (cs.mode === 'intro') {
         this.bossCutscene = null;
-    this.bossIntroPending = false;
-    this.bossOutroDelayTimer = 0;
-    this.bossOutroPendingPos = null;
-        this.bossBannerTimer = 3.5;
+        this.bossIntroPending = false;
+        this.bossOutroDelayTimer = 0;
+        this.bossOutroPendingPos = null;
+        this.bossBannerTimer = 3.0;
+        this.fightBannerTimer = 1.4;
+        this.sound.speakCopLine('Fight!', 0.85, 1.08);
+        this.sound.playGoChime();
         this.sound.playSiren();
       } else {
         this.bossCutscene = null;
@@ -448,6 +454,7 @@ export class BeatEmUpEngine {
     this.bossDeadAlienPos = null;
     this.ufoAbduction = null;
     this.heroSurprisedTimer = 0;
+    this.fightBannerTimer = 0;
     this.respawnDropPending = false;
     this.groundShakeTimer = 0;
     this.stageTransitionTimer = 0;
@@ -573,7 +580,7 @@ export class BeatEmUpEngine {
         this.advanceBossCutscene();
         return;
       }
-      if (!this.stageIntroCutscene && !this.bossCutscene && this.player.lives > 0) {
+      if (!this.stageIntroCutscene && !this.bossCutscene && !this.bossIntroPending && this.player.lives > 0) {
         if (g.punchPressed) this.handleAttackPress(this.player);
         if (g.kickPressed) this.handleKickPress(this.player);
         if (g.jumpPressed) this.handleJumpPress(this.player);
@@ -592,7 +599,7 @@ export class BeatEmUpEngine {
           this.p2ActiveBrand = raw.brand;
           this.sound.resumeIfNeeded();
         }
-        if (!this.paused && !this.stageIntroCutscene && !this.bossCutscene && this.player2.lives > 0) {
+        if (!this.paused && !this.stageIntroCutscene && !this.bossCutscene && !this.bossIntroPending && this.player2.lives > 0) {
           if (raw.punchPressed) this.handleAttackPress(this.player2);
           if (raw.kickPressed) this.handleKickPress(this.player2);
           if (raw.jumpPressed) this.handleJumpPress(this.player2);
@@ -768,6 +775,7 @@ export class BeatEmUpEngine {
     }
     if (this.goArrowTimer > 0) this.goArrowTimer = Math.max(0, this.goArrowTimer - dt);
     if (this.bossBannerTimer > 0) this.bossBannerTimer = Math.max(0, this.bossBannerTimer - dt);
+    if (this.fightBannerTimer > 0) this.fightBannerTimer = Math.max(0, this.fightBannerTimer - dt);
     if (this.heroThankTimer > 0) this.heroThankTimer = Math.max(0, this.heroThankTimer - dt);
     if (this.heroSurprisedTimer > 0) this.heroSurprisedTimer = Math.max(0, this.heroSurprisedTimer - dt);
 
@@ -850,6 +858,7 @@ export class BeatEmUpEngine {
         if (ua.timer >= 11.8) {
           this.ufoAbduction = null;
           this.heroSurprisedTimer = 0;
+    this.fightBannerTimer = 0;
           this.stageTransitionTimer = 1.2;
         }
       } else {
@@ -861,6 +870,7 @@ export class BeatEmUpEngine {
         if (ua.timer >= 9.0) {
           this.ufoAbduction = null;
           this.heroSurprisedTimer = 0;
+    this.fightBannerTimer = 0;
           this.winStage();
         }
       }
@@ -1247,8 +1257,13 @@ export class BeatEmUpEngine {
       }
     }
 
-    // Movement
-    const canMove = ['idle', 'walk'].includes(p.state) || (p.yOffset < 0 && !['hurt', 'falling'].includes(p.state));
+    // Movement (frozen while waiting for boss intro walk-up)
+    const canMove =
+      !this.bossIntroPending &&
+      (['idle', 'walk'].includes(p.state) || (p.yOffset < 0 && !['hurt', 'falling'].includes(p.state)));
+    if (this.bossIntroPending && p.yOffset === 0) {
+      p.state = 'idle';
+    }
     let mx = 0;
     let mz = 0;
     if (canMove) {
@@ -1370,7 +1385,7 @@ export class BeatEmUpEngine {
       if (Math.abs(en.z - p.z) > Z_HIT_TOLERANCE + (isSpecial ? 24 : 0)) continue;
 
       const dx = en.x - p.x;
-      const hitInFront = isSpecial ? Math.abs(dx) <= reach : dx * p.facing >= -18 && dx * p.facing <= reach;
+      const hitInFront = isSpecial ? Math.abs(dx) <= reach : dx * p.facing >= -42 && dx * p.facing <= reach;
       if (!hitInFront) continue;
 
       p.attackHitIds.add(en.id);
@@ -1580,6 +1595,7 @@ export class BeatEmUpEngine {
           en.state = 'walk';
           en.x += Math.sign(dxIntro) * 155 * dt;
           if (Math.abs(dzIntro) > 8) en.z += Math.sign(dzIntro) * 75 * dt;
+          en.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, en.z));
           const onScreen = en.x <= this.cameraX + this.viewW - 130;
           if (onScreen && Math.abs(dxIntro) <= 220) {
             this.bossIntroPending = false;
@@ -1587,11 +1603,12 @@ export class BeatEmUpEngine {
             p.state = 'idle';
             this.bossCutscene = { mode: 'intro', step: 0, animTime: 0, popTime: 0 };
           }
-        } else {
+          continue;
+        } else if (en.state !== 'falling' && en.state !== 'down') {
           en.state = 'idle';
           en.facing = p.x >= en.x ? 1 : -1;
+          continue;
         }
-        continue;
       }
 
       if (en.state === 'falling') {
@@ -3215,6 +3232,21 @@ export class BeatEmUpEngine {
           : 'HERE COMES THE BOSS - VICKEY SHRESTHA';
       ctx.fillText(bannerTitle, w / 2, h * 0.28 + 50);
       ctx.textAlign = 'left';
+    }
+
+    if (this.fightBannerTimer > 0) {
+      ctx.save();
+      const pulse = 1 + Math.sin(this.elapsed * 24) * 0.08;
+      ctx.translate(w / 2, h * 0.44);
+      ctx.scale(pulse, pulse);
+      ctx.textAlign = 'center';
+      ctx.font = compact ? 'bold 28px "Press Start 2P", monospace' : 'bold 44px "Press Start 2P", monospace';
+      ctx.strokeStyle = '#7f1d1d';
+      ctx.lineWidth = 8;
+      ctx.strokeText('FIGHT!', 0, 0);
+      ctx.fillStyle = '#facc15';
+      ctx.fillText('FIGHT!', 0, 0);
+      ctx.restore();
     }
 
     if (this.stageTransitionTimer > 0) {
