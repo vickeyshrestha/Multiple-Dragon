@@ -1,6 +1,6 @@
 import { SoundEngine } from './audio';
 import { CHARACTER_STORIES } from './characterStories';
-import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, pollGamepad } from './gamepad';
+import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, pollGamepad, vibrateGamepad } from './gamepad';
 import { SpriteBank } from './sprites';
 import { drawNepalAirlinesPlane, renderForegroundStreetLamps, renderKathmanduStage, WORLD_WIDTH } from './stageRenderer';
 import { GamePersistence } from './supabaseClient';
@@ -111,6 +111,8 @@ export class BeatEmUpEngine {
   private newsChannel: { name: string; color: string } = { name: 'KANTIPUR TV', color: '#dc2626' };
   private respawnDropPending = false;
   private p2RespawnDropPending = false;
+  private p1TargetEnemy: { id: string; name: string; hp: number; maxHp: number; isBoss: boolean; timer: number } | null = null;
+  private p2TargetEnemy: { id: string; name: string; hp: number; maxHp: number; isBoss: boolean; timer: number } | null = null;
   private groundShakeTimer = 0;
   private stageTransitionTimer = 0;
   private tankState: {
@@ -477,6 +479,8 @@ export class BeatEmUpEngine {
     this.p2ActiveBrand = this.p2Device === 'gamepad0' || this.p2Device === 'gamepad1' ? 'xbox' : 'keyboard';
     this.p2UsesMainKeys = false;
     this.p2RespawnDropPending = false;
+    this.p1TargetEnemy = null;
+    this.p2TargetEnemy = null;
     this.cameraX = Math.max(0, startX - 240);
     this.enemies = [];
     this.sparks = [];
@@ -692,7 +696,7 @@ export class BeatEmUpEngine {
 
     this.pollControllers();
     if (!this.paused) {
-      this.update(dt);
+      this.update(dt * 1.3);
     }
     this.render();
     this.rafId = requestAnimationFrame((nextTs) => this.loop(nextTs));
@@ -860,6 +864,15 @@ export class BeatEmUpEngine {
         this.stageIntroCutscene = null;
       }
       return;
+    }
+
+    if (this.p1TargetEnemy) {
+      this.p1TargetEnemy.timer -= dt;
+      if (this.p1TargetEnemy.timer <= 0) this.p1TargetEnemy = null;
+    }
+    if (this.p2TargetEnemy) {
+      this.p2TargetEnemy.timer -= dt;
+      if (this.p2TargetEnemy.timer <= 0) this.p2TargetEnemy = null;
     }
 
     if (this.bossCutscene) {
@@ -1395,7 +1408,18 @@ export class BeatEmUpEngine {
     }
   }
 
+  private vibratePlayerPad(isP2: boolean, strong: number, weak: number, durationMs: number): void {
+    if (!isP2) {
+      if (this.p1ActiveBrand !== 'keyboard') {
+        vibrateGamepad(this.p1ActivePadIndex, strong, weak, durationMs);
+      }
+    } else if (this.p2ActiveBrand !== 'keyboard' && (this.p2Device === 'gamepad0' || this.p2Device === 'gamepad1')) {
+      vibrateGamepad(this.p2Device === 'gamepad1' ? 1 : 0, strong, weak, durationMs);
+    }
+  }
+
   private checkPlayerHits(p: Player = this.player, fighter: 'saroj' | 'kiran' = this.selectedFighter): void {
+    const isP2 = p.id === 'player2';
     const isSpecial = p.state === 'special';
     const isFinisher = p.state === 'kick' || p.state === 'airAttack' || p.state === 'airPunch';
     const reach = (fighter === 'kiran' ? 98 : 92) + (isSpecial ? 55 : 0);
@@ -1423,6 +1447,7 @@ export class BeatEmUpEngine {
         this.sound.playPunch(brk.hp <= 0);
       }
       this.screenShake = brk.hp <= 0 ? (brk.type === 'car' ? 12 : 6) : 4;
+      this.vibratePlayerPad(isP2, brk.hp <= 0 ? 0.72 : 0.3, brk.hp <= 0 ? 0.9 : 0.45, brk.hp <= 0 ? 170 : 75);
       const breakWords =
         brk.type === 'car'
           ? ['CRUNCH!', 'SMASH!', 'SHATTER!', 'CLANG!', 'BOOM!']
@@ -1480,6 +1505,17 @@ export class BeatEmUpEngine {
       const heavy = isFinisher || isSpecial;
       this.sound.playPunch(heavy);
       this.screenShake = heavy ? 8 : 4;
+      this.vibratePlayerPad(isP2, heavy ? 0.62 : 0.24, heavy ? 0.85 : 0.42, heavy ? 145 : 70);
+      const targetSnapshot = {
+        id: en.id,
+        name: en.name,
+        hp: Math.max(0, en.hp),
+        maxHp: en.maxHp,
+        isBoss: en.type === 'vickey',
+        timer: en.hp <= 0 ? 1.4 : 4.2,
+      };
+      if (isP2) this.p2TargetEnemy = targetSnapshot;
+      else this.p1TargetEnemy = targetSnapshot;
       const lightWords = ['POW!', 'CRACK!', 'PUFF!', 'SPLASH!'];
       const heavyWords = ['SMASH!', 'KABOOM!', 'CRACK!', 'SPLASH!', 'PUFF!'];
       const word = heavy
@@ -1625,15 +1661,33 @@ export class BeatEmUpEngine {
   }
 
   private createEnemy(type: EnemyType, x: number, z: number): Enemy {
+    const punkNames = [
+      'MOMO BIKRAM',
+      'CHOWK CHOMPER',
+      'TURBO THAPA',
+      'BIKASH THE BRICK',
+      'CHAIYA CRUSHER',
+      'DALBHAT DANNY',
+      'SUMO SHYAM',
+      'RAMBO RAJAN',
+      'LASSI LOKESH',
+      'KHUKURI KISHOR',
+      'RINGROAD ROCKET',
+      'GUNDRUK GANGSTER',
+      'PAAN PUNCHER',
+      'THAMEL THUNDER',
+      'SUKUTI SLASHER',
+    ];
+    const randomPunkName = () => punkNames[Math.floor(Math.random() * punkNames.length)];
     // CPU difficulty tuned 1.5x, Boss Vickey tuned 2x
     const configs: Record<EnemyType, { name: string; hp: number; dmg: number; spd: number; score: number }> = {
-      thug1: { name: 'STREET PUNK', hp: 105, dmg: 14, spd: 180, score: 225 },
-      thug2: { name: 'HOODIE BRUISER', hp: 175, dmg: 23, spd: 132, score: 360 },
-      thug3: { name: 'PALACE ENFORCER', hp: 130, dmg: 18, spd: 165, score: 285 },
-      kala: { name: 'KALA - SYNDICATE ENFORCER', hp: 130, dmg: 15, spd: 182, score: 340 },
-      rekha: { name: 'REKHA - SHADOW STRIKER', hp: 135, dmg: 16, spd: 188, score: 360 },
-      kalyani: { name: 'KALYANI - WHIP ASSASSIN', hp: 132, dmg: 16, spd: 185, score: 355 },
-      vickey: { name: 'VICKEY SHRESTHA - PALACE WARDEN', hp: 1240, dmg: 44, spd: 175, score: 5000 },
+      thug1: { name: randomPunkName(), hp: 105, dmg: 14, spd: 180, score: 225 },
+      thug2: { name: randomPunkName(), hp: 175, dmg: 23, spd: 132, score: 360 },
+      thug3: { name: randomPunkName(), hp: 130, dmg: 18, spd: 165, score: 285 },
+      kala: { name: 'KALA', hp: 130, dmg: 15, spd: 182, score: 340 },
+      rekha: { name: 'REKHA', hp: 135, dmg: 16, spd: 188, score: 360 },
+      kalyani: { name: 'KALYANI', hp: 132, dmg: 16, spd: 185, score: 355 },
+      vickey: { name: 'VICKEY SHRESTHA', hp: 1240, dmg: 44, spd: 175, score: 5000 },
     };
     const c = configs[type];
     const isAgileLady = type === 'kala' || type === 'rekha' || type === 'kalyani';
@@ -1803,6 +1857,8 @@ export class BeatEmUpEngine {
           if (en.animTime >= 0.25 && en.animTime <= 0.33 && !en.attackHitPlayer) {
             this.screenShake = 10;
             this.sound.playSlam();
+            this.vibratePlayerPad(false, 0.45, 0.6, 130);
+            if (this.player2) this.vibratePlayerPad(true, 0.45, 0.6, 130);
             this.spawnSpark(en.x + en.facing * 40, en.z - 20, 'GROUND SLAM!', '#ef4444');
           }
         }
@@ -1874,6 +1930,7 @@ export class BeatEmUpEngine {
     p.hitFlash = 0.2;
     this.sound.playPunch(knockdown);
     this.screenShake = knockdown ? 9 : 4;
+    this.vibratePlayerPad(p.id === 'player2', knockdown ? 0.85 : 0.48, knockdown ? 1.0 : 0.68, knockdown ? 210 : 120);
     this.spawnSpark(p.x, p.z - 105, `-${amount}`, '#ef4444');
     this.spawnBlood(p.x, p.z - 105, p.z, dir, knockdown ? 16 : 9);
 
@@ -3126,15 +3183,6 @@ export class BeatEmUpEngine {
       ctx.fillText('BOSS', sx - 12, badgeY - 6);
       ctx.restore();
     }
-
-    // Mini overhead HP bar for regular thugs
-    if (en.type !== 'vickey' && en.hp > 0 && en.hp < en.maxHp) {
-      const bw = 54;
-      this.ctx.fillStyle = '#1e293b';
-      this.ctx.fillRect(sx - bw / 2, sy - img.height * scale - 14, bw, 6);
-      this.ctx.fillStyle = '#ef4444';
-      this.ctx.fillRect(sx - bw / 2, sy - img.height * scale - 14, bw * (en.hp / en.maxHp), 6);
-    }
   }
 
   private drawSprite(
@@ -3297,6 +3345,57 @@ export class BeatEmUpEngine {
 
     // Boss Health Bar
     const boss = this.enemies.find((e) => e.type === 'vickey');
+
+    // Final Fight-style Enemy Health Bar below Player HUD (P1 on left, P2 on right)
+    const drawTargetBar = (
+      target: { id: string; name: string; hp: number; maxHp: number; isBoss: boolean; timer: number } | null,
+      bx: number,
+      by: number,
+      bw: number,
+      accentColor: string
+    ) => {
+      if (!target) return;
+      if (compact && target.isBoss && boss) return;
+      const live = this.enemies.find((e) => e.id === target.id);
+      const curHp = live ? Math.max(0, live.hp) : target.hp;
+      const ratio = Math.max(0, Math.min(1, curHp / target.maxHp));
+      const bh = compact ? 34 : 38;
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(12, 9, 20, 0.84)';
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(bx, by, bw, bh);
+
+      ctx.font = compact ? '8px "Press Start 2P", monospace' : '9px "Press Start 2P", monospace';
+      ctx.fillStyle = '#fde047';
+      ctx.textAlign = 'left';
+      ctx.fillText(target.name, bx + 8, by + (compact ? 13 : 14));
+
+      const barX = bx + 8;
+      const barY = by + (compact ? 18 : 20);
+      const innerW = bw - 16;
+      const barH = compact ? 9 : 11;
+      ctx.fillStyle = '#450a0a';
+      ctx.fillRect(barX, barY, innerW, barH);
+      ctx.fillStyle = ratio > 0.35 ? '#f97316' : '#ef4444';
+      ctx.fillRect(barX, barY, innerW * ratio, barH);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(barX, barY, innerW, barH);
+      ctx.restore();
+    };
+
+    if (compact) {
+      drawTargetBar(this.p1TargetEnemy, 12, boss ? 186 : 116, Math.min(w - 24, 300), '#f97316');
+    } else {
+      drawTargetBar(this.p1TargetEnemy, 12, 126, 290, '#f97316');
+      if (p2) {
+        drawTargetBar(this.p2TargetEnemy, w - 302, 126, 290, '#38bdf8');
+      }
+    }
+
     if (boss) {
       const bHudW = compact ? w - 24 : 430;
       const bHudX = compact ? 12 : p2 ? (w - bHudW) / 2 : w - 446;

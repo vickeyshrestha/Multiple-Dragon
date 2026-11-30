@@ -136,3 +136,25 @@ export function drawGamepadButtonIcon(
   ctx.fillText(cfg.label, x, y + 0.5);
   ctx.restore();
 }
+
+export function vibrateGamepad(index: number, strongMagnitude: number, weakMagnitude: number, durationMs: number): void {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.getGamepads) return;
+    const gp = navigator.getGamepads()[index];
+    const actuator = (
+      gp as Gamepad & {
+        vibrationActuator?: { playEffect?: (type: string, params: Record<string, number>) => Promise<unknown> };
+      }
+    )?.vibrationActuator;
+    if (actuator && typeof actuator.playEffect === 'function') {
+      void actuator.playEffect('dual-rumble', {
+        startDelay: 0,
+        duration: Math.max(20, Math.round(durationMs)),
+        weakMagnitude: Math.max(0, Math.min(1, weakMagnitude)),
+        strongMagnitude: Math.max(0, Math.min(1, strongMagnitude)),
+      });
+    }
+  } catch {
+    // Ignore unsupported haptic actuator errors
+  }
+}
