@@ -396,8 +396,9 @@ function drawPalaceDistrict(
     drawStreetFoodVendor(ctx, vx, base + 4, time, v.label);
   });
 
-  // Ornate Nepali Background Street Lamps & Sidewalk Props along Kathmandu Avenue
+  // Ornate Nepali Background Street Lamps & Sidewalk Props along Kathmandu Avenue (placed clear of shop signs)
   for (let lxWorld = 240; lxWorld <= 4880; lxWorld += 340) {
+    if (shops.some((sh) => lxWorld >= sh.x - 24 && lxWorld <= sh.x + 250)) continue;
     const lx = lxWorld - cameraX;
     if (lx < -80 || lx > viewW + 80) continue;
     drawStreetLamp(ctx, lx, base - 2, time, 1, 1);
@@ -2140,8 +2141,10 @@ function drawPokharaLakeside(
     drawStreetFoodVendor(ctx, vx, base + 4, time, v.label);
   });
 
-  // Background Street Lamps & Lakeside Props along Pokhara Promenade
+  // Background Street Lamps & Lakeside Props along Pokhara Promenade (placed clear of shop & cave signs)
   for (let lxWorld = 220; lxWorld <= 4900; lxWorld += 360) {
+    if (shops.some((s) => lxWorld >= s.x - 24 && lxWorld <= s.x + s.w + 24)) continue;
+    if ([1460, 3160].some((cx) => lxWorld >= cx - 20 && lxWorld <= cx + 170)) continue;
     const lx = lxWorld - cameraX;
     if (lx < -80 || lx > viewW + 80) continue;
     drawStreetLamp(ctx, lx, base - 2, time, 1, 1);
