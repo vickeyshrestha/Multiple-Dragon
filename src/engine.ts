@@ -1209,7 +1209,12 @@ export class BeatEmUpEngine {
       if (en.state === 'down') {
         en.stateTimer -= dt;
         if (en.stateTimer <= 0) {
-          this.enemies.splice(i, 1);
+          if (en.hp <= 0) {
+            this.enemies.splice(i, 1);
+          } else {
+            en.state = 'idle';
+            en.aiCooldown = 0.45;
+          }
         }
         continue;
       }
