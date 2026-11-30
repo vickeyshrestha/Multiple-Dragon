@@ -871,10 +871,11 @@ export class BeatEmUpEngine {
         });
       }
 
-      // Instant-KO all non-boss enemies, massive damage to Boss Vickey, and burst meat & blood!
+      // Instant-KO all non-boss enemies (even on boss screen or if down), and knock Boss Vickey to the ground!
       const p = this.player;
       for (const en of this.enemies) {
-        if (en.hp <= 0 || en.state === 'down') continue;
+        if (en.hp <= 0) continue;
+        if (en.type === 'vickey' && en.state === 'down') continue;
         this.spawnGore(en.x, en.z - 80, en.z, en.type === 'vickey' ? 18 : 14);
         this.spawnBlood(en.x, en.z - 90, en.z, 1, 32);
         this.spawnBlood(en.x, en.z - 90, en.z, -1, 24);
@@ -900,17 +901,14 @@ export class BeatEmUpEngine {
           const bossDmg = 380;
           en.hp = Math.max(0, en.hp - bossDmg);
           en.hitFlash = 0.45;
+          en.armor = 0;
           this.spawnSpark(en.x, en.z - 140, `BAZOOKA -${bossDmg}!`, '#ef4444');
+          en.state = 'falling';
+          en.stateTimer = 0.42;
+          en.vx = 210;
           if (en.hp <= 0) {
-            en.state = 'falling';
-            en.stateTimer = 0.4;
-            en.vx = 180;
             p.koCount++;
             p.score += en.scoreValue;
-          } else {
-            en.state = 'hurt';
-            en.stateTimer = 0.55;
-            en.armor = 0;
           }
         }
       }

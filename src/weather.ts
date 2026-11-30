@@ -79,6 +79,10 @@ export class WeatherSystem {
   private flakes: FlakeObj[] = [];
   private motes: MoteObj[] = [];
   private rays: RayObj[] = [];
+  private lightningTimer = 120;
+  private lightningAlpha = 0;
+  private lightningBolt: Array<{ x: number; y: number }> = [];
+  private lightningBranch: Array<{ x: number; y: number }> = [];
 
   constructor(options: { width?: number; height?: number; floorTopY?: number; groundY?: number; enabled?: boolean } = {}) {
     this.width = options.width || 1280;
@@ -332,6 +336,34 @@ export class WeatherSystem {
     }
 
     if (this.preset === 'rain') {
+      this.lightningAlpha = Math.max(0, this.lightningAlpha - 0.065 * dtScale);
+      this.lightningTimer -= dtScale;
+      if (this.lightningTimer <= 0) {
+        this.lightningTimer = 140 + Math.random() * 220;
+        this.lightningAlpha = 0.85 + Math.random() * 0.15;
+        let bx = 90 + Math.random() * Math.max(180, this.width - 180);
+        let by = 0;
+        const targetY = Math.max(160, this.floorTopY - 24);
+        this.lightningBolt = [{ x: bx, y: by }];
+        this.lightningBranch = [];
+        const segs = 7;
+        for (let s = 1; s <= segs; s++) {
+          bx += (Math.random() - 0.5) * 64;
+          by = (s / segs) * targetY;
+          this.lightningBolt.push({ x: bx, y: by });
+          if (s === 3) {
+            let fx = bx;
+            let fy = by;
+            this.lightningBranch.push({ x: fx, y: fy });
+            for (let f = 0; f < 3; f++) {
+              fx += (Math.random() > 0.5 ? 1 : -1) * (16 + Math.random() * 22);
+              fy += 28 + Math.random() * 20;
+              this.lightningBranch.push({ x: fx, y: fy });
+            }
+          }
+        }
+      }
+
       const windSway = Math.sin(this.time * 0.015) * 0.9;
       for (let i = 0; i < this.drops.length; i++) {
         const d = this.drops[i];
@@ -484,6 +516,34 @@ export class WeatherSystem {
       ctx.save();
       ctx.fillStyle = 'rgba(18, 28, 46, 0.16)';
       ctx.fillRect(0, 0, this.width, this.height);
+      if (this.lightningAlpha > 0.01) {
+        ctx.fillStyle = `rgba(219, 234, 254, ${this.lightningAlpha * 0.22})`;
+        ctx.fillRect(0, 0, this.width, this.height);
+
+        if (this.lightningBolt.length > 1) {
+          ctx.strokeStyle = `rgba(224, 242, 254, ${this.lightningAlpha})`;
+          ctx.lineWidth = 3;
+          ctx.shadowColor = '#60a5fa';
+          ctx.shadowBlur = 16;
+          ctx.beginPath();
+          ctx.moveTo(this.lightningBolt[0].x, this.lightningBolt[0].y);
+          for (let i = 1; i < this.lightningBolt.length; i++) {
+            ctx.lineTo(this.lightningBolt[i].x, this.lightningBolt[i].y);
+          }
+          ctx.stroke();
+
+          if (this.lightningBranch.length > 1) {
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(this.lightningBranch[0].x, this.lightningBranch[0].y);
+            for (let i = 1; i < this.lightningBranch.length; i++) {
+              ctx.lineTo(this.lightningBranch[i].x, this.lightningBranch[i].y);
+            }
+            ctx.stroke();
+          }
+          ctx.shadowBlur = 0;
+        }
+      }
       ctx.restore();
     } else if (this.preset === 'snow') {
       ctx.save();
