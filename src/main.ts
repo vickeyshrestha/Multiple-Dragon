@@ -21,6 +21,7 @@ let local2PEnabled = false;
 let p1DeviceChoice: DeviceChoice = 'keyboard';
 let p2DeviceChoice: DeviceChoice = 'keyboard';
 let p2SelectedFighter: 'saroj' | 'kiran' = 'kiran';
+let devModeUnlocked = false;
 
 function isPcDevice(): boolean {
   return !(window.matchMedia('(pointer: coarse)').matches && window.innerWidth < 900);
@@ -130,10 +131,29 @@ function renderPressEnterScreen(): void {
     renderMainMenuScreen();
   };
 
+  let typedBuf = '';
   pressEnterListener = (e: KeyboardEvent) => {
     if (e.code === 'Enter' || e.code === 'Space') {
       e.preventDefault();
       proceed();
+      return;
+    }
+    if (e.key.length === 1 && /[a-z]/i.test(e.key)) {
+      typedBuf = (typedBuf + e.key.toLowerCase()).slice(-14);
+      if (typedBuf === 'vickeyshrestha') {
+        devModeUnlocked = true;
+        sound.resumeIfNeeded();
+        sound.playGoChime();
+        const panel = document.getElementById('press-enter-panel');
+        if (panel && !document.getElementById('dev-unlocked-badge')) {
+          const badge = document.createElement('div');
+          badge.id = 'dev-unlocked-badge';
+          badge.style.cssText =
+            'margin-top:10px;padding:6px 12px;border-radius:6px;background:rgba(124,58,237,0.9);border:1.5px solid #c084fc;color:#fde047;font-family:"Press Start 2P",monospace;font-size:10px;';
+          badge.textContent = 'DEV MODE UNLOCKED!';
+          panel.appendChild(badge);
+        }
+      }
     }
   };
   window.addEventListener('keydown', pressEnterListener);
@@ -151,6 +171,7 @@ function renderMainMenuScreen(): void {
         <div class="menu-stack">
           <button id="menu-story" class="arcade-btn">1P STORY MODE</button>
           <button id="menu-local2p" class="arcade-btn ${isPc ? '' : 'disabled-btn'}" ${isPc ? '' : 'disabled'}>LOCAL 2 PLAYERS ${isPc ? '(PC)' : '(PC ONLY)'}</button>
+          ${devModeUnlocked ? '<button id="menu-dev" class="arcade-btn" style="background:linear-gradient(180deg,#7c3aed 0%,#4c1d95 100%);border-color:#c084fc;">DEV MODE (STAGE SELECT)</button>' : ''}
           <button id="menu-options" class="arcade-btn secondary">OPTIONS &amp; CONTROLLERS</button>
           <button id="menu-multi" class="arcade-btn disabled-btn" disabled>ONLINE MULTIPLAYER (COMING SOON)</button>
           <button id="menu-credits" class="arcade-btn secondary">CREDITS</button>
@@ -170,6 +191,9 @@ function renderMainMenuScreen(): void {
     local2PEnabled = true;
     renderOptionsScreen(true);
   });
+  document.getElementById('menu-dev')?.addEventListener('click', () => {
+    renderDevModeScreen();
+  });
   document.getElementById('menu-options')?.addEventListener('click', () => {
     renderOptionsScreen(false);
   });
@@ -182,6 +206,51 @@ function renderMainMenuScreen(): void {
   document.getElementById('menu-admin')?.addEventListener('click', () => {
     renderAdminLoginScreen();
   });
+}
+
+function renderDevModeScreen(): void {
+  clearPressEnterListener();
+  overlay.innerHTML = `
+    <div class="press-start-bg">
+      <div class="panel" style="background:rgba(15,10,30,0.92);border-color:#c084fc;max-width:560px;">
+        <div class="arcade-title" style="color:#c084fc;">DEV MODE</div>
+        <div class="subtitle">HIDDEN STAGE SELECT • VICKEY SHRESTHA EDITION</div>
+        <div style="margin:10px 0;display:flex;gap:8px;justify-content:center;align-items:center;font-size:11px;color:#e2e8f0;">
+          <span>FIGHTER:</span>
+          <select id="dev-fighter" style="background:#0f172a;color:#facc15;border:1px solid #c084fc;border-radius:6px;padding:6px 10px;font-family:'Press Start 2P',monospace;font-size:10px;">
+            <option value="saroj" ${selectedFighter === 'saroj' ? 'selected' : ''}>SAROJ</option>
+            <option value="kiran" ${selectedFighter === 'kiran' ? 'selected' : ''}>KIRAN</option>
+          </select>
+        </div>
+        <div class="menu-stack">
+          <button id="dev-stage-1" class="arcade-btn">STAGE 1: KATHMANDU</button>
+          <button id="dev-stage-2" class="arcade-btn">STAGE 2: POKHARA (THUNDERSTORM)</button>
+          <button id="dev-stage-3" class="arcade-btn">STAGE 3: POKHARA, CIYA CAFE</button>
+          <button id="btn-dev-back" class="arcade-btn secondary">BACK TO MENU</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const fighterSel = document.getElementById('dev-fighter') as HTMLSelectElement | null;
+  fighterSel?.addEventListener('change', (e) => {
+    selectedFighter = (e.target as HTMLSelectElement).value as 'saroj' | 'kiran';
+  });
+
+  const launchStage = (stage: 1 | 2 | 3) => {
+    overlay.innerHTML = '';
+    engine.startNewGame(140, 100, 7, 0, null, stage, selectedFighter, {
+      twoPlayer: local2PEnabled && isPcDevice(),
+      p2Fighter: p2SelectedFighter,
+      p1Device: local2PEnabled && isPcDevice() ? p1DeviceChoice : 'any',
+      p2Device: p2DeviceChoice,
+    });
+  };
+
+  document.getElementById('dev-stage-1')?.addEventListener('click', () => launchStage(1));
+  document.getElementById('dev-stage-2')?.addEventListener('click', () => launchStage(2));
+  document.getElementById('dev-stage-3')?.addEventListener('click', () => launchStage(3));
+  document.getElementById('btn-dev-back')?.addEventListener('click', () => renderMainMenuScreen());
 }
 
 function renderOptionsScreen(from2PMenu = false): void {
@@ -954,6 +1023,7 @@ async function boot(): Promise<void> {
         } else if (g.specialPressed) {
           const backBtn =
             document.getElementById('opt-back') ||
+            document.getElementById('btn-dev-back') ||
             document.getElementById('btn-back-menu') ||
             document.getElementById('btn-scores-back') ||
             document.getElementById('btn-admin-back') ||
