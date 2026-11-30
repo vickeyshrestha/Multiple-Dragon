@@ -1044,7 +1044,9 @@ export class BeatEmUpEngine {
     const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
     const minX = activeWave ? activeWave.lockX + 35 : this.cameraX + 35;
     const blockingCar = this.breakables.find((b) => b.type === 'car' && b.hp > 0);
-    const carMaxX = blockingCar ? blockingCar.x - 95 : WORLD_WIDTH - 40;
+    const carRoadH = Math.max(180, this.laneBottom - this.laneTop - 12);
+    const carEdgeOffset = carRoadH * 1.48 * (212 / 188) * 0.43;
+    const carMaxX = blockingCar ? blockingCar.x - carEdgeOffset : WORLD_WIDTH - 40;
     const maxX = Math.min(activeWave ? activeWave.lockX + this.viewW - 35 : WORLD_WIDTH - 40, carMaxX);
     p.x = Math.max(minX, Math.min(maxX, p.x));
     p.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, p.z));
@@ -1069,7 +1071,7 @@ export class BeatEmUpEngine {
       const zTol = brk.type === 'car' ? 145 : Z_HIT_TOLERANCE + 10;
       if (Math.abs(brk.z - p.z) > zTol) continue;
       const dx = brk.x - p.x;
-      const xReach = brk.type === 'car' ? reach + 60 : reach;
+      const xReach = brk.type === 'car' ? reach + 150 : reach;
       const hitInFront = isSpecial ? Math.abs(dx) <= xReach : dx * p.facing >= -18 && dx * p.facing <= xReach;
       if (!hitInFront) continue;
 
@@ -2360,11 +2362,11 @@ export class BeatEmUpEngine {
     const centerY = (yTop + yBot) * 0.5;
 
     if (img) {
-      const dh = roadH * 1.04;
+      const dh = roadH * 1.48;
       const dw = img.width * (dh / img.height);
       ctx.save();
       if (brk.hitFlash > 0) ctx.filter = 'brightness(1.85)';
-      ctx.drawImage(img, sx + shakeX - dw / 2, centerY + shakeY - dh / 2, dw, dh);
+      ctx.drawImage(img, sx + shakeX - dw / 2, centerY + shakeY - dh * 0.56, dw, dh);
       ctx.restore();
     }
 
