@@ -397,6 +397,30 @@ function drawPalaceDistrict(ctx: CanvasRenderingContext2D, cameraX: number, time
     drawBackgroundNpc(ctx, nx, base + 4, n.kind, n.shirt, time);
   }
 
+  // Street food vendors cooking momo / chatpate
+  [
+    { x: 680, label: 'CHATPATE' },
+    { x: 2920, label: 'HOT MOMO' },
+  ].forEach((v) => {
+    const vx = v.x - cameraX;
+    if (vx < -140 || vx > viewW + 140) return;
+    drawStreetFoodVendor(ctx, vx, base + 4, time, v.label);
+  });
+
+  // Kids flying Nepali changa kites
+  [1410, 3880].forEach((kxWorld) => {
+    const kx = kxWorld - cameraX;
+    if (kx < -140 || kx > viewW + 140) return;
+    drawKidsFlyingKites(ctx, kx, base + 4, time);
+  });
+
+  // Ladies practicing synchronized Nepali group dance
+  [2420, 4340].forEach((dxWorld) => {
+    const dx = dxWorld - cameraX;
+    if (dx < -140 || dx > viewW + 140) return;
+    drawLadiesGroupDance(ctx, dx, base + 4, time);
+  });
+
   // Grand Narayanhiti Palace Complex & Ceremonial Gates (Boss Arena: x=5050..6350)
   const palaceX = 5150 - cameraX;
   if (palaceX < viewW + 200 && palaceX + 1250 > -200) {
@@ -733,6 +757,337 @@ function drawBackgroundNpc(
   } else {
     ctx.fillRect(ox - 2.2, headY + 3.8, 4.4, 1.4);
   }
+  ctx.restore();
+}
+
+function drawStreetFoodVendor(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  time: number,
+  label: string
+): void {
+  ctx.save();
+
+  // Vendor standing behind the cart, stirring/tossing food
+  const stir = Math.sin(time * 6.5 + x * 0.02);
+  const vx = x - 10;
+  const vy = y - 6;
+
+  // Vendor torso & apron + Dhaka Topi
+  ctx.fillStyle = '#0f766e';
+  ctx.fillRect(vx - 8, vy - 44, 16, 22);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(vx - 6, vy - 40, 12, 18); // White cooking apron
+  ctx.fillStyle = '#d6a374';
+  ctx.beginPath();
+  ctx.arc(vx, vy - 52, 7.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#b91c1c';
+  ctx.fillRect(vx - 7, vy - 62, 14, 6);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(vx - 7, vy - 59, 14, 1.8);
+
+  // Stirring arm + spatula/ladle
+  const handX = vx + 14 + stir * 5;
+  const handY = vy - 33 + Math.cos(time * 6.5) * 3;
+  ctx.strokeStyle = '#d6a374';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(vx + 6, vy - 38);
+  ctx.lineTo(handX, handY);
+  ctx.stroke();
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(handX, handY);
+  ctx.lineTo(handX + 8, handY + 7);
+  ctx.stroke();
+
+  // 3D Wooden Street Food Cart
+  // Side bevel (3D depth)
+  ctx.fillStyle = '#451a03';
+  ctx.beginPath();
+  ctx.moveTo(x + 36, y - 34);
+  ctx.lineTo(x + 48, y - 40);
+  ctx.lineTo(x + 48, y - 12);
+  ctx.lineTo(x + 36, y - 6);
+  ctx.closePath();
+  ctx.fill();
+
+  // Front cart body
+  ctx.fillStyle = '#78350f';
+  ctx.fillRect(x - 36, y - 34, 72, 28);
+  ctx.fillStyle = '#92400e';
+  ctx.fillRect(x - 32, y - 30, 64, 18);
+
+  // Cart banner text
+  ctx.fillStyle = '#fef3c7';
+  ctx.font = 'bold 8px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(label, x, y - 18);
+
+  // Canopy poles & striped awning
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(x - 34, y - 78, 3, 44);
+  ctx.fillRect(x + 31, y - 78, 3, 44);
+  const stripes = 6;
+  const sw = 78 / stripes;
+  for (let i = 0; i < stripes; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#dc2626' : '#facc15';
+    ctx.fillRect(x - 39 + i * sw, y - 84, sw, 10);
+  }
+
+  // Cart wheels
+  [-24, 24].forEach((wx) => {
+    ctx.fillStyle = '#18181b';
+    ctx.beginPath();
+    ctx.arc(x + wx, y - 6, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.arc(x + wx, y - 6, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Glowing stove + sizzling tawa & bamboo momo steamer
+  ctx.fillStyle = `rgba(249, 115, 22, ${0.45 + Math.sin(time * 10) * 0.15})`;
+  ctx.fillRect(x - 6, y - 37, 26, 4);
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(x - 10, y - 39, 20, 3); // Tawa pan
+  ctx.fillStyle = '#d97706';
+  ctx.fillRect(x + 14, y - 47, 16, 13); // Bamboo steamer
+  ctx.fillStyle = '#92400e';
+  ctx.fillRect(x + 13, y - 49, 18, 3);
+
+  // Animated rising cooking steam puffs
+  for (let s = 0; s < 4; s++) {
+    const phase = (time * 0.9 + s * 0.25) % 1;
+    const sx = x + 6 + Math.sin(time * 3 + s * 2) * 6 + s * 3;
+    const sy = y - 48 - phase * 26;
+    ctx.fillStyle = `rgba(255, 255, 255, ${(1 - phase) * 0.45})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 3 + phase * 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Waiting customer beside the cart
+  const cx = x + 52;
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(cx - 5, y - 20, 4.5, 18);
+  ctx.fillRect(cx + 0.5, y - 20, 4.5, 18);
+  ctx.fillStyle = '#2563eb';
+  ctx.fillRect(cx - 7, y - 39, 14, 20);
+  ctx.fillStyle = '#d6a374';
+  ctx.beginPath();
+  ctx.arc(cx, y - 47, 7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#18181b';
+  ctx.beginPath();
+  ctx.arc(cx, y - 49, 7, Math.PI, 0);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawKidsFlyingKites(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  time: number
+): void {
+  ctx.save();
+
+  // Kid 1 (holding wooden lattai spool & tugging string)
+  const tug = Math.sin(time * 4.5 + x * 0.03);
+  const k1x = x - 16;
+  const k1y = y - Math.abs(Math.sin(time * 3.5)) * 2;
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(k1x - 4.5, k1y - 16, 4, 15);
+  ctx.fillRect(k1x + 0.5, k1y - 16, 4, 15);
+  ctx.fillStyle = '#f97316';
+  ctx.fillRect(k1x - 6, k1y - 31, 12, 16);
+  ctx.fillStyle = '#d6a374';
+  ctx.beginPath();
+  ctx.arc(k1x, k1y - 38, 6.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#18181b';
+  ctx.beginPath();
+  ctx.arc(k1x, k1y - 40, 6.2, Math.PI, 0);
+  ctx.fill();
+
+  const hand1X = k1x + 9;
+  const hand1Y = k1y - 34 + tug * 4;
+  ctx.strokeStyle = '#f97316';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.moveTo(k1x + 5, k1y - 28);
+  ctx.lineTo(hand1X, hand1Y);
+  ctx.stroke();
+
+  // Kid 2 (cheering & holding second kite string)
+  const k2x = x + 18;
+  const k2y = y - Math.abs(Math.cos(time * 4.2)) * 3;
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(k2x - 4.5, k2y - 15, 4, 14);
+  ctx.fillRect(k2x + 0.5, k2y - 15, 4, 14);
+  ctx.fillStyle = '#22c55e';
+  ctx.fillRect(k2x - 6, k2y - 29, 12, 15);
+  ctx.fillStyle = '#d6a374';
+  ctx.beginPath();
+  ctx.arc(k2x, k2y - 36, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#18181b';
+  ctx.beginPath();
+  ctx.arc(k2x, k2y - 38, 6, Math.PI, 0);
+  ctx.fill();
+
+  const hand2X = k2x - 8;
+  const hand2Y = k2y - 33 - tug * 3;
+  ctx.strokeStyle = '#22c55e';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.moveTo(k2x - 5, k2y - 26);
+  ctx.lineTo(hand2X, hand2Y);
+  ctx.stroke();
+
+  // Two colorful Nepali changa kites high in the sky
+  const kites = [
+    {
+      hx: hand1X,
+      hy: hand1Y,
+      kx: x + 28 + Math.sin(time * 2.1) * 14,
+      ky: y - 165 + Math.cos(time * 2.6) * 10,
+      c1: '#ef4444',
+      c2: '#facc15',
+    },
+    {
+      hx: hand2X,
+      hy: hand2Y,
+      kx: x - 32 + Math.cos(time * 1.9) * 12,
+      ky: y - 142 + Math.sin(time * 2.4) * 9,
+      c1: '#38bdf8',
+      c2: '#f97316',
+    },
+  ];
+
+  kites.forEach((kt, idx) => {
+    // Taut kite string
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(kt.hx, kt.hy);
+    ctx.quadraticCurveTo((kt.hx + kt.kx) * 0.5 - 8, (kt.hy + kt.ky) * 0.5 + 14, kt.kx, kt.ky);
+    ctx.stroke();
+
+    // Diamond Changa Kite
+    ctx.save();
+    ctx.translate(kt.kx, kt.ky);
+    ctx.rotate(Math.sin(time * 2.5 + idx) * 0.22);
+    ctx.fillStyle = kt.c1;
+    ctx.beginPath();
+    ctx.moveTo(0, -13);
+    ctx.lineTo(11, 0);
+    ctx.lineTo(0, 13);
+    ctx.lineTo(-11, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = kt.c2;
+    ctx.beginPath();
+    ctx.moveTo(0, -13);
+    ctx.lineTo(11, 0);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.fill();
+    // Fluttering kite tail
+    ctx.strokeStyle = kt.c2;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, 13);
+    ctx.quadraticCurveTo(Math.sin(time * 8 + idx) * 7, 21, Math.cos(time * 7 + idx) * 6, 30);
+    ctx.stroke();
+    ctx.restore();
+  });
+
+  ctx.restore();
+}
+
+function drawLadiesGroupDance(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  time: number
+): void {
+  ctx.save();
+
+  const dancers = [
+    { dx: -30, sari: '#dc2626', border: '#facc15', phase: 0 },
+    { dx: 0, sari: '#0d9488', border: '#fde047', phase: 0.45 },
+    { dx: 30, sari: '#db2777', border: '#facc15', phase: 0.9 },
+  ];
+
+  dancers.forEach((d, idx) => {
+    const bounce = Math.abs(Math.sin(time * 4.8 + d.phase)) * 5;
+    const sway = Math.sin(time * 2.4 + d.phase) * 3.5;
+    const ox = x + d.dx + sway;
+    const oy = y - bounce;
+
+    // Swirling Sari skirt + gold hem
+    ctx.fillStyle = d.sari;
+    ctx.beginPath();
+    ctx.moveTo(ox - 8, oy - 26);
+    ctx.lineTo(ox + 8, oy - 26);
+    ctx.lineTo(ox + 12 + Math.sin(time * 5 + d.phase) * 2, oy - 2);
+    ctx.lineTo(ox - 12 + Math.sin(time * 5 + d.phase) * 2, oy - 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = d.border;
+    ctx.fillRect(ox - 11, oy - 6, 22, 3.5);
+
+    // Cholo blouse
+    ctx.fillStyle = d.sari;
+    ctx.fillRect(ox - 8, oy - 42, 16, 17);
+
+    // Graceful folk-dance arms
+    const armWave = Math.sin(time * 4.8 + d.phase);
+    ctx.strokeStyle = '#d6a374';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(ox - 7, oy - 38);
+    ctx.lineTo(ox - 15, oy - 44 + armWave * 8);
+    ctx.moveTo(ox + 7, oy - 38);
+    ctx.lineTo(ox + 15, oy - 44 - armWave * 8);
+    ctx.stroke();
+
+    // Head, hair bun, red flower & tika
+    const headY = oy - 50;
+    ctx.fillStyle = '#d6a374';
+    ctx.beginPath();
+    ctx.arc(ox, headY, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#18181b';
+    ctx.beginPath();
+    ctx.arc(ox, headY - 2, 7.8, Math.PI, 0);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(ox + 6, headY - 6, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(ox + 6, headY - 6.5, 1.7, 0, Math.PI * 2);
+    ctx.arc(ox, headY - 4, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Floating music note above center dancer
+    if (idx === 1) {
+      const noteY = oy - 66 - ((time * 18) % 18);
+      ctx.fillStyle = `rgba(250, 204, 21, ${1 - ((time * 18) % 18) / 18})`;
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('♫', ox + Math.sin(time * 3) * 6, noteY);
+    }
+  });
+
   ctx.restore();
 }
 
@@ -1702,6 +2057,30 @@ function drawPokharaLakeside(
     if (nx < -60 || nx > viewW + 60) continue;
     drawBackgroundNpc(ctx, nx, base + 4, n.kind, n.shirt, time);
   }
+
+  // Pokhara Lakeside street food vendors
+  [
+    { x: 780, label: 'SEKWA' },
+    { x: 3360, label: 'CHATPATE' },
+  ].forEach((v) => {
+    const vx = v.x - cameraX;
+    if (vx < -140 || vx > viewW + 140) return;
+    drawStreetFoodVendor(ctx, vx, base + 4, time, v.label);
+  });
+
+  // Kids flying kites along Pokhara Lakeside
+  [1660, 4160].forEach((kxWorld) => {
+    const kx = kxWorld - cameraX;
+    if (kx < -140 || kx > viewW + 140) return;
+    drawKidsFlyingKites(ctx, kx, base + 4, time);
+  });
+
+  // Ladies practicing group folk dance
+  [2240, 4760].forEach((dxWorld) => {
+    const dx = dxWorld - cameraX;
+    if (dx < -140 || dx > viewW + 140) return;
+    drawLadiesGroupDance(ctx, dx, base + 4, time);
+  });
 
   // Stage 2 Boss Arena: Pokhara Peace Plaza + Background Tank!
   const plazaX = 5150 - cameraX;
