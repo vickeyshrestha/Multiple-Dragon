@@ -754,27 +754,57 @@ function drawLantern(ctx: CanvasRenderingContext2D, x: number, y: number, time: 
 
 function drawDharahara(ctx: CanvasRenderingContext2D, x: number, base: number): void {
   ctx.save();
-  // Pedestal base
+  // 3D Pedestal base (front + shaded right side)
   ctx.fillStyle = '#cbd5e1';
   ctx.fillRect(x - 36, base - 28, 72, 28);
-  // Tall white cylindrical tower
-  ctx.fillStyle = '#f1f5f9';
-  ctx.fillRect(x - 24, base - 248, 48, 220);
+  ctx.fillStyle = '#64748b';
+  ctx.beginPath();
+  ctx.moveTo(x + 36, base - 28);
+  ctx.lineTo(x + 48, base - 20);
+  ctx.lineTo(x + 48, base);
+  ctx.lineTo(x + 36, base);
+  ctx.closePath();
+  ctx.fill();
+
+  // Tall 3D octagonal/cylindrical tower (lit left, mid center, shaded right facet)
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(x - 24, base - 248, 16, 220);
   ctx.fillStyle = '#e2e8f0';
-  ctx.fillRect(x + 6, base - 248, 18, 220);
-  // Viewing balcony ring
+  ctx.fillRect(x - 8, base - 248, 18, 220);
   ctx.fillStyle = '#94a3b8';
-  ctx.fillRect(x - 32, base - 216, 64, 12);
+  ctx.fillRect(x + 10, base - 248, 14, 220);
+  ctx.fillStyle = '#64748b';
+  ctx.beginPath();
+  ctx.moveTo(x + 24, base - 248);
+  ctx.lineTo(x + 32, base - 242);
+  ctx.lineTo(x + 32, base - 22);
+  ctx.lineTo(x + 24, base - 28);
+  ctx.closePath();
+  ctx.fill();
+
+  // 3D Viewing balcony ring + underside shadow
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+  ctx.fillRect(x - 24, base - 204, 48, 7);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(x - 34, base - 216, 68, 12);
+  ctx.fillStyle = '#64748b';
+  ctx.fillRect(x + 14, base - 216, 20, 12);
   ctx.strokeStyle = '#334155';
   ctx.lineWidth = 2;
-  ctx.strokeRect(x - 32, base - 216, 64, 12);
-  // Arched windows up the shaft
-  ctx.fillStyle = '#334155';
+  ctx.strokeRect(x - 34, base - 216, 68, 12);
+
+  // Recessed arched windows up the shaft
   for (let wy = base - 190; wy <= base - 60; wy += 36) {
+    ctx.fillStyle = '#1e293b';
     ctx.fillRect(x - 5, wy, 10, 16);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(x - 3, wy + 2, 6, 12);
   }
-  // Dome & golden gajur spire
-  ctx.fillStyle = '#cbd5e1';
+  // 3D Dome & golden gajur spire
+  const domeGrad = ctx.createRadialGradient(x - 6, base - 256, 3, x, base - 248, 24);
+  domeGrad.addColorStop(0, '#f8fafc');
+  domeGrad.addColorStop(1, '#64748b');
+  ctx.fillStyle = domeGrad;
   ctx.beginPath();
   ctx.arc(x, base - 248, 22, Math.PI, 0, false);
   ctx.fill();
@@ -788,32 +818,61 @@ function drawDharahara(ctx: CanvasRenderingContext2D, x: number, base: number): 
 
 function drawKrishnaMandir(ctx: CanvasRenderingContext2D, x: number, base: number): void {
   ctx.save();
-  // Stone plinth
+  // 3D Stone plinth
   ctx.fillStyle = '#78716c';
   ctx.fillRect(x - 10, base - 20, 170, 20);
-  // Tiered Shikhara carved stone body
-  ctx.fillStyle = '#a8a29e';
-  ctx.fillRect(x + 6, base - 82, 138, 62);
-  ctx.fillStyle = '#d6d3d1';
-  ctx.fillRect(x + 22, base - 134, 106, 52);
+  ctx.fillStyle = '#44403c';
+  ctx.beginPath();
+  ctx.moveTo(x + 160, base - 20);
+  ctx.lineTo(x + 178, base - 12);
+  ctx.lineTo(x + 178, base);
+  ctx.lineTo(x + 160, base);
+  ctx.closePath();
+  ctx.fill();
+
+  // Tiered Shikhara carved stone body + 3D right-side shaded faces
+  const tiers = [
+    { x0: 6, w: 138, y0: -82, h: 62, c: '#a8a29e', s: '#57534e' },
+    { x0: 22, w: 106, y0: -134, h: 52, c: '#d6d3d1', s: '#78716c' },
+    { x0: 42, w: 66, y0: -178, h: 44, c: '#e7e5e4', s: '#a8a29e' },
+  ];
+  for (const t of tiers) {
+    ctx.fillStyle = t.c;
+    ctx.fillRect(x + t.x0, base + t.y0, t.w, t.h);
+    ctx.fillStyle = t.s;
+    ctx.beginPath();
+    ctx.moveTo(x + t.x0 + t.w, base + t.y0);
+    ctx.lineTo(x + t.x0 + t.w + 14, base + t.y0 + 7);
+    ctx.lineTo(x + t.x0 + t.w + 14, base + t.y0 + t.h + 5);
+    ctx.lineTo(x + t.x0 + t.w, base + t.y0 + t.h);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Central tall 3D stone shikhara spire (lit left + shaded right facet)
   ctx.fillStyle = '#e7e5e4';
-  ctx.fillRect(x + 42, base - 178, 66, 44);
-  // Central tall stone shikhara spire
-  ctx.fillStyle = '#d6d3d1';
   ctx.beginPath();
   ctx.moveTo(x + 48, base - 178);
+  ctx.lineTo(x + 75, base - 242);
+  ctx.lineTo(x + 75, base - 178);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#a8a29e';
+  ctx.beginPath();
+  ctx.moveTo(x + 75, base - 178);
   ctx.lineTo(x + 75, base - 242);
   ctx.lineTo(x + 102, base - 178);
   ctx.closePath();
   ctx.fill();
+
   // Golden pinnacles (21-spire silhouette)
   ctx.fillStyle = '#facc15';
   [x + 16, x + 36, x + 75, x + 114, x + 134].forEach((px, idx) => {
     const py = idx === 2 ? base - 254 : idx === 1 || idx === 3 ? base - 146 : base - 94;
     ctx.fillRect(px - 2, py, 4, 14);
   });
-  // Arched colonnade
-  ctx.fillStyle = '#44403c';
+  // Recessed arched colonnade
+  ctx.fillStyle = '#292524';
   for (let i = 0; i < 4; i++) {
     ctx.fillRect(x + 18 + i * 32, base - 64, 18, 44);
   }
@@ -822,15 +881,29 @@ function drawKrishnaMandir(ctx: CanvasRenderingContext2D, x: number, base: numbe
 
 function drawSwayambhuMonument(ctx: CanvasRenderingContext2D, x: number, base: number, time: number): void {
   ctx.save();
-  // White dome
-  ctx.fillStyle = '#f8fafc';
+  // 3D shaded hemispherical white dome
+  const domeGrad = ctx.createRadialGradient(x + 72, base - 58, 12, x + 95, base - 14, 92);
+  domeGrad.addColorStop(0, '#ffffff');
+  domeGrad.addColorStop(0.65, '#e2e8f0');
+  domeGrad.addColorStop(1, '#94a3b8');
+  ctx.fillStyle = domeGrad;
   ctx.beginPath();
   ctx.arc(x + 95, base - 14, 86, Math.PI, 0, false);
   ctx.fill();
   ctx.fillRect(x + 9, base - 16, 172, 16);
-  // Golden Harmika cube with Wisdom Eyes
+
+  // Golden Harmika cube with 3D shaded right face & Wisdom Eyes
   ctx.fillStyle = '#facc15';
   ctx.fillRect(x + 67, base - 134, 56, 34);
+  ctx.fillStyle = '#ca8a04';
+  ctx.beginPath();
+  ctx.moveTo(x + 123, base - 134);
+  ctx.lineTo(x + 133, base - 128);
+  ctx.lineTo(x + 133, base - 96);
+  ctx.lineTo(x + 123, base - 100);
+  ctx.closePath();
+  ctx.fill();
+
   ctx.fillStyle = '#0f172a';
   ctx.beginPath();
   ctx.ellipse(x + 82, base - 116, 7, 3.2, 0, 0, Math.PI * 2);
@@ -840,14 +913,23 @@ function drawSwayambhuMonument(ctx: CanvasRenderingContext2D, x: number, base: n
   ctx.beginPath();
   ctx.arc(x + 95, base - 123, 3, 0, Math.PI * 2);
   ctx.fill();
-  // 13-step golden spire
-  ctx.fillStyle = '#eab308';
+
+  // 3D 13-step golden spire (lit left + shaded right)
+  ctx.fillStyle = '#facc15';
   ctx.beginPath();
   ctx.moveTo(x + 73, base - 134);
+  ctx.lineTo(x + 95, base - 212);
+  ctx.lineTo(x + 95, base - 134);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#b45309';
+  ctx.beginPath();
+  ctx.moveTo(x + 95, base - 134);
   ctx.lineTo(x + 95, base - 212);
   ctx.lineTo(x + 117, base - 134);
   ctx.closePath();
   ctx.fill();
+
   // Prayer flags
   const flagCols = ['#2563eb', '#f8fafc', '#dc2626', '#16a34a', '#facc15'];
   for (let i = 0; i < 8; i++) {
@@ -1434,14 +1516,20 @@ function drawPhewaLakeAndLandmarks(
   const lakeTop = laneTop - 102;
   const lakeH = 86;
 
-  // Green hills & World Peace Pagoda (Shanti Stupa) on hill
+  // Green hills & World Peace Pagoda (Shanti Stupa) on hill with 3D dome shading
   ctx.fillStyle = '#1e3a2f';
   ctx.fillRect(0, lakeTop - 22, viewW, 24);
   const stupaX = 520 - (cameraX * 0.2) % 1400;
   if (stupaX > -120 && stupaX < viewW + 120) {
-    // Two-tiered White World Peace Pagoda dome & golden Buddha niche
-    ctx.fillStyle = '#f8fafc';
+    // 3D plinth + shaded white World Peace Pagoda dome
+    ctx.fillStyle = '#cbd5e1';
     ctx.fillRect(stupaX - 34, lakeTop - 16, 68, 12);
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(stupaX + 18, lakeTop - 16, 16, 12);
+    const sGrad = ctx.createRadialGradient(stupaX - 9, lakeTop - 30, 4, stupaX, lakeTop - 16, 28);
+    sGrad.addColorStop(0, '#ffffff');
+    sGrad.addColorStop(1, '#94a3b8');
+    ctx.fillStyle = sGrad;
     ctx.beginPath();
     ctx.arc(stupaX, lakeTop - 16, 26, Math.PI, 0, false);
     ctx.fill();
@@ -1450,20 +1538,40 @@ function drawPhewaLakeAndLandmarks(
     ctx.fillRect(stupaX - 4, lakeTop - 60, 8, 22);
   }
 
-  // Pumdikot Giant Lord Shiva Statue on hilltop overlooking Phewa Lake
+  // Pumdikot Giant Lord Shiva Statue on hilltop with 3D stone-bronze shading & aura
   const shivaX = 1120 - (cameraX * 0.22) % 1600;
   if (shivaX > -140 && shivaX < viewW + 140) {
     ctx.save();
-    // Lotus pedestal
-    ctx.fillStyle = '#d6d3d1';
+    // Golden aura behind Shiva
+    const aura = ctx.createRadialGradient(shivaX, lakeTop - 52, 6, shivaX, lakeTop - 52, 42);
+    aura.addColorStop(0, 'rgba(250, 204, 21, 0.36)');
+    aura.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(shivaX, lakeTop - 52, 42, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3D Lotus pedestal (front + shaded right side)
+    ctx.fillStyle = '#e7e5e4';
     ctx.fillRect(shivaX - 28, lakeTop - 18, 56, 14);
-    // Seated Shiva body (copper-bronze)
     ctx.fillStyle = '#78716c';
+    ctx.beginPath();
+    ctx.moveTo(shivaX + 28, lakeTop - 18);
+    ctx.lineTo(shivaX + 36, lakeTop - 13);
+    ctx.lineTo(shivaX + 36, lakeTop - 1);
+    ctx.lineTo(shivaX + 28, lakeTop - 4);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3D Seated Shiva body (lit left + shaded right)
+    const bodyGrad = ctx.createLinearGradient(shivaX - 24, lakeTop - 52, shivaX + 24, lakeTop - 20);
+    bodyGrad.addColorStop(0, '#a8a29e');
+    bodyGrad.addColorStop(1, '#44403c');
+    ctx.fillStyle = bodyGrad;
     ctx.beginPath();
     ctx.ellipse(shivaX, lakeTop - 24, 24, 12, 0, Math.PI, 0, false);
     ctx.fill();
     ctx.fillRect(shivaX - 11, lakeTop - 52, 22, 26);
-    // Head + topknot
     ctx.beginPath();
     ctx.arc(shivaX, lakeTop - 60, 8.5, 0, Math.PI * 2);
     ctx.fill();
@@ -1875,21 +1983,39 @@ function drawArmyColonel(
 
 function drawBatCave(ctx: CanvasRenderingContext2D, x: number, base: number, time: number): void {
   ctx.save();
-  ctx.fillStyle = '#44403c';
+  // 3D faceted rocky limestone cliff (lit left face + shadowed right face)
+  ctx.fillStyle = '#57534e';
   ctx.beginPath();
   ctx.moveTo(x - 10, base);
   ctx.lineTo(x + 14, base - 118);
   ctx.lineTo(x + 74, base - 144);
+  ctx.lineTo(x + 75, base);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#292524';
+  ctx.beginPath();
+  ctx.moveTo(x + 74, base - 144);
   ctx.lineTo(x + 136, base - 112);
-  ctx.lineTo(x + 160, base);
+  ctx.lineTo(x + 164, base);
+  ctx.lineTo(x + 75, base);
+  ctx.closePath();
+  ctx.fill();
+
+  // Deep 3D recessed inner cave tunnel (outer arch -> mid shadow -> pitch-black core)
+  ctx.fillStyle = '#1c1917';
+  ctx.beginPath();
+  ctx.arc(x + 75, base - 12, 46, Math.PI, 0, false);
+  ctx.lineTo(x + 121, base);
+  ctx.lineTo(x + 29, base);
   ctx.closePath();
   ctx.fill();
 
   ctx.fillStyle = '#09090b';
   ctx.beginPath();
-  ctx.arc(x + 75, base - 12, 42, Math.PI, 0, false);
-  ctx.lineTo(x + 117, base);
-  ctx.lineTo(x + 33, base);
+  ctx.arc(x + 75, base - 12, 36, Math.PI, 0, false);
+  ctx.lineTo(x + 111, base);
+  ctx.lineTo(x + 39, base);
   ctx.closePath();
   ctx.fill();
 
@@ -1897,7 +2023,7 @@ function drawBatCave(ctx: CanvasRenderingContext2D, x: number, base: number, tim
   [x + 54, x + 74, x + 94].forEach((sx, i) => {
     ctx.beginPath();
     ctx.moveTo(sx - 5, base - 46 + i * 3);
-    ctx.lineTo(sx, base - 26 + i * 2);
+    ctx.lineTo(sx, base - 24 + i * 2);
     ctx.lineTo(sx + 5, base - 46 + i * 3);
     ctx.closePath();
     ctx.fill();
@@ -1905,6 +2031,9 @@ function drawBatCave(ctx: CanvasRenderingContext2D, x: number, base: number, tim
 
   ctx.fillStyle = '#78350f';
   ctx.fillRect(x + 30, base - 98, 90, 18);
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(x + 30, base - 98, 90, 18);
   ctx.fillStyle = '#fde047';
   ctx.font = 'bold 8px "Press Start 2P", monospace';
   ctx.textAlign = 'center';

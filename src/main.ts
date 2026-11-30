@@ -3,7 +3,6 @@ import { SoundEngine } from './audio';
 import { CHARACTER_STORIES, CharacterStory } from './characterStories';
 import { BeatEmUpEngine } from './engine';
 import { SpriteBank } from './sprites';
-import { renderKathmanduStage } from './stageRenderer';
 import { GamePersistence, getStoredPlayerName, setStoredPlayerName } from './supabaseClient';
 import { HighScoreRow, SavedSession } from './types';
 
@@ -716,7 +715,10 @@ async function restartFromVickeyIntro(): Promise<void> {
 
 async function boot(): Promise<void> {
   const ctx = canvas.getContext('2d');
-  if (ctx) renderKathmanduStage(ctx, 0, 0, engine.viewW, engine.viewH, engine.laneTop);
+  if (ctx) {
+    ctx.fillStyle = '#050408';
+    ctx.fillRect(0, 0, engine.viewW, engine.viewH);
+  }
 
   bindTouchControls();
   void persistence.logVisitTelemetry();
