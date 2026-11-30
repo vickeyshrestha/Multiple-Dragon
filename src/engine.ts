@@ -383,6 +383,18 @@ export class BeatEmUpEngine {
       { id: 'brk_3', type: 'crate', x: 3450, z: this.laneTop + 65, hp: 2, hitFlash: 0, dropType: 'tea' },
       { id: 'brk_4', type: 'crate', x: 4650, z: this.laneTop + 175, hp: 2, hitFlash: 0, dropType: 'tandoori' },
     ];
+    if (stage === 1 && startX <= 4940) {
+      this.breakables.push({
+        id: 'sf_bonus_car',
+        type: 'car',
+        x: 4960,
+        z: this.laneTop + 135,
+        hp: 20,
+        maxHp: 20,
+        hitFlash: 0,
+        dropType: 'tandoori',
+      });
+    }
     this.sessionId = existingSessionId;
     this.lastCheckpointSaved = -1;
     this.sound.bossMode = false;
@@ -1030,10 +1042,12 @@ export class BeatEmUpEngine {
       p.x += p.vx * dt;
     }
 
-    // Clamp to active screen bounds & lane depth
+    // Clamp to active screen bounds, blocking car, & lane depth
     const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
     const minX = activeWave ? activeWave.lockX + 35 : this.cameraX + 35;
-    const maxX = activeWave ? activeWave.lockX + this.viewW - 35 : WORLD_WIDTH - 40;
+    const blockingCar = this.breakables.find((b) => b.type === 'car' && b.hp > 0);
+    const carMaxX = blockingCar ? blockingCar.x - 88 : WORLD_WIDTH - 40;
+    const maxX = Math.min(activeWave ? activeWave.lockX + this.viewW - 35 : WORLD_WIDTH - 40, carMaxX);
     p.x = Math.max(minX, Math.min(maxX, p.x));
     p.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, p.z));
 
@@ -1050,31 +1064,47 @@ export class BeatEmUpEngine {
     const reach = (this.selectedFighter === 'kiran' ? 98 : 92) + (isSpecial ? 55 : 0);
     const baseDmg = p.state === 'punch1' ? 16 : p.state === 'punch2' ? 20 : p.state === 'punch3' ? 24 : isSpecial ? 42 : 30;
 
-    // Check Breakable Props (Crate, Matka, Trash Can)
+    // Check Breakable Props (Crate, SF-Style Blocking Car)
     for (let bi = this.breakables.length - 1; bi >= 0; bi--) {
       const brk = this.breakables[bi];
       if (p.attackHitIds.has(brk.id)) continue;
-      if (Math.abs(brk.z - p.z) > Z_HIT_TOLERANCE + 10) continue;
+      const zTol = brk.type === 'car' ? 145 : Z_HIT_TOLERANCE + 10;
+      if (Math.abs(brk.z - p.z) > zTol) continue;
       const dx = brk.x - p.x;
-      const hitInFront = isSpecial ? Math.abs(dx) <= reach : dx * p.facing >= -18 && dx * p.facing <= reach;
+      const xReach = brk.type === 'car' ? reach + 60 : reach;
+      const hitInFront = isSpecial ? Math.abs(dx) <= xReach : dx * p.facing >= -18 && dx * p.facing <= xReach;
       if (!hitInFront) continue;
 
       p.attackHitIds.add(brk.id);
-      brk.hp--;
+      const hitPower = brk.type === 'car' ? (isSpecial ? 4 : isFinisher ? 2 : 1) : 1;
+      brk.hp = Math.max(0, brk.hp - hitPower);
       brk.hitFlash = 0.14;
-      this.sound.playPunch(brk.hp <= 0);
-      this.screenShake = brk.hp <= 0 ? 6 : 3;
-      const breakWords = ['SMASH!', 'CRACK!', 'PUFF!', 'KABOOM!'];
+      if (brk.type === 'car') {
+        this.sound.playPunch(brk.hp <= 0 || isFinisher);
+        if (brk.hp <= 0) this.sound.playSlam();
+      } else {
+        this.sound.playPunch(brk.hp <= 0);
+      }
+      this.screenShake = brk.hp <= 0 ? (brk.type === 'car' ? 12 : 6) : 4;
+      const breakWords =
+        brk.type === 'car'
+          ? ['CRUNCH!', 'SMASH!', 'SHATTER!', 'CLANG!', 'BOOM!']
+          : ['SMASH!', 'CRACK!', 'PUFF!', 'KABOOM!'];
       this.spawnSpark(
-        brk.x,
-        brk.z - 45,
+        brk.x + (brk.type === 'car' ? (Math.random() - 0.5) * 70 : 0),
+        brk.z - (brk.type === 'car' ? 55 : 45),
         breakWords[Math.floor(Math.random() * breakWords.length)],
-        '#facc15'
+        brk.type === 'car' ? '#fb923c' : '#facc15'
       );
 
       if (brk.hp <= 0) {
+        const wasCar = brk.type === 'car';
         this.breakables.splice(bi, 1);
-        p.score += 150;
+        p.score += wasCar ? 1500 : 150;
+        if (wasCar) {
+          this.goArrowTimer = 3.5;
+          this.sound.playGoChime();
+        }
         if (brk.dropType !== 'none') {
           this.items.push({
             id: `brk_drop_${Date.now()}_${Math.random()}`,
@@ -2287,8 +2317,14 @@ export class BeatEmUpEngine {
   private drawBreakable(brk: BreakableProp): void {
     const sx = brk.x - this.cameraX;
     const ctx = this.ctx;
-    const img = this.sprites.get('props/prop_crate.png');
     const ds = this.getDepthScale(brk.z);
+
+    if (brk.type === 'car') {
+      this.drawBreakableCar(sx, brk.z, ds, brk);
+      return;
+    }
+
+    const img = this.sprites.get('props/prop_crate.png');
 
     ctx.fillStyle = 'rgba(0,0,0,0.45)';
     ctx.beginPath();
@@ -2304,6 +2340,199 @@ export class BeatEmUpEngine {
     if (brk.hitFlash > 0) ctx.filter = 'brightness(2.0)';
     ctx.drawImage(img, sx - dw / 2, brk.z - dh + 4, dw, dh);
     ctx.restore();
+  }
+
+  private drawBreakableCar(sx: number, z: number, ds: number, brk: BreakableProp): void {
+    const ctx = this.ctx;
+    const maxHp = brk.maxHp || 20;
+    const ratio = Math.max(0, brk.hp / maxHp);
+    const shakeX = brk.hitFlash > 0 ? Math.sin(this.elapsed * 95) * 6 : 0;
+    const tilt = ratio <= 0.25 ? 0.045 : ratio <= 0.5 ? 0.02 : 0;
+
+    ctx.save();
+    ctx.translate(sx + shakeX, z + 10);
+    ctx.scale(ds, ds);
+
+    // 3D Ground Shadow across the street
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.beginPath();
+    ctx.ellipse(0, 6, 118, 32, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.rotate(tilt);
+    if (brk.hitFlash > 0) ctx.filter = 'brightness(1.85)';
+
+    // Car underbody / chassis
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(-102, -34, 204, 24);
+
+    // 3D Car Body Lower Hull (metallic crimson -> dark shadow)
+    const bodyGrad = ctx.createLinearGradient(0, -68, 0, -14);
+    bodyGrad.addColorStop(0, ratio <= 0.25 ? '#7f1d1d' : '#ef4444');
+    bodyGrad.addColorStop(0.55, ratio <= 0.25 ? '#450a0a' : '#dc2626');
+    bodyGrad.addColorStop(1, '#450a0a');
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.moveTo(-104, -22);
+    ctx.lineTo(-100, -54);
+    ctx.lineTo(-62, -62);
+    ctx.lineTo(66, -62);
+    ctx.lineTo(104, -44);
+    ctx.lineTo(106, -22);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // 3D Roof / Cabin
+    const roofGrad = ctx.createLinearGradient(0, -104, 0, -60);
+    roofGrad.addColorStop(0, '#fca5a5');
+    roofGrad.addColorStop(0.35, ratio <= 0.25 ? '#7f1d1d' : '#dc2626');
+    roofGrad.addColorStop(1, '#7f1d1d');
+    ctx.fillStyle = roofGrad;
+    ctx.beginPath();
+    ctx.moveTo(-64, -60);
+    ctx.lineTo(-38, -98);
+    ctx.lineTo(36, -98);
+    ctx.lineTo(64, -60);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Side & Windshield Windows (intact -> cracked -> shattered)
+    if (ratio > 0.5) {
+      const winGrad = ctx.createLinearGradient(0, -94, 0, -62);
+      winGrad.addColorStop(0, '#7dd3fc');
+      winGrad.addColorStop(1, '#1e3a8a');
+      ctx.fillStyle = winGrad;
+    } else {
+      // Shattered dark interior
+      ctx.fillStyle = '#09090b';
+    }
+    // Rear window + Front window
+    ctx.beginPath();
+    ctx.moveTo(-54, -63);
+    ctx.lineTo(-35, -92);
+    ctx.lineTo(-4, -92);
+    ctx.lineTo(-4, -63);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(4, -63);
+    ctx.lineTo(4, -92);
+    ctx.lineTo(33, -92);
+    ctx.lineTo(54, -63);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cracked glass lines when damaged (50..75%)
+    if (ratio <= 0.75 && ratio > 0.5) {
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-40, -78);
+      ctx.lineTo(-22, -68);
+      ctx.lineTo(-14, -84);
+      ctx.moveTo(16, -72);
+      ctx.lineTo(34, -85);
+      ctx.lineTo(42, -66);
+      ctx.stroke();
+    }
+
+    // Dents & scorch marks as HP drops
+    if (ratio <= 0.75) {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(-28, -42, 18, 7, 0.15, 0, Math.PI * 2);
+      ctx.ellipse(38, -38, 16, 6, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (ratio <= 0.5) {
+      // Crumpled door & missing panel
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(-10, -56, 36, 26);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-10, -56, 36, 26);
+    }
+
+    // Front & Rear Bumpers (knocked off below 75%)
+    if (ratio > 0.75) {
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(-108, -28, 12, 9);
+      ctx.fillRect(96, -28, 14, 9);
+    }
+
+    // Headlight & Taillight
+    ctx.fillStyle = ratio > 0.5 ? '#fef08a' : '#475569';
+    ctx.fillRect(96, -42, 8, 9);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(-103, -46, 7, 10);
+
+    // 3D Wheels & Alloy Rims (flat/bent below 25%)
+    [-64, 62].forEach((wx) => {
+      const wheelH = ratio <= 0.25 ? 14 : 20;
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath();
+      ctx.ellipse(wx, -16, 20, wheelH, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath();
+      ctx.ellipse(wx, -16, 10, wheelH * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Engine smoke when HP <= 50%
+    if (ratio <= 0.5) {
+      const smokeCount = ratio <= 0.25 ? 5 : 3;
+      for (let s = 0; s < smokeCount; s++) {
+        const phase = (this.elapsed * 1.1 + s * 0.22) % 1;
+        const smX = 58 + Math.sin(this.elapsed * 4 + s) * 10;
+        const smY = -62 - phase * 55;
+        ctx.fillStyle =
+          ratio <= 0.25
+            ? `rgba(30, 41, 59, ${(1 - phase) * 0.7})`
+            : `rgba(203, 213, 225, ${(1 - phase) * 0.55})`;
+        ctx.beginPath();
+        ctx.arc(smX, smY, 7 + phase * 12, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
+
+    // Street Fighter-style Car HP Bar & Prompt when player approaches
+    if (Math.abs(this.player.x - brk.x) < 520) {
+      ctx.save();
+      const barW = 136;
+      const barH = 11;
+      const bx = sx - barW / 2;
+      const by = z - 126 * ds;
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.fillRect(bx - 3, by - 3, barW + 6, barH + 6);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(bx, by, barW, barH);
+      const hpGrad = ctx.createLinearGradient(bx, by, bx + barW, by);
+      hpGrad.addColorStop(0, '#facc15');
+      hpGrad.addColorStop(1, '#ef4444');
+      ctx.fillStyle = hpGrad;
+      ctx.fillRect(bx, by, barW * ratio, barH);
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(bx - 3, by - 3, barW + 6, barH + 6);
+
+      if (Math.floor(this.elapsed * 3.5) % 2 === 0) {
+        ctx.font = 'bold 10px "Press Start 2P", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#09090b';
+        ctx.fillText('SMASH CAR! [Z / X]', sx + 1, by - 9);
+        ctx.fillStyle = '#facc15';
+        ctx.fillText('SMASH CAR! [Z / X]', sx, by - 10);
+      }
+      ctx.restore();
+    }
   }
 
   private drawItem(item: GroundItem): void {

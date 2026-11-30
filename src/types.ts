@@ -71,7 +71,7 @@ export interface Enemy extends Fighter {
 
 export type ItemType = 'momo' | 'momo_plate' | 'tea' | 'tandoori' | 'rupee' | 'gold';
 
-export type BreakableType = 'crate';
+export type BreakableType = 'crate' | 'car';
 
 export interface BreakableProp {
   id: string;
@@ -79,6 +79,7 @@ export interface BreakableProp {
   x: number;
   z: number;
   hp: number;
+  maxHp?: number;
   hitFlash: number;
   dropType: ItemType | 'none';
 }
