@@ -9,7 +9,7 @@ export function renderStage3StreetBuilding(
   doorOpen: number,
   showEnterPrompt: boolean
 ): void {
-  const bx = 1130 - cameraX;
+  const bx = 680 - cameraX;
   if (bx > viewW + 120 || bx + 360 < -120) return;
 
   const bw = 340;
@@ -138,18 +138,33 @@ export function renderStage3StreetBuilding(
   ctx.closePath();
   ctx.fill();
 
-  if (showEnterPrompt && Math.floor(elapsed * 3) % 2 === 0) {
-    ctx.save();
-    ctx.font = 'bold 11px "Press Start 2P", monospace';
-    ctx.fillStyle = '#facc15';
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 4;
-    ctx.textAlign = 'center';
-    const px = doorX + doorW / 2;
-    const py = doorY - 30;
-    ctx.strokeText('ENTER ELEVATOR ➔', px, py);
-    ctx.fillText('ENTER ELEVATOR ➔', px, py);
-    ctx.restore();
+  if (showEnterPrompt) {
+    // Glowing threshold pad on street right in front of open elevator door
+    const pulse = 0.45 + 0.35 * Math.sin(elapsed * 6);
+    ctx.fillStyle = `rgba(34, 197, 94, ${pulse.toFixed(2)})`;
+    ctx.fillRect(doorX + 6, groundY - 4, doorW - 12, 16);
+
+    if (Math.floor(elapsed * 3.5) % 2 === 0) {
+      ctx.save();
+      const px = doorX + doorW / 2;
+      const py = doorY - 34 + Math.sin(elapsed * 7) * 4;
+      ctx.font = 'bold 11px "Press Start 2P", monospace';
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#09090b';
+      ctx.lineWidth = 4;
+      ctx.textAlign = 'center';
+      ctx.strokeText('ENTER ELEVATOR ▲', px, py);
+      ctx.fillText('ENTER ELEVATOR ▲', px, py);
+      // Big downward/into-door arrow
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.moveTo(px, py + 22);
+      ctx.lineTo(px - 12, py + 8);
+      ctx.lineTo(px + 12, py + 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   // Sidewalk apron to street
@@ -169,7 +184,9 @@ export function renderStage3Elevator(
   rideDist: number,
   doorOpen: number,
   isAscending: boolean,
-  bgNightImg?: HTMLImageElement
+  bgNightImg?: HTMLImageElement,
+  rooftopReveal = 0,
+  showExitPrompt = false
 ): void {
   ctx.save();
   const humY = isAscending ? Math.sin(elapsed * 28) * 1.1 : 0;
@@ -190,11 +207,12 @@ export function renderStage3Elevator(
   ctx.rect(winX, winY, winW, winH);
   ctx.clip();
 
-  // Night sky + Pokhara lights in shaft background
+  // Night sky + Pokhara lights in shaft background (smoothly traverses into full Rooftop view when arriving!)
   if (bgNightImg) {
     const parallaxY = (rideDist * 0.12) % 120;
-    ctx.globalAlpha = 0.72;
-    ctx.drawImage(bgNightImg, winX, winY - 40 + parallaxY * 0.25, winW, winH + 90);
+    ctx.globalAlpha = 0.72 + rooftopReveal * 0.28;
+    const baseY = winY - 40 + parallaxY * 0.25 * (1 - rooftopReveal);
+    ctx.drawImage(bgNightImg, winX, baseY, winW, winH + 90);
     ctx.globalAlpha = 1;
   } else {
     const sky = ctx.createLinearGradient(0, winY, 0, winY + winH);
@@ -204,23 +222,37 @@ export function renderStage3Elevator(
     ctx.fillRect(winX, winY, winW, winH);
   }
 
-  // Passing steel shaft girders & floor lights rushing DOWNWARD as elevator goes UP
-  const beamSpacing = 135;
-  const offset = rideDist % beamSpacing;
-  for (let by = winY - beamSpacing + offset; by < winY + winH + beamSpacing; by += beamSpacing) {
-    // 3D steel girder beam
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(winX, by, winW, 18);
-    ctx.fillStyle = '#475569';
-    ctx.fillRect(winX, by, winW, 4);
-    // Warm floor strip lights
-    ctx.fillStyle = 'rgba(250, 204, 21, 0.75)';
-    for (let lx = winX + 35; lx < winX + winW - 35; lx += 95) {
-      ctx.fillRect(lx, by + 6, 44, 5);
+  // Passing steel shaft girders & floor lights rushing DOWNWARD as elevator goes UP (fade out as rooftop emerges)
+  if (rooftopReveal < 0.98) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, 1 - rooftopReveal);
+    const beamSpacing = 135;
+    const offset = rideDist % beamSpacing;
+    for (let by = winY - beamSpacing + offset; by < winY + winH + beamSpacing; by += beamSpacing) {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(winX, by, winW, 18);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(winX, by, winW, 4);
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.75)';
+      for (let lx = winX + 35; lx < winX + winW - 35; lx += 95) {
+        ctx.fillRect(lx, by + 6, 44, 5);
+      }
     }
+    ctx.restore();
   }
 
-  // Vertical glass mullions
+  // Traversing rooftop parapet railing & deck edge descending smoothly into the window as elevator reaches top
+  if (rooftopReveal > 0.02) {
+    const railY = winY + winH - 32 * rooftopReveal;
+    ctx.fillStyle = '#291a10';
+    ctx.fillRect(winX, railY, winW, 34);
+    ctx.fillStyle = '#92400e';
+    ctx.fillRect(winX, railY - 4, winW, 6);
+  }
+
+  // Vertical glass mullions (fade away in center doorway as elevator doors slide open)
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, 1 - doorOpen);
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
   ctx.lineWidth = 3;
   ctx.beginPath();
@@ -229,13 +261,18 @@ export function renderStage3Elevator(
   ctx.moveTo(winX + winW * 0.67, winY);
   ctx.lineTo(winX + winW * 0.67, winY + winH);
   ctx.stroke();
+  ctx.restore();
 
-  // If doors are opening at rooftop, show warm doorway reveal
-  if (doorOpen > 0.02) {
+  // Sliding brass/glass exit doors at top center when arriving at rooftop
+  if (rooftopReveal > 0.5 && doorOpen < 0.99) {
     const half = (winW * 0.5) * (1 - doorOpen);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.72)';
     ctx.fillRect(winX, winY, half, winH);
     ctx.fillRect(winX + winW - half, winY, half, winH);
+    ctx.strokeStyle = '#eab308';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(winX, winY, half, winH);
+    ctx.strokeRect(winX + winW - half, winY, half, winH);
   }
   ctx.restore();
 
@@ -424,6 +461,37 @@ export function renderStage3Elevator(
   ctx.lineTo(winX + winW - 8, laneTop - 26);
   ctx.lineTo(viewW - 14, laneBottom - 44);
   ctx.stroke();
+
+  if (showExitPrompt) {
+    const exitW = 180;
+    const exitX = viewW / 2 - exitW / 2;
+    const pulse = 0.4 + 0.35 * Math.sin(elapsed * 6);
+    ctx.fillStyle = `rgba(34, 197, 94, ${pulse.toFixed(2)})`;
+    ctx.fillRect(exitX, laneTop, exitW, 24);
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(exitX, laneTop, exitW, 24);
+
+    if (Math.floor(elapsed * 3.5) % 2 === 0) {
+      ctx.save();
+      const arrowY = laneTop - 36 + Math.sin(elapsed * 7) * 5;
+      ctx.font = 'bold 12px "Press Start 2P", monospace';
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#09090b';
+      ctx.lineWidth = 4;
+      ctx.textAlign = 'center';
+      ctx.strokeText('EXIT TO ROOFTOP ▲', viewW / 2, arrowY);
+      ctx.fillText('EXIT TO ROOFTOP ▲', viewW / 2, arrowY);
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.moveTo(viewW / 2, arrowY - 26);
+      ctx.lineTo(viewW / 2 - 14, arrowY - 12);
+      ctx.lineTo(viewW / 2 + 14, arrowY - 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
 
   ctx.restore();
 }

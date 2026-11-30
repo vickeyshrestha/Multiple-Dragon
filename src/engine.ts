@@ -67,6 +67,7 @@ export class BeatEmUpEngine {
     rideDist: 0,
     clearedBatches: 0,
     nextWaveDelay: 0,
+    rooftopReveal: 0,
   };
   public player2: Player | null = null;
   public p2Fighter: 'saroj' | 'kiran' = 'kiran';
@@ -569,6 +570,7 @@ export class BeatEmUpEngine {
       rideDist: 0,
       clearedBatches: 0,
       nextWaveDelay: 0,
+      rooftopReveal: 0,
     };
 
     if (stage === 2) {
@@ -1501,7 +1503,7 @@ export class BeatEmUpEngine {
     let zoneMaxX = WORLD_WIDTH - 40;
     if (this.currentStage === 3) {
       if (this.stage3Phase === 'street') {
-        zoneMaxX = this.waves[0]?.cleared ? 1320 : 1240;
+        zoneMaxX = 1400;
       } else if (this.stage3Phase === 'elevator') {
         minX = 2130;
         zoneMaxX = 2970;
@@ -1769,26 +1771,36 @@ export class BeatEmUpEngine {
       const streetCleared = Boolean(this.waves[0]?.cleared);
       if (streetCleared && el.mode === 'none') {
         el.doorOpen = Math.min(1, el.doorOpen + dt * 1.4);
-        const p2Ready = !this.player2 || this.player2.lives <= 0 || this.player2.x >= 1160;
-        if (this.player.x >= 1225 && (p2Ready || this.player.x >= 1275)) {
+        const doorCenterX = 850;
+        const p1Touch = Math.abs(this.player.x - doorCenterX) <= 56 && this.player.z <= this.laneTop + 40;
+        const p2Touch = Boolean(
+          this.player2 &&
+            this.player2.lives > 0 &&
+            Math.abs(this.player2.x - doorCenterX) <= 56 &&
+            this.player2.z <= this.laneTop + 40
+        );
+        if (el.doorOpen >= 0.7 && (p1Touch || p2Touch)) {
           el.mode = 'entering';
           el.timer = 0;
           this.sound.playGoChime();
-          this.spawnSpark(1290, this.laneTop + 10, 'GOING UP!', '#facc15');
+          this.spawnSpark(doorCenterX, this.laneTop - 10, 'GOING UP!', '#facc15');
         }
       } else if (el.mode === 'entering') {
         el.timer += dt;
         el.doorOpen = Math.max(0, 1 - el.timer * 1.6);
-        this.player.x += (1295 - this.player.x) * Math.min(1, dt * 6);
+        this.player.x += (850 - this.player.x) * Math.min(1, dt * 6);
+        this.player.z += (this.laneTop + 16 - this.player.z) * Math.min(1, dt * 6);
         this.player.state = 'walk';
         if (this.player2) {
-          this.player2.x += (1270 - this.player2.x) * Math.min(1, dt * 6);
+          this.player2.x += (825 - this.player2.x) * Math.min(1, dt * 6);
+          this.player2.z += (this.laneTop + 20 - this.player2.z) * Math.min(1, dt * 6);
         }
         if (el.timer >= 0.85) {
           this.stage3Phase = 'elevator';
           el.mode = 'riding';
           el.timer = 0;
           el.doorOpen = 0;
+          el.rooftopReveal = 0;
           el.floor = 2;
           el.clearedBatches = 0;
           el.nextWaveDelay = 0.7;
@@ -1847,8 +1859,23 @@ export class BeatEmUpEngine {
         }
       } else if (el.mode === 'arrived') {
         el.timer += dt;
-        el.doorOpen = Math.min(1, el.timer / 1.1);
-        if (el.timer >= 1.45) {
+        // Smoothly traverse rooftop backdrop into the elevator window first, then slide open the exit doors
+        el.rooftopReveal = Math.min(1, el.timer / 1.3);
+        if (el.timer < 1.3) {
+          el.rideDist += dt * 110 * (1 - el.rooftopReveal);
+        } else {
+          el.doorOpen = Math.min(1, (el.timer - 1.3) / 0.9);
+        }
+        // Player must walk to the top exit section of the elevator to step out onto the rooftop
+        const exitCenterX = 2000 + this.viewW / 2;
+        const p1Exit = Math.abs(this.player.x - exitCenterX) <= 95 && this.player.z <= this.laneTop + 38;
+        const p2Exit = Boolean(
+          this.player2 &&
+            this.player2.lives > 0 &&
+            Math.abs(this.player2.x - exitCenterX) <= 95 &&
+            this.player2.z <= this.laneTop + 38
+        );
+        if (el.doorOpen >= 0.85 && (p1Exit || p2Exit)) {
           this.stage3Phase = 'rooftop';
           el.mode = 'none';
           this.cameraX = 3400;
@@ -2484,7 +2511,9 @@ export class BeatEmUpEngine {
           activeRide,
           psView ? 0 : this.stage3Elevator.doorOpen,
           psView === 'elevator_down' || this.stage3Elevator.mode === 'riding',
-          bgNightImg
+          bgNightImg,
+          psView ? 0 : this.stage3Elevator.rooftopReveal,
+          !psView && this.stage3Elevator.mode === 'arrived' && this.stage3Elevator.doorOpen >= 0.85
         );
       } else {
         renderStage3Rooftop(
