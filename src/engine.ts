@@ -1,7 +1,7 @@
 import { SoundEngine } from './audio';
 import { CHARACTER_STORIES } from './characterStories';
 import { SpriteBank } from './sprites';
-import { drawNepalAirlinesPlane, renderKathmanduStage, WORLD_WIDTH } from './stageRenderer';
+import { drawNepalAirlinesPlane, renderForegroundStreetLamps, renderKathmanduStage, WORLD_WIDTH } from './stageRenderer';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, GoreChunk, GroundItem, HitSpark, ItemType, Player } from './types';
 import { WeatherSystem } from './weather';
@@ -404,12 +404,12 @@ export class BeatEmUpEngine {
 
     // 7 paced waves across ~3 minutes of Kathmandu street brawling + Narayanhiti Palace Boss
     this.waves = [
-      { triggerX: 320, lockX: 250, count: 4, spawned: false, cleared: false },
-      { triggerX: 1120, lockX: 1050, count: 5, spawned: false, cleared: false },
-      { triggerX: 1950, lockX: 1850, count: 6, spawned: false, cleared: false },
-      { triggerX: 2800, lockX: 2700, count: 6, spawned: false, cleared: false },
-      { triggerX: 3650, lockX: 3550, count: 6, spawned: false, cleared: false },
-      { triggerX: 4480, lockX: 4380, count: 6, spawned: false, cleared: false },
+      { triggerX: 320, lockX: 250, count: 3, spawned: false, cleared: false },
+      { triggerX: 1120, lockX: 1050, count: 3, spawned: false, cleared: false },
+      { triggerX: 1950, lockX: 1850, count: 4, spawned: false, cleared: false },
+      { triggerX: 2800, lockX: 2700, count: 3, spawned: false, cleared: false },
+      { triggerX: 3650, lockX: 3550, count: 4, spawned: false, cleared: false },
+      { triggerX: 4480, lockX: 4380, count: 4, spawned: false, cleared: false },
       { triggerX: 5220, lockX: 5120, count: 3, spawned: false, cleared: false, isBoss: true },
     ];
 
@@ -1275,8 +1275,10 @@ export class BeatEmUpEngine {
       return;
     }
 
+    // Shuffle enemy types and deal round-robin to minimize duplicate villains on screen
+    const shuffled = [...types].sort(() => Math.random() - 0.5);
     for (let i = 0; i < count; i++) {
-      const t = types[Math.floor(Math.random() * types.length)];
+      const t = shuffled[i % shuffled.length];
       const fromRight = i % 2 === 0;
       const sx = fromRight ? wave.lockX + this.viewW + 40 + i * 35 : wave.lockX - 40 - i * 35;
       const sz = this.laneTop + 35 + ((i * 53) % Math.max(80, this.laneBottom - this.laneTop - 60));
@@ -1857,6 +1859,7 @@ export class BeatEmUpEngine {
 
     this.weather.drawForegroundWeather(ctx);
     this.drawForegroundNewsHelicopter();
+    renderForegroundStreetLamps(ctx, this.cameraX, this.elapsed, this.viewW, this.viewH);
 
     ctx.restore();
     this.drawArcadeHud();

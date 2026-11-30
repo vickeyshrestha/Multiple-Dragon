@@ -396,6 +396,18 @@ function drawPalaceDistrict(
     drawStreetFoodVendor(ctx, vx, base + 4, time, v.label);
   });
 
+  // Ornate Nepali Background Street Lamps & Sidewalk Props along Kathmandu Avenue
+  for (let lxWorld = 240; lxWorld <= 4880; lxWorld += 340) {
+    const lx = lxWorld - cameraX;
+    if (lx < -80 || lx > viewW + 80) continue;
+    drawStreetLamp(ctx, lx, base - 2, time, 1, 1);
+    if (lxWorld % 680 === 240) {
+      drawSidewalkProp(ctx, lx + 52, base + 2, 'bollard');
+    } else if (lxWorld % 1020 === 580) {
+      drawSidewalkProp(ctx, lx + 56, base + 2, 'gagri');
+    }
+  }
+
   // Kids flying Nepali changa kites
   [1410, 3880].forEach((kxWorld) => {
     const kx = kxWorld - cameraX;
@@ -2128,6 +2140,18 @@ function drawPokharaLakeside(
     drawStreetFoodVendor(ctx, vx, base + 4, time, v.label);
   });
 
+  // Background Street Lamps & Lakeside Props along Pokhara Promenade
+  for (let lxWorld = 220; lxWorld <= 4900; lxWorld += 360) {
+    const lx = lxWorld - cameraX;
+    if (lx < -80 || lx > viewW + 80) continue;
+    drawStreetLamp(ctx, lx, base - 2, time, 1, 1);
+    if (lxWorld % 720 === 220) {
+      drawSidewalkProp(ctx, lx + 48, base + 2, 'bench');
+    } else if (lxWorld % 1080 === 580) {
+      drawSidewalkProp(ctx, lx + 46, base + 2, 'bollard');
+    }
+  }
+
   // Kids flying kites along Pokhara Lakeside
   [1660, 4160].forEach((kxWorld) => {
     const kx = kxWorld - cameraX;
@@ -2847,4 +2871,124 @@ function drawPokharaParaglider(
   ctx.fill();
 
   ctx.restore();
+}
+
+function drawStreetLamp(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  base: number,
+  time: number,
+  alpha = 1,
+  scale = 1
+): void {
+  ctx.save();
+  ctx.translate(x, base);
+  ctx.scale(scale, scale);
+  if (alpha < 1) ctx.globalAlpha = alpha;
+
+  // Cast-iron 3D pedestal base
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(-9, -14, 18, 14);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(-6, -24, 12, 10);
+
+  // Tapered vertical pole with metallic highlight
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-3.5, -148, 7, 124);
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(-1.5, -148, 2.2, 124);
+
+  // Curved ornate bracket arm
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(0, -138);
+  ctx.quadraticCurveTo(14, -158, 22, -142);
+  ctx.stroke();
+
+  // Warm pulsing lantern halo
+  const pulse = 0.72 + Math.sin(time * 4.2 + x * 0.015) * 0.14;
+  const glow = ctx.createRadialGradient(22, -130, 3, 22, -130, 46);
+  glow.addColorStop(0, `rgba(254, 240, 138, ${pulse})`);
+  glow.addColorStop(0.5, `rgba(251, 191, 36, ${pulse * 0.35})`);
+  glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(22, -130, 46, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Pagoda-style lantern housing
+  ctx.fillStyle = '#fef08a';
+  ctx.fillRect(15, -138, 14, 16);
+  ctx.fillStyle = '#7f1d1d';
+  ctx.beginPath();
+  ctx.moveTo(11, -138);
+  ctx.lineTo(22, -148);
+  ctx.lineTo(33, -138);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(16, -122, 12, 3);
+
+  ctx.restore();
+}
+
+function drawSidewalkProp(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  base: number,
+  kind: 'bench' | 'bollard' | 'gagri'
+): void {
+  ctx.save();
+  if (kind === 'bollard') {
+    // Stone/brass Nepali street bollard
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(x - 6, base - 26, 12, 26);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(x - 6, base - 20, 12, 4);
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.arc(x, base - 26, 6, Math.PI, 0);
+    ctx.fill();
+  } else if (kind === 'gagri') {
+    // Brass Nepali water pot (Gagri) on a wooden stand
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(x - 10, base - 12, 20, 12);
+    ctx.fillStyle = '#d97706';
+    ctx.beginPath();
+    ctx.ellipse(x, base - 20, 9, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(x - 4, base - 30, 8, 4);
+  } else {
+    // Lakeside wooden bench
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(x - 22, base - 24, 44, 6);
+    ctx.fillRect(x - 24, base - 14, 48, 5);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(x - 18, base - 24, 4, 24);
+    ctx.fillRect(x + 14, base - 24, 4, 24);
+  }
+  ctx.restore();
+}
+
+/**
+ * Draws semi-transparent foreground street lamps at 1.14x parallax along the bottom
+ * edge so they add 2.5D depth without blocking the street or fighters.
+ */
+export function renderForegroundStreetLamps(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  time: number,
+  viewW: number,
+  viewH: number
+): void {
+  const step = 480;
+  const parallaxX = cameraX * 1.14;
+  const startIdx = Math.floor((parallaxX - 120) / step);
+  const endIdx = Math.ceil((parallaxX + viewW + 120) / step);
+  for (let i = startIdx; i <= endIdx; i++) {
+    const sx = i * step - parallaxX;
+    drawStreetLamp(ctx, sx, viewH + 6, time, 0.28, 1.38);
+  }
 }
