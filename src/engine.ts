@@ -90,11 +90,13 @@ export class BeatEmUpEngine {
   private tankState: {
     fireTimer: number;
     muzzleFlash: number;
+    smokeTimer: number;
+    facing: 1 | -1;
     shell: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
     speechIdx: number;
     speechShow: number;
     speechHide: number;
-  } = { fireTimer: 10.0, muzzleFlash: 0, shell: null, speechIdx: 0, speechShow: 3.4, speechHide: 0 };
+  } = { fireTimer: 10.0, muzzleFlash: 0, smokeTimer: 0, facing: -1, shell: null, speechIdx: 0, speechShow: 3.4, speechHide: 0 };
 
   public player: Player;
   public enemies: Enemy[] = [];
@@ -349,7 +351,7 @@ export class BeatEmUpEngine {
     this.groundShakeTimer = 0;
     this.stageTransitionTimer = 0;
     this.stageIntroCutscene = startX <= 200 ? { stage, timer: 0, duration: 5.2 } : null;
-    this.tankState = { fireTimer: 10.0, muzzleFlash: 0, shell: null, speechIdx: 0, speechShow: 3.4, speechHide: 0 };
+    this.tankState = { fireTimer: 10.0, muzzleFlash: 0, smokeTimer: 0, facing: -1, shell: null, speechIdx: 0, speechShow: 3.4, speechHide: 0 };
     this.items = [
       { id: 'item_init_1', type: 'momo', x: 2850, z: this.laneTop + 150, bobPhase: 1, ttl: 999 },
     ];
@@ -678,8 +680,15 @@ export class BeatEmUpEngine {
           }
         }
         const boss = this.enemies.find((e) => e.type === 'vickey' && e.hp > 0);
+        const tankCenterX = 5150 + 465;
+        if (boss) {
+          this.tankState.facing = boss.x >= tankCenterX ? 1 : -1;
+        }
         if (this.tankState.muzzleFlash > 0) {
           this.tankState.muzzleFlash = Math.max(0, this.tankState.muzzleFlash - dt * 2.5);
+        }
+        if (this.tankState.smokeTimer > 0) {
+          this.tankState.smokeTimer = Math.max(0, this.tankState.smokeTimer - dt);
         }
         if (this.tankState.shell) {
           const sh = this.tankState.shell;
@@ -700,8 +709,9 @@ export class BeatEmUpEngine {
           if (this.tankState.fireTimer <= 0) {
             this.tankState.fireTimer = 10.0;
             this.tankState.muzzleFlash = 1.0;
+            this.tankState.smokeTimer = 1.6;
             this.sound.playSlam();
-            const tankBarrelWorldX = 5150 + 465 + 106;
+            const tankBarrelWorldX = tankCenterX + this.tankState.facing * 106;
             const tankBarrelWorldY = this.laneTop - 16 - 64;
             this.tankState.shell = {
               sx: tankBarrelWorldX,
@@ -745,7 +755,7 @@ export class BeatEmUpEngine {
         ps.enginePlayed = true;
         this.sound.playPoliceEngine(1.0);
       }
-      if (t >= 4.85 && !ps.brakePlayed) {
+      if (t >= 5.12 && !ps.brakePlayed) {
         ps.brakePlayed = true;
         this.sound.playTireScreech();
       }
@@ -1539,6 +1549,13 @@ export class BeatEmUpEngine {
       ctx.translate((Math.random() - 0.5) * this.screenShake, (Math.random() - 0.5) * this.screenShake);
     }
 
+    const stage2Boss = this.currentStage === 2 ? this.enemies.find((e) => e.type === 'vickey' && e.hp > 0) : undefined;
+    const colonelShout =
+      Boolean(stage2Boss) &&
+      !this.bossCutscene &&
+      !this.policeSpecial &&
+      this.tankState.fireTimer <= 1.0 &&
+      this.tankState.fireTimer > 0;
     renderKathmanduStage(
       ctx,
       this.cameraX,
@@ -1547,7 +1564,10 @@ export class BeatEmUpEngine {
       this.viewH,
       this.laneTop,
       this.currentStage,
-      this.tankState.muzzleFlash
+      this.tankState.muzzleFlash,
+      this.tankState.facing,
+      this.tankState.smokeTimer,
+      colonelShout
     );
     this.weather.drawBackgroundWeather(ctx);
 
@@ -1921,7 +1941,7 @@ export class BeatEmUpEngine {
     const t = this.elapsed;
     const bx = boss.x - this.cameraX;
     const by = boss.z - 68;
-    const tankBarrelX = 5150 + 465 + 106 - this.cameraX;
+    const tankBarrelX = 5150 + 465 + this.tankState.facing * 106 - this.cameraX;
     const tankBarrelY = this.laneTop - 16 - 64;
 
     ctx.save();

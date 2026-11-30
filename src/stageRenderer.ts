@@ -9,10 +9,24 @@ export function renderKathmanduStage(
   viewH = 720,
   laneTop = 435,
   stage: 1 | 2 = 1,
-  tankMuzzleFlash = 0
+  tankMuzzleFlash = 0,
+  tankFacing: 1 | -1 = -1,
+  tankSmoke = 0,
+  colonelShout = false
 ): void {
   if (stage === 2) {
-    renderPokharaStage(ctx, cameraX, time, viewW, viewH, laneTop, tankMuzzleFlash);
+    renderPokharaStage(
+      ctx,
+      cameraX,
+      time,
+      viewW,
+      viewH,
+      laneTop,
+      tankMuzzleFlash,
+      tankFacing,
+      tankSmoke,
+      colonelShout
+    );
     return;
   }
   // 1. Himalayan Dusk Sky
@@ -1167,7 +1181,10 @@ function renderPokharaStage(
   viewW: number,
   viewH: number,
   laneTop: number,
-  tankMuzzleFlash: number
+  tankMuzzleFlash: number,
+  tankFacing: 1 | -1,
+  tankSmoke: number,
+  colonelShout: boolean
 ): void {
   // 1. Pokhara Golden-Teal Himalayan Sky
   const skyGrad = ctx.createLinearGradient(0, 0, 0, laneTop);
@@ -1198,7 +1215,7 @@ function renderPokharaStage(
   drawPhewaLakeAndLandmarks(ctx, cameraX, time, viewW, laneTop);
 
   // 4. Lakeside Promenade, Pokhara Shops, Daily-Life NPCs & Boss Plaza
-  drawPokharaLakeside(ctx, cameraX, time, viewW, laneTop, tankMuzzleFlash);
+  drawPokharaLakeside(ctx, cameraX, time, viewW, laneTop, tankMuzzleFlash, tankFacing, tankSmoke, colonelShout);
 
   // 5. Playable 2.5D Lakeside Street Plane
   const streetGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
@@ -1523,7 +1540,10 @@ function drawPokharaLakeside(
   time: number,
   viewW: number,
   laneTop: number,
-  tankMuzzleFlash: number
+  tankMuzzleFlash: number,
+  tankFacing: 1 | -1,
+  tankSmoke: number,
+  colonelShout: boolean
 ): void {
   const base = laneTop - 16;
 
@@ -1595,7 +1615,7 @@ function drawPokharaLakeside(
 
     // Background Military Tank stationed behind the arena!
     if (cameraX >= 4550) {
-      drawPokharaBackgroundTank(ctx, plazaX + 465, base + 4, time, tankMuzzleFlash);
+      drawPokharaBackgroundTank(ctx, plazaX + 465, base + 4, time, tankMuzzleFlash, tankFacing, tankSmoke, colonelShout);
     }
   }
 }
@@ -1605,62 +1625,115 @@ function drawPokharaBackgroundTank(
   tx: number,
   ty: number,
   time: number,
-  muzzleFlash: number
+  muzzleFlash: number,
+  tankFacing: 1 | -1 = -1,
+  tankSmoke = 0,
+  colonelShout = false
 ): void {
   ctx.save();
   // Ground shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.48)';
+  ctx.fillStyle = 'rgba(0,0,0,0.5)';
   ctx.beginPath();
-  ctx.ellipse(tx, ty + 2, 92, 12, 0, 0, Math.PI * 2);
+  ctx.ellipse(tx, ty + 3, 98, 14, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Armored treads
+  // Draw Tank flipped toward tankFacing (enemy/fighting ground)
+  ctx.save();
+  ctx.translate(tx, ty);
+  ctx.scale(tankFacing, 1);
+
+  // 3D rear/top shaded track skirt & armored treads
+  ctx.fillStyle = '#090d16';
+  ctx.beginPath();
+  ctx.moveTo(-78, -28);
+  ctx.lineTo(-68, -36);
+  ctx.lineTo(86, -36);
+  ctx.lineTo(78, -28);
+  ctx.closePath();
+  ctx.fill();
+
   ctx.fillStyle = '#111827';
-  ctx.fillRect(tx - 78, ty - 28, 156, 28);
+  ctx.fillRect(-78, -28, 156, 28);
   ctx.strokeStyle = '#374151';
   ctx.lineWidth = 2;
-  ctx.strokeRect(tx - 78, ty - 28, 156, 28);
-  for (let wx = tx - 62; wx <= tx + 62; wx += 25) {
+  ctx.strokeRect(-78, -28, 156, 28);
+  for (let wx = -62; wx <= 62; wx += 25) {
     ctx.fillStyle = '#4b5563';
     ctx.beginPath();
-    ctx.arc(wx, ty - 14, 10, 0, Math.PI * 2);
+    ctx.arc(wx, -14, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1f2937';
+    ctx.beginPath();
+    ctx.arc(wx, -14, 4, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Tank hull (Nepal Police tactical navy)
-  ctx.fillStyle = '#1e3a8a';
-  ctx.fillRect(tx - 70, ty - 48, 140, 22);
-  ctx.fillStyle = '#2563eb';
-  ctx.fillRect(tx - 58, ty - 54, 116, 10);
-
-  // "NEPAL POLICE" lettering on hull
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 10px "Press Start 2P", monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText('NEPAL POLICE', tx, ty - 32);
-  ctx.textAlign = 'left';
-
-  // Turret + Barrel aimed toward the boss arena
-  const recoil = muzzleFlash > 0 ? Math.sin(muzzleFlash * Math.PI * 6) * 8 : 0;
+  // 3D Tank Hull (shaded top deck + sloped front armor + side bevel)
   ctx.fillStyle = '#172554';
-  ctx.fillRect(tx - 34 + recoil * 0.4, ty - 74, 68, 22);
-  // Cannon barrel
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(tx + 30 + recoil, ty - 68, 66, 9);
+  ctx.beginPath();
+  ctx.moveTo(-70, -48);
+  ctx.lineTo(-56, -58);
+  ctx.lineTo(66, -58);
+  ctx.lineTo(76, -48);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#1e3a8a';
+  ctx.beginPath();
+  ctx.moveTo(-70, -48);
+  ctx.lineTo(70, -48);
+  ctx.lineTo(78, -28);
+  ctx.lineTo(-70, -28);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#2563eb';
+  ctx.fillRect(-58, -54, 114, 7);
+
+  // "NEPAL POLICE" lettering on hull (always readable, un-flipped)
+  ctx.save();
+  ctx.scale(tankFacing, 1);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 9.5px "Press Start 2P", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('NEPAL POLICE', 0, -33);
+  ctx.restore();
+
+  // 3D Turret + Barrel aimed toward the boss arena
+  const recoil = muzzleFlash > 0 ? Math.sin(muzzleFlash * Math.PI * 6) * -8 : 0;
+  // Turret top bevel
+  ctx.fillStyle = '#1e40af';
+  ctx.beginPath();
+  ctx.moveTo(-34 + recoil * 0.4, -74);
+  ctx.lineTo(-24 + recoil * 0.4, -82);
+  ctx.lineTo(30 + recoil * 0.4, -82);
+  ctx.lineTo(36 + recoil * 0.4, -74);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#172554';
+  ctx.fillRect(-34 + recoil * 0.4, -74, 70, 20);
+  // Cannon mantlet + barrel with 3D highlight
   ctx.fillStyle = '#334155';
-  ctx.fillRect(tx + 92 + recoil, ty - 70, 10, 13);
+  ctx.fillRect(32 + recoil, -72, 10, 15);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(40 + recoil, -69, 58, 9);
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(40 + recoil, -69, 58, 2.5);
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(94 + recoil, -71, 10, 13);
 
   // Flashing red/blue police beacon on turret
   const sirenCol = Math.floor(time * 8) % 2 === 0 ? '#ef4444' : '#38bdf8';
   ctx.fillStyle = sirenCol;
   ctx.beginPath();
-  ctx.arc(tx + 16 + recoil * 0.4, ty - 79, 5, 0, Math.PI * 2);
+  ctx.arc(16 + recoil * 0.4, -85, 5, 0, Math.PI * 2);
   ctx.fill();
 
   // Muzzle flash when firing every 10s
   if (muzzleFlash > 0) {
-    const fx = tx + 106 + recoil;
-    const fy = ty - 64;
+    const fx = 108 + recoil;
+    const fy = -65;
     const r = 24 + muzzleFlash * 28;
     const grad = ctx.createRadialGradient(fx, fy, 2, fx, fy, r);
     grad.addColorStop(0, '#ffffff');
@@ -1673,10 +1746,129 @@ function drawPokharaBackgroundTank(
     ctx.fill();
   }
 
+  // Post-shot cannon smoke effect drifting from barrel tip
+  if (tankSmoke > 0) {
+    const sp = 1 - Math.min(1, tankSmoke / 1.6);
+    for (let s = 0; s < 4; s++) {
+      const sx = 104 + sp * (24 + s * 14);
+      const sy = -65 - sp * (18 + s * 10) + Math.sin(time * 5 + s) * 4;
+      const sr = (7 + s * 3) * (0.7 + sp * 0.9);
+      ctx.fillStyle = `rgba(226, 232, 240, ${((1 - sp) * 0.55).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   // Commander hatch & Nepal flag on tank
   ctx.fillStyle = '#1f2937';
-  ctx.fillRect(tx - 14, ty - 80, 22, 6);
-  drawNepalFlag(ctx, tx - 28, ty - 120, time);
+  ctx.fillRect(-14, -86, 22, 5);
+  ctx.restore();
+
+  drawNepalFlag(ctx, tx - tankFacing * 28, ty - 124, time);
+
+  // Army Colonel standing next to the tank holding a flag & shouting "FIRE!!!"
+  const colX = tx - tankFacing * 108;
+  drawArmyColonel(ctx, colX, ty + 2, tankFacing, time, colonelShout);
+
+  ctx.restore();
+}
+
+function drawArmyColonel(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  facing: 1 | -1,
+  time: number,
+  shouting: boolean
+): void {
+  ctx.save();
+  // Ground shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, 14, 4.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Polished boots & army olive trousers
+  ctx.fillStyle = '#09090b';
+  ctx.fillRect(cx - 7, cy - 6, 6, 6);
+  ctx.fillRect(cx + 1, cy - 6, 6, 6);
+  ctx.fillStyle = '#365314';
+  ctx.fillRect(cx - 7, cy - 30, 6, 24);
+  ctx.fillRect(cx + 1, cy - 30, 6, 24);
+
+  // Army Colonel tunic + gold medals & epaulettes
+  ctx.fillStyle = '#4d7c0f';
+  ctx.fillRect(cx - 10, cy - 58, 20, 28);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(cx - 10, cy - 58, 5, 3.5);
+  ctx.fillRect(cx + 5, cy - 58, 5, 3.5);
+  ctx.fillRect(cx - 7, cy - 49, 7, 3);
+  ctx.fillStyle = '#1f2937';
+  ctx.fillRect(cx - 10, cy - 35, 20, 4);
+
+  // Arm holding signal flag (raises up high when shouting "FIRE!!!")
+  const armRaise = shouting ? -24 : -6 + Math.sin(time * 3) * 2;
+  const handX = cx + facing * 14;
+  const handY = cy - 44 + armRaise;
+  ctx.strokeStyle = '#4d7c0f';
+  ctx.lineWidth = 4.5;
+  ctx.beginPath();
+  ctx.moveTo(cx + facing * 8, cy - 52);
+  ctx.lineTo(handX, handY);
+  ctx.stroke();
+
+  // Flagpole + waving red command flag in hand
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(handX, handY + 4);
+  ctx.lineTo(handX + facing * 4, handY - 34);
+  ctx.stroke();
+  const wave = Math.sin(time * (shouting ? 14 : 6)) * 4;
+  ctx.fillStyle = '#dc2626';
+  ctx.beginPath();
+  ctx.moveTo(handX + facing * 4, handY - 34);
+  ctx.lineTo(handX + facing * 26 + wave, handY - 26);
+  ctx.lineTo(handX + facing * 4, handY - 18);
+  ctx.closePath();
+  ctx.fill();
+
+  // Colonel head, peaked cap, mustache & shouting mouth
+  ctx.fillStyle = '#d6a374';
+  ctx.beginPath();
+  ctx.arc(cx, cy - 66, 7.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#365314';
+  ctx.fillRect(cx - 8, cy - 76, 16, 7);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(cx - 2, cy - 75, 4, 3);
+  ctx.fillStyle = '#09090b';
+  ctx.fillRect(cx - 8 + facing * 2, cy - 70, 14, 2.5);
+  // Eyes & mustache
+  ctx.fillRect(cx - 3 + facing * 2, cy - 67, 2, 2);
+  ctx.fillRect(cx + 2 + facing * 2, cy - 67, 2, 2);
+  ctx.fillRect(cx - 3 + facing * 1.5, cy - 63, 6, 2);
+  if (shouting) {
+    ctx.fillStyle = '#7f1d1d';
+    ctx.beginPath();
+    ctx.arc(cx + facing * 2, cy - 60, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Comic "FIRE!!!" shout bubble
+    ctx.fillStyle = '#fef08a';
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(cx - 42, cy - 114, 84, 28, 7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = 'bold 11px "Press Start 2P", monospace';
+    ctx.fillStyle = '#dc2626';
+    ctx.textAlign = 'center';
+    ctx.fillText('FIRE!!!', cx, cy - 95);
+    ctx.textAlign = 'left';
+  }
 
   ctx.restore();
 }

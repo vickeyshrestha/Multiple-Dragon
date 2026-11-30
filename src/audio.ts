@@ -417,19 +417,44 @@ export class SoundEngine {
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(1280, now);
-    osc.frequency.exponentialRampToValueAtTime(640, now + 0.34);
+    // Loud dual-oscillator rubber skid + bandpass noise hiss
+    const freqs = [
+      { f0: 2150, f1: 1380, g: 0.28 },
+      { f0: 2310, f1: 1490, g: 0.24 },
+    ];
+    for (const f of freqs) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f.f0, now);
+      osc.frequency.exponentialRampToValueAtTime(f.f1, now + 0.58);
+      gain.gain.setValueAtTime(f.g, now);
+      gain.gain.setValueAtTime(f.g * 0.9, now + 0.35);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.64);
+    }
 
-    gain.gain.setValueAtTime(0.12, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.38);
+    // Skid noise burst
+    const bufLen = Math.floor(ctx.sampleRate * 0.55);
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) data[i] = Math.random() * 2 - 1;
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1900, now);
+    filter.Q.setValueAtTime(2.5, now);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.32, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.start(now);
   }
 
   speakCopLine(text = 'Hello Dragons', pitch = 0.8, rate = 0.95): void {
