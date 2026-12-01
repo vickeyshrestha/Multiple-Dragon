@@ -152,46 +152,129 @@ export function renderChitwanStage(
       ctx.textAlign = 'center';
       ctx.fillText('RHINO', signX, laneTop - 79);
 
-      // Detailed Semi-3D Chitwan Elephant near river
+      // Varied Semi-3D Chitwan Elephants (walking, bathing & spraying water from trunk, or adult + calf)
       const ex = sx + 285;
       const ey = laneTop - 16;
       if (animals?.elephant) {
-        const ew = 108;
+        const eVariant = Math.abs(s) % 3;
+        const ew = eVariant === 2 ? 116 : 104;
         const eh = (animals.elephant.height / animals.elephant.width) * ew;
-        const eBob = Math.sin(elapsed * 2.5 + s) * 1.5;
-        ctx.fillStyle = 'rgba(0,0,0,0.28)';
-        ctx.beginPath();
-        ctx.ellipse(ex, ey, 42, 7, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.drawImage(animals.elephant, ex - ew / 2, ey - eh + eBob, ew, eh);
+        if (eVariant === 1) {
+          // Bathing Elephant standing IN the Rapti River spraying water from trunk!
+          const bathX = sx + 270;
+          const bathY = hillBase + 22;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(bathX - 80, bathY - eh - 20, 160, eh + 10);
+          ctx.clip();
+          ctx.drawImage(animals.elephant, bathX - ew / 2, bathY - eh + 14, ew, eh);
+          ctx.restore();
+          // Water ripples around bathing elephant
+          ctx.strokeStyle = 'rgba(224, 242, 254, 0.55)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.ellipse(bathX, bathY - 4, 48 + Math.sin(elapsed * 3 + s) * 4, 5, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          // Trunk spraying animated water fountain arc!
+          const sprayPhase = (elapsed * 1.4 + s * 0.7) % 1;
+          for (let d = 0; d < 7; d++) {
+            const p = (sprayPhase + d * 0.12) % 1;
+            const dx = bathX + 42 - p * 68;
+            const dy = bathY - eh + 12 - Math.sin(p * Math.PI) * 34 + p * 18;
+            ctx.fillStyle = `rgba(224, 242, 254, ${(1 - p * 0.7).toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(dx, dy, 2.4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (eVariant === 2) {
+          // Mother Elephant facing left + Baby Calf!
+          ctx.save();
+          ctx.translate(ex, ey);
+          ctx.scale(-1, 1);
+          ctx.fillStyle = 'rgba(0,0,0,0.28)';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 44, 7, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.drawImage(animals.elephant, -ew / 2, -eh + Math.sin(elapsed * 2.2 + s) * 1.5, ew, eh);
+          ctx.restore();
+          // Baby elephant beside her
+          const cw = ew * 0.56;
+          const ch = eh * 0.56;
+          ctx.drawImage(animals.elephant, ex + 48 - cw / 2, ey - ch + 2, cw, ch);
+        } else {
+          const eBob = Math.sin(elapsed * 2.5 + s) * 1.5;
+          ctx.fillStyle = 'rgba(0,0,0,0.28)';
+          ctx.beginPath();
+          ctx.ellipse(ex, ey, 42, 7, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.drawImage(animals.elephant, ex - ew / 2, ey - eh + eBob, ew, eh);
+        }
       }
 
-      // Swimming / Basking Crocodile in Rapti River
+      // Varied Crocodiles in Rapti River (partially submerged vs basking on shore)
       if (animals?.croc) {
-        const cx = sx + 95 + Math.sin(elapsed * 0.6 + s) * 28;
-        const cy = hillBase + 15;
-        const cw = 82;
+        const cVar = Math.abs(s) % 3;
+        const cx = sx + 95 + Math.sin(elapsed * 0.6 + s) * 26;
+        const cy = hillBase + (cVar === 1 ? 6 : 16);
+        const cw = cVar === 2 ? 94 : 78;
         const ch = (animals.croc.height / animals.croc.width) * cw;
+        ctx.save();
+        ctx.translate(cx, cy);
+        if (cVar === 2) ctx.scale(-1, 1);
+        if (cVar === 0) {
+          // Partially submerged: only armored back, snout & eyes peek above water!
+          ctx.beginPath();
+          ctx.rect(-cw / 2 - 4, -ch, cw + 8, ch * 0.48);
+          ctx.clip();
+        }
+        ctx.drawImage(animals.croc, -cw / 2, -ch * 0.7, cw, ch);
+        ctx.restore();
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.ellipse(cx, cy, 42 + Math.sin(elapsed * 3 + s) * 4, 4, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx, cy - 2, cw * 0.5 + Math.sin(elapsed * 3 + s) * 4, 4, 0, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.drawImage(animals.croc, cx - cw / 2, cy - ch * 0.72, cw, ch);
       }
     }
 
-    // Prowling Royal Bengal Tiger near jungle edge on alternating segments
-    if (s % 2 === 0 && animals?.tiger) {
-      const tx = sx + 35 + Math.sin(elapsed * 0.9 + s) * 18;
-      const ty = laneTop - 10;
-      const tw = 86;
+    // Varied Royal Bengal Tigers along Chitwan jungle edge (prowling, crouching left, pair with cub, or drinking)
+    if (animals?.tiger) {
+      const tVar = Math.abs(s) % 4;
+      const tw = tVar === 1 ? 92 : 84;
       const th = (animals.tiger.height / animals.tiger.width) * tw;
-      ctx.fillStyle = 'rgba(0,0,0,0.3)';
-      ctx.beginPath();
-      ctx.ellipse(tx, ty, 34, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.drawImage(animals.tiger, tx - tw / 2, ty - th, tw, th);
+      if (tVar === 0) {
+        const tx = sx + 35 + Math.sin(elapsed * 0.9 + s) * 18;
+        const ty = laneTop - 10;
+        ctx.fillStyle = 'rgba(0,0,0,0.3)';
+        ctx.beginPath();
+        ctx.ellipse(tx, ty, 34, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.drawImage(animals.tiger, tx - tw / 2, ty - th, tw, th);
+      } else if (tVar === 1) {
+        // Crouching/stalking tiger facing LEFT
+        const tx = sx + 75 - Math.sin(elapsed * 1.1 + s) * 16;
+        const ty = laneTop - 12;
+        ctx.save();
+        ctx.translate(tx, ty);
+        ctx.scale(-1, 0.88);
+        ctx.drawImage(animals.tiger, -tw / 2, -th, tw, th);
+        ctx.restore();
+      } else if (tVar === 2) {
+        // Tiger + Cub walking together
+        const tx = sx + 55;
+        const ty = laneTop - 10;
+        ctx.drawImage(animals.tiger, tx - tw / 2, ty - th, tw, th);
+        ctx.drawImage(animals.tiger, tx + 44, ty - th * 0.62, tw * 0.62, th * 0.62);
+      } else if (s % 2 === 1) {
+        // Tiger drinking at the Rapti Riverbank!
+        const tx = sx + 45;
+        const ty = hillBase + 10;
+        ctx.save();
+        ctx.translate(tx, ty);
+        ctx.rotate(0.14);
+        ctx.drawImage(animals.tiger, -tw / 2, -th * 0.9, tw * 0.9, th * 0.9);
+        ctx.restore();
+      }
     }
 
     // Spotted Deer / Peacock & Roadside Chitwan NPCs cheering!
@@ -288,21 +371,27 @@ export function renderChitwanStage(
       }
     }
 
-    // Swimming River Crocodiles patrolling the Rapti River
+    // Swimming & Partially Submerged Crocodiles patrolling the Rapti River
     if (animals?.croc) {
-      for (let c = 0; c < 3; c++) {
-        const cx = ((c * 380 + elapsed * (c % 2 === 0 ? 48 : -42)) % (viewW + 220)) - 110;
-        const cy = laneTop + 42 + c * 62;
-        const cw = 112;
+      for (let c = 0; c < 4; c++) {
+        const cx = ((c * 340 + elapsed * (c % 2 === 0 ? 48 : -40)) % (viewW + 240)) - 120;
+        const cy = laneTop + 36 + c * 48;
+        const cw = c === 1 ? 124 : c === 3 ? 96 : 112;
         const ch = (animals.croc.height / animals.croc.width) * cw;
+        const partial = c % 2 === 0;
         ctx.save();
         ctx.translate(cx, cy);
         if (c % 2 === 1) ctx.scale(-1, 1);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.ellipse(0, 4, 58 + Math.sin(elapsed * 4 + c) * 5, 8, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 4, cw * 0.52 + Math.sin(elapsed * 4 + c) * 5, 8, 0, 0, Math.PI * 2);
         ctx.stroke();
+        if (partial) {
+          ctx.beginPath();
+          ctx.rect(-cw / 2 - 4, -ch, cw + 8, ch * 0.5);
+          ctx.clip();
+        }
         ctx.drawImage(animals.croc, -cw / 2, -ch * 0.68, cw, ch);
         ctx.restore();
       }
