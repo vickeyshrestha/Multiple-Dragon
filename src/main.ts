@@ -7,8 +7,67 @@ import { SpriteBank } from './sprites';
 import { GamePersistence, getStoredPlayerName, setStoredPlayerName } from './supabaseClient';
 import { FighterId, HighScoreRow, SavedSession } from './types';
 
+interface DesktopUpdatePayload {
+  status: 'checking' | 'available' | 'up-to-date' | 'downloading' | 'downloaded' | 'error';
+  version?: string;
+  percent?: number;
+  message?: string;
+}
+
+declare global {
+  interface Window {
+    desktopApp?: {
+      isDesktop: boolean;
+      version: string;
+      toggleFullscreen: () => Promise<boolean>;
+      isFullscreen: () => Promise<boolean>;
+      checkForUpdates: () => Promise<void>;
+      downloadAndInstallUpdate: () => Promise<void>;
+      installDownloadedUpdate: () => Promise<void>;
+      onUpdateStatus: (cb: (payload: DesktopUpdatePayload) => void) => void;
+      onFullscreenChanged: (cb: (isFs: boolean) => void) => void;
+    };
+  }
+}
+
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const overlay = document.getElementById('ui-overlay') as HTMLDivElement;
+
+let desktopFullscreenState = false;
+function isFullscreenActive(): boolean {
+  if (window.desktopApp?.isDesktop) return desktopFullscreenState;
+  return Boolean(document.fullscreenElement);
+}
+
+function syncFullscreenUi(): void {
+  const active = isFullscreenActive();
+  document.body.classList.toggle('is-fullscreen', active);
+  const label = active ? 'EXIT FULLSCREEN' : 'FULLSCREEN';
+  for (const id of ['menu-fullscreen', 'opt-fullscreen', 'btn-fullscreen']) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = label;
+  }
+  const fab = document.getElementById('pc-fs-btn');
+  if (fab) fab.textContent = active ? '✕ EXIT FS' : '⛶ FULLSCREEN';
+}
+
+async function toggleFullscreen(): Promise<void> {
+  if (window.desktopApp?.isDesktop) {
+    desktopFullscreenState = await window.desktopApp.toggleFullscreen();
+    syncFullscreenUi();
+    return;
+  }
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+    } else {
+      await document.exitFullscreen();
+    }
+  } catch {
+    // Ignore if browser blocks non-gesture fullscreen
+  }
+  syncFullscreenUi();
+}
 
 const sprites = new SpriteBank();
 const sound = new SoundEngine();
@@ -192,6 +251,8 @@ function renderMainMenuScreen(): void {
           <button id="menu-local2p" class="arcade-btn ${isPc ? '' : 'disabled-btn'}" ${isPc ? '' : 'disabled'}>MULTIPLAYER FOR 2P TO 4P (PC ONLY)</button>
           ${devModeUnlocked ? '<button id="menu-dev" class="arcade-btn" style="background:linear-gradient(180deg,#7c3aed 0%,#4c1d95 100%);border-color:#c084fc;">DEV MODE (STAGE SELECT)</button>' : ''}
           <button id="menu-options" class="arcade-btn secondary">OPTIONS &amp; CONTROLLERS</button>
+          ${isPc ? `<button id="menu-fullscreen" class="arcade-btn secondary">${isFullscreenActive() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}</button>` : ''}
+          ${window.desktopApp?.isDesktop ? `<button id="menu-update" class="arcade-btn secondary">CHECK FOR UPDATES (v${window.desktopApp.version})</button>` : ''}
           <button id="menu-multi" class="arcade-btn disabled-btn" disabled>ONLINE MULTIPLAYER (COMING SOON)</button>
           <button id="menu-credits" class="arcade-btn secondary">CREDITS</button>
           <button id="menu-scores" class="arcade-btn secondary">HIGH SCORES</button>
@@ -217,6 +278,12 @@ function renderMainMenuScreen(): void {
   });
   document.getElementById('menu-options')?.addEventListener('click', () => {
     renderOptionsScreen(false);
+  });
+  document.getElementById('menu-fullscreen')?.addEventListener('click', () => {
+    void toggleFullscreen();
+  });
+  document.getElementById('menu-update')?.addEventListener('click', () => {
+    void window.desktopApp?.checkForUpdates();
   });
   document.getElementById('menu-credits')?.addEventListener('click', () => {
     renderCreditsScreen(() => renderMainMenuScreen(), 'BACK TO MENU');
@@ -717,6 +784,7 @@ function renderFighterSelectScreen(): void {
         <button id="btn-start" class="arcade-btn">FIGHT AS ${(CHARACTER_STORIES[selectedFighter]?.displayName ?? selectedFighter).toUpperCase()}!</button>
         ${continueBtn}
         <button id="btn-back-menu" class="arcade-btn secondary">BACK</button>
+        ${isPcDevice() ? `<button id="btn-fullscreen" class="arcade-btn secondary">${isFullscreenActive() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}</button>` : ''}
         ${sound.isMobile || !isPcDevice() ? '' : `<button id="btn-mute" class="arcade-btn secondary">${sound.muted ? 'MUSIC: OFF' : 'MUSIC: ON'}</button>`}
       </div>
 
@@ -792,6 +860,9 @@ function renderFighterSelectScreen(): void {
 
   document.getElementById('btn-back-menu')?.addEventListener('click', () => {
     renderMainMenuScreen();
+  });
+  document.getElementById('btn-fullscreen')?.addEventListener('click', () => {
+    void toggleFullscreen();
   });
 
   document.getElementById('btn-mute')?.addEventListener('click', (e) => {
@@ -1589,6 +1660,79 @@ async function boot(): Promise<void> {
 
   bindTouchControls();
   void persistence.logVisitTelemetry();
+
+  if (isPcDevice()) {
+    const shell = document.querySelector('.arcade-shell');
+    if (shell && !document.getElementById('pc-fs-btn')) {
+      const fsBtn = document.createElement('button');
+      fsBtn.id = 'pc-fs-btn';
+      fsBtn.className = 'pc-fs-btn';
+      fsBtn.type = 'button';
+      fsBtn.textContent = isFullscreenActive() ? '✕ EXIT FS' : '⛶ FULLSCREEN';
+      fsBtn.addEventListener('click', () => {
+        void toggleFullscreen();
+      });
+      shell.appendChild(fsBtn);
+    }
+  }
+
+  document.addEventListener('fullscreenchange', () => syncFullscreenUi());
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'F11' || (e.key === 'Enter' && e.altKey)) {
+      e.preventDefault();
+      void toggleFullscreen();
+    }
+  });
+
+  if (window.desktopApp?.isDesktop) {
+    document.body.classList.add('desktop-app');
+    void window.desktopApp.isFullscreen().then((fs) => {
+      desktopFullscreenState = fs;
+      syncFullscreenUi();
+    });
+    window.desktopApp.onFullscreenChanged((fs) => {
+      desktopFullscreenState = fs;
+      syncFullscreenUi();
+    });
+    window.desktopApp.onUpdateStatus((payload) => {
+      let banner = document.getElementById('desktop-update-banner');
+      if (!banner) {
+        banner = document.createElement('div');
+        banner.id = 'desktop-update-banner';
+        banner.className = 'desktop-update-banner';
+        document.body.appendChild(banner);
+      }
+      if (payload.status === 'checking') {
+        banner.innerHTML = '<span>CHECKING FOR UPDATES...</span>';
+      } else if (payload.status === 'up-to-date') {
+        banner.innerHTML = `<span>UP TO DATE (v${payload.version ?? window.desktopApp?.version ?? '1.0.0'})</span>`;
+        setTimeout(() => banner?.remove(), 3500);
+      } else if (payload.status === 'available') {
+        banner.innerHTML = `
+          <span style="color:#fde047;">UPDATE v${payload.version ?? ''} AVAILABLE!</span>
+          <button id="btn-do-update" class="arcade-btn" style="padding:5px 10px;font-size:9px;">UPDATE NOW</button>
+          <button id="btn-dismiss-update" class="arcade-btn secondary" style="padding:5px 8px;font-size:9px;">LATER</button>
+        `;
+        document.getElementById('btn-do-update')?.addEventListener('click', () => {
+          void window.desktopApp?.downloadAndInstallUpdate();
+        });
+        document.getElementById('btn-dismiss-update')?.addEventListener('click', () => banner?.remove());
+      } else if (payload.status === 'downloading') {
+        banner.innerHTML = `<span style="color:#38bdf8;">DOWNLOADING UPDATE... ${payload.percent ?? 0}%</span>`;
+      } else if (payload.status === 'downloaded') {
+        banner.innerHTML = `
+          <span style="color:#4ade80;">UPDATE READY (v${payload.version ?? ''})!</span>
+          <button id="btn-restart-update" class="arcade-btn" style="padding:5px 10px;font-size:9px;">RESTART &amp; INSTALL</button>
+        `;
+        document.getElementById('btn-restart-update')?.addEventListener('click', () => {
+          void window.desktopApp?.installDownloadedUpdate();
+        });
+      } else if (payload.status === 'error') {
+        banner.innerHTML = `<span style="color:#f87171;">UPDATE ERROR: ${escapeHtml(payload.message || 'Check connection')}</span>`;
+        setTimeout(() => banner?.remove(), 5000);
+      }
+    });
+  }
 
   // Menu / UI Controller Poller (Up/Down/Left/Right navigation, Start/A confirm, B back, Start skips credits/prologue)
   let menuFocusIdx = 0;
