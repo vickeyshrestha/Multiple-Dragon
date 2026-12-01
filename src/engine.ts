@@ -515,7 +515,7 @@ export class BeatEmUpEngine {
         this.bossOutroDelayTimer = 0;
         this.bossOutroPendingPos = null;
         const pos = this.bossOutroPos ?? { x: this.cameraX + this.viewW * 0.68, z: this.laneTop + 125, facing: -1 as const };
-        this.bossTransform = { x: pos.x, z: pos.z, facing: pos.facing, timer: 0, duration: 3.0, sparkAcc: 0 };
+        this.bossTransform = { x: this.clampCutsceneX(pos.x), z: pos.z, facing: pos.facing, timer: 0, duration: 3.0, sparkAcc: 0 };
         this.sound.playSiren();
       }
     }
@@ -1121,6 +1121,7 @@ export class BeatEmUpEngine {
         if (activeWave) activeWave.cleared = true;
         this.bossOutroPos =
           this.bossOutroPendingPos ?? { x: this.cameraX + this.viewW * 0.68, z: this.laneTop + 125, facing: -1 };
+        this.bossOutroPos.x = this.clampCutsceneX(this.bossOutroPos.x);
         this.bossOutroPendingPos = null;
         this.enemies = [];
         this.bossCutscene = { mode: 'outro', step: 0, animTime: 0, popTime: 0 };
@@ -1145,7 +1146,7 @@ export class BeatEmUpEngine {
       }
       this.updateSparksAndItems(dt);
       if (bt.timer >= bt.duration) {
-        this.bossDeadAlienPos = { x: bt.x, z: bt.z, facing: bt.facing, lingerTimer: 1.0 };
+        this.bossDeadAlienPos = { x: this.clampCutsceneX(bt.x), z: bt.z, facing: bt.facing, lingerTimer: 1.0 };
         this.bossTransform = null;
         this.bossOutroPos = null;
       }
@@ -1218,6 +1219,7 @@ export class BeatEmUpEngine {
         if (this.bossDeadAlienPos.lingerTimer <= 0) {
           const dead = this.bossDeadAlienPos;
           this.bossDeadAlienPos = null;
+          dead.x = this.clampCutsceneX(dead.x);
           const compact = this.isMobilePortrait;
           const localTargetX = dead.x - this.cameraX;
           const clampedX = Math.max(
@@ -2021,7 +2023,7 @@ export class BeatEmUpEngine {
           if ((!boss || boss.state === 'down') && this.bossOutroDelayTimer <= 0 && !this.bossCutscene) {
             this.saveCheckpoint(activeWave.lockX + 120);
             this.bossOutroPendingPos = boss
-              ? { x: boss.x, z: boss.z, facing: boss.facing }
+              ? { x: this.clampCutsceneX(boss.x), z: boss.z, facing: boss.facing }
               : { x: this.cameraX + this.viewW * 0.68, z: this.laneTop + 125, facing: -1 };
             this.bossOutroDelayTimer = 2.0;
           }
@@ -2309,8 +2311,14 @@ export class BeatEmUpEngine {
   private updateEnemies(dt: number): void {
     const p1 = this.player;
     const p2 = this.player2 && this.player2.lives > 0 ? this.player2 : null;
+    const bossWave = this.waves.find((w) => w.spawned && !w.cleared && w.isBoss);
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const en = this.enemies[i];
+      // Keep bosses fully inside the (narrow) mobile screen so the KO + UFO cutscene never goes off-screen
+      if (bossWave && (en.type === 'vickey' || en.type === 'rajesh')) {
+        const m = this.isMobilePortrait ? 80 : 45;
+        en.x = Math.max(bossWave.lockX + m, Math.min(bossWave.lockX + this.viewW - m, en.x));
+      }
       const p = p2 && (p1.lives <= 0 || Math.abs(p2.x - en.x) < Math.abs(p1.x - en.x)) ? p2 : p1;
       const isAgileLady = en.type === 'kala' || en.type === 'rekha' || en.type === 'kalyani';
       en.animTime += dt;
@@ -4904,6 +4912,12 @@ export class BeatEmUpEngine {
 
       ctx.restore();
     }
+  }
+
+  /** Clamp a world X so boss KO / alien morph / UFO abduction stays fully inside the visible screen. */
+  private clampCutsceneX(x: number): number {
+    const m = this.isMobilePortrait ? 110 : 90;
+    return Math.max(this.cameraX + m, Math.min(this.cameraX + this.viewW - m, x));
   }
 
   private drawUfoAbduction(): void {

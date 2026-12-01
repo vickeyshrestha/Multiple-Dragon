@@ -620,7 +620,7 @@ function renderFighterSelectScreen(): void {
         <button id="btn-start" class="arcade-btn">FIGHT AS ${selectedFighter.toUpperCase()}!</button>
         ${continueBtn}
         <button id="btn-back-menu" class="arcade-btn secondary">BACK</button>
-        <button id="btn-mute" class="arcade-btn secondary">${sound.muted ? 'MUSIC: OFF' : 'MUSIC: ON'}</button>
+        ${sound.isMobile || !isPcDevice() ? '' : `<button id="btn-mute" class="arcade-btn secondary">${sound.muted ? 'MUSIC: OFF' : 'MUSIC: ON'}</button>`}
       </div>
 
       <div class="leaderboard">
@@ -1034,6 +1034,7 @@ async function boot(): Promise<void> {
   // Start intro music immediately (and unlock on first tap/click/key if browser blocks autoplay)
   sound.playIntroMusic();
   const unlockIntroAudio = () => {
+    sound.unlockAllAudio();
     if (sound.introMode && !sound.isIntroPlaying()) {
       sound.playIntroMusic();
     }

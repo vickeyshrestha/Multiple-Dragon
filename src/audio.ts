@@ -13,8 +13,23 @@ export class SoundEngine {
   public introMode = false;
   public endingMode = false;
   public currentStage: 1 | 2 | 3 | 4 = 1;
+  /** Mobile/touch devices: music + SFX are always ON (no mute toggle). */
+  public readonly isMobile: boolean =
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window) &&
+    Math.min(window.innerWidth, window.innerHeight) < 900;
+  private primed = false;
 
   constructor() {
+    if (this.isMobile) this.muted = false;
+    if (typeof window !== 'undefined') {
+      // Mobile browsers only allow audio playback started inside a user gesture.
+      // Keep listening on every gesture so any blocked track is (re)started immediately.
+      const unlock = () => this.unlockAllAudio();
+      for (const evt of ['touchstart', 'touchend', 'pointerdown', 'click', 'keydown']) {
+        window.addEventListener(evt, unlock, { capture: true, passive: true });
+      }
+    }
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden && !this.muted && !this.intentionallyPaused) {
@@ -128,7 +143,76 @@ export class SoundEngine {
     }
   }
 
+  /** Track that should currently be audible, or null when music is intentionally stopped. */
+  private getActiveTrack(): HTMLAudioElement | null {
+    if (this.muted || this.intentionallyPaused) return null;
+    if (this.endingMode) return this.ensureEndingBgm();
+    if (this.introMode) return this.ensureIntroBgm();
+    if (this.bossMode) return this.ensureBossBgm();
+    return this.ensureStageBgm();
+  }
+
+  /**
+   * Called on every user gesture. Resumes the AudioContext (SFX), primes all music
+   * elements once so later programmatic play() calls are allowed on iOS/Android,
+   * and restarts the active track if the browser blocked it earlier.
+   */
+  public unlockAllAudio(): void {
+    if (this.muted) return;
+    const ctx = this.ensureCtx();
+    if (ctx && !this.primed) {
+      // Play a silent buffer to fully unlock Web Audio on iOS Safari
+      try {
+        const buf = ctx.createBuffer(1, 1, 22050);
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.connect(ctx.destination);
+        src.start(0);
+      } catch {
+        /* ignore */
+      }
+    }
+    const active = this.getActiveTrack();
+    if (!this.primed) {
+      this.primed = true;
+      const all = [
+        this.ensureIntroBgm(),
+        this.ensureBgm(),
+        this.ensureStage2Bgm(),
+        this.ensureStage3Bgm(),
+        this.ensureEndingBgm(),
+        this.ensureBossBgm(),
+      ];
+      for (const el of all) {
+        if (el === active || !el.paused) continue;
+        el.muted = true;
+        void el
+          .play()
+          .then(() => {
+            if (el !== this.getActiveTrack()) {
+              el.pause();
+              el.currentTime = 0;
+            }
+            el.muted = this.muted;
+          })
+          .catch(() => {
+            el.muted = this.muted;
+          });
+      }
+    }
+    if (active) {
+      active.muted = false;
+      if (active.paused) void active.play().catch(() => {});
+    }
+  }
+
   toggleMute(): boolean {
+    if (this.isMobile) {
+      // Music is always ON on mobile
+      this.muted = false;
+      this.unlockAllAudio();
+      return false;
+    }
     this.muted = !this.muted;
     const active = this.endingMode
       ? this.ensureEndingBgm()
@@ -158,8 +242,11 @@ export class SoundEngine {
     this.introMode = true;
     this.bossMode = false;
     this.intentionallyPaused = false;
+    this.endingMode = false;
     if (this.bgm) this.bgm.pause();
     if (this.stage2Bgm) this.stage2Bgm.pause();
+    if (this.stage3Bgm) this.stage3Bgm.pause();
+    if (this.endingBgm) this.endingBgm.pause();
     if (this.bossBgm) this.bossBgm.pause();
     const intro = this.ensureIntroBgm();
     intro.muted = this.muted;
