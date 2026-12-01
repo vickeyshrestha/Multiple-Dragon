@@ -233,7 +233,12 @@ function renderPressEnterScreen(): void {
   const proceed = () => {
     clearPressEnterListener();
     if (!sound.isIntroPlaying()) sound.playIntroMusic();
-    renderMainMenuScreen();
+    if (!isPcDevice() && !mobileNoticeShown) {
+      mobileNoticeShown = true;
+      renderMobileDesktopNoticeScreen();
+    } else {
+      renderMainMenuScreen();
+    }
   };
 
   let typedBuf = '';
@@ -263,6 +268,34 @@ function renderPressEnterScreen(): void {
   };
   window.addEventListener('keydown', pressEnterListener);
   document.getElementById('press-enter-bg')?.addEventListener('click', proceed);
+}
+
+let mobileNoticeShown = false;
+
+function renderMobileDesktopNoticeScreen(): void {
+  clearPressEnterListener();
+  overlay.innerHTML = `
+    <div class="press-start-bg">
+      <div class="panel" style="background:rgba(10,6,16,0.92);border-color:#facc15;max-width:460px;padding:18px 16px;">
+        <div class="arcade-title" style="font-size:15px;">DESKTOP PC RECOMMENDED</div>
+        <p style="font-family:'Rajdhani',sans-serif;font-size:15px;line-height:1.45;color:#e2e8f0;margin:14px 0 18px;font-weight:600;">
+          This game was purely built to play on Desktop PC with controllers in mind and multiplayer local co-op like the old days. Do you want to check it out?
+        </p>
+        <div class="btn-row" style="justify-content:center;gap:12px;">
+          <button id="mob-notice-yes" class="arcade-btn">YES</button>
+          <button id="mob-notice-no" class="arcade-btn secondary">NO</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('mob-notice-yes')?.addEventListener('click', () => {
+    window.open('https://github.com/vickeyshrestha/Multiple-Dragon/releases/latest', '_blank', 'noopener,noreferrer');
+    renderMainMenuScreen();
+  });
+  document.getElementById('mob-notice-no')?.addEventListener('click', () => {
+    renderMainMenuScreen();
+  });
 }
 
 function renderMainMenuScreen(): void {
