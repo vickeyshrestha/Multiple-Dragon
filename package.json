@@ -28,7 +28,8 @@
       {
         "provider": "github",
         "owner": "vickeyshrestha",
-        "repo": "Multiple-Dragon"
+        "repo": "Multiple-Dragon",
+        "releaseType": "release"
       }
     ],
     "win": {
