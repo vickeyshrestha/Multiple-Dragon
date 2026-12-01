@@ -22,6 +22,16 @@ export class SoundEngine {
 
   constructor() {
     if (this.isMobile) this.muted = false;
+    if (typeof navigator !== 'undefined') {
+      // iOS 17+: treat the game as media playback so Web Audio SFX are not silenced
+      // by the ringer switch or by the background-music <audio> element.
+      const nav = navigator as unknown as { audioSession?: { type: string } };
+      try {
+        if (nav.audioSession) nav.audioSession.type = 'playback';
+      } catch {
+        /* ignore */
+      }
+    }
     if (typeof window !== 'undefined') {
       // Mobile browsers only allow audio playback started inside a user gesture.
       // Keep listening on every gesture so any blocked track is (re)started immediately.
@@ -53,7 +63,9 @@ export class SoundEngine {
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
     }
-    if (this.ctx.state === 'suspended') {
+    // iOS moves the context to 'interrupted' (not just 'suspended') when <audio> music starts,
+    // a call comes in, or the app is backgrounded — resume from any non-running state.
+    if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') {
       void this.ctx.resume().catch(() => {});
     }
     return this.ctx;
@@ -175,6 +187,16 @@ export class SoundEngine {
     const active = this.getActiveTrack();
     if (!this.primed) {
       this.primed = true;
+      // iOS only allows speechSynthesis after a speak() inside a user gesture: prime with a silent utterance
+      try {
+        if ('speechSynthesis' in window) {
+          const u = new SpeechSynthesisUtterance(' ');
+          u.volume = 0;
+          window.speechSynthesis.speak(u);
+        }
+      } catch {
+        /* ignore */
+      }
       const all = [
         this.ensureIntroBgm(),
         this.ensureBgm(),
@@ -194,6 +216,7 @@ export class SoundEngine {
               el.currentTime = 0;
             }
             el.muted = this.muted;
+            this.ensureCtx();
           })
           .catch(() => {
             el.muted = this.muted;
@@ -202,7 +225,7 @@ export class SoundEngine {
     }
     if (active) {
       active.muted = false;
-      if (active.paused) void active.play().catch(() => {});
+      if (active.paused) void active.play().then(() => this.ensureCtx()).catch(() => {});
     }
   }
 
@@ -612,15 +635,18 @@ export class SoundEngine {
   }
 
   speakCopLine(text = 'Hello Dragons', pitch = 0.8, rate = 0.95): void {
-    const isTouch = typeof window !== 'undefined' && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-    if (this.muted || isTouch || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
-      window.speechSynthesis.cancel();
+      const synth = window.speechSynthesis;
+      // Calling cancel() right before speak() silently drops the utterance on iOS Safari
+      if (!this.isMobile || synth.speaking) synth.cancel();
+      synth.resume();
       const utter = new SpeechSynthesisUtterance(text);
       utter.rate = rate;
       utter.pitch = pitch;
       utter.volume = 1.0;
-      window.speechSynthesis.speak(utter);
+      utter.lang = 'en-US';
+      synth.speak(utter);
     } catch {
       // ignore speech synthesis restrictions
     }
