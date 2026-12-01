@@ -242,7 +242,7 @@ function renderDevModeScreen(): void {
             <option value="saroj" ${selectedFighter === 'saroj' ? 'selected' : ''}>SAROJ</option>
             <option value="kiran" ${selectedFighter === 'kiran' ? 'selected' : ''}>KIRAN</option>
             <option value="striker" ${selectedFighter === 'striker' ? 'selected' : ''}>MANOJ (LFC)</option>
-            <option value="khukuri" ${selectedFighter === 'khukuri' ? 'selected' : ''}>KHUKURI (BULLET)</option>
+            <option value="khukuri" ${selectedFighter === 'khukuri' ? 'selected' : ''}>ABHAS DHAUBANJAR (KHUKURI)</option>
           </select>
         </div>
         <div class="menu-stack">
@@ -313,7 +313,7 @@ function renderOptionsScreen(from2PMenu = false): void {
     <option value="saroj" ${sel === 'saroj' ? 'selected' : ''}>SAROJ</option>
     <option value="kiran" ${sel === 'kiran' ? 'selected' : ''}>KIRAN</option>
     <option value="striker" ${sel === 'striker' ? 'selected' : ''}>MANOJ (LFC)</option>
-    <option value="khukuri" ${sel === 'khukuri' ? 'selected' : ''}>KHUKURI (BULLET)</option>
+    <option value="khukuri" ${sel === 'khukuri' ? 'selected' : ''}>ABHAS DHAUBANJAR (KHUKURI)</option>
   `;
 
   const activeCount = isPc ? multiplayerCount : 1;
@@ -697,14 +697,14 @@ function renderFighterSelectScreen(): void {
         </div>
 
         <div class="fighter-card" id="card-khukuri" style="cursor:pointer;${selectedFighter === 'khukuri' ? 'border:2px solid #38bdf8;box-shadow:0 0 18px rgba(56,189,248,0.55);' : 'opacity:0.78;border:2px solid #334155;'}">
-          <img class="fighter-portrait" src="/portraits/khukuri.jpg" alt="Khukuri" />
+          <img class="fighter-portrait" src="/portraits/khukuri.jpg" alt="Abhas Dhaubanjar" />
           <div class="fighter-info" style="flex:1;">
-            <h4>KHUKURI <span style="font-size:9px;color:#38bdf8;">350</span></h4>
+            <h4>ABHAS DHAUBANJAR <span style="font-size:9px;color:#38bdf8;">KHUKURI</span></h4>
             <div class="stat-line">BLADE <div class="stat-bar"><span style="width:97%"></span></div></div>
             <div class="stat-line">SPEED <div class="stat-bar"><span style="width:93%"></span></div></div>
             <div class="stat-line">KICK <div class="stat-bar"><span style="width:90%"></span></div></div>
           </div>
-          <img src="/sprites/khukuri/khukuri_01.png" alt="Khukuri Sprite" style="height:88px;object-fit:contain;" />
+          <img src="/sprites/khukuri/khukuri_01.png" alt="Abhas Dhaubanjar Sprite" style="height:88px;object-fit:contain;" />
         </div>
       </div>
 
@@ -734,22 +734,22 @@ function renderFighterSelectScreen(): void {
 
   document.getElementById('card-saroj')?.addEventListener('click', () => {
     selectedFighter = 'saroj';
-    if (nameInput && ['KIRAN', 'STRIKER', 'MANOJ', 'KHUKURI'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'SAROJ';
+    if (nameInput && ['KIRAN', 'STRIKER', 'MANOJ', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'SAROJ';
     renderFighterSelectScreen();
   });
   document.getElementById('card-kiran')?.addEventListener('click', () => {
     selectedFighter = 'kiran';
-    if (nameInput && ['SAROJ', 'STRIKER', 'MANOJ', 'KHUKURI'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'KIRAN';
+    if (nameInput && ['SAROJ', 'STRIKER', 'MANOJ', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'KIRAN';
     renderFighterSelectScreen();
   });
   document.getElementById('card-striker')?.addEventListener('click', () => {
     selectedFighter = 'striker';
-    if (nameInput && ['SAROJ', 'KIRAN', 'STRIKER', 'KHUKURI'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'MANOJ';
+    if (nameInput && ['SAROJ', 'KIRAN', 'STRIKER', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'MANOJ';
     renderFighterSelectScreen();
   });
   document.getElementById('card-khukuri')?.addEventListener('click', () => {
     selectedFighter = 'khukuri';
-    if (nameInput && ['SAROJ', 'KIRAN', 'STRIKER', 'MANOJ'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'KHUKURI';
+    if (nameInput && ['SAROJ', 'KIRAN', 'STRIKER', 'MANOJ', 'KHUKURI'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'ABHAS';
     renderFighterSelectScreen();
   });
 
@@ -1186,8 +1186,8 @@ function showKhukuriComicPrologue(onDone: () => void): void {
   const panels = [
     {
       issue: 'ISSUE #1 • VICE CITY VIBES IN THAMEL',
-      caption: 'ROCKING HIS MIAMI BEACH SHIRT, KHUKURI PARKED HIS PRIZED BLUE ROYAL ENFIELD BULLET 350CC FOR A MOMO BREAK...',
-      speaker: 'KHUKURI',
+      caption: 'ROCKING HIS MIAMI BEACH SHIRT, ABHAS DHAUBANJAR PARKED HIS PRIZED BLUE ROYAL ENFIELD BULLET 350CC FOR A MOMO BREAK...',
+      speaker: 'ABHAS DHAUBANJAR',
       dialogue: 'Fresh buff momos and a freshly polished Bullet 350cc—life in Kathmandu does not get better than this!',
       sfx: 'THUMP!',
       sfxColor: '#38bdf8',
@@ -1195,23 +1195,23 @@ function showKhukuriComicPrologue(onDone: () => void): void {
     {
       issue: 'ISSUE #2 • THE GRAND THEFT BULLET!',
       caption: 'TWO MINUTES LATER, VICKEY’S MAROON-KURTA CLONES HOTWIRED THE ROYAL ENFIELD AND ROARED DOWN THE STREET!',
-      speaker: 'KHUKURI',
+      speaker: 'ABHAS DHAUBANJAR',
       dialogue: 'HEY!! THAT IS MY ROYAL ENFIELD BULLET 350CC! STOP RIGHT THERE, KURTA THIEVES!',
       sfx: 'VROOOM!!',
       sfxColor: '#ef4444',
     },
     {
       issue: 'ISSUE #3 • CURVED NEPALI STEEL!',
-      caption: 'WITH ONLY TIRE MARKS AND COLD MOMOS LEFT BEHIND, HE DRAWS HIS ANCESTRAL NEPALES KHUKURI...',
-      speaker: 'KHUKURI',
+      caption: 'WITH ONLY TIRE MARKS AND COLD MOMOS LEFT BEHIND, ABHAS DRAWS HIS ANCESTRAL NEPALESE KHUKURI...',
+      speaker: 'ABHAS DHAUBANJAR',
       dialogue: 'Nobody steals a man’s Bullet! Time to slice through every Vickey clone from Kathmandu to Chitwan!',
       sfx: 'SHING!!',
       sfxColor: '#facc15',
     },
     {
       issue: 'ISSUE #4 • NO MERCY ON THE STREETS',
-      caption: 'LEAVING BEACH RELAXATION BEHIND, THE KHUKURI WARRIOR STEPS INTO BATTLE!',
-      speaker: 'KHUKURI',
+      caption: 'LEAVING BEACH RELAXATION BEHIND, ABHAS DHAUBANJAR STEPS INTO BATTLE!',
+      speaker: 'ABHAS DHAUBANJAR',
       dialogue: 'I want my Bullet keys back—and my Khukuri is hungry!',
       sfx: 'SLASH!!',
       sfxColor: '#f97316',
@@ -1618,15 +1618,73 @@ async function boot(): Promise<void> {
         lastOverlaySig = sig;
         menuFocusIdx = 0;
       }
-      const p0 = pollGamepad(0);
-      const p1 = pollGamepad(1);
-      const g = p0.connected && (p0.anyActive || !p1.connected) ? p0 : p1.connected ? p1 : null;
-      if (controls.length > 0 && (p0.connected || p1.connected)) {
+      const pads = [pollGamepad(0), pollGamepad(1), pollGamepad(2), pollGamepad(3)];
+      const g =
+        pads.find((p) => p.connected && p.anyActive) ??
+        pads.find((p) => p.connected) ??
+        null;
+      const fighterGrid = overlay.querySelector<HTMLElement>('.fighter-grid');
+      const fighterOrder: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
+
+      if (controls.length > 0 && g && !fighterGrid) {
         menuFocusIdx = Math.max(0, Math.min(controls.length - 1, menuFocusIdx));
         applyMenuHighlight(controls);
       }
       if (g) {
         const now = performance.now();
+
+        if (fighterGrid) {
+          const cols = Math.max(1, getComputedStyle(fighterGrid).gridTemplateColumns.split(' ').filter(Boolean).length);
+          const curIdx = Math.max(0, fighterOrder.indexOf(selectedFighter));
+
+          if (g.mz !== 0) {
+            if (g.mz !== lastNavDirY || now >= nextNavTimeY) {
+              const step = g.mz > 0 ? cols : -cols;
+              const nextIdx = (curIdx + step + fighterOrder.length) % fighterOrder.length;
+              document.getElementById(`card-${fighterOrder[nextIdx]}`)?.click();
+              nextNavTimeY = now + (g.mz !== lastNavDirY ? 260 : 160);
+            }
+            lastNavDirY = g.mz;
+          } else {
+            lastNavDirY = 0;
+            nextNavTimeY = 0;
+          }
+
+          if (g.mx !== 0) {
+            if (g.mx !== lastNavDirX || now >= nextNavTimeX) {
+              const step = g.mx > 0 ? 1 : -1;
+              const nextIdx = (curIdx + step + fighterOrder.length) % fighterOrder.length;
+              document.getElementById(`card-${fighterOrder[nextIdx]}`)?.click();
+              nextNavTimeX = now + (g.mx !== lastNavDirX ? 260 : 160);
+            }
+            lastNavDirX = g.mx;
+          } else {
+            lastNavDirX = 0;
+            nextNavTimeX = 0;
+          }
+
+          // Y / Triangle toggles music ON/OFF
+          if (g.kickPressed) {
+            const muteBtn = document.getElementById('btn-mute') as HTMLButtonElement | null;
+            if (muteBtn) {
+              muteBtn.click();
+            } else {
+              const muted = sound.toggleMute();
+              void muted;
+            }
+          }
+
+          // A / Cross or Start launches fight as selected character
+          if (g.startPressed || g.jumpPressed) {
+            sound.resumeIfNeeded();
+            document.getElementById('btn-start')?.click();
+          } else if (g.specialPressed) {
+            // B / Circle goes back
+            document.getElementById('btn-back-menu')?.click();
+          }
+          requestAnimationFrame(pollMenuGamepad);
+          return;
+        }
 
         // Up / Down navigation across menu buttons and option selects
         if (g.mz !== 0 && controls.length > 0) {
@@ -1642,7 +1700,7 @@ async function boot(): Promise<void> {
           nextNavTimeY = 0;
         }
 
-        // Left / Right: cycle <select> options or switch fighter cards on Fighter Select
+        // Left / Right: cycle <select> options
         if (g.mx !== 0) {
           if (g.mx !== lastNavDirX || now >= nextNavTimeX) {
             const focused = controls[menuFocusIdx];
@@ -1652,9 +1710,6 @@ async function boot(): Promise<void> {
                 sel.selectedIndex = (sel.selectedIndex + (g.mx > 0 ? 1 : -1) + sel.options.length) % sel.options.length;
                 sel.dispatchEvent(new Event('change', { bubbles: true }));
               }
-            } else if (document.getElementById('card-saroj') && document.getElementById('card-kiran')) {
-              const targetCard = g.mx < 0 ? document.getElementById('card-saroj') : document.getElementById('card-kiran');
-              targetCard?.click();
             }
             nextNavTimeX = now + (g.mx !== lastNavDirX ? 260 : 160);
           }
@@ -1662,6 +1717,13 @@ async function boot(): Promise<void> {
         } else {
           lastNavDirX = 0;
           nextNavTimeX = 0;
+        }
+
+        // Y / Triangle toggles music ON/OFF on any menu screen
+        if (g.kickPressed) {
+          const muteBtn = document.getElementById('btn-mute') as HTMLButtonElement | null;
+          if (muteBtn) muteBtn.click();
+          else sound.toggleMute();
         }
 
         // Start or A/Cross confirms / skips credits & prologue

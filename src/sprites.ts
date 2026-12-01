@@ -2,7 +2,46 @@ import { EnemyState, EnemyType, FighterId, PlayerState } from './types';
 
 export class SpriteBank {
   private images = new Map<string, HTMLImageElement>();
+  private bottomPadCache = new Map<string, number>();
+  private padCanvas: HTMLCanvasElement | null = null;
   public loaded = false;
+
+  getBottomPad(img: HTMLImageElement): number {
+    const key = img.src;
+    const cached = this.bottomPadCache.get(key);
+    if (cached !== undefined) return cached;
+    if (!img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) return 0;
+    try {
+      if (!this.padCanvas) this.padCanvas = document.createElement('canvas');
+      const w = img.naturalWidth;
+      const h = img.naturalHeight;
+      this.padCanvas.width = w;
+      this.padCanvas.height = h;
+      const ctx = this.padCanvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return 0;
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0);
+      const data = ctx.getImageData(0, 0, w, h).data;
+      let pad = 0;
+      for (let y = h - 1; y >= 0; y--) {
+        let rowHasOpaque = false;
+        const rowStart = y * w * 4;
+        for (let x = 0; x < w; x++) {
+          if (data[rowStart + x * 4 + 3] > 24) {
+            rowHasOpaque = true;
+            break;
+          }
+        }
+        if (rowHasOpaque) break;
+        pad++;
+      }
+      this.bottomPadCache.set(key, pad);
+      return pad;
+    } catch {
+      this.bottomPadCache.set(key, 0);
+      return 0;
+    }
+  }
 
   async loadAll(): Promise<void> {
     const files: string[] = ['enemy_01_punch.png', 'saroj_air_punch.png', 'boss_alien_dead.png', 'bg_pokhara_night.png'];
@@ -252,8 +291,8 @@ export class SpriteBank {
         return f(seq[Math.floor(animTime * 9) % seq.length]);
       }
       case 'walk': {
-        const seq = [13, 14, 18, 17];
-        return f(seq[Math.floor(animTime * 9) % seq.length]);
+        const seq = [1, 2, 3, 4, 5, 6];
+        return f(seq[Math.floor(animTime * 10) % seq.length]);
       }
       case 'punch1':
       case 'punch2':

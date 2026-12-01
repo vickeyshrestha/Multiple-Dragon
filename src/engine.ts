@@ -5007,10 +5007,12 @@ export class BeatEmUpEngine {
     if (!img) return;
 
     const ds = this.getDepthScale(p.z);
-    const scale = (fighter === 'striker' ? 0.82 : fighter === 'khukuri' ? 0.412 : 1.28) * ds;
+    const scale = (fighter === 'striker' ? 0.82 : fighter === 'khukuri' ? 0.48 : 1.28) * ds;
     const walkBob = p.state === 'walk' && p.yOffset === 0 ? Math.abs(Math.sin(p.animTime * 12)) * -3 : 0;
+    const koRot = fighter === 'kiran' && (p.state === 'down' || p.state === 'falling') ? -Math.PI / 2 : 0;
+    const footPad = koRot === 0 ? this.sprites.getBottomPad(img) * scale : 0;
     const sx = p.x - this.cameraX;
-    const sy = p.z + p.yOffset * ds + walkBob;
+    const sy = p.z + p.yOffset * ds + walkBob + footPad;
 
     // Ground shadow
     this.ctx.fillStyle = 'rgba(0,0,0,0.45)';
@@ -5022,7 +5024,6 @@ export class BeatEmUpEngine {
       this.ctx.globalAlpha = 0.45;
     }
 
-    const koRot = fighter === 'kiran' && (p.state === 'down' || p.state === 'falling') ? -Math.PI / 2 : 0;
     this.drawSprite(img, sx, sy, scale, p.facing, p.hitFlash > 0, koRot);
     if (p.yOffset >= -6 && this.isInChitwanRiver(p.x, p.z)) {
       this.ctx.save();
@@ -5116,15 +5117,16 @@ export class BeatEmUpEngine {
     const walkBob = en.state === 'walk' ? Math.abs(Math.sin(en.animTime * 11)) * -4 : 0;
     const attackOffset =
       en.state === 'punch' ? en.facing * 14 * ds : en.state === 'windup' ? -en.facing * 6 * ds : 0;
+    const koRot = en.type === 'rajesh' && (en.state === 'down' || en.state === 'falling') ? -Math.PI / 2 : 0;
+    const footPad = koRot === 0 ? this.sprites.getBottomPad(img) * scale : 0;
     const sx = en.x - this.cameraX + attackOffset;
-    const sy = en.z + en.yOffset * ds + walkBob;
+    const sy = en.z + en.yOffset * ds + walkBob + footPad;
 
     this.ctx.fillStyle = 'rgba(0,0,0,0.45)';
     this.ctx.beginPath();
     this.ctx.ellipse(sx, en.z + 4, (isBoss ? 46 : 32) * ds, 10 * ds, 0, 0, Math.PI * 2);
     this.ctx.fill();
 
-    const koRot = en.type === 'rajesh' && (en.state === 'down' || en.state === 'falling') ? -Math.PI / 2 : 0;
     this.drawSprite(img, sx, sy, scale, en.facing, en.hitFlash > 0, koRot);
     if (en.yOffset >= -6 && this.isInChitwanRiver(en.x, en.z)) {
       this.ctx.save();
