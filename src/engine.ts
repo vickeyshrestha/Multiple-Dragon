@@ -730,13 +730,36 @@ export class BeatEmUpEngine {
       return;
     }
 
-    // Poll P1 controller (in 1P 'any' mode, check pad 0 then pad 1)
+    // Poll P1 controller (in 1P 'any' mode, check active pad or allow the OTHER pad to drop in as P2!)
     let gp1: GamepadInput | null = null;
     let gp1Idx = 0;
     if (this.p1Device === 'any') {
       const p0 = pollGamepad(0);
       const p1 = pollGamepad(1);
-      if (p0.connected && (p0.anyActive || !p1.connected)) {
+      if (!this.player2 && this.p1ActiveBrand !== 'keyboard') {
+        // P1 already claimed p1ActivePadIndex; check if the OTHER controller is pressing Start to join as P2!
+        const otherIdx = this.p1ActivePadIndex === 0 ? 1 : 0;
+        const otherPad = otherIdx === 0 ? p0 : p1;
+        if (
+          otherPad.connected &&
+          otherPad.startPressed &&
+          !this.paused &&
+          !this.stageIntroCutscene &&
+          !this.bossCutscene &&
+          !this.bossIntroPending &&
+          !this.ufoAbduction
+        ) {
+          this.p1Device = this.p1ActivePadIndex === 1 ? 'gamepad1' : 'gamepad0';
+          this.joinPlayer2('gamepad', otherIdx, otherPad.brand);
+          this.latestP1Gp = null;
+          return;
+        }
+        const activePad = this.p1ActivePadIndex === 0 ? p0 : p1;
+        if (activePad.connected) {
+          gp1 = activePad;
+          gp1Idx = this.p1ActivePadIndex;
+        }
+      } else if (p0.connected && (p0.anyActive || !p1.connected)) {
         gp1 = p0;
         gp1Idx = 0;
       } else if (p1.connected) {
@@ -751,6 +774,10 @@ export class BeatEmUpEngine {
       gp1Idx = 1;
     }
     this.latestP1Gp = gp1 && gp1.connected ? gp1 : null;
+    if (this.latestP1Gp && (this.p1Device === 'gamepad0' || this.p1Device === 'gamepad1')) {
+      this.p1ActiveBrand = this.latestP1Gp.brand;
+      this.p1ActivePadIndex = gp1Idx;
+    }
 
     if (this.latestP1Gp) {
       const g = this.latestP1Gp;
@@ -836,8 +863,8 @@ export class BeatEmUpEngine {
       const raw = pollGamepad(idx);
       if (raw.connected) {
         gp2 = raw;
+        this.p2ActiveBrand = raw.brand;
         if (raw.anyActive) {
-          this.p2ActiveBrand = raw.brand;
           this.sound.resumeIfNeeded();
         }
         if (raw.startPressed) {
@@ -1388,15 +1415,16 @@ export class BeatEmUpEngine {
         });
       }
 
-      // Instant-KO all non-boss enemies (even on boss screen or if down), and knock Boss Vickey to the ground!
+      // Instant-KO all non-boss enemies, and deal capped damage to Boss Vickey / Final Boss Rajesh Hamal!
       const p = this.player;
       for (const en of this.enemies) {
         if (en.hp <= 0) continue;
-        if (en.type === 'vickey' && en.state === 'down') continue;
-        this.spawnGore(en.x, en.z - 80, en.z, en.type === 'vickey' ? 18 : 14);
+        const isBoss = en.type === 'vickey' || en.type === 'rajesh';
+        if (isBoss && en.state === 'down') continue;
+        this.spawnGore(en.x, en.z - 80, en.z, isBoss ? 18 : 14);
         this.spawnBlood(en.x, en.z - 90, en.z, 1, 32);
         this.spawnBlood(en.x, en.z - 90, en.z, -1, 24);
-        if (en.type !== 'vickey') {
+        if (!isBoss) {
           en.hp = 0;
           en.state = 'falling';
           en.stateTimer = 0.35;
@@ -1415,7 +1443,7 @@ export class BeatEmUpEngine {
           });
           this.spawnSpark(en.x, en.z - 120, 'OBLITERATED!', '#facc15');
         } else {
-          const bossDmg = 380;
+          const bossDmg = en.type === 'rajesh' ? Math.round(en.maxHp * 0.15) : 380;
           en.hp = Math.max(0, en.hp - bossDmg);
           en.hitFlash = 0.45;
           en.armor = 0;
@@ -2216,7 +2244,7 @@ export class BeatEmUpEngine {
       rekha: { name: 'REKHA', hp: 110, dmg: 13, spd: 165, score: 360 },
       kalyani: { name: 'KALYANI', hp: 108, dmg: 13, spd: 162, score: 355 },
       vickey: { name: 'VICKEY SHRESTHA', hp: 1240, dmg: 44, spd: 175, score: 5000 },
-      rajesh: { name: 'RAJESH HAMAL', hp: 1480, dmg: 48, spd: 186, score: 8000 },
+      rajesh: { name: 'RAJESH HAMAL', hp: 2400, dmg: 54, spd: 205, score: 8000 },
     };
     const c = configs[type];
     const isAgileLady = type === 'kala' || type === 'rekha' || type === 'kalyani';
@@ -2345,10 +2373,11 @@ export class BeatEmUpEngine {
             en.stateTimer = en.state === 'charge' ? 0.65 : 0.48;
           } else if (en.type === 'rajesh') {
             const r = Math.random();
-            en.state = r < 0.45 ? 'punch' : r < 0.8 ? 'kick' : 'flying';
-            en.stateTimer = en.state === 'flying' ? 0.55 : 0.46;
+            en.state = r < 0.38 ? 'punch' : r < 0.74 ? 'kick' : 'flying';
+            en.stateTimer = en.state === 'flying' ? 0.56 : 0.44;
+            en.armor = 1;
             if (en.state === 'flying') {
-              en.vy = -420;
+              en.vy = -440;
               en.yOffset = -1;
             }
           } else if (isAgileLady) {
@@ -2428,7 +2457,7 @@ export class BeatEmUpEngine {
           en.armor = 0;
           en.yOffset = 0;
           en.vy = 0;
-          en.aiCooldown = en.type === 'vickey' || en.type === 'rajesh' ? 0.35 : isAgileLady ? 0.85 + Math.random() * 0.35 : 0.55;
+          en.aiCooldown = en.type === 'rajesh' ? 0.24 : en.type === 'vickey' ? 0.35 : isAgileLady ? 0.85 + Math.random() * 0.35 : 0.55;
         }
         continue;
       }
@@ -2439,19 +2468,20 @@ export class BeatEmUpEngine {
       }
       const isBossApproach = en.type === 'vickey' || en.type === 'rajesh';
       const desiredDist = isBossApproach ? 92 : en.type === 'kalyani' ? 84 : isAgileLady ? 76 : 68;
-      // Agile ladies (Kala, Rekha, Kalyani) occasionally leap into flying attacks from mid-range
-      if (isAgileLady && Math.abs(dx) > desiredDist && Math.abs(dx) <= 215 && Math.abs(dz) <= 32 && en.aiCooldown <= 0 && Math.random() < 0.011) {
+      // Agile ladies & Final Boss Rajesh Hamal can leap into flying attacks from mid-range
+      if ((isAgileLady || en.type === 'rajesh') && Math.abs(dx) > desiredDist && Math.abs(dx) <= 220 && Math.abs(dz) <= 32 && en.aiCooldown <= 0 && Math.random() < (en.type === 'rajesh' ? 0.032 : 0.011)) {
         en.facing = dx >= 0 ? 1 : -1;
         en.state = 'flying';
         en.stateTimer = 0.56;
         en.vy = -440;
         en.yOffset = -1;
+        en.armor = en.type === 'rajesh' ? 1 : 0;
         en.animTime = 0;
         en.attackHitPlayer = false;
       } else if (Math.abs(dx) <= desiredDist && Math.abs(dz) <= 24 && en.aiCooldown <= 0) {
         en.facing = dx >= 0 ? 1 : -1;
         en.state = 'windup';
-        en.stateTimer = isBossApproach ? 0.34 : isAgileLady ? 0.46 : 0.38;
+        en.stateTimer = en.type === 'rajesh' ? 0.26 : en.type === 'vickey' ? 0.34 : isAgileLady ? 0.46 : 0.38;
         en.armor = isBossApproach ? 1 : 0;
         en.animTime = 0;
       } else {
