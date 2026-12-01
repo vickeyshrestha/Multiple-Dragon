@@ -4894,7 +4894,8 @@ export class BeatEmUpEngine {
 
     ctx.font = compact ? '11px "Press Start 2P", monospace' : '13px "Press Start 2P", monospace';
     ctx.fillStyle = '#facc15';
-    ctx.fillText(`${this.selectedFighter.toUpperCase()} x${p.lives}`, 24, 34);
+    const p1Name = CHARACTER_STORIES[this.selectedFighter]?.displayName ?? this.selectedFighter.toUpperCase();
+    ctx.fillText(`${p1Name} x${p.lives}`, 24, 34);
 
     ctx.font = compact ? '10px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
     ctx.fillStyle = '#fff';
@@ -4973,7 +4974,8 @@ export class BeatEmUpEngine {
 
       ctx.font = '13px "Press Start 2P", monospace';
       ctx.fillStyle = '#38bdf8';
-      ctx.fillText(`P2 ${this.p2Fighter.toUpperCase()} x${p2.lives}`, p2X + 12, 34);
+      const p2Name = CHARACTER_STORIES[this.p2Fighter]?.displayName ?? this.p2Fighter.toUpperCase();
+      ctx.fillText(`P2 ${p2Name} x${p2.lives}`, p2X + 12, 34);
 
       ctx.font = '11px "Press Start 2P", monospace';
       ctx.fillStyle = '#fff';
@@ -5665,7 +5667,7 @@ export class BeatEmUpEngine {
       -0.045,
       isSaroj ? 1.05 * (isSaroj ? popScale : 1) : 0.92,
       isSaroj,
-      this.selectedFighter.toUpperCase(),
+      CHARACTER_STORIES[this.selectedFighter]?.displayName ?? this.selectedFighter.toUpperCase(),
       '#facc15',
       '#1e293b'
     );

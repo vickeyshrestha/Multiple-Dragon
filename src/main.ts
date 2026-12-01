@@ -225,7 +225,7 @@ function renderDevModeScreen(): void {
           <select id="dev-fighter" style="background:#0f172a;color:#facc15;border:1px solid #c084fc;border-radius:6px;padding:6px 10px;font-family:'Press Start 2P',monospace;font-size:10px;">
             <option value="saroj" ${selectedFighter === 'saroj' ? 'selected' : ''}>SAROJ</option>
             <option value="kiran" ${selectedFighter === 'kiran' ? 'selected' : ''}>KIRAN</option>
-            <option value="striker" ${selectedFighter === 'striker' ? 'selected' : ''}>STRIKER (LFC)</option>
+            <option value="striker" ${selectedFighter === 'striker' ? 'selected' : ''}>MANOJ (LFC)</option>
           </select>
         </div>
         <div class="menu-stack">
@@ -320,7 +320,7 @@ function renderOptionsScreen(from2PMenu = false): void {
               <select id="opt-p2-hero" style="background:#0f172a;color:#fff;border:1px solid #475569;padding:5px 8px;border-radius:4px;">
                 <option value="kiran" ${p2SelectedFighter === 'kiran' ? 'selected' : ''}>KIRAN</option>
                 <option value="saroj" ${p2SelectedFighter === 'saroj' ? 'selected' : ''}>SAROJ</option>
-                <option value="striker" ${p2SelectedFighter === 'striker' ? 'selected' : ''}>STRIKER (LFC)</option>
+                <option value="striker" ${p2SelectedFighter === 'striker' ? 'selected' : ''}>MANOJ (LFC)</option>
               </select>
             </div>
           </div>`
@@ -613,14 +613,14 @@ function renderFighterSelectScreen(): void {
         </div>
 
         <div class="fighter-card" id="card-striker" style="cursor:pointer;${selectedFighter === 'striker' ? 'border:2px solid #ef4444;box-shadow:0 0 18px rgba(239,68,68,0.55);' : 'opacity:0.78;border:2px solid #334155;'}">
-          <img class="fighter-portrait" src="/portraits/striker.jpg" alt="Striker" />
+          <img class="fighter-portrait" src="/portraits/striker.jpg" alt="Manoj" />
           <div class="fighter-info" style="flex:1;">
-            <h4>STRIKER <span style="font-size:9px;color:#ef4444;">LFC</span></h4>
+            <h4>MANOJ <span style="font-size:9px;color:#ef4444;">LFC</span></h4>
             <div class="stat-line">POWER <div class="stat-bar"><span style="width:94%"></span></div></div>
             <div class="stat-line">SPEED <div class="stat-bar"><span style="width:91%"></span></div></div>
             <div class="stat-line">BALL <div class="stat-bar"><span style="width:98%"></span></div></div>
           </div>
-          <img src="/sprites/striker/striker_01.png" alt="Striker Sprite" style="height:88px;object-fit:contain;" />
+          <img src="/sprites/striker/striker_01.png" alt="Manoj Sprite" style="height:88px;object-fit:contain;" />
         </div>
       </div>
 
@@ -630,7 +630,7 @@ function renderFighterSelectScreen(): void {
       </div>
 
       <div class="btn-row">
-        <button id="btn-start" class="arcade-btn">FIGHT AS ${selectedFighter.toUpperCase()}!</button>
+        <button id="btn-start" class="arcade-btn">FIGHT AS ${(CHARACTER_STORIES[selectedFighter]?.displayName ?? selectedFighter).toUpperCase()}!</button>
         ${continueBtn}
         <button id="btn-back-menu" class="arcade-btn secondary">BACK</button>
         ${sound.isMobile || !isPcDevice() ? '' : `<button id="btn-mute" class="arcade-btn secondary">${sound.muted ? 'MUSIC: OFF' : 'MUSIC: ON'}</button>`}
@@ -650,17 +650,17 @@ function renderFighterSelectScreen(): void {
 
   document.getElementById('card-saroj')?.addEventListener('click', () => {
     selectedFighter = 'saroj';
-    if (nameInput && ['KIRAN', 'STRIKER'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'SAROJ';
+    if (nameInput && ['KIRAN', 'STRIKER', 'MANOJ'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'SAROJ';
     renderFighterSelectScreen();
   });
   document.getElementById('card-kiran')?.addEventListener('click', () => {
     selectedFighter = 'kiran';
-    if (nameInput && ['SAROJ', 'STRIKER'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'KIRAN';
+    if (nameInput && ['SAROJ', 'STRIKER', 'MANOJ'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'KIRAN';
     renderFighterSelectScreen();
   });
   document.getElementById('card-striker')?.addEventListener('click', () => {
     selectedFighter = 'striker';
-    if (nameInput && ['SAROJ', 'KIRAN'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'STRIKER';
+    if (nameInput && ['SAROJ', 'KIRAN', 'STRIKER'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'MANOJ';
     renderFighterSelectScreen();
   });
 
@@ -710,6 +710,10 @@ function renderFighterSelectScreen(): void {
 }
 
 function showCharacterPrologue(story: CharacterStory, onDone: () => void): void {
+  if (story.id === 'striker') {
+    showManojComicPrologue(onDone);
+    return;
+  }
   const paragraphsHtml = story.prologueParagraphs.map((p) => `<p>${p}</p>`).join('');
   overlay.innerHTML = `
     <div class="prologue-stage">
@@ -748,6 +752,334 @@ function showCharacterPrologue(story: CharacterStory, onDone: () => void): void 
   document.querySelector('.prologue-stage')?.addEventListener('click', (e) => {
     if ((e.target as HTMLElement).id !== 'btn-skip-prologue') finish();
   });
+}
+
+function showManojComicPrologue(onDone: () => void): void {
+  const panels = [
+    {
+      issue: 'ISSUE #1 • ANFIELD VIBES IN KATHMANDU',
+      caption: 'SUNDAY MORNING IN KATHMANDU. DIE-HARD LIVERPOOL FAN MANOJ WAS ENJOYING MATCHDAY & MOMOS...',
+      speaker: 'MANOJ',
+      dialogue: 'LIVERPOOL 4 - 0! YOU’LL NEVER WALK ALONE! Nothing can ruin this Sunday!',
+      sfx: 'YNWA!!',
+      sfxColor: '#ef4444',
+      dur: 5.5,
+    },
+    {
+      issue: 'ISSUE #2 • THE BLUE NIGHTMARE',
+      caption: 'SUDDENLY, A MYSTERIOUS BLUE PORTAL OPENED OUTSIDE HIS WINDOW—AND WORSE, CHELSEA BANNERS APPEARED!',
+      speaker: 'MANOJ',
+      dialogue: 'HOLD ON... BLUE FLAGS?! CHELSEA PROPAGANDA ON MY STREET?! MY EYES ARE BURNING!',
+      sfx: 'BOOOO!!',
+      sfxColor: '#38bdf8',
+      dur: 5.8,
+    },
+    {
+      issue: 'ISSUE #3 • BROTHER VICKEY CLONED?!',
+      caption: 'ALIENS HAD BEAMED DOWN AND CLONED HIS OWN BROTHER VICKEY DAI—PROGRAMMING EVERY CLONE TO CHEER FOR CHELSEA!',
+      speaker: 'MANOJ',
+      dialogue: 'THEY CLONED MY BROTHER VICKEY?! AND PUT HIM IN A CHELSEA SCARF?! THAT IS A RED CARD!',
+      sfx: 'GASP!!',
+      sfxColor: '#facc15',
+      dur: 6.2,
+    },
+    {
+      issue: 'ISSUE #4 • KICKOFF FOR REVENGE',
+      caption: 'LACING UP HIS LIVERPOOL KIT AND MATCH BALL, MANOJ STORMS OUT TO SAVE HIS BROTHER & BAN CHELSEA FROM NEPAL!',
+      speaker: 'MANOJ',
+      dialogue: 'NOBODY MESSES WITH BROTHER VICKEY OR LIVERPOOL! TIME TO BICYCLE-KICK THESE ALIENS BACK TO STAMFORD BRIDGE!',
+      sfx: 'POW!!',
+      sfxColor: '#f97316',
+      dur: 6.0,
+    },
+  ];
+
+  overlay.innerHTML = `
+    <div class="prologue-stage" style="background:radial-gradient(circle at 50% 35%, #2a1810 0%, #09070d 80%);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px;box-sizing:border-box;">
+      <div style="width:min(780px,96vw);background:#fef3c7;border:5px solid #09090b;box-shadow:0 18px 45px rgba(0,0,0,0.75), 6px 6px 0 #b91c1c;border-radius:10px;overflow:hidden;color:#09090b;">
+        <div style="background:#b91c1c;color:#fef08a;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;border-bottom:4px solid #09090b;font-family:'Press Start 2P',monospace;font-size:10px;">
+          <span id="comic-issue">${panels[0].issue}</span>
+          <span id="comic-page">PANEL 1 / 4</span>
+        </div>
+        <div id="comic-caption" style="background:#fde047;color:#09090b;padding:9px 14px;border-bottom:3px solid #09090b;font-family:'Rajdhani',sans-serif;font-weight:800;font-size:15px;letter-spacing:0.4px;text-transform:uppercase;">
+          ${panels[0].caption}
+        </div>
+        <div style="position:relative;background:#1e293b;">
+          <canvas id="comic-canvas" width="760" height="340" style="display:block;width:100%;height:auto;"></canvas>
+        </div>
+        <div style="background:#ffffff;padding:12px 16px;border-top:4px solid #09090b;display:flex;gap:12px;align-items:center;">
+          <img src="/portraits/striker.jpg" alt="Manoj" style="width:58px;height:58px;object-fit:cover;border:3px solid #09090b;border-radius:6px;flex-shrink:0;" />
+          <div style="flex:1;min-width:0;">
+            <div style="font-family:'Press Start 2P',monospace;font-size:10px;color:#b91c1c;margin-bottom:4px;">${panels[0].speaker}:</div>
+            <div id="comic-dialogue" style="font-family:'Rajdhani',sans-serif;font-weight:700;font-size:17px;line-height:1.25;color:#0f172a;">“${panels[0].dialogue}”</div>
+          </div>
+        </div>
+        <div style="background:#09090b;padding:8px 12px;display:flex;align-items:center;gap:10px;">
+          <div style="flex:1;height:6px;background:#334155;border-radius:3px;overflow:hidden;">
+            <div id="comic-progress" style="width:0%;height:100%;background:#ef4444;transition:width 0.08s linear;"></div>
+          </div>
+          <button id="btn-next-panel" class="arcade-btn" style="padding:7px 12px;font-size:10px;">NEXT ▶</button>
+          <button id="btn-skip-comic" class="arcade-btn secondary" style="padding:7px 12px;font-size:10px;">SKIP ▶▶</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const cCanvas = document.getElementById('comic-canvas') as HTMLCanvasElement | null;
+  const cCtx = cCanvas?.getContext('2d') ?? null;
+  const issueEl = document.getElementById('comic-issue');
+  const pageEl = document.getElementById('comic-page');
+  const capEl = document.getElementById('comic-caption');
+  const dlgEl = document.getElementById('comic-dialogue');
+  const progEl = document.getElementById('comic-progress');
+
+  const getSpr = (k: string) => sprites.get(k);
+  let idx = 0;
+  let panelT = 0;
+  let raf = 0;
+  let last = performance.now();
+  let finished = false;
+
+  const setPanel = (n: number) => {
+    idx = n;
+    panelT = 0;
+    const p = panels[idx];
+    if (issueEl) issueEl.textContent = p.issue;
+    if (pageEl) pageEl.textContent = `PANEL ${idx + 1} / ${panels.length}`;
+    if (capEl) capEl.textContent = p.caption;
+    if (dlgEl) dlgEl.textContent = `“${p.dialogue}”`;
+    if (idx === 0) sound.playGoChime();
+    else if (idx === 1) sound.playWhoosh();
+    else if (idx === 2) sound.playSiren();
+    else sound.playPunch(true);
+  };
+
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    cancelAnimationFrame(raf);
+    window.removeEventListener('keydown', onKey);
+    onDone();
+  };
+
+  const advance = () => {
+    if (idx + 1 >= panels.length) finish();
+    else setPanel(idx + 1);
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      finish();
+    } else if (['KeyZ', 'Enter', 'Space'].includes(e.code)) {
+      e.preventDefault();
+      advance();
+    }
+  };
+  window.addEventListener('keydown', onKey);
+  document.getElementById('btn-next-panel')?.addEventListener('click', advance);
+  document.getElementById('btn-skip-comic')?.addEventListener('click', finish);
+
+  const drawComicStarburst = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number, text: string, color: string) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.sin(panelT * 6) * 0.06);
+    ctx.fillStyle = color;
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const rad = i % 2 === 0 ? r : r * 0.62;
+      if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 14px "Press Start 2P", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 0, 1);
+    ctx.restore();
+  };
+
+  const drawSpriteFit = (
+    ctx: CanvasRenderingContext2D,
+    fname: string,
+    cx: number,
+    botY: number,
+    h: number,
+    flip = false
+  ) => {
+    const im = getSpr(fname);
+    if (!im) return;
+    const w = im.width * (h / im.height);
+    ctx.save();
+    ctx.translate(cx, botY);
+    if (flip) ctx.scale(-1, 1);
+    ctx.drawImage(im, -w / 2, -h, w, h);
+    ctx.restore();
+  };
+
+  const renderLoop = (now: number) => {
+    if (finished) return;
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    panelT += dt;
+    const cur = panels[idx];
+    if (progEl) progEl.style.width = `${Math.min(100, (panelT / cur.dur) * 100)}%`;
+    if (panelT >= cur.dur) {
+      advance();
+    }
+
+    if (cCtx && cCanvas) {
+      const w = cCanvas.width;
+      const h = cCanvas.height;
+      cCtx.clearRect(0, 0, w, h);
+
+      // Textured comic sky / room backdrop
+      const bg = cCtx.createLinearGradient(0, 0, 0, h);
+      if (idx === 0) {
+        bg.addColorStop(0, '#450a0a');
+        bg.addColorStop(1, '#1e1b18');
+      } else if (idx === 1) {
+        bg.addColorStop(0, '#0f172a');
+        bg.addColorStop(1, '#1e3a8a');
+      } else if (idx === 2) {
+        bg.addColorStop(0, '#1e1b4b');
+        bg.addColorStop(1, '#312e81');
+      } else {
+        bg.addColorStop(0, '#7f1d1d');
+        bg.addColorStop(1, '#18181b');
+      }
+      cCtx.fillStyle = bg;
+      cCtx.fillRect(0, 0, w, h);
+
+      // Halftone Ben-Day comic dots texture across panel
+      cCtx.fillStyle = 'rgba(255,255,255,0.06)';
+      for (let gx = 12; gx < w; gx += 22) {
+        for (let gy = 12; gy < h - 75; gy += 22) {
+          cCtx.beginPath();
+          cCtx.arc(gx, gy, 2.2, 0, Math.PI * 2);
+          cCtx.fill();
+        }
+      }
+
+      // Ground / Floor with texture stripes
+      cCtx.fillStyle = idx === 0 ? '#78350f' : '#334155';
+      cCtx.fillRect(0, h - 76, w, 76);
+      cCtx.strokeStyle = '#09090b';
+      cCtx.lineWidth = 3;
+      cCtx.beginPath();
+      cCtx.moveTo(0, h - 76);
+      cCtx.lineTo(w, h - 76);
+      cCtx.stroke();
+
+      if (idx === 0) {
+        // Panel 1: Living room with Liverpool pennant, TV screen "LIVERPOOL 4-0", momo plate, Manoj dribbling
+        cCtx.fillStyle = '#b91c1c';
+        cCtx.fillRect(46, 36, 170, 52);
+        cCtx.strokeStyle = '#fef08a';
+        cCtx.strokeRect(46, 36, 170, 52);
+        cCtx.fillStyle = '#fef08a';
+        cCtx.font = 'bold 12px "Press Start 2P", monospace';
+        cCtx.fillText('LIVERPOOL FC', 58, 66);
+
+        // TV showing score
+        cCtx.fillStyle = '#09090b';
+        cCtx.fillRect(440, 48, 250, 145);
+        cCtx.fillStyle = '#15803d';
+        cCtx.fillRect(454, 60, 222, 114);
+        cCtx.fillStyle = '#ffffff';
+        cCtx.font = 'bold 13px "Press Start 2P", monospace';
+        cCtx.fillText('LIV 4 - 0', 506, 115);
+        cCtx.font = '10px "Press Start 2P", monospace';
+        cCtx.fillStyle = '#fef08a';
+        cCtx.fillText('YNWA! FULL TIME', 488, 145);
+
+        const idleFrame = `striker/striker_${String(1 + (Math.floor(panelT * 7) % 6)).padStart(2, '0')}.png`;
+        drawSpriteFit(cCtx, idleFrame, 260, h - 22, 235, false);
+        drawSpriteFit(cCtx, 'props/soccer_ball.png', 302 + Math.sin(panelT * 7) * 8, h - 20 - Math.abs(Math.sin(panelT * 7)) * 8, 34, false);
+        drawSpriteFit(cCtx, 'props/prop_momo_plate.png', 130, h - 22, 54, false);
+        drawComicStarburst(cCtx, 385, 92, 52, cur.sfx, cur.sfxColor);
+      } else if (idx === 1) {
+        // Panel 2: Blue Chelsea banner & portal shocking Manoj
+        const pulse = 0.6 + Math.sin(panelT * 8) * 0.25;
+        cCtx.fillStyle = `rgba(37, 99, 235, ${pulse * 0.35})`;
+        cCtx.beginPath();
+        cCtx.ellipse(575, 145, 125, 95, 0, 0, Math.PI * 2);
+        cCtx.fill();
+        cCtx.fillStyle = '#1d4ed8';
+        cCtx.strokeStyle = '#ffffff';
+        cCtx.lineWidth = 4;
+        cCtx.fillRect(470, 95, 220, 74);
+        cCtx.strokeRect(470, 95, 220, 74);
+        cCtx.fillStyle = '#ffffff';
+        cCtx.font = 'bold 14px "Press Start 2P", monospace';
+        cCtx.fillText('CHELSEA ZONE', 492, 138);
+
+        drawSpriteFit(cCtx, Math.floor(panelT * 8) % 2 === 0 ? 'striker/striker_31.png' : 'striker/striker_32.png', 235, h - 20, 235, false);
+        drawSpriteFit(cCtx, 'props/soccer_ball.png', 278, h - 18, 34, false);
+        drawComicStarburst(cCtx, 360, 88, 54, cur.sfx, cur.sfxColor);
+      } else if (idx === 2) {
+        // Panel 3: UFO cloning Brother Vickey!
+        const ufoY = 58 + Math.sin(panelT * 3) * 8;
+        cCtx.fillStyle = 'rgba(56, 189, 248, 0.28)';
+        cCtx.beginPath();
+        cCtx.moveTo(495, ufoY + 25);
+        cCtx.lineTo(425, h - 28);
+        cCtx.lineTo(615, h - 28);
+        cCtx.closePath();
+        cCtx.fill();
+        drawSpriteFit(cCtx, 'props/ufo.png', 525, ufoY + 52, 85, false);
+        drawSpriteFit(cCtx, 'vickey_01.png', 485, h - 24, 225, true);
+        drawSpriteFit(cCtx, 'vickey_04.png', 575, h - 24, 225, true);
+        // Chelsea mini sign on clone
+        cCtx.fillStyle = '#2563eb';
+        cCtx.fillRect(540, 128, 120, 28);
+        cCtx.fillStyle = '#ffffff';
+        cCtx.font = 'bold 9px "Press Start 2P", monospace';
+        cCtx.fillText('I <3 CHELSEA', 547, 146);
+
+        drawSpriteFit(cCtx, 'striker/striker_68.png', 200, h - 20, 235, false);
+        drawComicStarburst(cCtx, 330, 90, 50, cur.sfx, cur.sfxColor);
+      } else {
+        // Panel 4: Manoj Bicycle-Kicking the ball straight into the Chelsea sign!
+        const kickIdx = 55 + Math.min(5, Math.floor((panelT % 1.4) / 0.22));
+        drawSpriteFit(cCtx, `striker/striker_${kickIdx}.png`, 220, h - 42, 235, false);
+        const ballX = 290 + ((panelT * 420) % 410);
+        const ballY = 175 - Math.sin(((panelT * 420) % 410) / 410 * Math.PI) * 55;
+        cCtx.save();
+        cCtx.translate(ballX, ballY);
+        cCtx.rotate(panelT * 14);
+        const bImg = getSpr('props/soccer_ball.png');
+        if (bImg) cCtx.drawImage(bImg, -22, -22, 44, 44);
+        cCtx.restore();
+
+        cCtx.save();
+        cCtx.translate(605, 170);
+        cCtx.rotate(Math.sin(panelT * 18) * 0.14);
+        cCtx.fillStyle = '#1d4ed8';
+        cCtx.fillRect(-75, -32, 150, 64);
+        cCtx.strokeStyle = '#ef4444';
+        cCtx.lineWidth = 4;
+        cCtx.strokeRect(-75, -32, 150, 64);
+        cCtx.fillStyle = '#ffffff';
+        cCtx.font = 'bold 11px "Press Start 2P", monospace';
+        cCtx.textAlign = 'center';
+        cCtx.fillText('CHELSEA', 0, 5);
+        cCtx.restore();
+        drawComicStarburst(cCtx, 470, 92, 56, cur.sfx, cur.sfxColor);
+      }
+    }
+
+    raf = requestAnimationFrame(renderLoop);
+  };
+
+  setPanel(0);
+  raf = requestAnimationFrame(renderLoop);
 }
 
 function renderEndScreen(
