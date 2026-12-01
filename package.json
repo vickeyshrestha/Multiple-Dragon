@@ -1,7 +1,7 @@
 {
   "name": "clash-in-kathmandu",
   "private": true,
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Clash in Kathmandu: Injured Dragons — 2.5D Arcade Beat 'Em Up",
   "author": "Vickey Entertainment",
   "main": "electron/main.cjs",
@@ -58,17 +58,19 @@
         {
           "target": "dmg",
           "arch": [
-            "universal"
+            "arm64",
+            "x64"
           ]
         },
         {
           "target": "zip",
           "arch": [
-            "universal"
+            "arm64",
+            "x64"
           ]
         }
       ],
-      "artifactName": "Clash-in-Kathmandu-${version}-mac-universal.${ext}",
+      "artifactName": "Clash-in-Kathmandu-${version}-mac-${arch}.${ext}",
       "hardenedRuntime": false,
       "gatekeeperAssess": false
     }

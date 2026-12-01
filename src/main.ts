@@ -33,6 +33,42 @@ declare global {
 
 type GraphicsFilter = 'none' | 'scanlines' | 'trinitron';
 const GFX_STORAGE_KEY = 'clash_graphics_filter';
+let availableUpdateVersion: string | null = null;
+const CURRENT_APP_VERSION = '1.0.5';
+
+function isNewerVersion(latestRaw: string, currentRaw: string): boolean {
+  const clean = (v: string) => v.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const a = clean(latestRaw);
+  const b = clean(currentRaw);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const av = a[i] ?? 0;
+    const bv = b[i] ?? 0;
+    if (av > bv) return true;
+    if (av < bv) return false;
+  }
+  return false;
+}
+
+async function checkLatestReleaseOnLaunch(): Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  try {
+    const res = await fetch('https://api.github.com/repos/vickeyshrestha/Multiple-Dragon/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json' },
+    });
+    if (!res.ok) return;
+    const data = (await res.json()) as { tag_name?: string };
+    const latest = (data.tag_name || '').replace(/^v/i, '').trim();
+    const cur = window.desktopApp?.version || CURRENT_APP_VERSION;
+    if (latest && isNewerVersion(latest, cur)) {
+      availableUpdateVersion = latest;
+      if (document.getElementById('menu-update') && document.getElementById('menu-story')) {
+        renderMainMenuScreen();
+      }
+    }
+  } catch {
+    // Offline or rate-limited; ignore silently
+  }
+}
 let currentGraphicsFilter: GraphicsFilter = (() => {
   try {
     const saved = localStorage.getItem(GFX_STORAGE_KEY);
@@ -306,6 +342,11 @@ function renderMainMenuScreen(): void {
       <div class="panel" style="background:rgba(10,6,16,0.78);backdrop-filter:blur(4px);">
         <div class="arcade-title">MAIN MENU</div>
         <div class="subtitle">INJURED DRAGONS • SELECT MODE</div>
+        ${
+          availableUpdateVersion
+            ? `<div id="menu-update-notice" style="margin:6px auto 10px;padding:7px 12px;border-radius:6px;background:rgba(14,116,144,0.88);border:1.5px solid #38bdf8;color:#fde047;font-family:'Press Start 2P',monospace;font-size:9px;line-height:1.5;">NEW VERSION v${escapeHtml(availableUpdateVersion)} AVAILABLE!</div>`
+            : ''
+        }
         <div class="menu-stack">
           <button id="menu-story" class="arcade-btn">1P STORY MODE</button>
           <button id="menu-local2p" class="arcade-btn ${isPc ? '' : 'disabled-btn'}" ${isPc ? '' : 'disabled'}>MULTIPLAYER FOR 2P TO 4P (PC ONLY)</button>
@@ -313,7 +354,13 @@ function renderMainMenuScreen(): void {
           <button id="menu-options" class="arcade-btn secondary">OPTIONS &amp; CONTROLLERS</button>
           <button id="menu-graphics" class="arcade-btn secondary">GRAPHICS (${currentGraphicsFilter.toUpperCase()})</button>
           ${isPc && !window.desktopApp?.isDesktop ? `<button id="menu-fullscreen" class="arcade-btn secondary">${isFullscreenActive() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}</button>` : ''}
-          <button id="menu-update" class="arcade-btn secondary">${window.desktopApp?.isDesktop ? `UPDATE GAME (v${window.desktopApp.version})` : 'UPDATE / DOWNLOAD DESKTOP'}</button>
+          <button id="menu-update" class="arcade-btn ${availableUpdateVersion ? '' : 'secondary'}" style="${availableUpdateVersion ? 'border-color:#38bdf8;' : ''}">${
+            availableUpdateVersion
+              ? `UPDATE TO v${escapeHtml(availableUpdateVersion)}!`
+              : window.desktopApp?.isDesktop
+                ? `UPDATE GAME (v${window.desktopApp.version})`
+                : 'UPDATE / DOWNLOAD DESKTOP'
+          }</button>
           <button id="menu-multi" class="arcade-btn disabled-btn" disabled>ONLINE MULTIPLAYER (COMING SOON)</button>
           <button id="menu-credits" class="arcade-btn secondary">CREDITS</button>
           <button id="menu-scores" class="arcade-btn secondary">HIGH SCORES</button>
@@ -846,7 +893,7 @@ function renderFighterSelectScreen(): void {
   overlay.innerHTML = `
     <div class="panel">
       <div class="arcade-title">CHOOSE YOUR FIGHTER</div>
-      <div class="subtitle">INJURED DRAGONS • STAGE 1</div>
+      <div class="subtitle">${isPcDevice() ? 'INJURED DRAGONS • STAGE 1' : 'TAP A FIGHTER • TAP AGAIN TO CONFIRM'}</div>
 
       <div class="fighter-grid">
         <div class="fighter-card" id="card-saroj" style="cursor:pointer;${selectedFighter === 'saroj' ? 'border:2px solid #facc15;box-shadow:0 0 18px rgba(250,204,21,0.45);' : 'opacity:0.78;border:2px solid #334155;'}">
@@ -919,25 +966,27 @@ function renderFighterSelectScreen(): void {
 
   const nameInput = document.getElementById('player-name') as HTMLInputElement;
 
-  document.getElementById('card-saroj')?.addEventListener('click', () => {
-    selectedFighter = 'saroj';
-    if (nameInput && ['KIRAN', 'STRIKER', 'MANOJ', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'SAROJ';
+  const selectOrConfirm = (id: FighterId, defaultTag: string, prevTags: string[]) => {
+    if (!isPcDevice() && selectedFighter === id) {
+      document.getElementById('btn-start')?.click();
+      return;
+    }
+    selectedFighter = id;
+    if (nameInput && prevTags.includes(nameInput.value.trim().toUpperCase())) nameInput.value = defaultTag;
     renderFighterSelectScreen();
+  };
+
+  document.getElementById('card-saroj')?.addEventListener('click', () => {
+    selectOrConfirm('saroj', 'SAROJ', ['KIRAN', 'STRIKER', 'MANOJ', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR']);
   });
   document.getElementById('card-kiran')?.addEventListener('click', () => {
-    selectedFighter = 'kiran';
-    if (nameInput && ['SAROJ', 'STRIKER', 'MANOJ', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'KIRAN';
-    renderFighterSelectScreen();
+    selectOrConfirm('kiran', 'KIRAN', ['SAROJ', 'STRIKER', 'MANOJ', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR']);
   });
   document.getElementById('card-striker')?.addEventListener('click', () => {
-    selectedFighter = 'striker';
-    if (nameInput && ['SAROJ', 'KIRAN', 'STRIKER', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'MANOJ';
-    renderFighterSelectScreen();
+    selectOrConfirm('striker', 'MANOJ', ['SAROJ', 'KIRAN', 'STRIKER', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR']);
   });
   document.getElementById('card-khukuri')?.addEventListener('click', () => {
-    selectedFighter = 'khukuri';
-    if (nameInput && ['SAROJ', 'KIRAN', 'STRIKER', 'MANOJ', 'KHUKURI'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'ABHAS';
-    renderFighterSelectScreen();
+    selectOrConfirm('khukuri', 'ABHAS', ['SAROJ', 'KIRAN', 'STRIKER', 'MANOJ', 'KHUKURI']);
   });
 
   document.getElementById('btn-start')?.addEventListener('click', async () => {
@@ -1780,6 +1829,7 @@ async function boot(): Promise<void> {
   bindTouchControls();
   applyGraphicsFilter(currentGraphicsFilter);
   void persistence.logVisitTelemetry();
+  void checkLatestReleaseOnLaunch();
 
   if (isPcDevice() && !window.desktopApp?.isDesktop) {
     const shell = document.querySelector('.arcade-shell');
@@ -1828,6 +1878,12 @@ async function boot(): Promise<void> {
         banner.innerHTML = `<span>UP TO DATE (v${payload.version ?? window.desktopApp?.version ?? '1.0.0'})</span>`;
         setTimeout(() => banner?.remove(), 3500);
       } else if (payload.status === 'available') {
+        if (payload.version) {
+          availableUpdateVersion = payload.version;
+          if (document.getElementById('menu-update') && document.getElementById('menu-story')) {
+            renderMainMenuScreen();
+          }
+        }
         banner.innerHTML = `
           <span style="color:#fde047;">UPDATE v${payload.version ?? ''} AVAILABLE!</span>
           <button id="btn-do-update" class="arcade-btn" style="padding:5px 10px;font-size:9px;">UPDATE NOW</button>
