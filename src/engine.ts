@@ -4,7 +4,7 @@ import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, pol
 import { SpriteBank } from './sprites';
 import { drawNepalAirlinesPlane, renderForegroundStreetLamps, renderKathmanduStage, WORLD_WIDTH } from './stageRenderer';
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
-import { ChitwanRhino, drawChitwanRhino, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
+import { ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, GoreChunk, GroundItem, HitSpark, ItemType, Player } from './types';
 import { WeatherSystem } from './weather';
@@ -119,6 +119,7 @@ export class BeatEmUpEngine {
   } | null = null;
   private epilogueTimer = 0;
   private rhinos: ChitwanRhino[] = [];
+  private riverCrocs: ChitwanCroc[] = [];
   private waterRipples: Array<{ x: number; z: number; rx: number; ry: number; life: number; maxLife: number }> = [];
   private waterSplashes: Array<{ x: number; y: number; vx: number; vy: number; life: number; maxLife: number }> = [];
   private bossOutroPos: { x: number; z: number; facing: 1 | -1 } | null = null;
@@ -587,6 +588,7 @@ export class BeatEmUpEngine {
     this.fightBannerTimer = 0;
     this.epilogueTimer = 0;
     this.rhinos = [];
+    this.riverCrocs = [];
     this.waterRipples = [];
     this.waterSplashes = [];
     this.respawnDropPending = false;
@@ -666,6 +668,11 @@ export class BeatEmUpEngine {
         { id: 'rhino_2', x: 3250, z: (this.laneTop + this.laneBottom) * 0.5, facing: 1, state: 'docile', timer: 0, patrolDir: 1, animTime: 1 },
         { id: 'rhino_3', x: 5150, z: (this.laneTop + this.laneBottom) * 0.54, facing: -1, state: 'docile', timer: 0, patrolDir: -1, animTime: 2 },
         { id: 'rhino_4', x: 7150, z: (this.laneTop + this.laneBottom) * 0.52, facing: 1, state: 'docile', timer: 0, patrolDir: 1, animTime: 3 },
+      ];
+      this.riverCrocs = [
+        { id: 'croc_1', x: 11400, z: this.laneTop + 72, facing: 1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: 1, minX: 10900, maxX: 12100 },
+        { id: 'croc_2', x: 12650, z: this.laneBottom - 45, facing: -1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: -1, minX: 12000, maxX: 13400 },
+        { id: 'croc_3', x: 14050, z: (this.laneTop + this.laneBottom) * 0.54, facing: -1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: -1, minX: 13550, maxX: 14650 },
       ];
       // 3x Longer Final Stage: Safari Road (1-6) -> Diagonal Riverbank (7-8) -> Shallow Rapti River & Final Boss Rajesh Hamal (9-12)
       this.waves = [
@@ -1246,6 +1253,7 @@ export class BeatEmUpEngine {
     }
     if (this.currentStage === 4) {
       this.updateRhinos(dt);
+      this.updateRiverCrocs(dt);
       this.updateWaterEffects(dt);
     }
     this.updateWavesAndCamera();
@@ -2694,6 +2702,64 @@ export class BeatEmUpEngine {
     }
   }
 
+  private updateRiverCrocs(dt: number): void {
+    const players = this.player2 && this.player2.lives > 0 ? [this.player, this.player2] : [this.player];
+    for (const c of this.riverCrocs) {
+      if (c.cooldown > 0) c.cooldown = Math.max(0, c.cooldown - dt);
+      if (c.state === 'snapping') {
+        c.timer -= dt;
+        if (c.timer <= 0) {
+          c.state = 'swimming';
+        }
+        continue;
+      }
+
+      c.x += c.patrolDir * 52 * dt;
+      c.facing = c.patrolDir;
+      if (c.x <= c.minX) c.patrolDir = 1;
+      if (c.x >= c.maxX) c.patrolDir = -1;
+
+      if (c.cooldown > 0) continue;
+
+      let bitSomething = false;
+      for (const p of players) {
+        if (p.lives > 0 && p.invulnTimer <= 0 && p.yOffset > -24 && !['down', 'falling'].includes(p.state)) {
+          if (Math.abs(p.x - c.x) <= 95 && Math.abs(p.z - c.z) <= 34) {
+            c.facing = p.x >= c.x ? 1 : -1;
+            this.damagePlayer(14, c.facing, false, p);
+            this.spawnSpark(c.x, c.z - 60, 'CROC BITE!', '#ef4444');
+            bitSomething = true;
+            break;
+          }
+        }
+      }
+      if (!bitSomething) {
+        for (const en of this.enemies) {
+          if (en.hp > 0 && en.yOffset > -24 && !['down', 'falling'].includes(en.state)) {
+            if (Math.abs(en.x - c.x) <= 95 && Math.abs(en.z - c.z) <= 34) {
+              c.facing = en.x >= c.x ? 1 : -1;
+              en.hp = Math.max(0, en.hp - 28);
+              en.hitFlash = 0.22;
+              en.state = 'falling';
+              en.stateTimer = 0.35;
+              en.vx = c.facing * 200;
+              this.spawnSpark(en.x, en.z - 75, 'CROC BITE!', '#facc15');
+              bitSomething = true;
+              break;
+            }
+          }
+        }
+      }
+      if (bitSomething) {
+        c.state = 'snapping';
+        c.timer = 0.45;
+        c.cooldown = 1.65;
+        this.sound.playSlam();
+        this.spawnRiverSplash(c.x, c.z, 12);
+      }
+    }
+  }
+
   private winStage(): void {
     this.stop();
     const p = this.player;
@@ -3095,6 +3161,13 @@ export class BeatEmUpEngine {
         z: r.z,
         draw: () =>
           drawChitwanRhino(ctx, r, this.cameraX, this.elapsed, this.getDepthScale(r.z), this.sprites.get('props/rhino.png')),
+      });
+    }
+    for (const c of this.riverCrocs) {
+      drawables.push({
+        z: c.z,
+        draw: () =>
+          drawChitwanCroc(ctx, c, this.cameraX, this.elapsed, this.getDepthScale(c.z), this.sprites.get('props/crocodile.png')),
       });
     }
 

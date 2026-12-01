@@ -9,6 +9,19 @@ export interface ChitwanRhino {
   animTime: number;
 }
 
+export interface ChitwanCroc {
+  id: string;
+  x: number;
+  z: number;
+  facing: 1 | -1;
+  state: 'swimming' | 'snapping';
+  timer: number;
+  cooldown: number;
+  patrolDir: 1 | -1;
+  minX: number;
+  maxX: number;
+}
+
 export function renderChitwanStage(
   ctx: CanvasRenderingContext2D,
   cameraX: number,
@@ -371,31 +384,7 @@ export function renderChitwanStage(
       }
     }
 
-    // Swimming & Partially Submerged Crocodiles patrolling the Rapti River
-    if (animals?.croc) {
-      for (let c = 0; c < 4; c++) {
-        const cx = ((c * 340 + elapsed * (c % 2 === 0 ? 48 : -40)) % (viewW + 240)) - 120;
-        const cy = laneTop + 36 + c * 48;
-        const cw = c === 1 ? 124 : c === 3 ? 96 : 112;
-        const ch = (animals.croc.height / animals.croc.width) * cw;
-        const partial = c % 2 === 0;
-        ctx.save();
-        ctx.translate(cx, cy);
-        if (c % 2 === 1) ctx.scale(-1, 1);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.ellipse(0, 4, cw * 0.52 + Math.sin(elapsed * 4 + c) * 5, 8, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        if (partial) {
-          ctx.beginPath();
-          ctx.rect(-cw / 2 - 4, -ch, cw + 8, ch * 0.5);
-          ctx.clip();
-        }
-        ctx.drawImage(animals.croc, -cw / 2, -ch * 0.68, cw, ch);
-        ctx.restore();
-      }
-    }
+    // River crocodiles are rendered depth-sorted via drawChitwanCroc in engine.ts
   } else {
     // Transition Zone (8400..10800): Diagonal path sloping down from Safari Road into Shallow Rapti River!
     const roadGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
@@ -515,6 +504,69 @@ export function drawChitwanRhino(
     ctx.textAlign = 'center';
     ctx.strokeText('! RHINO CHARGE !', rx, ry - 110 * ds);
     ctx.fillText('! RHINO CHARGE !', rx, ry - 110 * ds);
+    ctx.restore();
+  }
+}
+
+export function drawChitwanCroc(
+  ctx: CanvasRenderingContext2D,
+  croc: ChitwanCroc,
+  cameraX: number,
+  elapsed: number,
+  ds: number,
+  crocImg?: HTMLImageElement
+): void {
+  const cx = croc.x - cameraX;
+  const cy = croc.z;
+  const cw = 250;
+  const ch = crocImg ? (crocImg.height / crocImg.width) * cw : 60;
+  const lunge = croc.state === 'snapping' ? 14 : 0;
+  const bob = Math.sin(elapsed * 4 + croc.x * 0.01) * 2;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(croc.facing * ds, ds);
+
+  // Expanding water ripples around submerged croc
+  ctx.strokeStyle = croc.state === 'snapping' ? 'rgba(255, 255, 255, 0.85)' : 'rgba(224, 242, 254, 0.55)';
+  ctx.lineWidth = croc.state === 'snapping' ? 3 : 2;
+  ctx.beginPath();
+  ctx.ellipse(0, 2, cw * 0.5 + Math.sin(elapsed * 4) * 8, 11, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  if (crocImg) {
+    // Faint submerged body visible beneath river water
+    ctx.save();
+    ctx.globalAlpha = 0.25;
+    ctx.drawImage(crocImg, -cw / 2 + lunge, -ch * 0.5 + bob, cw, ch);
+    ctx.restore();
+
+    // Clip to water surface: ONLY upper head/snout/eyes & dorsal ridge peek above water!
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-cw / 2 - 10, -ch - 20, cw + 20, ch * 0.52 + 20);
+    ctx.clip();
+    if (croc.state === 'snapping') {
+      ctx.rotate(-0.1);
+    }
+    ctx.drawImage(crocImg, -cw / 2 + lunge, -ch * 0.5 + bob, cw, ch);
+    ctx.restore();
+  }
+
+  // Waterline foam strip across croc's submerged body
+  ctx.fillStyle = 'rgba(186, 230, 253, 0.42)';
+  ctx.fillRect(-cw * 0.44, -2, cw * 0.88, 4);
+  ctx.restore();
+
+  if (croc.state === 'snapping') {
+    ctx.save();
+    ctx.font = 'bold 10px "Press Start 2P", monospace';
+    ctx.fillStyle = '#fde047';
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 3;
+    ctx.textAlign = 'center';
+    ctx.strokeText('SNAP!', cx, cy - 36 * ds);
+    ctx.fillText('SNAP!', cx, cy - 36 * ds);
     ctx.restore();
   }
 }
