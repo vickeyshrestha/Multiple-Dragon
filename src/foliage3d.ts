@@ -222,7 +222,8 @@ export class Foliage3DEngine {
     for (let i = 0; i < treePositions.length; i++) {
       const wx = treePositions[i];
       const h = 155 + (i % 3) * 28;
-      const tree = this.create3DTree(wx, this.laneTop - 14, h, leafPalette[i % leafPalette.length], i * 1.37);
+      // Place trunk base on the upper street edge right below the sidewalk curb
+      const tree = this.create3DTree(wx, this.laneTop + 14, h, leafPalette[i % leafPalette.length], i * 1.37);
       this.trees.push(tree);
       this.scene.add(tree.root);
     }
@@ -230,11 +231,11 @@ export class Foliage3DEngine {
     const flowerColors = [0xf97316, 0xfacc15, 0xec4899, 0xef4444, 0xa855f7];
     for (let i = 0; i < flowerPositions.length; i++) {
       const wx = flowerPositions[i];
-      // Cluster of 3-4 3D flowers along the sidewalk edge
+      // Cluster of 3-4 3D flowers along the curb & upper street edge
       const clusterCount = 3 + (i % 2);
       for (let c = 0; c < clusterCount; c++) {
         const fx = wx + (c - 1.5) * 18 + Math.sin(i + c) * 5;
-        const fy = this.laneTop - 6 + (c % 2) * 8;
+        const fy = this.laneTop + 4 + (c % 2) * 8;
         const fl = this.create3DFlower(fx, fy, flowerColors[(i + c) % flowerColors.length], i * 0.9 + c * 1.4);
         this.flowers.push(fl);
         this.scene.add(fl.root);
@@ -245,59 +246,119 @@ export class Foliage3DEngine {
   private create3DTree(worldX: number, screenY: number, height: number, leafColor: number, phase: number): TreeNode {
     const root = new THREE.Group();
     const baseY = this.toThreeY(screenY);
-    root.position.set(worldX, baseY, -28);
+    root.position.set(worldX, baseY, -16);
+
+    // Subtle ground contact shadow disc on the asphalt
+    const shadow = new THREE.Mesh(
+      new THREE.CircleGeometry(28, 16),
+      new THREE.MeshBasicMaterial({ color: 0x09090b, transparent: true, opacity: 0.36, depthWrite: false })
+    );
+    shadow.rotation.x = -Math.PI / 2 + 0.18;
+    shadow.scale.set(1.3, 0.48, 1);
+    shadow.position.y = 1;
+    root.add(shadow);
 
     const barkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92 });
-    const lowerH = height * 0.38;
-    const trunkGeo = new THREE.CylinderGeometry(7, 13, lowerH, 8);
-    const trunk = new THREE.Mesh(trunkGeo, barkMat);
+    const darkBarkMat = new THREE.MeshStandardMaterial({ color: 0x3e2412, roughness: 0.95 });
+
+    // Flared 3D surface roots gripping the ground
+    for (let r = 0; r < 4; r++) {
+      const a = (r / 4) * Math.PI * 2 + 0.4;
+      const rootLimb = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 5.4, 22, 6), darkBarkMat);
+      rootLimb.position.set(Math.cos(a) * 10, 4, Math.sin(a) * 6);
+      rootLimb.rotation.z = -Math.cos(a) * 1.15;
+      rootLimb.rotation.x = Math.sin(a) * 0.85;
+      root.add(rootLimb);
+    }
+
+    const lowerH = height * 0.36;
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(8, 13.5, lowerH, 10), barkMat);
     trunk.position.y = lowerH / 2;
     root.add(trunk);
 
-    // Upper bending section
+    // Upper bending trunk + forked limbs
     const upper = new THREE.Group();
     upper.position.y = lowerH;
     root.add(upper);
 
-    const upperH = height * 0.34;
-    const upperTrunk = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 7.2, upperH, 7), barkMat);
+    const upperH = height * 0.32;
+    const upperTrunk = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 8.2, upperH, 9), barkMat);
     upperTrunk.position.y = upperH / 2;
     upper.add(upperTrunk);
 
-    // Two 3D side branches
-    for (const dir of [-1, 1]) {
-      const branch = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 4.2, height * 0.24, 6), barkMat);
-      branch.position.set(dir * 16, upperH * 0.72, dir * 5);
-      branch.rotation.z = -dir * 0.65;
-      upper.add(branch);
+    // Primary & secondary 3D branches extending visibly outward
+    const branchSpecs = [
+      { dir: -1, y: upperH * 0.38, len: height * 0.27, angZ: 0.72, angY: 0.35 },
+      { dir: 1, y: upperH * 0.46, len: height * 0.28, angZ: -0.68, angY: -0.3 },
+      { dir: -1, y: upperH * 0.78, len: height * 0.22, angZ: 0.54, angY: -0.45 },
+      { dir: 1, y: upperH * 0.84, len: height * 0.21, angZ: -0.5, angY: 0.45 },
+    ];
+    for (const b of branchSpecs) {
+      const bGrp = new THREE.Group();
+      bGrp.position.set(0, b.y, 0);
+      bGrp.rotation.y = b.angY;
+      bGrp.rotation.z = b.angZ;
+      const limb = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 4.6, b.len, 7), barkMat);
+      limb.position.y = b.len / 2;
+      bGrp.add(limb);
+
+      // Forked twig off each main branch
+      const twig = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 2.2, b.len * 0.55, 6), darkBarkMat);
+      twig.position.set(b.dir * 8, b.len * 0.72, 4);
+      twig.rotation.z = -b.dir * 0.55;
+      bGrp.add(twig);
+      upper.add(bGrp);
     }
 
-    // 3D sculpted foliage canopy cluster
+    // Detailed multi-layered 3D foliage crown: inner leaf clusters + 50 outer leaf sprigs
     const crown = new THREE.Group();
-    crown.position.y = upperH * 0.95;
+    crown.position.y = upperH * 0.92;
     upper.add(crown);
 
-    const mainLeafMat = new THREE.MeshStandardMaterial({ color: leafColor, roughness: 0.78, flatShading: true });
-    const hiLeafMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(leafColor).lerp(new THREE.Color(0xbef264), 0.25),
-      roughness: 0.75,
-      flatShading: true,
-    });
+    const baseCol = new THREE.Color(leafColor);
+    const mats = [
+      new THREE.MeshStandardMaterial({ color: baseCol.clone().multiplyScalar(0.75), roughness: 0.82, flatShading: true, side: THREE.DoubleSide }),
+      new THREE.MeshStandardMaterial({ color: baseCol, roughness: 0.78, flatShading: true, side: THREE.DoubleSide }),
+      new THREE.MeshStandardMaterial({ color: baseCol.clone().lerp(new THREE.Color(0xbef264), 0.28), roughness: 0.74, flatShading: true, side: THREE.DoubleSide }),
+      new THREE.MeshStandardMaterial({ color: baseCol.clone().lerp(new THREE.Color(0xfef08a), 0.18), roughness: 0.72, flatShading: true, side: THREE.DoubleSide }),
+    ];
 
     const puffs = [
-      { x: 0, y: 22, z: 0, r: height * 0.26, mat: mainLeafMat },
-      { x: -24, y: 8, z: 12, r: height * 0.19, mat: mainLeafMat },
-      { x: 25, y: 10, z: -10, r: height * 0.2, mat: hiLeafMat },
-      { x: -8, y: 34, z: -12, r: height * 0.18, mat: hiLeafMat },
-      { x: 10, y: 28, z: 14, r: height * 0.17, mat: mainLeafMat },
+      { x: 0, y: 18, z: 0, r: height * 0.19, m: 1 },
+      { x: -24, y: 6, z: 10, r: height * 0.15, m: 0 },
+      { x: 25, y: 8, z: -8, r: height * 0.155, m: 2 },
+      { x: -12, y: 30, z: -10, r: height * 0.145, m: 2 },
+      { x: 14, y: 26, z: 12, r: height * 0.14, m: 1 },
+      { x: -32, y: -4, z: -6, r: height * 0.12, m: 0 },
+      { x: 32, y: -2, z: 8, r: height * 0.125, m: 1 },
     ];
     for (const p of puffs) {
-      const geo = new THREE.DodecahedronGeometry(p.r, 1);
-      const mesh = new THREE.Mesh(geo, p.mat);
+      const geo = new THREE.IcosahedronGeometry(p.r, 1);
+      const mesh = new THREE.Mesh(geo, mats[p.m]);
       mesh.position.set(p.x, p.y, p.z);
-      mesh.scale.set(1.12, 0.86, 1.05);
-      mesh.rotation.set(phase, p.x * 0.1, 0);
+      mesh.scale.set(1.1, 0.85, 1.0);
+      mesh.rotation.set(phase, p.x * 0.08, 0);
       crown.add(mesh);
+    }
+
+    // Individual protruding 3D leaf sprigs around the outer canopy for crisp leaf silhouette
+    const sprigShape = new THREE.Shape();
+    sprigShape.moveTo(0, 0);
+    sprigShape.quadraticCurveTo(6, 7, 0, 17);
+    sprigShape.quadraticCurveTo(-6, 7, 0, 0);
+    const sprigGeo = new THREE.ShapeGeometry(sprigShape, 4);
+    for (let s = 0; s < 54; s++) {
+      const phi = Math.acos(1 - (2 * (s + 0.5)) / 54);
+      const theta = Math.PI * (1 + Math.sqrt(5)) * s + phase;
+      const rad = height * (0.21 + ((s * 17) % 10) * 0.008);
+      const lx = Math.sin(phi) * Math.cos(theta) * rad * 1.2;
+      const ly = 14 + Math.cos(phi) * rad * 0.85;
+      const lz = Math.sin(phi) * Math.sin(theta) * rad * 0.9;
+      const leaf = new THREE.Mesh(sprigGeo, mats[(s + 1) % mats.length]);
+      leaf.position.set(lx, ly, lz);
+      leaf.rotation.set(Math.sin(theta) * 0.7, theta, Math.cos(phi) * 0.8);
+      leaf.scale.setScalar(0.95 + (s % 3) * 0.25);
+      crown.add(leaf);
     }
 
     return { root, upper, crown, worldX, baseY, phase, height };

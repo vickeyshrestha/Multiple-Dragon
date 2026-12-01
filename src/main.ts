@@ -796,31 +796,31 @@ function showManojComicPrologue(onDone: () => void): void {
 
   overlay.innerHTML = `
     <div class="prologue-stage" style="background:radial-gradient(circle at 50% 35%, #2a1810 0%, #09070d 80%);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px;box-sizing:border-box;overflow:hidden;">
-      <div style="width:min(760px,96vw);max-height:94dvh;display:flex;flex-direction:column;background:#fef3c7;border:4px solid #09090b;box-shadow:0 16px 40px rgba(0,0,0,0.75), 5px 5px 0 #b91c1c;border-radius:10px;overflow:hidden;color:#09090b;">
-        <div style="background:#b91c1c;color:#fef08a;padding:7px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:3px solid #09090b;font-family:'Press Start 2P',monospace;font-size:clamp(7px,2vw,10px);flex-shrink:0;">
-          <span id="comic-issue" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${panels[0].issue}</span>
-          <span id="comic-page" style="white-space:nowrap;">PANEL 1 / 4</span>
+      <div style="width:100%;max-width:760px;max-height:94%;box-sizing:border-box;display:flex;flex-direction:column;background:#fef3c7;border:3px solid #09090b;box-shadow:0 12px 30px rgba(0,0,0,0.75);border-radius:10px;overflow:hidden;color:#09090b;">
+        <div style="background:#b91c1c;color:#fef08a;padding:6px 10px;display:flex;justify-content:space-between;align-items:center;gap:6px;border-bottom:3px solid #09090b;font-family:'Press Start 2P',monospace;font-size:clamp(7px,1.8vw,10px);flex-shrink:0;">
+          <span id="comic-issue" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;">${panels[0].issue}</span>
+          <span id="comic-page" style="white-space:nowrap;flex-shrink:0;">1 / 4</span>
         </div>
-        <div id="comic-caption" style="background:#fde047;color:#09090b;padding:7px 11px;border-bottom:3px solid #09090b;font-family:'Rajdhani',sans-serif;font-weight:800;font-size:clamp(12px,3.2vw,15px);line-height:1.2;letter-spacing:0.3px;text-transform:uppercase;flex-shrink:0;">
+        <div id="comic-caption" style="background:#fde047;color:#09090b;padding:6px 10px;border-bottom:3px solid #09090b;font-family:'Rajdhani',sans-serif;font-weight:800;font-size:clamp(11px,2.8vw,15px);line-height:1.2;letter-spacing:0.2px;text-transform:uppercase;flex-shrink:0;word-break:break-word;">
           ${panels[0].caption}
         </div>
         <div id="comic-canvas-wrap" style="position:relative;background:#1e293b;display:flex;justify-content:center;align-items:center;flex:1;min-height:0;overflow:hidden;cursor:pointer;">
-          <canvas id="comic-canvas" width="760" height="340" style="display:block;width:100%;max-height:42dvh;height:auto;object-fit:contain;"></canvas>
+          <canvas id="comic-canvas" width="760" height="340" style="display:block;width:100%;height:auto;max-height:100%;object-fit:contain;"></canvas>
         </div>
-        <div style="background:#ffffff;padding:9px 12px;border-top:3px solid #09090b;display:flex;gap:10px;align-items:center;flex-shrink:0;">
-          <img src="/portraits/striker.jpg" alt="Manoj" style="width:48px;height:48px;object-fit:cover;border:3px solid #09090b;border-radius:6px;flex-shrink:0;" />
+        <div style="background:#ffffff;padding:8px 10px;border-top:3px solid #09090b;display:flex;gap:8px;align-items:center;flex-shrink:0;">
+          <img src="/portraits/striker.jpg" alt="Manoj" style="width:44px;height:44px;object-fit:cover;border:2px solid #09090b;border-radius:6px;flex-shrink:0;" />
           <div style="flex:1;min-width:0;">
-            <div style="font-family:'Press Start 2P',monospace;font-size:9px;color:#b91c1c;margin-bottom:3px;">${panels[0].speaker}:</div>
-            <div id="comic-dialogue" style="font-family:'Rajdhani',sans-serif;font-weight:700;font-size:clamp(14px,3.6vw,17px);line-height:1.2;color:#0f172a;">“${panels[0].dialogue}”</div>
+            <div style="font-family:'Press Start 2P',monospace;font-size:8px;color:#b91c1c;margin-bottom:2px;">${panels[0].speaker}:</div>
+            <div id="comic-dialogue" style="font-family:'Rajdhani',sans-serif;font-weight:700;font-size:clamp(13px,3.2vw,17px);line-height:1.2;color:#0f172a;word-break:break-word;">“${panels[0].dialogue}”</div>
           </div>
         </div>
-        <div style="background:#09090b;padding:8px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0;">
-          <div style="display:flex;gap:6px;align-items:center;" id="comic-dots">
-            ${panels.map((_, i) => `<span class="comic-dot" data-idx="${i}" style="width:10px;height:10px;border-radius:50%;background:${i === 0 ? '#ef4444' : '#475569'};display:inline-block;"></span>`).join('')}
+        <div style="background:#09090b;padding:7px 10px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-shrink:0;">
+          <div style="display:flex;gap:5px;align-items:center;" id="comic-dots">
+            ${panels.map((_, i) => `<span class="comic-dot" data-idx="${i}" style="width:8px;height:8px;border-radius:50%;background:${i === 0 ? '#ef4444' : '#475569'};display:inline-block;"></span>`).join('')}
           </div>
-          <div style="display:flex;gap:8px;">
-            <button id="btn-next-panel" class="arcade-btn" style="padding:7px 12px;font-size:clamp(8px,2.3vw,10px);">NEXT ▶</button>
-            <button id="btn-skip-comic" class="arcade-btn secondary" style="padding:7px 12px;font-size:clamp(8px,2.3vw,10px);">SKIP ▶▶</button>
+          <div style="display:flex;gap:6px;">
+            <button id="btn-next-panel" class="arcade-btn" style="padding:6px 10px;font-size:clamp(8px,2vw,10px);white-space:nowrap;">NEXT ▶</button>
+            <button id="btn-skip-comic" class="arcade-btn secondary" style="padding:6px 10px;font-size:clamp(8px,2vw,10px);white-space:nowrap;">SKIP ▶▶</button>
           </div>
         </div>
       </div>
@@ -848,7 +848,7 @@ function showManojComicPrologue(onDone: () => void): void {
     panelT = 0;
     const p = panels[idx];
     if (issueEl) issueEl.textContent = p.issue;
-    if (pageEl) pageEl.textContent = `PANEL ${idx + 1} / ${panels.length}`;
+    if (pageEl) pageEl.textContent = `${idx + 1} / ${panels.length}`;
     if (capEl) capEl.textContent = p.caption;
     if (dlgEl) dlgEl.textContent = `“${p.dialogue}”`;
     if (nextBtn) nextBtn.textContent = idx + 1 >= panels.length ? 'KICKOFF ▶' : 'NEXT ▶';
