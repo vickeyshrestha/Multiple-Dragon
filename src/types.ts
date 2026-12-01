@@ -68,7 +68,7 @@ export interface Player extends Fighter {
 }
 
 export interface SoccerBall {
-  owner: 'p1' | 'p2';
+  owner: string;
   x: number;
   z: number;
   yOffset: number;
