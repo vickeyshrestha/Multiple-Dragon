@@ -1824,9 +1824,8 @@ export class BeatEmUpEngine {
       }
     }
     const blockingCar = this.breakables.find((b) => b.type === 'car' && b.hp > 0);
-    const carDh = ((this.viewH - 10) - (this.laneTop - 105)) / 0.78;
-    const carEdgeOffset = carDh * (214 / 188) * 0.41;
-    const carMaxX = blockingCar ? blockingCar.x - carEdgeOffset : zoneMaxX;
+    const carMetrics = this.getCarRenderMetrics();
+    const carMaxX = blockingCar ? blockingCar.x - carMetrics.edgeOffset : zoneMaxX;
     const maxX = Math.min(activeWave ? activeWave.lockX + this.viewW - 35 : zoneMaxX, carMaxX);
     p.x = Math.max(minX, Math.min(maxX, p.x));
     p.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, p.z));
@@ -1861,7 +1860,7 @@ export class BeatEmUpEngine {
       const zTol = brk.type === 'car' ? 145 : Z_HIT_TOLERANCE + 10;
       if (Math.abs(brk.z - p.z) > zTol) continue;
       const dx = brk.x - p.x;
-      const xReach = brk.type === 'car' ? reach + 150 : reach;
+      const xReach = brk.type === 'car' ? reach + this.getCarRenderMetrics().edgeOffset + 26 : reach;
       const hitInFront = isSpecial ? Math.abs(dx) <= xReach : dx * p.facing >= -18 && dx * p.facing <= xReach;
       if (!hitInFront) continue;
 
@@ -4006,6 +4005,15 @@ export class BeatEmUpEngine {
     ctx.restore();
   }
 
+  private getCarRenderMetrics(): { topTarget: number; botTarget: number; dh: number; edgeOffset: number } {
+    const topTarget = this.isMobilePortrait ? this.laneTop - 65 : this.laneTop - 105;
+    const botTarget = this.isMobilePortrait ? this.laneBottom + 12 : this.viewH - 10;
+    const rawDh = (botTarget - topTarget) / 0.78;
+    const dh = this.isMobilePortrait ? Math.min(rawDh, 340) : rawDh;
+    const edgeOffset = dh * (214 / 188) * 0.36;
+    return { topTarget, botTarget, dh, edgeOffset };
+  }
+
   private drawBreakableCar(sx: number, _z: number, _ds: number, brk: BreakableProp): void {
     const ctx = this.ctx;
     const maxHp = brk.maxHp || 20;
@@ -4016,11 +4024,9 @@ export class BeatEmUpEngine {
 
     const shakeX = brk.hitFlash > 0 ? Math.sin(this.elapsed * 95) * 6 : 0;
     const shakeY = brk.hitFlash > 0 ? Math.cos(this.elapsed * 85) * 3 : 0;
-    const topTarget = this.laneTop - 105;
-    const botTarget = this.viewH - 10;
+    const { topTarget, dh } = this.getCarRenderMetrics();
 
     if (img) {
-      const dh = (botTarget - topTarget) / 0.78;
       const dw = img.width * (dh / img.height);
       const drawY = topTarget - dh * 0.202 + shakeY;
       ctx.save();
