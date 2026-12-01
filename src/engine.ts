@@ -2802,7 +2802,11 @@ export class BeatEmUpEngine {
     }
 
     if (this.currentStage === 4) {
-      renderChitwanStage(ctx, this.cameraX, this.elapsed, this.viewW, this.viewH, this.laneTop, this.laneBottom);
+      renderChitwanStage(ctx, this.cameraX, this.elapsed, this.viewW, this.viewH, this.laneTop, this.laneBottom, {
+        tiger: this.sprites.get('props/tiger.png'),
+        croc: this.sprites.get('props/crocodile.png'),
+        elephant: this.sprites.get('props/elephant.png'),
+      });
     } else if (this.currentStage === 3) {
       const bgNightImg = this.sprites.get('bg_pokhara_night.png');
       const psView = this.policeSpecial?.isStage3Upper ? this.policeSpecial.stage3SpecialView : undefined;

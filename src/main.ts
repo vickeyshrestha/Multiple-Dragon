@@ -393,8 +393,8 @@ function renderCreditsScreen(onDone: () => void, skipLabel = 'SKIP ▶'): void {
         <div class="credits-role">SPECIAL THANKS</div>
         <div class="credits-name">POKHARA LAKESIDE CAFE &amp; BOUDHA HOT AIR BALLOONS</div>
 
-        <div class="credits-role">COMING IN FULL VERSION</div>
-        <div class="credits-name">MORE HEROES, MORE STAGES, &amp; ONLINE CO-OP!</div>
+        <div class="credits-role">TO BE CONTINUED...</div>
+        <div class="credits-name">VICKEY DAI RETURNS SOON &bull; ONLINE CO-OP!</div>
       </div>
       <button id="btn-skip-credits" class="prologue-skip-btn">${skipLabel}</button>
     </div>
@@ -737,35 +737,9 @@ function renderEndScreen(
   stats: { score: number; koCount: number; timeSeconds: number; bossDefeated: boolean }
 ): void {
   if (victory) {
-    overlay.innerHTML = `
-      <div class="panel">
-        <div class="arcade-title">POKHARA &amp; PALACE LIBERATED!</div>
-        <div class="subtitle">BOTH VICKEY CLONES DEFEATED ACROSS NEPAL</div>
-        <div style="margin:12px auto;padding:14px 16px;background:rgba(250,204,21,0.12);border:2px solid #facc15;border-radius:8px;text-align:center;">
-          <div style="font-family:'Press Start 2P',monospace;font-size:11px;color:#facc15;margin-bottom:10px;line-height:1.5;">
-            THANK YOU FOR PLAYING THIS TRIAL OF INJURED DRAGONS!
-          </div>
-          <div style="font-size:15px;color:#fef3c7;line-height:1.45;">
-            Saroj survived Kathmandu traffic, exposed two alien clones, and STILL hasn't gotten his olive jacket or two plates of buff momos back from Pokhara.
-          </div>
-          <div style="font-size:14px;color:#93c5fd;margin-top:8px;font-weight:700;">
-            More playable characters, hilarious stories, and brand-new stages will be available in the final version!
-          </div>
-        </div>
-        <div class="controls-grid">
-          <div><b>FINAL SCORE:</b> ${stats.score}</div>
-          <div><b>ENEMIES KO:</b> ${stats.koCount}</div>
-          <div><b>TIME:</b> ${Math.floor(stats.timeSeconds / 60)}:${String(stats.timeSeconds % 60).padStart(2, '0')}</div>
-          <div><b>WARDEN:</b> DEFEATED</div>
-        </div>
-      </div>
-    `;
-
-    window.setTimeout(() => {
-      renderCreditsScreen(() => {
-        void restartFromVickeyIntro();
-      });
-    }, 5000);
+    renderCreditsScreen(() => {
+      void restartFromVickeyIntro();
+    });
     return;
   }
 

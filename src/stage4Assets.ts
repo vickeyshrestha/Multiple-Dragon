@@ -16,7 +16,8 @@ export function renderChitwanStage(
   viewW: number,
   viewH: number,
   laneTop: number,
-  laneBottom: number
+  laneBottom: number,
+  animals?: { tiger?: HTMLImageElement; croc?: HTMLImageElement; elephant?: HTMLImageElement }
 ): void {
   ctx.save();
 
@@ -151,25 +152,46 @@ export function renderChitwanStage(
       ctx.textAlign = 'center';
       ctx.fillText('RHINO', signX, laneTop - 79);
 
-      // Background Elephant silhouette near river
+      // Detailed Semi-3D Chitwan Elephant near river
       const ex = sx + 285;
-      const ey = laneTop - 36;
-      ctx.fillStyle = '#64748b';
+      const ey = laneTop - 16;
+      if (animals?.elephant) {
+        const ew = 108;
+        const eh = (animals.elephant.height / animals.elephant.width) * ew;
+        const eBob = Math.sin(elapsed * 2.5 + s) * 1.5;
+        ctx.fillStyle = 'rgba(0,0,0,0.28)';
+        ctx.beginPath();
+        ctx.ellipse(ex, ey, 42, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.drawImage(animals.elephant, ex - ew / 2, ey - eh + eBob, ew, eh);
+      }
+
+      // Swimming / Basking Crocodile in Rapti River
+      if (animals?.croc) {
+        const cx = sx + 95 + Math.sin(elapsed * 0.6 + s) * 28;
+        const cy = hillBase + 15;
+        const cw = 82;
+        const ch = (animals.croc.height / animals.croc.width) * cw;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 42 + Math.sin(elapsed * 3 + s) * 4, 4, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.drawImage(animals.croc, cx - cw / 2, cy - ch * 0.72, cw, ch);
+      }
+    }
+
+    // Prowling Royal Bengal Tiger near jungle edge on alternating segments
+    if (s % 2 === 0 && animals?.tiger) {
+      const tx = sx + 35 + Math.sin(elapsed * 0.9 + s) * 18;
+      const ty = laneTop - 10;
+      const tw = 86;
+      const th = (animals.tiger.height / animals.tiger.width) * tw;
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
       ctx.beginPath();
-      ctx.ellipse(ex, ey, 32, 22, 0, 0, Math.PI * 2);
+      ctx.ellipse(tx, ty, 34, 6, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.beginPath();
-      ctx.arc(ex + 26, ey - 8, 14, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillRect(ex - 20, ey + 12, 10, 22);
-      ctx.fillRect(ex + 8, ey + 12, 10, 22);
-      // Trunk waving
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.moveTo(ex + 36, ey - 6);
-      ctx.quadraticCurveTo(ex + 46, ey + 8 + Math.sin(elapsed * 3 + s) * 5, ex + 38, ey + 18);
-      ctx.stroke();
+      ctx.drawImage(animals.tiger, tx - tw / 2, ty - th, tw, th);
     }
 
     // Spotted Deer / Peacock & Roadside Chitwan NPCs cheering!
