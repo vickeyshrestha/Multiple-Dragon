@@ -21,12 +21,39 @@ declare global {
       version: string;
       toggleFullscreen: () => Promise<boolean>;
       isFullscreen: () => Promise<boolean>;
+      quitApp: () => Promise<void>;
       checkForUpdates: () => Promise<void>;
       downloadAndInstallUpdate: () => Promise<void>;
       installDownloadedUpdate: () => Promise<void>;
       onUpdateStatus: (cb: (payload: DesktopUpdatePayload) => void) => void;
       onFullscreenChanged: (cb: (isFs: boolean) => void) => void;
     };
+  }
+}
+
+type GraphicsFilter = 'none' | 'scanlines' | 'trinitron';
+const GFX_STORAGE_KEY = 'clash_graphics_filter';
+let currentGraphicsFilter: GraphicsFilter = (() => {
+  try {
+    const saved = localStorage.getItem(GFX_STORAGE_KEY);
+    if (saved === 'scanlines' || saved === 'trinitron' || saved === 'none') return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  return 'none';
+})();
+
+function applyGraphicsFilter(filter: GraphicsFilter): void {
+  currentGraphicsFilter = filter;
+  try {
+    localStorage.setItem(GFX_STORAGE_KEY, filter);
+  } catch {
+    // Ignore storage errors
+  }
+  const shell = document.querySelector('.arcade-shell');
+  if (shell) {
+    shell.classList.remove('filter-none', 'filter-scanlines', 'filter-trinitron');
+    shell.classList.add(`filter-${filter}`);
   }
 }
 
@@ -251,12 +278,14 @@ function renderMainMenuScreen(): void {
           <button id="menu-local2p" class="arcade-btn ${isPc ? '' : 'disabled-btn'}" ${isPc ? '' : 'disabled'}>MULTIPLAYER FOR 2P TO 4P (PC ONLY)</button>
           ${devModeUnlocked ? '<button id="menu-dev" class="arcade-btn" style="background:linear-gradient(180deg,#7c3aed 0%,#4c1d95 100%);border-color:#c084fc;">DEV MODE (STAGE SELECT)</button>' : ''}
           <button id="menu-options" class="arcade-btn secondary">OPTIONS &amp; CONTROLLERS</button>
-          ${isPc ? `<button id="menu-fullscreen" class="arcade-btn secondary">${isFullscreenActive() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}</button>` : ''}
-          ${window.desktopApp?.isDesktop ? `<button id="menu-update" class="arcade-btn secondary">CHECK FOR UPDATES (v${window.desktopApp.version})</button>` : ''}
+          <button id="menu-graphics" class="arcade-btn secondary">GRAPHICS (${currentGraphicsFilter.toUpperCase()})</button>
+          ${isPc && !window.desktopApp?.isDesktop ? `<button id="menu-fullscreen" class="arcade-btn secondary">${isFullscreenActive() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}</button>` : ''}
+          <button id="menu-update" class="arcade-btn secondary">${window.desktopApp?.isDesktop ? `UPDATE GAME (v${window.desktopApp.version})` : 'UPDATE / DOWNLOAD DESKTOP'}</button>
           <button id="menu-multi" class="arcade-btn disabled-btn" disabled>ONLINE MULTIPLAYER (COMING SOON)</button>
           <button id="menu-credits" class="arcade-btn secondary">CREDITS</button>
           <button id="menu-scores" class="arcade-btn secondary">HIGH SCORES</button>
           <button id="menu-admin" class="arcade-btn secondary">ADMIN</button>
+          <button id="menu-exit" class="arcade-btn secondary" style="border-color:#ef4444;color:#fca5a5;">EXIT GAME</button>
         </div>
       </div>
     </div>
@@ -279,11 +308,18 @@ function renderMainMenuScreen(): void {
   document.getElementById('menu-options')?.addEventListener('click', () => {
     renderOptionsScreen(false);
   });
+  document.getElementById('menu-graphics')?.addEventListener('click', () => {
+    renderGraphicsScreen();
+  });
   document.getElementById('menu-fullscreen')?.addEventListener('click', () => {
     void toggleFullscreen();
   });
   document.getElementById('menu-update')?.addEventListener('click', () => {
-    void window.desktopApp?.checkForUpdates();
+    if (window.desktopApp?.isDesktop) {
+      void window.desktopApp.checkForUpdates();
+    } else {
+      window.open('https://github.com/vickeyshrestha/Multiple-Dragon/releases/latest', '_blank', 'noopener,noreferrer');
+    }
   });
   document.getElementById('menu-credits')?.addEventListener('click', () => {
     renderCreditsScreen(() => renderMainMenuScreen(), 'BACK TO MENU');
@@ -293,6 +329,56 @@ function renderMainMenuScreen(): void {
   });
   document.getElementById('menu-admin')?.addEventListener('click', () => {
     renderAdminLoginScreen();
+  });
+  document.getElementById('menu-exit')?.addEventListener('click', () => {
+    if (window.desktopApp?.isDesktop) {
+      void window.desktopApp.quitApp();
+    } else {
+      window.close();
+      sound.stopMusic();
+      sound.playIntroMusic();
+      renderPressEnterScreen();
+    }
+  });
+}
+
+function renderGraphicsScreen(): void {
+  clearPressEnterListener();
+  const filters: Array<{ id: GraphicsFilter; label: string; desc: string }> = [
+    { id: 'none', label: 'NONE (DEFAULT)', desc: 'Clean native HD rendering with no CRT overlay.' },
+    { id: 'scanlines', label: 'SCANLINES', desc: 'Classic 90s arcade cabinet horizontal scanline pattern.' },
+    { id: 'trinitron', label: 'TRINITRON', desc: 'Sony Trinitron aperture grille RGB phosphor triads & CRT glass depth.' },
+  ];
+
+  overlay.innerHTML = `
+    <div class="press-start-bg">
+      <div class="panel" style="background:rgba(10,6,16,0.88);backdrop-filter:blur(6px);max-width:560px;">
+        <div class="arcade-title">GRAPHICS</div>
+        <div class="subtitle">DISPLAY FILTER • CURRENT: ${currentGraphicsFilter.toUpperCase()}</div>
+        <div class="menu-stack" style="gap:10px;">
+          ${filters
+            .map(
+              (f) => `
+            <button id="gfx-${f.id}" class="arcade-btn ${currentGraphicsFilter === f.id ? '' : 'secondary'}" style="text-align:left;padding:12px 14px;${currentGraphicsFilter === f.id ? 'border-color:#facc15;' : ''}">
+              <div style="font-size:12px;">${f.label} ${currentGraphicsFilter === f.id ? '✓' : ''}</div>
+              <div style="font-family:'Rajdhani',sans-serif;font-size:12px;color:#cbd5e1;margin-top:3px;font-weight:600;">${f.desc}</div>
+            </button>`
+            )
+            .join('')}
+          <button id="btn-gfx-back" class="arcade-btn secondary">BACK TO MENU</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  for (const f of filters) {
+    document.getElementById(`gfx-${f.id}`)?.addEventListener('click', () => {
+      applyGraphicsFilter(f.id);
+      renderGraphicsScreen();
+    });
+  }
+  document.getElementById('btn-gfx-back')?.addEventListener('click', () => {
+    renderMainMenuScreen();
   });
 }
 
@@ -784,7 +870,7 @@ function renderFighterSelectScreen(): void {
         <button id="btn-start" class="arcade-btn">FIGHT AS ${(CHARACTER_STORIES[selectedFighter]?.displayName ?? selectedFighter).toUpperCase()}!</button>
         ${continueBtn}
         <button id="btn-back-menu" class="arcade-btn secondary">BACK</button>
-        ${isPcDevice() ? `<button id="btn-fullscreen" class="arcade-btn secondary">${isFullscreenActive() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}</button>` : ''}
+        ${isPcDevice() && !window.desktopApp?.isDesktop ? `<button id="btn-fullscreen" class="arcade-btn secondary">${isFullscreenActive() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}</button>` : ''}
         ${sound.isMobile || !isPcDevice() ? '' : `<button id="btn-mute" class="arcade-btn secondary">${sound.muted ? 'MUSIC: OFF' : 'MUSIC: ON'}</button>`}
       </div>
 
@@ -1659,9 +1745,10 @@ async function boot(): Promise<void> {
   }
 
   bindTouchControls();
+  applyGraphicsFilter(currentGraphicsFilter);
   void persistence.logVisitTelemetry();
 
-  if (isPcDevice()) {
+  if (isPcDevice() && !window.desktopApp?.isDesktop) {
     const shell = document.querySelector('.arcade-shell');
     if (shell && !document.getElementById('pc-fs-btn')) {
       const fsBtn = document.createElement('button');
@@ -1678,7 +1765,7 @@ async function boot(): Promise<void> {
 
   document.addEventListener('fullscreenchange', () => syncFullscreenUi());
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'F11' || (e.key === 'Enter' && e.altKey)) {
+    if (!window.desktopApp?.isDesktop && (e.key === 'F11' || (e.key === 'Enter' && e.altKey))) {
       e.preventDefault();
       void toggleFullscreen();
     }
@@ -1896,6 +1983,7 @@ async function boot(): Promise<void> {
         } else if (g.specialPressed) {
           const backBtn =
             document.getElementById('opt-back') ||
+            document.getElementById('btn-gfx-back') ||
             document.getElementById('btn-dev-back') ||
             document.getElementById('btn-back-menu') ||
             document.getElementById('btn-scores-back') ||

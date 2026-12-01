@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('desktopApp', {
   version: pkg.version || '1.0.0',
   toggleFullscreen: () => ipcRenderer.invoke('toggle-fullscreen'),
   isFullscreen: () => ipcRenderer.invoke('is-fullscreen'),
+  quitApp: () => ipcRenderer.invoke('quit-app'),
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
   downloadAndInstallUpdate: () => ipcRenderer.invoke('download-and-install-update'),
   installDownloadedUpdate: () => ipcRenderer.invoke('install-downloaded-update'),

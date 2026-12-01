@@ -68,6 +68,50 @@ body.desktop-app .arcade-shell {
   box-shadow: none;
 }
 
+.arcade-shell.filter-scanlines::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 35;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.34) 0px,
+    rgba(0, 0, 0, 0.34) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+.arcade-shell.filter-trinitron::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 35;
+  background:
+    radial-gradient(ellipse at center, transparent 62%, rgba(0, 0, 0, 0.42) 100%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.26) 0px,
+      rgba(0, 0, 0, 0.26) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 40, 40, 0.085) 0px,
+      rgba(40, 255, 80, 0.075) 1px,
+      rgba(60, 130, 255, 0.09) 2px,
+      rgba(0, 0, 0, 0.04) 3px
+    );
+  box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.45);
+}
+
+.arcade-shell.filter-trinitron #game-canvas {
+  filter: contrast(1.06) saturate(1.12) brightness(1.03);
+}
+
 .pc-fs-btn {
   position: absolute;
   top: 8px;

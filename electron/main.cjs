@@ -145,6 +145,7 @@ async function createWindow() {
   });
 
   mainWindow.once('ready-to-show', () => {
+    mainWindow.setFullScreen(true);
     mainWindow.show();
     if (app.isPackaged) {
       setTimeout(() => {
@@ -157,29 +158,28 @@ async function createWindow() {
     mainWindow.webContents.send('fullscreen-changed', true);
   });
   mainWindow.on('leave-full-screen', () => {
-    mainWindow.webContents.send('fullscreen-changed', false);
-  });
-
-  mainWindow.webContents.on('before-input-event', (event, input) => {
-    const isMacFs = process.platform === 'darwin' && input.meta && input.control && input.key.toLowerCase() === 'f';
-    if (input.type === 'keyDown' && (input.key === 'F11' || (input.key === 'Enter' && input.alt) || isMacFs)) {
-      event.preventDefault();
-      mainWindow.setFullScreen(!mainWindow.isFullScreen());
+    // Keep native desktop app always in fullscreen
+    if (!mainWindow.isDestroyed()) {
+      mainWindow.setFullScreen(true);
     }
+    mainWindow.webContents.send('fullscreen-changed', true);
   });
 
   await mainWindow.loadURL(`http://127.0.0.1:${port}/`);
 }
 
 ipcMain.handle('toggle-fullscreen', () => {
-  if (!mainWindow) return false;
-  const next = !mainWindow.isFullScreen();
-  mainWindow.setFullScreen(next);
-  return next;
+  if (!mainWindow) return true;
+  mainWindow.setFullScreen(true);
+  return true;
 });
 
 ipcMain.handle('is-fullscreen', () => {
-  return mainWindow ? mainWindow.isFullScreen() : false;
+  return mainWindow ? mainWindow.isFullScreen() : true;
+});
+
+ipcMain.handle('quit-app', () => {
+  app.quit();
 });
 
 ipcMain.handle('check-for-updates', async () => {
