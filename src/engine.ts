@@ -1363,7 +1363,7 @@ export class BeatEmUpEngine {
           }
         }
         const boss = this.enemies.find((e) => e.type === 'vickey' && e.hp > 0);
-        const tankCenterX = 7850 + 465;
+        const tankCenterX = 7850 + (this.viewW < 760 ? 290 : 465);
         if (boss) {
           this.tankState.facing = boss.x >= tankCenterX ? 1 : -1;
         }
@@ -4085,7 +4085,7 @@ export class BeatEmUpEngine {
     const t = this.elapsed;
     const bx = boss.x - this.cameraX;
     const by = boss.z - 68;
-    const tankBarrelX = 7850 + 465 + this.tankState.facing * 106 - this.cameraX;
+    const tankBarrelX = 7850 + (this.viewW < 760 ? 290 : 465) + this.tankState.facing * 106 - this.cameraX;
     const tankBarrelY = this.laneTop - 16 - 64;
 
     ctx.save();
@@ -4139,7 +4139,7 @@ export class BeatEmUpEngine {
 
     // Nepal Police tank comic speech bubble
     if (!this.bossCutscene && this.tankState.speechShow > 0) {
-      const tankCx = 7850 + 465 - this.cameraX;
+      const tankCx = 7850 + (this.viewW < 760 ? 290 : 465) - this.cameraX;
       const tankTopY = this.laneTop - 16 - 126;
       if (tankCx > -140 && tankCx < this.viewW + 140) {
         const msg = TANK_POLICE_LINES[this.tankState.speechIdx];
@@ -4450,7 +4450,10 @@ export class BeatEmUpEngine {
     const dw = img.width * scale;
     const dh = targetH;
     ctx.save();
-    if (brk.hitFlash > 0) ctx.filter = 'brightness(2.0)';
+    if (brk.hitFlash > 0) {
+      if (this.isMobilePortrait) ctx.globalAlpha = 0.6;
+      else ctx.filter = 'brightness(2.0)';
+    }
     ctx.drawImage(img, sx - dw / 2, brk.z - dh + 4, dw, dh);
     ctx.restore();
   }
@@ -4596,7 +4599,10 @@ export class BeatEmUpEngine {
       const dw = img.width * (dh / img.height);
       const drawY = topTarget - dh * 0.202 + shakeY;
       ctx.save();
-      if (brk.hitFlash > 0) ctx.filter = 'brightness(1.85)';
+      if (brk.hitFlash > 0) {
+        if (this.isMobilePortrait) ctx.globalAlpha = 0.65;
+        else ctx.filter = 'brightness(1.85)';
+      }
       ctx.drawImage(img, sx + shakeX - dw / 2, drawY, dw, dh);
       ctx.restore();
     }
@@ -4871,7 +4877,11 @@ export class BeatEmUpEngine {
       this.ctx.rotate(rotation);
     }
     if (flash) {
-      this.ctx.filter = 'brightness(2.2) saturate(1.4)';
+      if (this.isMobilePortrait) {
+        this.ctx.globalAlpha = 0.6;
+      } else {
+        this.ctx.filter = 'brightness(2.2) saturate(1.4)';
+      }
     }
     this.ctx.drawImage(img, -dw / 2, -dh, dw, dh);
     this.ctx.restore();
@@ -5439,11 +5449,13 @@ export class BeatEmUpEngine {
       ctx.fill();
 
       ctx.globalAlpha = isPokhara ? 0.72 : 0.66;
-      ctx.filter = isPokhara
-        ? 'brightness(0.82) saturate(0.82)'
-        : 'brightness(0.76) sepia(0.32) hue-rotate(-14deg) saturate(0.78)';
+      if (!this.isMobilePortrait) {
+        ctx.filter = isPokhara
+          ? 'brightness(0.82) saturate(0.82)'
+          : 'brightness(0.76) sepia(0.32) hue-rotate(-14deg) saturate(0.78)';
+      }
       ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
-      ctx.filter = 'none';
+      if (!this.isMobilePortrait) ctx.filter = 'none';
 
       // Warm dusk sky tint on Kathmandu puddles so cool water blends naturally with sunset street
       if (!isPokhara) {

@@ -523,8 +523,10 @@ export class WeatherSystem {
         if (this.lightningBolt.length > 1) {
           ctx.strokeStyle = `rgba(224, 242, 254, ${this.lightningAlpha})`;
           ctx.lineWidth = 3;
-          ctx.shadowColor = '#60a5fa';
-          ctx.shadowBlur = 16;
+          if (this.width >= 760) {
+            ctx.shadowColor = '#60a5fa';
+            ctx.shadowBlur = 16;
+          }
           ctx.beginPath();
           ctx.moveTo(this.lightningBolt[0].x, this.lightningBolt[0].y);
           for (let i = 1; i < this.lightningBolt.length; i++) {

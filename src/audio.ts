@@ -36,7 +36,7 @@ export class SoundEngine {
       // Mobile browsers only allow audio playback started inside a user gesture.
       // Keep listening on every gesture so any blocked track is (re)started immediately.
       const unlock = () => this.unlockAllAudio();
-      for (const evt of ['touchstart', 'touchend', 'pointerdown', 'click', 'keydown']) {
+      for (const evt of ['pointerdown', 'keydown']) {
         window.addEventListener(evt, unlock, { capture: true, passive: true });
       }
     }
@@ -171,9 +171,12 @@ export class SoundEngine {
    */
   public unlockAllAudio(): void {
     if (this.muted) return;
+    const active = this.getActiveTrack();
+    if (this.primed && this.ctx?.state === 'running' && (!active || !active.paused)) {
+      return;
+    }
     const ctx = this.ensureCtx();
     if (ctx && !this.primed) {
-      // Play a silent buffer to fully unlock Web Audio on iOS Safari
       try {
         const buf = ctx.createBuffer(1, 1, 22050);
         const src = ctx.createBufferSource();
@@ -184,7 +187,6 @@ export class SoundEngine {
         /* ignore */
       }
     }
-    const active = this.getActiveTrack();
     if (!this.primed) {
       this.primed = true;
       // iOS only allows speechSynthesis after a speak() inside a user gesture: prime with a silent utterance
@@ -213,10 +215,8 @@ export class SoundEngine {
           .then(() => {
             if (el !== this.getActiveTrack()) {
               el.pause();
-              el.currentTime = 0;
             }
             el.muted = this.muted;
-            this.ensureCtx();
           })
           .catch(() => {
             el.muted = this.muted;
@@ -635,7 +635,8 @@ export class SoundEngine {
   }
 
   speakCopLine(text = 'Hello Dragons', pitch = 0.8, rate = 0.95): void {
-    if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    // On mobile iOS, speechSynthesis during active boss BGM pauses/ducks <audio> playback
+    if (this.muted || (this.isMobile && this.bossMode) || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       const synth = window.speechSynthesis;
       // Calling cancel() right before speak() silently drops the utterance on iOS Safari

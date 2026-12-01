@@ -708,19 +708,52 @@ export function renderChitwanEpilogue(
     ctx.stroke();
   }
 
-  // Closing Epilogue Captions
-  ctx.textAlign = 'center';
+  // Closing Epilogue Captions (word-wrapped so long text never clips off mobile viewports)
+  const compact = viewW < 760;
+  const drawCenteredLines = (text: string, font: string, color: string, startY: number, lineH: number) => {
+    ctx.font = font;
+    ctx.fillStyle = color;
+    ctx.textAlign = 'center';
+    const maxW = viewW - 36;
+    const words = text.split(' ');
+    const lines: string[] = [];
+    let cur = '';
+    for (const wd of words) {
+      const test = cur ? `${cur} ${wd}` : wd;
+      if (ctx.measureText(test).width > maxW && cur) {
+        lines.push(cur);
+        cur = wd;
+      } else {
+        cur = test;
+      }
+    }
+    if (cur) lines.push(cur);
+    lines.forEach((ln, idx) => ctx.fillText(ln, viewW / 2, startY + idx * lineH));
+  };
+
   if (t >= 1.0 && t < 11.0) {
-    ctx.font = 'bold 12px "Press Start 2P", monospace';
-    ctx.fillStyle = '#e2e8f0';
-    ctx.fillText('THE VISITORS DEPART CHITWAN FOR THE MOON...', viewW / 2, 46);
+    drawCenteredLines(
+      'THE VISITORS DEPART CHITWAN FOR THE MOON...',
+      compact ? 'bold 10px "Press Start 2P", monospace' : 'bold 12px "Press Start 2P", monospace',
+      '#e2e8f0',
+      46,
+      18
+    );
   } else if (t >= 11.5) {
-    ctx.font = 'bold 15px "Press Start 2P", monospace';
-    ctx.fillStyle = '#fde047';
-    ctx.fillText('VICKEY DAI IS TRAINING TO JOIN THE DRAGONS SOON!', viewW / 2, viewH * 0.45);
-    ctx.font = 'bold 11px "Press Start 2P", monospace';
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillText('EPILOGUE COMPLETE — ROLLING CREDITS...', viewW / 2, viewH * 0.53);
+    drawCenteredLines(
+      'VICKEY DAI IS TRAINING TO JOIN THE DRAGONS SOON!',
+      compact ? 'bold 11px "Press Start 2P", monospace' : 'bold 15px "Press Start 2P", monospace',
+      '#fde047',
+      viewH * 0.43,
+      20
+    );
+    drawCenteredLines(
+      'EPILOGUE COMPLETE — ROLLING CREDITS...',
+      compact ? 'bold 9px "Press Start 2P", monospace' : 'bold 11px "Press Start 2P", monospace',
+      '#38bdf8',
+      viewH * 0.54,
+      16
+    );
   }
 
   ctx.restore();

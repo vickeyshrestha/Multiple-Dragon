@@ -2273,9 +2273,10 @@ function drawPokharaLakeside(
     drawNepalFlag(ctx, plazaX + 301, base - 236, time);
     drawNepalFlag(ctx, plazaX + 631, base - 236, time);
 
-    // Background Military Tank stationed behind the arena!
+    // Background Military Tank stationed behind the arena! (shifted inward on narrow mobile screens so tank & colonel fit)
     if (cameraX >= 7250) {
-      drawPokharaBackgroundTank(ctx, plazaX + 465, base + 4, time, tankMuzzleFlash, tankFacing, tankSmoke, colonelShout);
+      const tankOffset = viewW < 760 ? 290 : 465;
+      drawPokharaBackgroundTank(ctx, plazaX + tankOffset, base + 4, time, tankMuzzleFlash, tankFacing, tankSmoke, colonelShout);
     }
   }
 }
