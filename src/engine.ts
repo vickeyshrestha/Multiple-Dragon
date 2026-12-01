@@ -1319,6 +1319,14 @@ export class BeatEmUpEngine {
     if (this.policeSpecial) {
       this.updatePoliceSpecial(dt);
       this.updateSparksAndItems(dt);
+      if (this.currentStage !== 3 && !this.epilogueTimer) {
+        this.foliage3d.updateAndRender(
+          dt,
+          this.cameraX,
+          this.weather.preset === 'rain',
+          this.weather.isLightningActive()
+        );
+      }
       return;
     }
 
@@ -3173,7 +3181,7 @@ export class BeatEmUpEngine {
         continue;
       }
 
-      c.x += c.patrolDir * 52 * dt;
+      c.x += c.patrolDir * 14 * dt;
       c.facing = c.patrolDir;
       if (c.x <= c.minX) c.patrolDir = 1;
       if (c.x >= c.maxX) c.patrolDir = -1;

@@ -130,7 +130,7 @@ function drawSkyTrafficAndClouds(
     }
   }
 
-  // Nepal Airlines Jets (each pass randomly flies either behind or in front of Himalayas)
+  // Nepal Airlines Jets (anchored in world sky space so camera pans never drag them)
   const ktmPlanes = [
     { speed: 52, phase: 0.15, yOff: 320, dir: 1 as const, scale: 0.56 },
     { speed: 40, phase: 0.68, yOff: 235, dir: -1 as const, scale: 0.62 },
@@ -138,17 +138,17 @@ function drawSkyTrafficAndClouds(
   for (let i = 0; i < ktmPlanes.length; i++) {
     const pl = ktmPlanes[i];
     const span = viewW + 420;
-    const travel = time * pl.speed + pl.phase * span - cameraX * 0.06;
-    const cycle = Math.floor(travel / span);
+    const worldTravel = pl.dir * time * pl.speed + pl.phase * span;
+    const cycle = Math.floor(Math.abs(time * pl.speed) / span);
     const isFront = ((cycle + i) & 1) === 1;
     if ((layer === 'front') !== isFront) continue;
-    const raw = ((travel % span) + span) % span;
-    const px = pl.dir === 1 ? raw - 150 : viewW + 150 - raw;
+    const screenRel = worldTravel - cameraX * 0.55;
+    const px = ((screenRel % span) + span) % span - 150;
     const py = Math.max(52, laneTop - pl.yOff);
     drawNepalAirlinesPlane(ctx, px, py, pl.scale, pl.dir, -0.03, false, time);
   }
 
-  // Patrolling Private Nepali Helicopters (Simrik Air & Air Dynasty)
+  // Patrolling Private Nepali Helicopters (Simrik Air & Air Dynasty, anchored in world sky space)
   const ktmHelis = [
     { speed: 68, offset: 180, yOff: 255, dir: -1 as const, name: 'SIMRIK AIR', c1: '#dc2626', c2: '#1d4ed8' },
     { speed: 54, offset: 520, yOff: 195, dir: 1 as const, name: 'AIR DYNASTY', c1: '#0f766e', c2: '#facc15' },
@@ -156,12 +156,12 @@ function drawSkyTrafficAndClouds(
   for (let i = 0; i < ktmHelis.length; i++) {
     const hl = ktmHelis[i];
     const heliSpan = viewW + 460;
-    const travel = time * hl.speed + hl.offset;
-    const cycle = Math.floor(travel / heliSpan);
+    const worldTravel = hl.dir * time * hl.speed + hl.offset;
+    const cycle = Math.floor(Math.abs(time * hl.speed) / heliSpan);
     const isFront = ((cycle + i) & 1) === 0;
     if ((layer === 'front') !== isFront) continue;
-    const raw = ((travel % heliSpan) + heliSpan) % heliSpan;
-    const hx = hl.dir === 1 ? raw - 120 : heliSpan - raw - 100;
+    const screenRel = worldTravel - cameraX * 0.65;
+    const hx = ((screenRel % heliSpan) + heliSpan) % heliSpan - 120;
     const hy = Math.max(85, laneTop - hl.yOff + Math.sin(time * 2.5 + i) * 6);
     drawNepaliHelicopter(ctx, hx, hy, isFront ? 0.72 : 0.58, hl.dir, hl.name, hl.c1, hl.c2, time);
   }
@@ -1838,7 +1838,7 @@ function drawPokharaSky(
     }
   }
 
-  // Pokhara Airport Nepal Airlines Planes (some behind, some in front of mountains)
+  // Pokhara Airport Nepal Airlines Planes (anchored in world sky space)
   const planes = [
     { speed: 56, phase: 0.1, yBase: 72, dir: 1 as const, scale: 0.56 },
     { speed: 44, phase: 0.55, yBase: 124, dir: -1 as const, scale: 0.52 },
@@ -1846,17 +1846,17 @@ function drawPokharaSky(
   for (let i = 0; i < planes.length; i++) {
     const pl = planes[i];
     const span = viewW + 380;
-    const travel = time * pl.speed + pl.phase * span;
-    const cycle = Math.floor(travel / span);
+    const worldTravel = pl.dir * time * pl.speed + pl.phase * span;
+    const cycle = Math.floor(Math.abs(time * pl.speed) / span);
     const isFront = ((cycle + i) & 1) === 1;
     if ((layer === 'front') !== isFront) continue;
-    const raw = ((travel % span) + span) % span;
-    const px = pl.dir === 1 ? raw - 180 : viewW + 180 - raw;
+    const screenRel = worldTravel - cameraX * 0.55;
+    const px = ((screenRel % span) + span) % span - 180;
     const py = Math.max(54, laneTop - 320 + pl.yBase + Math.sin(time * 1.4 + pl.phase) * 4);
     drawNepalAirlinesPlane(ctx, px, py, isFront ? pl.scale * 1.12 : pl.scale, pl.dir, -0.02, false, time);
   }
 
-  // Private Nepali Helicopters (Fishtail Air & Altitude Air)
+  // Private Nepali Helicopters (Fishtail Air & Altitude Air, anchored in world sky space)
   const pokharaHelis = [
     { speed: 60, offset: 240, yOff: 210, dir: -1 as const, name: 'FISHTAIL AIR', c1: '#eab308', c2: '#dc2626' },
     { speed: 48, offset: 560, yOff: 265, dir: 1 as const, name: 'ALTITUDE AIR', c1: '#0284c7', c2: '#f97316' },
@@ -1864,17 +1864,17 @@ function drawPokharaSky(
   for (let i = 0; i < pokharaHelis.length; i++) {
     const hl = pokharaHelis[i];
     const pHeliSpan = viewW + 460;
-    const travel = time * hl.speed + hl.offset;
-    const cycle = Math.floor(travel / pHeliSpan);
+    const worldTravel = hl.dir * time * hl.speed + hl.offset;
+    const cycle = Math.floor(Math.abs(time * hl.speed) / pHeliSpan);
     const isFront = ((cycle + i) & 1) === 0;
     if ((layer === 'front') !== isFront) continue;
-    const raw = ((travel % pHeliSpan) + pHeliSpan) % pHeliSpan;
-    const phx = hl.dir === 1 ? raw - 120 : pHeliSpan - raw - 120;
+    const screenRel = worldTravel - cameraX * 0.65;
+    const phx = ((screenRel % pHeliSpan) + pHeliSpan) % pHeliSpan - 120;
     const phy = Math.max(95, laneTop - hl.yOff + Math.sin(time * 2.1 + i) * 7);
     drawNepaliHelicopter(ctx, phx, phy, isFront ? 0.72 : 0.56, hl.dir, hl.name, hl.c1, hl.c2, time);
   }
 
-  // Sarangkot Paragliders soaring across Pokhara sky (mixed front & back of mountains)
+  // Sarangkot Paragliders soaring across Pokhara sky (anchored in world sky space)
   const gliders = [
     { speed: 24, phase: 0.12, yOff: 235, dir: 1 as const, c1: '#ef4444', c2: '#facc15', inFront: true, scale: 1.05 },
     { speed: 19, phase: 0.42, yOff: 270, dir: -1 as const, c1: '#38bdf8', c2: '#f97316', inFront: false, scale: 0.82 },
@@ -1885,9 +1885,9 @@ function drawPokharaSky(
     const gl = gliders[i];
     if ((layer === 'front') !== gl.inFront) continue;
     const span = viewW + 320;
-    const travel = time * gl.speed + gl.phase * span - cameraX * 0.12;
-    const raw = ((travel % span) + span) % span;
-    const gx = gl.dir === 1 ? raw - 120 : viewW + 120 - raw;
+    const worldTravel = gl.dir * time * gl.speed + gl.phase * span;
+    const screenRel = worldTravel - cameraX * 0.45;
+    const gx = ((screenRel % span) + span) % span - 120;
     const gy = Math.max(76, laneTop - gl.yOff + Math.sin(time * 1.7 + i * 1.9) * 10);
     drawPokharaParaglider(ctx, gx, gy, gl.scale, gl.dir, gl.c1, gl.c2, time + i);
   }
