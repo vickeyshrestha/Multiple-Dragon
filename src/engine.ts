@@ -1859,7 +1859,7 @@ export class BeatEmUpEngine {
     for (let bi = this.breakables.length - 1; bi >= 0; bi--) {
       const brk = this.breakables[bi];
       if (brk.hp <= 0 || (isSpecial && brk.type === 'car') || p.attackHitIds.has(brk.id)) continue;
-      const zTol = brk.type === 'car' ? 145 : Z_HIT_TOLERANCE + 10;
+      const zTol = brk.type === 'car' ? (this.isMobilePortrait ? 420 : 145) : Z_HIT_TOLERANCE + 10;
       if (Math.abs(brk.z - p.z) > zTol) continue;
       const dx = brk.x - p.x;
       const xReach = brk.type === 'car' ? reach + this.getCarRenderMetrics().edgeOffset + 26 : reach;
@@ -4022,6 +4022,122 @@ export class BeatEmUpEngine {
     return { topTarget, botTarget, dh, edgeOffset };
   }
 
+  /** Rows of 3D-shaded traffic cones + caution tape closing the road under the blocking car (mobile only). */
+  private drawMobileConeBarrier(left: number, right: number, yTop: number, yBottom: number): void {
+    const ctx = this.ctx;
+    const rows = 4;
+    const cones: { x: number; y: number; s: number }[] = [];
+    for (let r = 0; r < rows; r++) {
+      const y = yTop + ((yBottom - yTop) * (r + 0.5)) / rows;
+      const s = 0.85 + (r / (rows - 1)) * 0.35;
+      const cols = r % 2 === 0 ? 3 : 2;
+      const span = right - left - 30;
+      for (let c = 0; c < cols; c++) {
+        const t = cols === 3 ? c / 2 : 0.25 + c * 0.5;
+        const jitter = Math.sin(r * 12.9 + c * 7.3) * 6;
+        cones.push({ x: left + 18 + span * t + jitter, y, s });
+      }
+    }
+
+    // Caution tape linking the front (left-most) cone of each row
+    const front = cones.filter((_, i) => i === 0 || cones[i - 1].y !== cones[i].y);
+    ctx.save();
+    for (let i = 0; i < front.length - 1; i++) {
+      const a = front[i];
+      const b = front[i + 1];
+      const ay = a.y - 30 * a.s;
+      const by = b.y - 30 * b.s;
+      const sway = Math.sin(this.elapsed * 3 + i) * 2;
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#facc15';
+      ctx.beginPath();
+      ctx.moveTo(a.x, ay);
+      ctx.quadraticCurveTo((a.x + b.x) / 2 + 6, (ay + by) / 2 + 8 + sway, b.x, by);
+      ctx.stroke();
+      ctx.setLineDash([6, 6]);
+      ctx.strokeStyle = '#111827';
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+
+    for (const c of cones) this.drawTrafficCone(c.x, c.y, c.s);
+  }
+
+  private drawTrafficCone(x: number, y: number, s: number): void {
+    const ctx = this.ctx;
+    const h = 46 * s;
+    const baseW = 34 * s;
+    const botW = 22 * s;
+    const topW = 5 * s;
+    ctx.save();
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.42)';
+    ctx.beginPath();
+    ctx.ellipse(x + 4 * s, y + 2, baseW * 0.7, 6 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Black rubber base (slab with top face)
+    ctx.fillStyle = '#18181b';
+    ctx.fillRect(x - baseW / 2, y - 6 * s, baseW, 6 * s);
+    ctx.fillStyle = '#3f3f46';
+    ctx.beginPath();
+    ctx.moveTo(x - baseW / 2, y - 6 * s);
+    ctx.lineTo(x - baseW / 2 + 4 * s, y - 10 * s);
+    ctx.lineTo(x + baseW / 2 - 4 * s, y - 10 * s);
+    ctx.lineTo(x + baseW / 2, y - 6 * s);
+    ctx.closePath();
+    ctx.fill();
+    // Cone body with cylindrical shading
+    const by = y - 9 * s;
+    const ty = by - h;
+    const grad = ctx.createLinearGradient(x - botW / 2, 0, x + botW / 2, 0);
+    grad.addColorStop(0, '#9a3412');
+    grad.addColorStop(0.3, '#fb923c');
+    grad.addColorStop(0.45, '#fed7aa');
+    grad.addColorStop(0.7, '#ea580c');
+    grad.addColorStop(1, '#7c2d12');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(x - botW / 2, by);
+    ctx.lineTo(x - topW / 2, ty);
+    ctx.quadraticCurveTo(x, ty - 2 * s, x + topW / 2, ty);
+    ctx.lineTo(x + botW / 2, by);
+    ctx.quadraticCurveTo(x, by + 3 * s, x - botW / 2, by);
+    ctx.closePath();
+    ctx.fill();
+    // Reflective white bands
+    const band = (f0: number, f1: number) => {
+      const y0 = by - h * f0;
+      const y1 = by - h * f1;
+      const w0 = botW + (topW - botW) * f0;
+      const w1 = botW + (topW - botW) * f1;
+      const g = ctx.createLinearGradient(x - w0 / 2, 0, x + w0 / 2, 0);
+      g.addColorStop(0, '#a1a1aa');
+      g.addColorStop(0.42, '#ffffff');
+      g.addColorStop(1, '#71717a');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(x - w0 / 2, y0);
+      ctx.quadraticCurveTo(x, y0 + 2 * s, x + w0 / 2, y0);
+      ctx.lineTo(x + w1 / 2, y1);
+      ctx.quadraticCurveTo(x, y1 + 2 * s, x - w1 / 2, y1);
+      ctx.closePath();
+      ctx.fill();
+    };
+    band(0.28, 0.42);
+    band(0.6, 0.72);
+    // Outline
+    ctx.strokeStyle = 'rgba(67,20,7,0.8)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x - botW / 2, by);
+    ctx.lineTo(x - topW / 2, ty);
+    ctx.lineTo(x + topW / 2, ty);
+    ctx.lineTo(x + botW / 2, by);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   private drawBreakableCar(sx: number, _z: number, _ds: number, brk: BreakableProp): void {
     const ctx = this.ctx;
     const maxHp = brk.maxHp || 20;
@@ -4032,7 +4148,7 @@ export class BeatEmUpEngine {
 
     const shakeX = brk.hitFlash > 0 ? Math.sin(this.elapsed * 95) * 6 : 0;
     const shakeY = brk.hitFlash > 0 ? Math.cos(this.elapsed * 85) * 3 : 0;
-    const { topTarget, dh } = this.getCarRenderMetrics();
+    const { topTarget, dh, edgeOffset } = this.getCarRenderMetrics();
 
     if (img) {
       const dw = img.width * (dh / img.height);
@@ -4041,6 +4157,11 @@ export class BeatEmUpEngine {
       if (brk.hitFlash > 0) ctx.filter = 'brightness(1.85)';
       ctx.drawImage(img, sx + shakeX - dw / 2, drawY, dw, dh);
       ctx.restore();
+    }
+
+    // Mobile only: the car is height-capped, so close the open road below it with construction cones
+    if (this.isMobilePortrait && brk.hp > 0) {
+      this.drawMobileConeBarrier(sx - edgeOffset, sx + edgeOffset, topTarget + dh * 0.62, this.viewH - 14);
     }
 
     // Blinking "ATTACK!" pointer above the car (no car health bar)
