@@ -4,12 +4,13 @@ const fs = require('fs');
 const path = require('path');
 const { autoUpdater } = require('electron-updater');
 
-// Maximize local GPU/CPU hardware utilization
+// Maximize local GPU/CPU hardware utilization and controller support
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('enable-features', 'CanvasOopRasterization');
+app.commandLine.appendSwitch('enable-gamepad-extensions');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -37,20 +38,22 @@ let localServer = null;
 
 function cleanStaleUpdaterCache() {
   try {
-    const localAppData = process.env.LOCALAPPDATA;
-    if (!localAppData) return;
-    const updaterDirs = [
-      path.join(localAppData, 'clash-in-kathmandu-updater', 'pending'),
-      path.join(localAppData, 'clash-in-kathmandu-updater'),
-    ];
-    for (const dir of updaterDirs) {
-      if (!fs.existsSync(dir)) continue;
-      for (const entry of fs.readdirSync(dir)) {
-        const full = path.join(dir, entry);
-        const stat = fs.statSync(full);
-        // Remove old downloaded installer packages / temp files left from previous updates
-        if (stat.isFile() && /\.(exe|tmp|partial|blockmap)$/i.test(entry)) {
-          fs.unlinkSync(full);
+    const cacheRoots = [];
+    if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
+      cacheRoots.push(path.join(process.env.LOCALAPPDATA, 'clash-in-kathmandu-updater'));
+    } else if (process.platform === 'darwin') {
+      cacheRoots.push(path.join(app.getPath('home'), 'Library', 'Caches', 'clash-in-kathmandu-updater'));
+    }
+    for (const root of cacheRoots) {
+      for (const dir of [path.join(root, 'pending'), root]) {
+        if (!fs.existsSync(dir)) continue;
+        for (const entry of fs.readdirSync(dir)) {
+          const full = path.join(dir, entry);
+          const stat = fs.statSync(full);
+          // Remove old downloaded installer packages / temp files left from previous updates
+          if (stat.isFile() && /\.(exe|dmg|zip|tmp|partial|blockmap)$/i.test(entry)) {
+            fs.unlinkSync(full);
+          }
         }
       }
     }
@@ -158,7 +161,8 @@ async function createWindow() {
   });
 
   mainWindow.webContents.on('before-input-event', (event, input) => {
-    if (input.type === 'keyDown' && (input.key === 'F11' || (input.key === 'Enter' && input.alt))) {
+    const isMacFs = process.platform === 'darwin' && input.meta && input.control && input.key.toLowerCase() === 'f';
+    if (input.type === 'keyDown' && (input.key === 'F11' || (input.key === 'Enter' && input.alt) || isMacFs)) {
       event.preventDefault();
       mainWindow.setFullScreen(!mainWindow.isFullScreen());
     }

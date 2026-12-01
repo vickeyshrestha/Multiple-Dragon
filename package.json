@@ -1,7 +1,7 @@
 {
   "name": "clash-in-kathmandu",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Clash in Kathmandu: Injured Dragons — 2.5D Arcade Beat 'Em Up",
   "author": "Vickey Entertainment",
   "main": "electron/main.cjs",
@@ -11,7 +11,8 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "electron:start": "npm run build && electron .",
-    "dist:win": "npm run build && electron-builder --win"
+    "dist:win": "npm run build && electron-builder --win",
+    "dist:mac": "npm run build && electron-builder --mac"
   },
   "build": {
     "appId": "com.vickeyentertainment.clashinkathmandu",
@@ -50,6 +51,26 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "deleteAppDataOnUninstall": false
+    },
+    "mac": {
+      "category": "public.app-category.arcade-games",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "artifactName": "Clash-in-Kathmandu-${version}-mac-universal.${ext}",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
     }
   },
   "dependencies": {

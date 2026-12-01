@@ -18,6 +18,9 @@ export interface GamepadInput {
 const prevButtonState: Record<number, boolean[]> = {};
 
 export function detectControllerBrand(id: string): ControllerBrand {
+  if (/xbox|045e|microsoft|xinput/i.test(id)) {
+    return 'xbox';
+  }
   if (/sony|playstation|dualsense|dualshock|ps4|ps5|wireless controller|054c/i.test(id)) {
     return 'playstation';
   }
@@ -73,6 +76,17 @@ export function pollGamepad(index: number): GamepadInput {
   if (cur[15]) mx = 1;
   if (cur[12]) mz = -1;
   if (cur[13]) mz = 1;
+
+  // Fallback POV hat switch (common on non-standard macOS/USB controllers on axis 9)
+  if (gp.mapping !== 'standard' && gp.axes.length > 9 && !cur[12] && !cur[13] && !cur[14] && !cur[15]) {
+    const hat = gp.axes[9];
+    if (hat >= -1.05 && hat <= 1.05) {
+      if (hat < -0.75 || hat > 0.75) mz = -1;
+      if (hat > -0.75 && hat < -0.1) mx = 1;
+      if (hat > -0.25 && hat < 0.4) mz = 1;
+      if (hat > 0.3 && hat < 0.9) mx = -1;
+    }
+  }
 
   const punchPressed = justPressed(2); // Xbox X / PS Square
   const kickPressed = justPressed(3);  // Xbox Y / PS Triangle
