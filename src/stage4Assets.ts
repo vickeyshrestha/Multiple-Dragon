@@ -227,20 +227,135 @@ export function renderChitwanStage(
     ctx.fillRect(fx, laneTop - 22, 6, 22);
   }
 
-  // 4. Sunny Hot Chitwan Safari Road (laneTop .. viewH)
-  const roadGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
-  roadGrad.addColorStop(0, '#d97706');
-  roadGrad.addColorStop(0.25, '#92400e');
-  roadGrad.addColorStop(0.7, '#78350f');
-  roadGrad.addColorStop(1, '#451a03');
-  ctx.fillStyle = roadGrad;
-  ctx.fillRect(0, laneTop, viewW, viewH - laneTop);
+  // 4. Sunny Hot Chitwan Safari Road -> Diagonal Riverbank Path (8400..10800) -> Shallow Rapti River (10800..15200)
+  const riverStart = 8400;
+  const riverFull = 10800;
 
-  // Dusty sunlit pebbles & tire tracks
-  ctx.fillStyle = 'rgba(253, 224, 71, 0.14)';
-  for (let px = -((cameraX) % 130); px < viewW; px += 130) {
-    ctx.fillRect(px + 20, laneTop + 34, 44, 3);
-    ctx.fillRect(px + 75, laneBottom - 26, 36, 3);
+  if (cameraX + viewW < riverStart) {
+    // Pure Safari Road
+    const roadGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
+    roadGrad.addColorStop(0, '#d97706');
+    roadGrad.addColorStop(0.25, '#92400e');
+    roadGrad.addColorStop(0.7, '#78350f');
+    roadGrad.addColorStop(1, '#451a03');
+    ctx.fillStyle = roadGrad;
+    ctx.fillRect(0, laneTop, viewW, viewH - laneTop);
+
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.14)';
+    for (let px = -((cameraX) % 130); px < viewW; px += 130) {
+      ctx.fillRect(px + 20, laneTop + 34, 44, 3);
+      ctx.fillRect(px + 75, laneBottom - 26, 36, 3);
+    }
+  } else if (cameraX >= riverFull) {
+    // Full Shallow Rapti River Arena (3D-shaded water, submerged stones, sunlit caustics, & crocodiles!)
+    const waterGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
+    waterGrad.addColorStop(0, '#0ea5e9');
+    waterGrad.addColorStop(0.22, '#0284c7');
+    waterGrad.addColorStop(0.65, '#0e7490');
+    waterGrad.addColorStop(1, '#164e63');
+    ctx.fillStyle = waterGrad;
+    ctx.fillRect(0, laneTop, viewW, viewH - laneTop);
+
+    // Sandy shoreline & 3D river rocks along laneTop
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(0, laneTop - 4, viewW, 14);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+    for (let fx = -((cameraX + elapsed * 35) % 95); fx < viewW; fx += 95) {
+      ctx.fillRect(fx, laneTop + 8 + Math.sin(elapsed * 3 + fx) * 2, 52, 3);
+    }
+
+    // Submerged 3D river stones & sunlit caustic ripples
+    for (let rx = -((cameraX) % 180); rx < viewW + 100; rx += 180) {
+      const sy = laneTop + 46 + ((rx * 13) % Math.max(40, viewH - laneTop - 70));
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(rx + 40, sy, 22, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(rx + 38, sy - 2, 16, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.25)';
+    ctx.lineWidth = 2;
+    for (let wx = -((cameraX + elapsed * 45) % 140); wx < viewW; wx += 140) {
+      for (let r = 0; r < 3; r++) {
+        const wy = laneTop + 34 + r * 58 + Math.sin(elapsed * 2.5 + wx * 0.02 + r) * 4;
+        ctx.beginPath();
+        ctx.moveTo(wx, wy);
+        ctx.quadraticCurveTo(wx + 35, wy - 5, wx + 70, wy);
+        ctx.stroke();
+      }
+    }
+
+    // Swimming River Crocodiles patrolling the Rapti River
+    if (animals?.croc) {
+      for (let c = 0; c < 3; c++) {
+        const cx = ((c * 380 + elapsed * (c % 2 === 0 ? 48 : -42)) % (viewW + 220)) - 110;
+        const cy = laneTop + 42 + c * 62;
+        const cw = 112;
+        const ch = (animals.croc.height / animals.croc.width) * cw;
+        ctx.save();
+        ctx.translate(cx, cy);
+        if (c % 2 === 1) ctx.scale(-1, 1);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 4, 58 + Math.sin(elapsed * 4 + c) * 5, 8, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.drawImage(animals.croc, -cw / 2, -ch * 0.68, cw, ch);
+        ctx.restore();
+      }
+    }
+  } else {
+    // Transition Zone (8400..10800): Diagonal path sloping down from Safari Road into Shallow Rapti River!
+    const roadGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
+    roadGrad.addColorStop(0, '#d97706');
+    roadGrad.addColorStop(0.5, '#92400e');
+    roadGrad.addColorStop(1, '#451a03');
+    ctx.fillStyle = roadGrad;
+    ctx.fillRect(0, laneTop, viewW, viewH - laneTop);
+
+    const xLeft = riverStart - cameraX;
+    const xRight = riverFull - cameraX;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(xLeft, viewH);
+    ctx.lineTo(xRight, laneTop);
+    ctx.lineTo(viewW + 200, laneTop);
+    ctx.lineTo(viewW + 200, viewH);
+    ctx.closePath();
+    const diagWater = ctx.createLinearGradient(0, laneTop, 0, viewH);
+    diagWater.addColorStop(0, '#0ea5e9');
+    diagWater.addColorStop(0.5, '#0284c7');
+    diagWater.addColorStop(1, '#0e7490');
+    ctx.fillStyle = diagWater;
+    ctx.fill();
+
+    // Diagonal sandy shoreline & wooden boardwalk planks leading down into the river
+    ctx.strokeStyle = '#fde68a';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(xLeft, viewH);
+    ctx.lineTo(xRight, laneTop);
+    ctx.stroke();
+
+    // Diagonal "RAPTI RIVER ↘" wooden signpost
+    const spX = (xLeft + xRight) * 0.5 - 60;
+    if (spX > -80 && spX < viewW + 80) {
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(spX - 4, laneTop - 68, 8, 68);
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(spX - 72, laneTop - 72, 144, 26);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(spX - 72, laneTop - 72, 144, 26);
+      ctx.font = 'bold 8px "Press Start 2P", monospace';
+      ctx.fillStyle = '#fef08a';
+      ctx.textAlign = 'center';
+      ctx.fillText('RAPTI RIVER ↘', spX, laneTop - 55);
+    }
+    ctx.restore();
   }
 
   // Heat-shimmer sun glare overlay

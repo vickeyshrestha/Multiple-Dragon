@@ -119,6 +119,8 @@ export class BeatEmUpEngine {
   } | null = null;
   private epilogueTimer = 0;
   private rhinos: ChitwanRhino[] = [];
+  private waterRipples: Array<{ x: number; z: number; rx: number; ry: number; life: number; maxLife: number }> = [];
+  private waterSplashes: Array<{ x: number; y: number; vx: number; vy: number; life: number; maxLife: number }> = [];
   private bossOutroPos: { x: number; z: number; facing: 1 | -1 } | null = null;
   private bossIntroPending = false;
   private bossOutroDelayTimer = 0;
@@ -585,6 +587,8 @@ export class BeatEmUpEngine {
     this.fightBannerTimer = 0;
     this.epilogueTimer = 0;
     this.rhinos = [];
+    this.waterRipples = [];
+    this.waterSplashes = [];
     this.respawnDropPending = false;
     this.groundShakeTimer = 0;
     this.stageTransitionTimer = 0;
@@ -645,26 +649,37 @@ export class BeatEmUpEngine {
 
     if (stage === 4) {
       this.items = [
-        { id: 'item_s4_1', type: 'momo_plate', x: 1850, z: this.laneTop + 135, bobPhase: 0, ttl: 999 },
-        { id: 'item_s4_2', type: 'tandoori', x: 3750, z: this.laneTop + 145, bobPhase: 1, ttl: 999 },
+        { id: 'item_s4_1', type: 'momo_plate', x: 2400, z: this.laneTop + 135, bobPhase: 0, ttl: 999 },
+        { id: 'item_s4_2', type: 'tandoori', x: 5600, z: this.laneTop + 145, bobPhase: 1, ttl: 999 },
+        { id: 'item_s4_3', type: 'momo_plate', x: 8900, z: this.laneTop + 140, bobPhase: 2, ttl: 999 },
+        { id: 'item_s4_4', type: 'tandoori', x: 11800, z: this.laneTop + 140, bobPhase: 3, ttl: 999 },
       ];
       this.breakables = [
-        { id: 's4_brk_1', type: 'crate', x: 900, z: this.laneTop + 70, hp: 2, hitFlash: 0, dropType: 'momo' },
-        { id: 's4_brk_2', type: 'crate', x: 2650, z: this.laneTop + 175, hp: 2, hitFlash: 0, dropType: 'tea' },
-        { id: 's4_brk_3', type: 'crate', x: 4350, z: this.laneTop + 75, hp: 2, hitFlash: 0, dropType: 'momo_plate' },
+        { id: 's4_brk_1', type: 'crate', x: 1100, z: this.laneTop + 70, hp: 2, hitFlash: 0, dropType: 'momo' },
+        { id: 's4_brk_2', type: 'crate', x: 3800, z: this.laneTop + 175, hp: 2, hitFlash: 0, dropType: 'tea' },
+        { id: 's4_brk_3', type: 'crate', x: 6600, z: this.laneTop + 75, hp: 2, hitFlash: 0, dropType: 'momo_plate' },
+        { id: 's4_brk_4', type: 'crate', x: 9400, z: this.laneTop + 165, hp: 2, hitFlash: 0, dropType: 'tea' },
+        { id: 's4_brk_5', type: 'crate', x: 12600, z: this.laneTop + 80, hp: 2, hitFlash: 0, dropType: 'tandoori' },
       ];
       this.rhinos = [
         { id: 'rhino_1', x: 1450, z: (this.laneTop + this.laneBottom) * 0.52, facing: -1, state: 'docile', timer: 0, patrolDir: -1, animTime: 0 },
-        { id: 'rhino_2', x: 2950, z: (this.laneTop + this.laneBottom) * 0.5, facing: 1, state: 'docile', timer: 0, patrolDir: 1, animTime: 1 },
-        { id: 'rhino_3', x: 4350, z: (this.laneTop + this.laneBottom) * 0.54, facing: -1, state: 'docile', timer: 0, patrolDir: -1, animTime: 2 },
+        { id: 'rhino_2', x: 3250, z: (this.laneTop + this.laneBottom) * 0.5, facing: 1, state: 'docile', timer: 0, patrolDir: 1, animTime: 1 },
+        { id: 'rhino_3', x: 5150, z: (this.laneTop + this.laneBottom) * 0.54, facing: -1, state: 'docile', timer: 0, patrolDir: -1, animTime: 2 },
+        { id: 'rhino_4', x: 7150, z: (this.laneTop + this.laneBottom) * 0.52, facing: 1, state: 'docile', timer: 0, patrolDir: 1, animTime: 3 },
       ];
+      // 3x Longer Final Stage: Safari Road (1-6) -> Diagonal Riverbank (7-8) -> Shallow Rapti River & Final Boss Rajesh Hamal (9-12)
       this.waves = [
         { triggerX: 320, lockX: 250, count: 4, spawned: false, cleared: false },
-        { triggerX: 1200, lockX: 1120, count: 4, spawned: false, cleared: false },
-        { triggerX: 2150, lockX: 2050, count: 4, spawned: false, cleared: false },
-        { triggerX: 3150, lockX: 3050, count: 4, spawned: false, cleared: false },
+        { triggerX: 1500, lockX: 1400, count: 4, spawned: false, cleared: false },
+        { triggerX: 2800, lockX: 2700, count: 4, spawned: false, cleared: false },
         { triggerX: 4100, lockX: 4000, count: 4, spawned: false, cleared: false },
-        { triggerX: 5050, lockX: 4950, count: 3, spawned: false, cleared: false, isBoss: true },
+        { triggerX: 5400, lockX: 5300, count: 4, spawned: false, cleared: false },
+        { triggerX: 6800, lockX: 6700, count: 5, spawned: false, cleared: false },
+        { triggerX: 8300, lockX: 8200, count: 4, spawned: false, cleared: false },
+        { triggerX: 9600, lockX: 9500, count: 4, spawned: false, cleared: false },
+        { triggerX: 11000, lockX: 10900, count: 4, spawned: false, cleared: false },
+        { triggerX: 12200, lockX: 12100, count: 5, spawned: false, cleared: false },
+        { triggerX: 13700, lockX: 13600, count: 3, spawned: false, cleared: false, isBoss: true },
       ];
     } else if (stage === 3) {
       this.items = [{ id: 'item_s3_1', type: 'tea', x: 760, z: this.laneTop + 140, bobPhase: 0, ttl: 999 }];
@@ -1231,6 +1246,7 @@ export class BeatEmUpEngine {
     }
     if (this.currentStage === 4) {
       this.updateRhinos(dt);
+      this.updateWaterEffects(dt);
     }
     this.updateWavesAndCamera();
     this.updateEnemies(dt);
@@ -1708,6 +1724,9 @@ export class BeatEmUpEngine {
         if (p.state === 'airAttack' || p.state === 'airPunch') {
           p.state = 'idle';
         }
+        if (this.isInChitwanRiver(p.x, p.z)) {
+          this.spawnRiverSplash(p.x, p.z, 10);
+        }
       }
     }
 
@@ -1772,15 +1791,19 @@ export class BeatEmUpEngine {
 
       if (p.yOffset === 0 && ['idle', 'walk'].includes(p.state)) {
         p.state = mx !== 0 || mz !== 0 ? 'walk' : 'idle';
+        if ((mx !== 0 || mz !== 0) && this.isInChitwanRiver(p.x, p.z) && Math.random() < 0.22) {
+          this.spawnRiverSplash(p.x, p.z, 3);
+        }
       }
     } else if (p.state === 'falling') {
       p.x += p.vx * dt;
     }
 
     // Clamp to active screen bounds, blocking car, Stage 3 zone, & lane depth
+    const stageWorldMax = this.currentStage === 4 ? 15200 : WORLD_WIDTH;
     const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
     let minX = activeWave ? activeWave.lockX + 35 : this.cameraX + 35;
-    let zoneMaxX = WORLD_WIDTH - 40;
+    let zoneMaxX = stageWorldMax - 40;
     if (this.currentStage === 3) {
       if (this.stage3Phase === 'street') {
         zoneMaxX = 1400;
@@ -2028,12 +2051,13 @@ export class BeatEmUpEngine {
     }
 
     const minCam = this.currentStage === 3 && this.stage3Phase === 'rooftop' ? 3400 : 0;
+    const stageWorldMax = this.currentStage === 4 ? 15200 : WORLD_WIDTH;
     const maxCam =
       this.currentStage === 3
         ? this.stage3Phase === 'street'
           ? Math.max(0, 1460 - this.viewW)
           : Math.max(3400, 4520 - this.viewW)
-        : WORLD_WIDTH - this.viewW;
+        : stageWorldMax - this.viewW;
     const targetCam = Math.max(minCam, Math.max(this.cameraX, Math.min(maxCam, leadX - this.viewW * 0.36)));
     this.cameraX += (targetCam - this.cameraX) * 0.14;
 
@@ -2293,6 +2317,9 @@ export class BeatEmUpEngine {
         if (en.yOffset >= 0) {
           en.yOffset = 0;
           en.vy = 0;
+          if (this.isInChitwanRiver(en.x, en.z)) {
+            this.spawnRiverSplash(en.x, en.z, 9);
+          }
         }
       }
       if (en.yOffset < 0 && en.state === 'idle') {
@@ -2493,6 +2520,9 @@ export class BeatEmUpEngine {
         en.x += stepX * en.speed * dt;
         en.z += stepZ * (en.speed * 0.72) * dt;
         en.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, en.z));
+        if ((stepX !== 0 || stepZ !== 0) && this.isInChitwanRiver(en.x, en.z) && Math.random() < 0.14) {
+          this.spawnRiverSplash(en.x, en.z, 2);
+        }
       }
     }
   }
@@ -2777,6 +2807,48 @@ export class BeatEmUpEngine {
     }
   }
 
+  private isInChitwanRiver(x: number, z: number): boolean {
+    if (this.currentStage !== 4) return false;
+    if (x >= 10800) return true;
+    if (x >= 8400) {
+      const diagZ = this.laneTop + ((10800 - x) / 2400) * (this.viewH - this.laneTop);
+      return z >= diagZ;
+    }
+    return false;
+  }
+
+  private spawnRiverSplash(x: number, z: number, droplets: number): void {
+    this.waterRipples.push({ x, z, rx: 10, ry: 4, life: 0.7, maxLife: 0.7 });
+    for (let i = 0; i < droplets; i++) {
+      this.waterSplashes.push({
+        x: x + (Math.random() - 0.5) * 26,
+        y: z - 4,
+        vx: (Math.random() - 0.5) * 140,
+        vy: -110 - Math.random() * 140,
+        life: 0.45 + Math.random() * 0.25,
+        maxLife: 0.65,
+      });
+    }
+  }
+
+  private updateWaterEffects(dt: number): void {
+    for (let i = this.waterRipples.length - 1; i >= 0; i--) {
+      const rp = this.waterRipples[i];
+      rp.life -= dt;
+      rp.rx += 58 * dt;
+      rp.ry += 18 * dt;
+      if (rp.life <= 0) this.waterRipples.splice(i, 1);
+    }
+    for (let i = this.waterSplashes.length - 1; i >= 0; i--) {
+      const sp = this.waterSplashes[i];
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.vy += 580 * dt;
+      sp.life -= dt;
+      if (sp.life <= 0) this.waterSplashes.splice(i, 1);
+    }
+  }
+
   private spawnSpark(x: number, y: number, text: string, color: string): void {
     this.sparks.push({ x, y, text, color, life: 0.55, maxLife: 0.55, size: 18 });
   }
@@ -2837,6 +2909,17 @@ export class BeatEmUpEngine {
         croc: this.sprites.get('props/crocodile.png'),
         elephant: this.sprites.get('props/elephant.png'),
       });
+      for (const rp of this.waterRipples) {
+        const rpx = rp.x - this.cameraX;
+        const alpha = Math.max(0, Math.min(0.75, rp.life / rp.maxLife));
+        ctx.save();
+        ctx.strokeStyle = `rgba(224, 242, 254, ${alpha.toFixed(2)})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(rpx, rp.z, rp.rx, rp.ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     } else if (this.currentStage === 3) {
       const bgNightImg = this.sprites.get('bg_pokhara_night.png');
       const psView = this.policeSpecial?.isStage3Upper ? this.policeSpecial.stage3SpecialView : undefined;
@@ -3024,6 +3107,16 @@ export class BeatEmUpEngine {
 
     if (this.policeSpecial) {
       this.drawPoliceSpecial();
+    }
+
+    // Water splash droplets in Chitwan River
+    for (const sp of this.waterSplashes) {
+      const sx = sp.x - this.cameraX;
+      const alpha = Math.max(0, Math.min(1, sp.life / sp.maxLife));
+      ctx.fillStyle = `rgba(224, 242, 254, ${alpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(sx, sp.y, 3.2, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     // Mortal Kombat-style Blood droplets & splatter
@@ -3950,6 +4043,14 @@ export class BeatEmUpEngine {
 
     const koRot = fighter === 'kiran' && (p.state === 'down' || p.state === 'falling') ? -Math.PI / 2 : 0;
     this.drawSprite(img, sx, sy, scale, p.facing, p.hitFlash > 0, koRot);
+    if (p.yOffset >= -6 && this.isInChitwanRiver(p.x, p.z)) {
+      this.ctx.save();
+      this.ctx.fillStyle = 'rgba(14, 165, 233, 0.34)';
+      this.ctx.beginPath();
+      this.ctx.ellipse(sx, p.z + 2, 28 * ds, 7 * ds, 0, 0, Math.PI * 2);
+      this.ctx.fill();
+      this.ctx.restore();
+    }
     this.ctx.globalAlpha = 1;
 
     if (this.player2) {
@@ -4042,6 +4143,14 @@ export class BeatEmUpEngine {
 
     const koRot = en.type === 'rajesh' && (en.state === 'down' || en.state === 'falling') ? -Math.PI / 2 : 0;
     this.drawSprite(img, sx, sy, scale, en.facing, en.hitFlash > 0, koRot);
+    if (en.yOffset >= -6 && this.isInChitwanRiver(en.x, en.z)) {
+      this.ctx.save();
+      this.ctx.fillStyle = 'rgba(14, 165, 233, 0.34)';
+      this.ctx.beginPath();
+      this.ctx.ellipse(sx, en.z + 2, (isBoss ? 36 : 26) * ds, 7 * ds, 0, 0, Math.PI * 2);
+      this.ctx.fill();
+      this.ctx.restore();
+    }
 
     // Stylish "BOSS" crown badge above Boss head
     if (isBoss && en.hp > 0) {
