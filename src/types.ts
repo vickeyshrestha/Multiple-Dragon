@@ -1,6 +1,6 @@
 export type Facing = 1 | -1;
 
-export type FighterId = 'saroj' | 'kiran' | 'striker';
+export type FighterId = 'saroj' | 'kiran' | 'striker' | 'khukuri';
 
 export type PlayerState =
   | 'idle'

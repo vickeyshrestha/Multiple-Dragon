@@ -243,4 +243,71 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'player', name: 'MANOJ', text: 'Vickey Dai in Liverpool red?! Best comeback since Istanbul!' },
     ],
   },
+  khukuri: {
+    id: 'khukuri',
+    displayName: 'KHUKURI',
+    portraitPath: '/portraits/khukuri.jpg',
+    prologueTitle: 'EPISODE IV',
+    prologueSubtitle: 'THE STOLEN BULLET 350',
+    prologueParagraphs: [
+      'Rocking his 1990s Miami Vice City palm-leaf beach shirt, KHUKURI parked his prized blue Royal Enfield Bullet 350cc outside a Thamel momo stall.',
+      'Two minutes later, a gang of Vickey clones hotwired his Bullet and sped off—leaving only tire marks and a half-eaten plate of buff momos.',
+      'Drawing his gleaming ancestral Nepalese Khukuri, he hits the streets of Nepal to carve through every clone and bring his Bullet home!',
+    ],
+    stage1ArrivalTitle: 'KATHMANDU: BULLET HUNT',
+    stage1ArrivalText:
+      'Miami beach shirt crisp, steel Khukuri drawn! Someone in Kathmandu is riding a stolen Royal Enfield Bullet 350cc—and they are about to regret it!',
+    stage2ArrivalTitle: 'HIGHWAY TO POKHARA',
+    stage2ArrivalText:
+      'Tire tracks lead straight to rainy Pokhara! Vickey’s twin was spotted revving a blue Bullet near Lakeside!',
+    stage3ArrivalTitle: 'POKHARA: CIYA CAFE',
+    stage3ArrivalText:
+      'Word on the street says Clone #3 hid the Bullet keys on Ciya Cafe’s rooftop! Slice up the 8-floor elevator!',
+    stage4ArrivalTitle: 'FINAL STAGE: CHITWAN',
+    stage4ArrivalText:
+      'Chitwan Safari heat, wild rhinos, and Maha Nayak Rajesh Hamal guarding the river crossing! Time to reclaim the Bullet 350cc!',
+    bossIntroDialogue: [
+      { speaker: 'player', name: 'KHUKURI', text: 'Hold it right there, maroon-kurta thief! Where did you park my Royal Enfield Bullet 350cc?!' },
+      { speaker: 'boss', name: 'VICKEY CLONE', text: 'Relax, Vice City tourist! That blue Bullet had a full tank—so I borrowed it for a Palace joyride!' },
+      { speaker: 'player', name: 'KHUKURI', text: 'Nobody touches a man’s Bullet! Say hello to curved Nepali steel!' },
+    ],
+    bossOutroDialogue: [
+      { speaker: 'player', name: 'KHUKURI', text: 'Empty pockets?! Where are my Bullet keys, clone?!' },
+      { speaker: 'boss', name: 'VICKEY CLONE', text: 'My Pokhara twin took the bike down the highway... my suit is melting... *GLORP!*' },
+    ],
+    stage2BossIntroDialogue: [
+      { speaker: 'player', name: 'KHUKURI', text: 'Pokhara Peace Plaza! Give me back my Royal Enfield Bullet before my beach shirt gets any wetter!' },
+      { speaker: 'boss', name: 'VICKEY TWIN', text: 'Sorry, bro! I swapped your Bullet for a tank! Wait—no, I sent it to Ciya Cafe!' },
+      { speaker: 'player', name: 'KHUKURI', text: 'You sent my 350cc to a cafe?! Eat cold Khukuri steel!' },
+    ],
+    stage2BossOutroDialogue: [
+      { speaker: 'player', name: 'KHUKURI', text: 'Talk! Which floor of Ciya Cafe has my Bullet keys?!' },
+      { speaker: 'boss', name: 'VICKEY TWIN', text: 'Rooftop VIP... Clone #3 has them... *GLORP!*' },
+    ],
+    stage3BossIntroDialogue: [
+      { speaker: 'player', name: 'KHUKURI', text: 'Eight elevator floors in beach sneakers! Hand over the Bullet 350cc keys right now!' },
+      { speaker: 'boss', name: 'VICKEY CLONE #3', text: 'Wait—we parked it in Chitwan because it sounded so good in the jungle!' },
+      { speaker: 'player', name: 'KHUKURI', text: 'That thump belongs to ME! Taste the Khukuri!' },
+    ],
+    stage3BossOutroDialogue: [
+      { speaker: 'player', name: 'KHUKURI', text: 'Last chance—who in Chitwan is holding my Royal Enfield?!' },
+      { speaker: 'boss', name: 'VICKEY CLONE #3', text: 'Rajesh Dai... guarding the river... *GLORP!*' },
+    ],
+    stage4BossIntroDialogue: [
+      { speaker: 'player', name: 'KHUKURI', text: 'Rajesh Dai! Big respect—did those alien clones drop off a blue Royal Enfield Bullet 350cc here?' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Haha! Your Bullet is parked safely behind the jungle lodge, bhai—but first test your Khukuri against the Maha Nayak!' },
+    ],
+    stage4BossOutroDialogue: [
+      { speaker: 'player', name: 'KHUKURI', text: 'What a duel, Rajesh Dai! Wait—what is that saucer doing hovering over my Bullet?!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'They tried to abduct your Royal Enfield too! Look—they are coming down to apologize!' },
+    ],
+    alienApologyDialogue: [
+      { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'Forgive us, Khukuri warrior! Your Royal Enfield Bullet 350cc had the smoothest engine thump in the galaxy!' },
+      { speaker: 'player', name: 'KHUKURI', text: 'You tried to beam up my Bullet?! One more step and I slice your saucer in half!' },
+      { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'We polished all the chrome, filled the tank with lifetime petrol, and left free buff momos on the seat!' },
+      { speaker: 'player', name: 'KHUKURI', text: 'Full tank, shiny chrome, AND free momos?! Safe flight back to the Moon, space bros!' },
+      { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'And the lost Vickey Dai—he is training somewhere in the world to join the Dragons’ fight soon!' },
+      { speaker: 'player', name: 'KHUKURI', text: 'Tell Vickey Dai we will save him a pillion seat on the Bullet!' },
+    ],
+  },
 };

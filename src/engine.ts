@@ -112,6 +112,7 @@ export class BeatEmUpEngine {
   private sarojPortrait: HTMLImageElement;
   private kiranPortrait: HTMLImageElement;
   private strikerPortrait: HTMLImageElement;
+  private khukuriPortrait: HTMLImageElement;
   private vickeyPortrait: HTMLImageElement;
   private rajeshPortrait: HTMLImageElement;
   private soccerBalls: SoccerBall[] = [];
@@ -216,6 +217,8 @@ export class BeatEmUpEngine {
     this.kiranPortrait.src = '/portraits/kiran.jpg';
     this.strikerPortrait = new Image();
     this.strikerPortrait.src = '/portraits/striker.jpg';
+    this.khukuriPortrait = new Image();
+    this.khukuriPortrait.src = '/portraits/khukuri.jpg';
     this.vickeyPortrait = new Image();
     this.vickeyPortrait.src = '/portraits/vickey.jpg';
     this.rajeshPortrait = new Image();
@@ -1045,11 +1048,11 @@ export class BeatEmUpEngine {
       return;
     }
 
-    // Combo chain: punch1 -> punch2 -> punch3 -> kick finisher (striker keeps punch1..punch3 pure)
+    // Combo chain: punch1 -> punch2 -> punch3 -> kick finisher (striker & khukuri keep punch1..punch3 pure)
     const isAttacking = ['punch1', 'punch2', 'punch3', 'kick'].includes(p.state);
     if (isAttacking && p.stateTimer > 0.08) return;
 
-    const maxCombo = fighter === 'striker' ? 3 : 4;
+    const maxCombo = fighter === 'striker' || fighter === 'khukuri' ? 3 : 4;
     if (p.comboWindow > 0) {
       p.comboStep = (p.comboStep + 1) % maxCombo;
     } else {
@@ -1058,7 +1061,14 @@ export class BeatEmUpEngine {
 
     const states = ['punch1', 'punch2', 'punch3', 'kick'] as const;
     p.state = states[p.comboStep];
-    p.stateTimer = p.state === 'kick' ? 0.34 : p.state === 'punch3' && fighter === 'striker' ? 0.32 : 0.24;
+    p.stateTimer =
+      p.state === 'kick'
+        ? 0.34
+        : p.state === 'punch3' && (fighter === 'striker' || fighter === 'khukuri')
+          ? 0.36
+          : fighter === 'khukuri'
+            ? 0.26
+            : 0.24;
     p.animTime = 0;
     p.comboWindow = 0.55;
     p.attackHitIds.clear();
@@ -2255,9 +2265,9 @@ export class BeatEmUpEngine {
       }
     }
     const checkFighter = isP2 ? this.p2Fighter : this.selectedFighter;
-    // Striker can hold ShiftLeft / ShiftRight to raise block stance
+    // Khukuri fighter also supports Shift block & boss victory pose
     if (
-      checkFighter === 'striker' &&
+      (checkFighter === 'striker' || checkFighter === 'khukuri') &&
       !isP2 &&
       p.yOffset === 0 &&
       ['idle', 'walk', 'block'].includes(p.state) &&
@@ -2285,12 +2295,87 @@ export class BeatEmUpEngine {
     }
   }
 
+  /** Returns the world-space Khukuri blade segment (base -> tip) at normalized slash progress t (0..1). */
+  private getKhukuriBladeSegment(
+    p: Player,
+    t: number
+  ): { bx: number; by: number; tx: number; ty: number } {
+    // Smoothly tracks the 6-frame diagonal slash arc (frames 3-4: 0.28..0.72)
+    const u = Math.max(0, Math.min(1, (t - 0.28) / 0.44));
+    const dir = p.facing;
+    const isAerial = p.state === 'airPunch';
+    const isReverse = p.state === 'punch2';
+    const ang = isReverse ? 0.9 - u * 1.9 : -1.05 + u * 1.85;
+    const handX = p.x + dir * (34 + Math.sin(u * Math.PI) * 18);
+    const handY = p.yOffset - (isAerial ? 92 : 108) + Math.sin(ang) * 14;
+    const bladeLen = p.state === 'punch3' ? 74 : 64;
+    return {
+      bx: handX,
+      by: handY,
+      tx: handX + dir * Math.cos(ang) * bladeLen,
+      ty: handY + Math.sin(ang) * bladeLen,
+    };
+  }
+
+  /** Tests whether a 2D line segment (ax,ay)->(bx,by) intersects an axis-aligned hurtbox. */
+  private segmentIntersectsBox(
+    ax: number,
+    ay: number,
+    bx: number,
+    by: number,
+    minX: number,
+    maxX: number,
+    minY: number,
+    maxY: number
+  ): boolean {
+    const steps = 6;
+    for (let i = 0; i <= steps; i++) {
+      const k = i / steps;
+      const x = ax + (bx - ax) * k;
+      const y = ay + (by - ay) * k;
+      if (x >= minX && x <= maxX && y >= minY && y <= maxY) return true;
+    }
+    return false;
+  }
+
   private checkPlayerHits(p: Player = this.player, fighter: FighterId = this.selectedFighter): void {
     const isP2 = p.id === 'player2';
     const isSpecial = p.state === 'special';
+    const isKhukuriSlash =
+      fighter === 'khukuri' && (p.state === 'punch1' || p.state === 'punch2' || p.state === 'punch3' || p.state === 'airPunch');
+    let sweptBlade: Array<{ bx: number; by: number; tx: number; ty: number }> | null = null;
+    if (isKhukuriSlash) {
+      const dur = p.state === 'punch3' ? 0.36 : p.state === 'airPunch' ? 0.34 : 0.26;
+      const t = Math.max(0, Math.min(1, p.animTime / dur));
+      // Active hitbox ONLY during frames 3-4 (slash extension), never in idle/windup/recovery
+      if (t < 0.28 || t > 0.72) return;
+      const prevT = Math.max(0.28, t - 0.14);
+      sweptBlade = [
+        this.getKhukuriBladeSegment(p, prevT),
+        this.getKhukuriBladeSegment(p, (prevT + t) * 0.5),
+        this.getKhukuriBladeSegment(p, t),
+      ];
+    }
     const isFinisher = p.state === 'kick' || p.state === 'airAttack' || p.state === 'airPunch';
     const reach = (fighter === 'kiran' ? 98 : 92) + (isSpecial ? 55 : 0);
-    const baseDmg = p.state === 'punch1' ? 16 : p.state === 'punch2' ? 20 : p.state === 'punch3' ? 24 : isSpecial ? 42 : 30;
+    const baseDmg =
+      isKhukuriSlash
+        ? p.state === 'punch1'
+          ? 20
+          : p.state === 'punch2'
+            ? 24
+            : p.state === 'punch3'
+              ? 32
+              : 30
+        : p.state === 'punch1'
+          ? 16
+          : p.state === 'punch2'
+            ? 20
+            : p.state === 'punch3'
+              ? 24
+              : isSpecial
+                ? 42
+                : 30;
 
     // Check Breakable Props (Crate, SF-Style Blocking Car - special attack has no effect on car)
     for (let bi = this.breakables.length - 1; bi >= 0; bi--) {
@@ -2300,7 +2385,22 @@ export class BeatEmUpEngine {
       if (Math.abs(brk.z - p.z) > zTol) continue;
       const dx = brk.x - p.x;
       const xReach = brk.type === 'car' ? reach + this.getCarRenderMetrics().edgeOffset + 26 : reach;
-      const hitInFront = isSpecial ? Math.abs(dx) <= xReach : dx * p.facing >= -18 && dx * p.facing <= xReach;
+      const hitInFront = sweptBlade
+        ? sweptBlade.some((s) =>
+            this.segmentIntersectsBox(
+              s.bx,
+              s.by,
+              s.tx,
+              s.ty,
+              brk.x - (brk.type === 'car' ? this.getCarRenderMetrics().edgeOffset + 20 : 34),
+              brk.x + (brk.type === 'car' ? this.getCarRenderMetrics().edgeOffset + 20 : 34),
+              -120,
+              10
+            )
+          )
+        : isSpecial
+          ? Math.abs(dx) <= xReach
+          : dx * p.facing >= -18 && dx * p.facing <= xReach;
       if (!hitInFront) continue;
 
       p.attackHitIds.add(brk.id);
@@ -2359,7 +2459,13 @@ export class BeatEmUpEngine {
       if (Math.abs(en.z - p.z) > Z_HIT_TOLERANCE + (isSpecial ? 24 : 0)) continue;
 
       const dx = en.x - p.x;
-      const hitInFront = isSpecial ? Math.abs(dx) <= reach : dx * p.facing >= -42 && dx * p.facing <= reach;
+      const hitInFront = sweptBlade
+        ? sweptBlade.some((s) =>
+            this.segmentIntersectsBox(s.bx, s.by, s.tx, s.ty, en.x - 30, en.x + 30, en.yOffset - 138, en.yOffset + 8)
+          )
+        : isSpecial
+          ? Math.abs(dx) <= reach
+          : dx * p.facing >= -42 && dx * p.facing <= reach;
       if (!hitInFront) continue;
 
       p.attackHitIds.add(en.id);
@@ -2369,7 +2475,7 @@ export class BeatEmUpEngine {
       p.score += en.type === 'vickey' ? 60 : 40;
       p.specialCharge = Math.min(100, p.specialCharge + 8);
 
-      const heavy = isFinisher || isSpecial;
+      const heavy = isFinisher || isSpecial || (isKhukuriSlash && p.state === 'punch3');
       this.sound.playPunch(heavy);
       this.screenShake = heavy ? 8 : 4;
       this.vibratePlayerPad(isP2, heavy ? 0.62 : 0.24, heavy ? 0.85 : 0.42, heavy ? 145 : 70);
@@ -2383,8 +2489,8 @@ export class BeatEmUpEngine {
       };
       if (isP2) this.p2TargetEnemy = targetSnapshot;
       else this.p1TargetEnemy = targetSnapshot;
-      const lightWords = ['POW!', 'CRACK!', 'PUFF!', 'SPLASH!'];
-      const heavyWords = ['SMASH!', 'KABOOM!', 'CRACK!', 'SPLASH!', 'PUFF!'];
+      const lightWords = isKhukuriSlash ? ['SLASH!', 'CUT!', 'KHUKURI!', 'NICK!'] : ['POW!', 'CRACK!', 'PUFF!', 'SPLASH!'];
+      const heavyWords = isKhukuriSlash ? ['DEEP CUT!', 'CLEAVE!', 'KHUKURI!', 'CRIT SLASH!'] : ['SMASH!', 'KABOOM!', 'CRACK!', 'SPLASH!', 'PUFF!'];
       const word = heavy
         ? heavyWords[Math.floor(Math.random() * heavyWords.length)]
         : lightWords[Math.floor(Math.random() * lightWords.length)];
@@ -2392,9 +2498,22 @@ export class BeatEmUpEngine {
         (p.x + en.x) / 2,
         en.z - 105 + en.yOffset,
         word,
-        heavy ? '#facc15' : '#fb923c'
+        isKhukuriSlash ? '#ef4444' : heavy ? '#facc15' : '#fb923c'
       );
-      this.spawnBlood((p.x + en.x) / 2, en.z - 105 + en.yOffset, en.z, dx >= 0 ? 1 : -1, heavy ? 18 : 11);
+      const bloodAmount = isKhukuriSlash ? (heavy ? 28 : 20) : heavy ? 18 : 11;
+      this.spawnBlood((p.x + en.x) / 2, en.z - 105 + en.yOffset, en.z, dx >= 0 ? 1 : -1, bloodAmount);
+      if (isKhukuriSlash && en.hp > 0) {
+        this.bloodPools.push({
+          x: en.x + (dx >= 0 ? 22 : -22),
+          z: en.z + 2,
+          rx: 5,
+          ry: 2,
+          maxRx: heavy ? 32 : 24,
+          maxRy: heavy ? 11 : 8,
+          life: 4.5,
+          maxLife: 4.5,
+        });
+      }
 
       if (en.hp <= 0) {
         en.hp = 0;
@@ -4708,7 +4827,7 @@ export class BeatEmUpEngine {
     if (!img) return;
 
     const ds = this.getDepthScale(p.z);
-    const scale = (fighter === 'striker' ? 0.82 : 1.28) * ds;
+    const scale = (fighter === 'striker' ? 0.82 : fighter === 'khukuri' ? 0.412 : 1.28) * ds;
     const walkBob = p.state === 'walk' && p.yOffset === 0 ? Math.abs(Math.sin(p.animTime * 12)) * -3 : 0;
     const sx = p.x - this.cameraX;
     const sy = p.z + p.yOffset * ds + walkBob;
@@ -5696,7 +5815,9 @@ export class BeatEmUpEngine {
         ? this.kiranPortrait
         : this.selectedFighter === 'striker'
           ? this.strikerPortrait
-          : this.sarojPortrait,
+          : this.selectedFighter === 'khukuri'
+            ? this.khukuriPortrait
+            : this.sarojPortrait,
       leftX,
       portraitY,
       cardW,
@@ -6022,7 +6143,9 @@ export class BeatEmUpEngine {
         ? this.kiranPortrait
         : this.selectedFighter === 'striker'
           ? this.strikerPortrait
-          : this.sarojPortrait;
+          : this.selectedFighter === 'khukuri'
+            ? this.khukuriPortrait
+            : this.sarojPortrait;
     ctx.save();
     ctx.beginPath();
     ctx.rect(cardX + 14, cardY + (cardH - pSize) / 2, pSize, pSize);

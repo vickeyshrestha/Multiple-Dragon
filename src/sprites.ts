@@ -9,6 +9,7 @@ export class SpriteBank {
     for (let i = 1; i <= 19; i++) files.push(`saroj_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 30; i++) files.push(`kiran/kiran_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 72; i++) files.push(`striker/striker_${String(i).padStart(2, '0')}.png`);
+    for (let i = 1; i <= 30; i++) files.push(`khukuri/khukuri_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 28; i++) files.push(`punk/punk_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 31; i++) files.push(`kala/kala_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 25; i++) files.push(`kalyani/kalyani_${String(i).padStart(2, '0')}.png`);
@@ -49,6 +50,7 @@ export class SpriteBank {
       'props/prop_rupee.png',
       'props/prop_gold.png',
       'props/soccer_ball.png',
+      'props/bullet_bike.png',
       'police/carmove.png',
       'police/carStop.png',
       'police/cop1.png',
@@ -109,6 +111,9 @@ export class SpriteBank {
     }
     if (fighter === 'striker') {
       return this.getStrikerFrame(state, animTime, isAirborne, vy, soccerKickStep);
+    }
+    if (fighter === 'khukuri') {
+      return this.getKhukuriFrame(state, animTime, isAirborne, vy);
     }
     if (state === 'airAttack') {
       return animTime < 0.12 ? 'saroj_09.png' : 'saroj_07.png';
@@ -221,6 +226,62 @@ export class SpriteBank {
         return animTime < 0.2 ? f(36) : f(72);
       case 'recovery':
         return f(18);
+    }
+  }
+
+  private getKhukuriFrame(state: PlayerState, animTime: number, isAirborne: boolean, vy: number): string {
+    const f = (n: number) => `khukuri/khukuri_${String(n).padStart(2, '0')}.png`;
+    // Jump + Punch -> Aerial Khukuri Slash
+    if (state === 'airPunch') {
+      const seq = [8, 9, 10, 10, 11, 12];
+      return f(seq[Math.min(seq.length - 1, Math.floor((animTime / 0.34) * seq.length))]);
+    }
+    // Jump + Kick -> Aerial Side Kick
+    if (state === 'airAttack') {
+      const seq = [20, 21, 22, 22, 23, 24];
+      return f(seq[Math.min(seq.length - 1, Math.floor((animTime / 0.36) * seq.length))]);
+    }
+    if (isAirborne && !['falling', 'hurt', 'down'].includes(state)) {
+      if (vy < -220) return f(14);
+      if (vy <= 120) return f(15);
+      return f(16);
+    }
+    switch (state) {
+      case 'idle': {
+        const seq = [1, 2, 3, 4, 5, 6];
+        return f(seq[Math.floor(animTime * 9) % seq.length]);
+      }
+      case 'walk': {
+        const seq = [13, 14, 18, 17];
+        return f(seq[Math.floor(animTime * 9) % seq.length]);
+      }
+      case 'punch1':
+      case 'punch2':
+      case 'punch3': {
+        const dur = state === 'punch3' ? 0.36 : 0.26;
+        const seq = [7, 8, 9, 10, 11, 12];
+        return f(seq[Math.min(seq.length - 1, Math.floor((animTime / dur) * seq.length))]);
+      }
+      case 'kick': {
+        const seq = [19, 20, 21, 22, 23, 24];
+        return f(seq[Math.min(seq.length - 1, Math.floor((animTime / 0.34) * seq.length))]);
+      }
+      case 'special': {
+        const seq = [8, 10, 21];
+        return f(seq[Math.floor(animTime * 11) % seq.length]);
+      }
+      case 'block':
+        return f(4);
+      case 'victory':
+        return Math.floor(animTime * 4) % 2 === 0 ? f(8) : f(1);
+      case 'hurt':
+        return Math.floor(animTime * 10) % 2 === 0 ? f(25) : f(26);
+      case 'falling':
+        return animTime < 0.18 ? f(27) : f(28);
+      case 'down':
+        return animTime < 0.22 ? f(29) : f(30);
+      case 'recovery':
+        return animTime < 0.17 ? f(17) : f(18);
     }
   }
 

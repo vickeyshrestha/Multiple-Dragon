@@ -226,6 +226,7 @@ function renderDevModeScreen(): void {
             <option value="saroj" ${selectedFighter === 'saroj' ? 'selected' : ''}>SAROJ</option>
             <option value="kiran" ${selectedFighter === 'kiran' ? 'selected' : ''}>KIRAN</option>
             <option value="striker" ${selectedFighter === 'striker' ? 'selected' : ''}>MANOJ (LFC)</option>
+            <option value="khukuri" ${selectedFighter === 'khukuri' ? 'selected' : ''}>KHUKURI (BULLET)</option>
           </select>
         </div>
         <div class="menu-stack">
@@ -321,6 +322,7 @@ function renderOptionsScreen(from2PMenu = false): void {
                 <option value="kiran" ${p2SelectedFighter === 'kiran' ? 'selected' : ''}>KIRAN</option>
                 <option value="saroj" ${p2SelectedFighter === 'saroj' ? 'selected' : ''}>SAROJ</option>
                 <option value="striker" ${p2SelectedFighter === 'striker' ? 'selected' : ''}>MANOJ (LFC)</option>
+                <option value="khukuri" ${p2SelectedFighter === 'khukuri' ? 'selected' : ''}>KHUKURI (BULLET)</option>
               </select>
             </div>
           </div>`
@@ -622,6 +624,17 @@ function renderFighterSelectScreen(): void {
           </div>
           <img src="/sprites/striker/striker_01.png" alt="Manoj Sprite" style="height:88px;object-fit:contain;" />
         </div>
+
+        <div class="fighter-card" id="card-khukuri" style="cursor:pointer;${selectedFighter === 'khukuri' ? 'border:2px solid #38bdf8;box-shadow:0 0 18px rgba(56,189,248,0.55);' : 'opacity:0.78;border:2px solid #334155;'}">
+          <img class="fighter-portrait" src="/portraits/khukuri.jpg" alt="Khukuri" />
+          <div class="fighter-info" style="flex:1;">
+            <h4>KHUKURI <span style="font-size:9px;color:#38bdf8;">350</span></h4>
+            <div class="stat-line">BLADE <div class="stat-bar"><span style="width:97%"></span></div></div>
+            <div class="stat-line">SPEED <div class="stat-bar"><span style="width:93%"></span></div></div>
+            <div class="stat-line">KICK <div class="stat-bar"><span style="width:90%"></span></div></div>
+          </div>
+          <img src="/sprites/khukuri/khukuri_01.png" alt="Khukuri Sprite" style="height:88px;object-fit:contain;" />
+        </div>
       </div>
 
       <div class="name-row">
@@ -650,17 +663,22 @@ function renderFighterSelectScreen(): void {
 
   document.getElementById('card-saroj')?.addEventListener('click', () => {
     selectedFighter = 'saroj';
-    if (nameInput && ['KIRAN', 'STRIKER', 'MANOJ'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'SAROJ';
+    if (nameInput && ['KIRAN', 'STRIKER', 'MANOJ', 'KHUKURI'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'SAROJ';
     renderFighterSelectScreen();
   });
   document.getElementById('card-kiran')?.addEventListener('click', () => {
     selectedFighter = 'kiran';
-    if (nameInput && ['SAROJ', 'STRIKER', 'MANOJ'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'KIRAN';
+    if (nameInput && ['SAROJ', 'STRIKER', 'MANOJ', 'KHUKURI'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'KIRAN';
     renderFighterSelectScreen();
   });
   document.getElementById('card-striker')?.addEventListener('click', () => {
     selectedFighter = 'striker';
-    if (nameInput && ['SAROJ', 'KIRAN', 'STRIKER'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'MANOJ';
+    if (nameInput && ['SAROJ', 'KIRAN', 'STRIKER', 'KHUKURI'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'MANOJ';
+    renderFighterSelectScreen();
+  });
+  document.getElementById('card-khukuri')?.addEventListener('click', () => {
+    selectedFighter = 'khukuri';
+    if (nameInput && ['SAROJ', 'KIRAN', 'STRIKER', 'MANOJ'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'KHUKURI';
     renderFighterSelectScreen();
   });
 
@@ -712,6 +730,10 @@ function renderFighterSelectScreen(): void {
 function showCharacterPrologue(story: CharacterStory, onDone: () => void): void {
   if (story.id === 'striker') {
     showManojComicPrologue(onDone);
+    return;
+  }
+  if (story.id === 'khukuri') {
+    showKhukuriComicPrologue(onDone);
     return;
   }
   const paragraphsHtml = story.prologueParagraphs.map((p) => `<p>${p}</p>`).join('');
@@ -1080,6 +1102,240 @@ function showManojComicPrologue(onDone: () => void): void {
       }
     }
 
+    raf = requestAnimationFrame(renderLoop);
+  };
+
+  setPanel(0);
+  raf = requestAnimationFrame(renderLoop);
+}
+
+function showKhukuriComicPrologue(onDone: () => void): void {
+  const panels = [
+    {
+      issue: 'ISSUE #1 • VICE CITY VIBES IN THAMEL',
+      caption: 'ROCKING HIS MIAMI BEACH SHIRT, KHUKURI PARKED HIS PRIZED BLUE ROYAL ENFIELD BULLET 350CC FOR A MOMO BREAK...',
+      speaker: 'KHUKURI',
+      dialogue: 'Fresh buff momos and a freshly polished Bullet 350cc—life in Kathmandu does not get better than this!',
+      sfx: 'THUMP!',
+      sfxColor: '#38bdf8',
+    },
+    {
+      issue: 'ISSUE #2 • THE GRAND THEFT BULLET!',
+      caption: 'TWO MINUTES LATER, VICKEY’S MAROON-KURTA CLONES HOTWIRED THE ROYAL ENFIELD AND ROARED DOWN THE STREET!',
+      speaker: 'KHUKURI',
+      dialogue: 'HEY!! THAT IS MY ROYAL ENFIELD BULLET 350CC! STOP RIGHT THERE, KURTA THIEVES!',
+      sfx: 'VROOOM!!',
+      sfxColor: '#ef4444',
+    },
+    {
+      issue: 'ISSUE #3 • CURVED NEPALI STEEL!',
+      caption: 'WITH ONLY TIRE MARKS AND COLD MOMOS LEFT BEHIND, HE DRAWS HIS ANCESTRAL NEPALES KHUKURI...',
+      speaker: 'KHUKURI',
+      dialogue: 'Nobody steals a man’s Bullet! Time to slice through every Vickey clone from Kathmandu to Chitwan!',
+      sfx: 'SHING!!',
+      sfxColor: '#facc15',
+    },
+    {
+      issue: 'ISSUE #4 • NO MERCY ON THE STREETS',
+      caption: 'LEAVING BEACH RELAXATION BEHIND, THE KHUKURI WARRIOR STEPS INTO BATTLE!',
+      speaker: 'KHUKURI',
+      dialogue: 'I want my Bullet keys back—and my Khukuri is hungry!',
+      sfx: 'SLASH!!',
+      sfxColor: '#f97316',
+    },
+  ];
+
+  overlay.innerHTML = `
+    <div class="prologue-stage" style="background:radial-gradient(circle at 50% 35%, #0f2744 0%, #07090f 80%);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px;box-sizing:border-box;overflow:hidden;">
+      <div style="width:100%;max-width:760px;max-height:94%;box-sizing:border-box;display:flex;flex-direction:column;background:#ecfeff;border:3px solid #09090b;box-shadow:0 12px 30px rgba(0,0,0,0.75);border-radius:10px;overflow:hidden;color:#09090b;">
+        <div style="background:#0369a1;color:#fef08a;padding:6px 10px;display:flex;justify-content:space-between;align-items:center;gap:6px;border-bottom:3px solid #09090b;font-family:'Press Start 2P',monospace;font-size:clamp(7px,1.8vw,10px);flex-shrink:0;">
+          <span id="kcomic-issue" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;">${panels[0].issue}</span>
+          <span id="kcomic-page" style="white-space:nowrap;flex-shrink:0;">1 / 4</span>
+        </div>
+        <div id="kcomic-caption" style="background:#fde047;color:#09090b;padding:6px 10px;border-bottom:3px solid #09090b;font-family:'Rajdhani',sans-serif;font-weight:800;font-size:clamp(11px,2.8vw,15px);line-height:1.2;text-transform:uppercase;flex-shrink:0;word-break:break-word;">
+          ${panels[0].caption}
+        </div>
+        <div id="kcomic-canvas-wrap" style="position:relative;background:#0f172a;display:flex;justify-content:center;align-items:center;flex:1;min-height:0;overflow:hidden;cursor:pointer;">
+          <canvas id="kcomic-canvas" width="760" height="340" style="display:block;width:100%;height:auto;max-height:100%;object-fit:contain;"></canvas>
+        </div>
+        <div style="background:#ffffff;padding:8px 10px;border-top:3px solid #09090b;display:flex;gap:8px;align-items:center;flex-shrink:0;">
+          <img src="/portraits/khukuri.jpg" alt="Khukuri" style="width:44px;height:44px;object-fit:cover;border:2px solid #09090b;border-radius:6px;flex-shrink:0;" />
+          <div style="flex:1;min-width:0;">
+            <div style="font-family:'Press Start 2P',monospace;font-size:8px;color:#0369a1;margin-bottom:2px;">${panels[0].speaker}:</div>
+            <div id="kcomic-dialogue" style="font-family:'Rajdhani',sans-serif;font-weight:700;font-size:clamp(13px,3.2vw,17px);line-height:1.2;color:#0f172a;word-break:break-word;">“${panels[0].dialogue}”</div>
+          </div>
+        </div>
+        <div style="background:#09090b;padding:7px 10px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-shrink:0;">
+          <div style="display:flex;gap:5px;align-items:center;" id="kcomic-dots">
+            ${panels.map((_, i) => `<span class="kcomic-dot" style="width:8px;height:8px;border-radius:50%;background:${i === 0 ? '#38bdf8' : '#475569'};display:inline-block;"></span>`).join('')}
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button id="btn-knext-panel" class="arcade-btn" style="padding:6px 10px;font-size:clamp(8px,2vw,10px);white-space:nowrap;">NEXT ▶</button>
+            <button id="btn-kskip-comic" class="arcade-btn secondary" style="padding:6px 10px;font-size:clamp(8px,2vw,10px);white-space:nowrap;">SKIP ▶▶</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const cCanvas = document.getElementById('kcomic-canvas') as HTMLCanvasElement | null;
+  const cCtx = cCanvas?.getContext('2d') ?? null;
+  const issueEl = document.getElementById('kcomic-issue');
+  const pageEl = document.getElementById('kcomic-page');
+  const capEl = document.getElementById('kcomic-caption');
+  const dlgEl = document.getElementById('kcomic-dialogue');
+  const nextBtn = document.getElementById('btn-knext-panel') as HTMLButtonElement | null;
+  const dotsWrap = document.getElementById('kcomic-dots');
+  const getSpr = (k: string) => sprites.get(k);
+
+  let idx = 0;
+  let panelT = 0;
+  let raf = 0;
+  let last = performance.now();
+  let finished = false;
+
+  const setPanel = (n: number) => {
+    idx = n;
+    panelT = 0;
+    const p = panels[idx];
+    if (issueEl) issueEl.textContent = p.issue;
+    if (pageEl) pageEl.textContent = `${idx + 1} / ${panels.length}`;
+    if (capEl) capEl.textContent = p.caption;
+    if (dlgEl) dlgEl.textContent = `“${p.dialogue}”`;
+    if (nextBtn) nextBtn.textContent = idx + 1 >= panels.length ? 'FIGHT ▶' : 'NEXT ▶';
+    if (dotsWrap) {
+      dotsWrap.querySelectorAll<HTMLElement>('.kcomic-dot').forEach((d, di) => {
+        d.style.background = di === idx ? '#38bdf8' : di < idx ? '#facc15' : '#475569';
+      });
+    }
+    if (idx === 0) sound.playGoChime();
+    else if (idx === 1) sound.playTireScreech();
+    else if (idx === 2) sound.playWhoosh();
+    else sound.playPunch(true);
+  };
+
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    cancelAnimationFrame(raf);
+    window.removeEventListener('keydown', onKey);
+    onDone();
+  };
+
+  const advance = () => {
+    if (idx + 1 >= panels.length) finish();
+    else setPanel(idx + 1);
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      finish();
+    } else if (['KeyZ', 'Enter', 'Space'].includes(e.code)) {
+      e.preventDefault();
+      advance();
+    }
+  };
+  window.addEventListener('keydown', onKey);
+  document.getElementById('btn-knext-panel')?.addEventListener('click', advance);
+  document.getElementById('kcomic-canvas-wrap')?.addEventListener('click', advance);
+  document.getElementById('btn-kskip-comic')?.addEventListener('click', finish);
+
+  const drawSpr = (ctx: CanvasRenderingContext2D, fname: string, cx: number, botY: number, h: number, flip = false) => {
+    const im = getSpr(fname);
+    if (!im) return;
+    const w = im.width * (h / im.height);
+    ctx.save();
+    ctx.translate(cx, botY);
+    if (flip) ctx.scale(-1, 1);
+    ctx.drawImage(im, -w / 2, -h, w, h);
+    ctx.restore();
+  };
+
+  const drawStarburst = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number, text: string, color: string) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.sin(panelT * 6) * 0.06);
+    ctx.fillStyle = color;
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const rad = i % 2 === 0 ? r : r * 0.62;
+      if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 13px "Press Start 2P", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 0, 1);
+    ctx.restore();
+  };
+
+  const renderLoop = (now: number) => {
+    if (finished) return;
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    panelT += dt;
+    const cur = panels[idx];
+
+    if (cCtx && cCanvas) {
+      const w = cCanvas.width;
+      const h = cCanvas.height;
+      const bg = cCtx.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, idx === 1 ? '#31102f' : '#0c4a6e');
+      bg.addColorStop(1, '#1e293b');
+      cCtx.fillStyle = bg;
+      cCtx.fillRect(0, 0, w, h);
+
+      cCtx.fillStyle = 'rgba(255,255,255,0.06)';
+      for (let gx = 12; gx < w; gx += 22) {
+        for (let gy = 12; gy < h - 75; gy += 22) {
+          cCtx.beginPath();
+          cCtx.arc(gx, gy, 2.2, 0, Math.PI * 2);
+          cCtx.fill();
+        }
+      }
+      cCtx.fillStyle = '#334155';
+      cCtx.fillRect(0, h - 76, w, 76);
+      cCtx.strokeStyle = '#09090b';
+      cCtx.lineWidth = 3;
+      cCtx.beginPath();
+      cCtx.moveTo(0, h - 76);
+      cCtx.lineTo(w, h - 76);
+      cCtx.stroke();
+
+      if (idx === 0) {
+        drawSpr(cCtx, 'props/prop_momo_plate.png', 120, h - 22, 54, false);
+        drawSpr(cCtx, `khukuri/khukuri_${String(1 + (Math.floor(panelT * 8) % 6)).padStart(2, '0')}.png`, 245, h - 18, 250, false);
+        drawSpr(cCtx, 'props/bullet_bike.png', 520, h - 22 + Math.sin(panelT * 10) * 1.2, 165, true);
+        drawStarburst(cCtx, 385, 92, 50, cur.sfx, cur.sfxColor);
+      } else if (idx === 1) {
+        const bikeX = 360 + ((panelT * 290) % 450);
+        // Tire skid marks & exhaust smoke
+        cCtx.fillStyle = '#09090b';
+        cCtx.fillRect(260, h - 26, Math.max(20, bikeX - 260), 5);
+        drawSpr(cCtx, 'vickey_01.png', bikeX - 8, h - 62, 190, false);
+        drawSpr(cCtx, 'props/bullet_bike.png', bikeX, h - 22 + Math.sin(panelT * 24) * 2, 165, true);
+        drawSpr(cCtx, 'khukuri/khukuri_25.png', 165, h - 18, 250, false);
+        drawStarburst(cCtx, 340, 88, 54, cur.sfx, cur.sfxColor);
+      } else if (idx === 2) {
+        drawSpr(cCtx, 'props/prop_momo_plate.png', 135, h - 22, 50, false);
+        const fIdx = 7 + (Math.floor(panelT * 6) % 3);
+        drawSpr(cCtx, `khukuri/khukuri_${String(fIdx).padStart(2, '0')}.png`, 365, h - 18, 260, false);
+        drawStarburst(cCtx, 515, 95, 52, cur.sfx, cur.sfxColor);
+      } else {
+        const fIdx = 7 + (Math.floor(panelT * 12) % 6);
+        drawSpr(cCtx, `khukuri/khukuri_${String(fIdx).padStart(2, '0')}.png`, 290, h - 18, 260, false);
+        drawSpr(cCtx, 'vickey_07.png', 515, h - 20, 235, true);
+        drawStarburst(cCtx, 415, 105, 56, cur.sfx, cur.sfxColor);
+      }
+    }
     raf = requestAnimationFrame(renderLoop);
   };
 
