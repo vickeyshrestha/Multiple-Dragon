@@ -1,0 +1,493 @@
+import * as THREE from 'three';
+
+interface TreeNode {
+  root: THREE.Group;
+  upper: THREE.Group;
+  crown: THREE.Group;
+  worldX: number;
+  baseY: number;
+  phase: number;
+  height: number;
+}
+
+interface FlowerNode {
+  root: THREE.Group;
+  stem: THREE.Group;
+  worldX: number;
+  phase: number;
+}
+
+interface FallingLeaf {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  life: number;
+  maxLife: number;
+  groundY: number;
+}
+
+interface WindWakerStreak {
+  mesh: THREE.Mesh;
+  material: THREE.MeshBasicMaterial;
+  baseX: number;
+  baseY: number;
+  baseZ: number;
+  speed: number;
+  life: number;
+  maxLife: number;
+  scale: number;
+}
+
+/**
+ * Real Three.js 3D WebGL foliage & Zelda: Wind Waker style wind engine.
+ * Renders real 3D trees, 3D flowers, sparse drifting leaves, and curling 3D wind
+ * ribbons on a transparent WebGL canvas composited into the 2.5D game world.
+ */
+export class Foliage3DEngine {
+  public readonly canvas: HTMLCanvasElement;
+  private renderer: THREE.WebGLRenderer | null = null;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private dirLight: THREE.DirectionalLight;
+  private ambLight: THREE.AmbientLight;
+  private trees: TreeNode[] = [];
+  private flowers: FlowerNode[] = [];
+  private leaves: FallingLeaf[] = [];
+  private streaks: WindWakerStreak[] = [];
+  private leafSpawnTimer = 0;
+  private streakSpawnTimer = 0;
+  private activeStage: 1 | 2 | 3 | 4 = 1;
+  private viewW = 1280;
+  private viewH = 720;
+  private laneTop = 435;
+  private laneBottom = 685;
+  private camDist = 1175;
+  private elapsed = 0;
+
+  // Shared geometries & materials for leaves / wind streaks
+  private leafGeo: THREE.ShapeGeometry;
+  private leafMaterials: THREE.MeshStandardMaterial[];
+  private streakGeos: THREE.TubeGeometry[];
+
+  constructor() {
+    this.canvas = document.createElement('canvas');
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(34, 16 / 9, 20, 4500);
+
+    this.ambLight = new THREE.AmbientLight(0xfff1d6, 1.15);
+    this.scene.add(this.ambLight);
+    this.dirLight = new THREE.DirectionalLight(0xfffbeb, 1.55);
+    this.dirLight.position.set(320, 620, 520);
+    this.scene.add(this.dirLight);
+
+    try {
+      this.renderer = new THREE.WebGLRenderer({
+        canvas: this.canvas,
+        alpha: true,
+        antialias: true,
+        powerPreference: 'high-performance',
+      });
+      this.renderer.setClearColor(0x000000, 0);
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    } catch {
+      this.renderer = null;
+    }
+
+    // Build shared diamond/almond leaf shape
+    const leafShape = new THREE.Shape();
+    leafShape.moveTo(0, 0);
+    leafShape.quadraticCurveTo(4.5, 4, 0, 11);
+    leafShape.quadraticCurveTo(-4.5, 4, 0, 0);
+    this.leafGeo = new THREE.ShapeGeometry(leafShape, 4);
+    this.leafMaterials = [0x4ade80, 0x22c55e, 0xa3e635, 0xfacc15].map(
+      (col) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.7, side: THREE.DoubleSide })
+    );
+
+    // Build 2 Zelda Wind Waker curling ribbon tube shapes
+    this.streakGeos = [this.buildWindWakerTube(1), this.buildWindWakerTube(-1)];
+  }
+
+  private buildWindWakerTube(curlDir: 1 | -1): THREE.TubeGeometry {
+    const pts: THREE.Vector3[] = [];
+    const len = 150;
+    for (let i = 0; i <= 26; i++) {
+      const t = i / 26;
+      if (t < 0.65) {
+        const u = t / 0.65;
+        pts.push(new THREE.Vector3(u * len - len * 0.4, Math.sin(u * Math.PI) * 14 * curlDir, Math.sin(u * 3) * 8));
+      } else {
+        // Classic Wind Waker tight spiral curl at the tip
+        const u = (t - 0.65) / 0.35;
+        const a = u * Math.PI * 2.1 * curlDir;
+        const r = 18 * (1 - u * 0.65);
+        pts.push(new THREE.Vector3(len * 0.6 + Math.sin(a) * r, (14 + r - Math.cos(a) * r) * curlDir, u * 10));
+      }
+    }
+    const curve = new THREE.CatmullRomCurve3(pts);
+    return new THREE.TubeGeometry(curve, 32, 2.2, 5, false);
+  }
+
+  public resize(viewW: number, viewH: number, laneTop: number, laneBottom: number): void {
+    const changed =
+      this.viewW !== viewW || this.viewH !== viewH || this.laneTop !== laneTop || this.laneBottom !== laneBottom;
+    this.viewW = viewW;
+    this.viewH = viewH;
+    this.laneTop = laneTop;
+    this.laneBottom = laneBottom;
+
+    const fovRad = THREE.MathUtils.degToRad(34);
+    this.camDist = viewH / 2 / Math.tan(fovRad / 2);
+    this.camera.aspect = viewW / viewH;
+    this.camera.updateProjectionMatrix();
+
+    if (this.renderer) {
+      this.renderer.setSize(viewW, viewH, false);
+    }
+    if (changed && this.activeStage !== 3) {
+      this.buildStageFoliage(this.activeStage);
+    }
+  }
+
+  public configureStage(stage: 1 | 2 | 3 | 4): void {
+    this.activeStage = stage;
+    this.buildStageFoliage(stage);
+  }
+
+  private clearAll(): void {
+    for (const t of this.trees) this.scene.remove(t.root);
+    for (const f of this.flowers) this.scene.remove(f.root);
+    for (const l of this.leaves) this.scene.remove(l.mesh);
+    for (const s of this.streaks) {
+      this.scene.remove(s.mesh);
+      s.material.dispose();
+    }
+    this.trees = [];
+    this.flowers = [];
+    this.leaves = [];
+    this.streaks = [];
+  }
+
+  private toThreeY(screenY: number): number {
+    return this.viewH / 2 - screenY;
+  }
+
+  private buildStageFoliage(stage: 1 | 2 | 3 | 4): void {
+    this.clearAll();
+    if (stage === 3) return; // Stage 3 has no 3D trees/flowers
+
+    // Lighting matched per stage atmosphere
+    if (stage === 2) {
+      this.ambLight.color.setHex(0x94a3b8);
+      this.ambLight.intensity = 1.0;
+      this.dirLight.color.setHex(0xcbd5e1);
+      this.dirLight.intensity = 1.15;
+    } else if (stage === 4) {
+      this.ambLight.color.setHex(0xfef3c7);
+      this.ambLight.intensity = 1.3;
+      this.dirLight.color.setHex(0xfffbeb);
+      this.dirLight.intensity = 1.75;
+    } else {
+      this.ambLight.color.setHex(0xfde68a);
+      this.ambLight.intensity = 1.2;
+      this.dirLight.color.setHex(0xfef08a);
+      this.dirLight.intensity = 1.45;
+    }
+
+    // Sparse, hand-picked scenic world X positions so a few 3D trees & flowers frame the street
+    const treePositions =
+      stage === 1
+        ? [620, 1740, 2940, 4240, 5660, 7120, 8850]
+        : stage === 2
+          ? [520, 1620, 2860, 4120, 5580, 6940, 8720]
+          : [560, 2100, 3950, 5850, 8150, 10600, 12950, 15200, 17850, 20200];
+
+    const flowerPositions =
+      stage === 1
+        ? [380, 960, 1500, 2240, 3380, 4560, 5980, 6780, 7540]
+        : stage === 2
+          ? [410, 1140, 1980, 2990, 3840, 4920, 6120, 7420]
+          : [420, 1280, 2650, 3600, 4920, 6720, 7950, 9600, 11400, 13450, 14950];
+
+    const leafPalette =
+      stage === 2
+        ? [0x15803d, 0x166534, 0x0f766e]
+        : stage === 4
+          ? [0x22c55e, 0x16a34a, 0x65a30d]
+          : [0x16a34a, 0x22c55e, 0x4d7c0f];
+
+    for (let i = 0; i < treePositions.length; i++) {
+      const wx = treePositions[i];
+      const h = 155 + (i % 3) * 28;
+      const tree = this.create3DTree(wx, this.laneTop - 14, h, leafPalette[i % leafPalette.length], i * 1.37);
+      this.trees.push(tree);
+      this.scene.add(tree.root);
+    }
+
+    const flowerColors = [0xf97316, 0xfacc15, 0xec4899, 0xef4444, 0xa855f7];
+    for (let i = 0; i < flowerPositions.length; i++) {
+      const wx = flowerPositions[i];
+      // Cluster of 3-4 3D flowers along the sidewalk edge
+      const clusterCount = 3 + (i % 2);
+      for (let c = 0; c < clusterCount; c++) {
+        const fx = wx + (c - 1.5) * 18 + Math.sin(i + c) * 5;
+        const fy = this.laneTop - 6 + (c % 2) * 8;
+        const fl = this.create3DFlower(fx, fy, flowerColors[(i + c) % flowerColors.length], i * 0.9 + c * 1.4);
+        this.flowers.push(fl);
+        this.scene.add(fl.root);
+      }
+    }
+  }
+
+  private create3DTree(worldX: number, screenY: number, height: number, leafColor: number, phase: number): TreeNode {
+    const root = new THREE.Group();
+    const baseY = this.toThreeY(screenY);
+    root.position.set(worldX, baseY, -28);
+
+    const barkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92 });
+    const lowerH = height * 0.38;
+    const trunkGeo = new THREE.CylinderGeometry(7, 13, lowerH, 8);
+    const trunk = new THREE.Mesh(trunkGeo, barkMat);
+    trunk.position.y = lowerH / 2;
+    root.add(trunk);
+
+    // Upper bending section
+    const upper = new THREE.Group();
+    upper.position.y = lowerH;
+    root.add(upper);
+
+    const upperH = height * 0.34;
+    const upperTrunk = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 7.2, upperH, 7), barkMat);
+    upperTrunk.position.y = upperH / 2;
+    upper.add(upperTrunk);
+
+    // Two 3D side branches
+    for (const dir of [-1, 1]) {
+      const branch = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 4.2, height * 0.24, 6), barkMat);
+      branch.position.set(dir * 16, upperH * 0.72, dir * 5);
+      branch.rotation.z = -dir * 0.65;
+      upper.add(branch);
+    }
+
+    // 3D sculpted foliage canopy cluster
+    const crown = new THREE.Group();
+    crown.position.y = upperH * 0.95;
+    upper.add(crown);
+
+    const mainLeafMat = new THREE.MeshStandardMaterial({ color: leafColor, roughness: 0.78, flatShading: true });
+    const hiLeafMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(leafColor).lerp(new THREE.Color(0xbef264), 0.25),
+      roughness: 0.75,
+      flatShading: true,
+    });
+
+    const puffs = [
+      { x: 0, y: 22, z: 0, r: height * 0.26, mat: mainLeafMat },
+      { x: -24, y: 8, z: 12, r: height * 0.19, mat: mainLeafMat },
+      { x: 25, y: 10, z: -10, r: height * 0.2, mat: hiLeafMat },
+      { x: -8, y: 34, z: -12, r: height * 0.18, mat: hiLeafMat },
+      { x: 10, y: 28, z: 14, r: height * 0.17, mat: mainLeafMat },
+    ];
+    for (const p of puffs) {
+      const geo = new THREE.DodecahedronGeometry(p.r, 1);
+      const mesh = new THREE.Mesh(geo, p.mat);
+      mesh.position.set(p.x, p.y, p.z);
+      mesh.scale.set(1.12, 0.86, 1.05);
+      mesh.rotation.set(phase, p.x * 0.1, 0);
+      crown.add(mesh);
+    }
+
+    return { root, upper, crown, worldX, baseY, phase, height };
+  }
+
+  private create3DFlower(worldX: number, screenY: number, petalColor: number, phase: number): FlowerNode {
+    const root = new THREE.Group();
+    root.position.set(worldX, this.toThreeY(screenY), 10);
+
+    const stemMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 });
+    const stem = new THREE.Group();
+    root.add(stem);
+
+    const h = 22 + (Math.abs(Math.sin(phase)) * 12);
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, h, 5), stemMat);
+    stalk.position.y = h / 2;
+    stem.add(stalk);
+
+    // Pair of basal 3D leaves
+    for (const s of [-1, 1]) {
+      const leaf = new THREE.Mesh(new THREE.ConeGeometry(3.2, 9, 4), stemMat);
+      leaf.position.set(s * 4.5, h * 0.38, 0);
+      leaf.rotation.z = -s * 1.05;
+      stem.add(leaf);
+    }
+
+    // Flower head (golden center + 5 3D tilted petals)
+    const head = new THREE.Group();
+    head.position.y = h;
+    head.rotation.x = 0.35;
+    stem.add(head);
+
+    const center = new THREE.Mesh(
+      new THREE.SphereGeometry(3.2, 7, 6),
+      new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 })
+    );
+    head.add(center);
+
+    const petalMat = new THREE.MeshStandardMaterial({ color: petalColor, roughness: 0.55, side: THREE.DoubleSide });
+    const petalGeo = new THREE.CircleGeometry(4.2, 6);
+    for (let p = 0; p < 5; p++) {
+      const a = (p / 5) * Math.PI * 2;
+      const petal = new THREE.Mesh(petalGeo, petalMat);
+      petal.position.set(Math.cos(a) * 5.2, 0.5, Math.sin(a) * 5.2);
+      petal.rotation.x = -Math.PI / 2 + 0.38;
+      petal.rotation.z = a;
+      head.add(petal);
+    }
+
+    return { root, stem, worldX, phase };
+  }
+
+  private spawnLeafFromTree(tree: TreeNode, windDir: number, windStrength: number): void {
+    const mat = this.leafMaterials[Math.floor(Math.random() * this.leafMaterials.length)];
+    const mesh = new THREE.Mesh(this.leafGeo, mat);
+    const scale = 0.85 + Math.random() * 0.55;
+    mesh.scale.setScalar(scale);
+    mesh.position.set(
+      tree.worldX + (Math.random() - 0.5) * 44,
+      tree.baseY + tree.height * (0.68 + Math.random() * 0.28),
+      (Math.random() - 0.5) * 28
+    );
+    this.scene.add(mesh);
+    this.leaves.push({
+      mesh,
+      vx: windDir * (35 + windStrength * 110 + Math.random() * 35),
+      vy: -(24 + Math.random() * 24),
+      vz: (Math.random() - 0.5) * 22,
+      rx: (Math.random() - 0.5) * 5,
+      ry: (Math.random() - 0.5) * 5,
+      rz: (Math.random() - 0.5) * 5,
+      life: 0,
+      maxLife: 2.8 + Math.random() * 1.4,
+      groundY: this.toThreeY(this.laneTop + 10 + Math.random() * Math.max(40, (this.laneBottom - this.laneTop) * 0.7)),
+    });
+  }
+
+  private spawnWindWakerStreak(cameraX: number, windDir: number, windStrength: number): void {
+    const geo = this.streakGeos[Math.floor(Math.random() * this.streakGeos.length)];
+    const mat = new THREE.MeshBasicMaterial({
+      color: windStrength > 0.85 ? 0xe0f2fe : 0xffffff,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    const scale = 0.75 + Math.random() * 0.65;
+    mesh.scale.set(windDir * scale, scale, scale);
+    const startX = cameraX + (windDir > 0 ? -90 : this.viewW + 90) + Math.random() * (this.viewW * 0.55) * windDir;
+    const startY = this.toThreeY(65 + Math.random() * (this.laneBottom - 120));
+    const startZ = -18 + Math.random() * 55;
+    mesh.position.set(startX, startY, startZ);
+    this.scene.add(mesh);
+
+    this.streaks.push({
+      mesh,
+      material: mat,
+      baseX: startX,
+      baseY: startY,
+      baseZ: startZ,
+      speed: windDir * (210 + windStrength * 260),
+      life: 0,
+      maxLife: windStrength > 0.85 ? 0.95 : 1.35,
+      scale,
+    });
+  }
+
+  public updateAndRender(
+    dt: number,
+    cameraX: number,
+    isStorm: boolean,
+    lightningActive: boolean
+  ): void {
+    if (!this.renderer || this.activeStage === 3) return;
+    this.elapsed += dt;
+
+    // Wind direction (-1 left or +1 right during calm breeze; strong right/left storm gusts during rain/thunder)
+    const windDir = isStorm ? -1 : 1;
+    const gust = isStorm ? 0.35 * Math.sin(this.elapsed * 4.5) + (lightningActive ? 0.45 : 0) : 0.08 * Math.sin(this.elapsed * 1.4);
+    const windStrength = (isStorm ? 1.15 : 0.32) + Math.max(0, gust);
+
+    // Sync Three.js camera with 2D scrolling cameraX
+    this.camera.position.set(cameraX + this.viewW / 2, 0, this.camDist);
+    this.camera.lookAt(cameraX + this.viewW / 2, 0, 0);
+
+    // Animate visible 3D trees & spawn sparse falling leaves
+    const visibleTrees: TreeNode[] = [];
+    for (const tr of this.trees) {
+      if (tr.worldX < cameraX - 200 || tr.worldX > cameraX + this.viewW + 200) continue;
+      visibleTrees.push(tr);
+      const sway = Math.sin(this.elapsed * (isStorm ? 5.2 : 1.9) + tr.phase) * (isStorm ? 0.095 : 0.025);
+      const lean = -windDir * windStrength * 0.075;
+      tr.upper.rotation.z = lean + sway;
+      tr.crown.rotation.z = sway * 1.35;
+      tr.crown.rotation.x = Math.cos(this.elapsed * (isStorm ? 4.4 : 1.5) + tr.phase) * (isStorm ? 0.06 : 0.018);
+    }
+
+    for (const fl of this.flowers) {
+      if (fl.worldX < cameraX - 80 || fl.worldX > cameraX + this.viewW + 80) continue;
+      const sway = Math.sin(this.elapsed * (isStorm ? 7.5 : 2.6) + fl.phase) * (isStorm ? 0.24 : 0.07);
+      fl.stem.rotation.z = -windDir * windStrength * 0.16 + sway;
+      fl.stem.rotation.x = Math.cos(this.elapsed * 2.1 + fl.phase) * (isStorm ? 0.12 : 0.03);
+    }
+
+    // Drop VERY few leaves from visible trees, drifting in wind direction
+    this.leafSpawnTimer -= dt;
+    if (this.leafSpawnTimer <= 0 && visibleTrees.length > 0 && this.leaves.length < (isStorm ? 12 : 6)) {
+      this.leafSpawnTimer = isStorm ? 0.55 + Math.random() * 0.45 : 1.2 + Math.random() * 1.1;
+      const srcTree = visibleTrees[Math.floor(Math.random() * visibleTrees.length)];
+      this.spawnLeafFromTree(srcTree, windDir, windStrength);
+    }
+
+    for (let i = this.leaves.length - 1; i >= 0; i--) {
+      const lf = this.leaves[i];
+      lf.life += dt;
+      if (lf.life >= lf.maxLife || lf.mesh.position.y <= lf.groundY) {
+        this.scene.remove(lf.mesh);
+        this.leaves.splice(i, 1);
+        continue;
+      }
+      lf.mesh.position.x += (lf.vx + Math.sin(this.elapsed * 4 + i) * 18) * dt;
+      lf.mesh.position.y += lf.vy * dt;
+      lf.mesh.position.z += lf.vz * dt;
+      lf.mesh.rotation.x += lf.rx * dt;
+      lf.mesh.rotation.y += lf.ry * dt;
+      lf.mesh.rotation.z += lf.rz * dt;
+    }
+
+    // Zelda: Wind Waker curling 3D wind streaks across the screen
+    this.streakSpawnTimer -= dt;
+    if (this.streakSpawnTimer <= 0 && this.streaks.length < (isStorm ? 5 : 2)) {
+      this.streakSpawnTimer = isStorm ? 0.38 + Math.random() * 0.35 : 1.35 + Math.random() * 1.1;
+      this.spawnWindWakerStreak(cameraX, windDir, windStrength);
+    }
+
+    for (let i = this.streaks.length - 1; i >= 0; i--) {
+      const st = this.streaks[i];
+      st.life += dt;
+      const p = st.life / st.maxLife;
+      if (p >= 1) {
+        this.scene.remove(st.mesh);
+        st.material.dispose();
+        this.streaks.splice(i, 1);
+        continue;
+      }
+      st.mesh.position.x += st.speed * dt;
+      st.mesh.position.y += Math.sin(p * Math.PI * 2) * 14 * dt;
+      st.material.opacity = Math.sin(p * Math.PI) * (isStorm ? 0.44 : 0.24);
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  }
+}

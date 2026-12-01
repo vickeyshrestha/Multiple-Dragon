@@ -101,6 +101,10 @@ export class WeatherSystem {
     this.groundY = groundY;
   }
 
+  public isLightningActive(): boolean {
+    return this.lightningAlpha > 0.05;
+  }
+
   private _initCloudStamps(): void {
     if (typeof document === 'undefined') return;
     for (let i = 0; i < 4; i++) {

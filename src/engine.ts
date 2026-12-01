@@ -1,5 +1,6 @@
 import { SoundEngine } from './audio';
 import { CHARACTER_STORIES } from './characterStories';
+import { Foliage3DEngine } from './foliage3d';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, pollGamepad, vibrateGamepad } from './gamepad';
 import { SpriteBank } from './sprites';
 import { drawNepalAirlinesPlane, renderForegroundStreetLamps, renderKathmanduStage, WORLD_WIDTH } from './stageRenderer';
@@ -52,6 +53,7 @@ export class BeatEmUpEngine {
   private persistence: GamePersistence;
   private callbacks: GameCallbacks;
   private weather: WeatherSystem;
+  private foliage3d = new Foliage3DEngine();
 
   public viewW = 1280;
   public viewH = 720;
@@ -244,6 +246,7 @@ export class BeatEmUpEngine {
     if (this.weather) {
       this.weather.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     }
+    this.foliage3d.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     if (this.player) {
       this.player.z = Math.max(this.laneTop + 14, Math.min(this.laneBottom - 10, this.player.z));
     }
@@ -648,6 +651,8 @@ export class BeatEmUpEngine {
     this.sound.bossMode = false;
     this.sound.startMusic(stage);
     this.weather.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
+    this.foliage3d.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
+    this.foliage3d.configureStage(stage);
     this.stage3Phase = 'street';
     this.stage3Elevator = {
       mode: 'none',
@@ -1331,6 +1336,14 @@ export class BeatEmUpEngine {
     this.updateWavesAndCamera();
     this.updateEnemies(dt);
     this.updateSparksAndItems(dt);
+    if (this.currentStage !== 3 && !this.epilogueTimer) {
+      this.foliage3d.updateAndRender(
+        dt,
+        this.cameraX,
+        this.weather.preset === 'rain',
+        this.weather.isLightningActive()
+      );
+    }
 
     if (this.enemies.some((e) => e.type === 'vickey')) {
       if (this.currentStage === 1) {
@@ -3522,6 +3535,10 @@ export class BeatEmUpEngine {
       );
       this.weather.drawBackgroundWeather(ctx);
       this.drawPokharaPuddles();
+    }
+
+    if (this.currentStage !== 3 && !this.epilogueTimer && this.foliage3d.canvas.width > 0 && this.foliage3d.canvas.height > 0) {
+      ctx.drawImage(this.foliage3d.canvas, 0, 0, this.viewW, this.viewH);
     }
 
     // If Stage 3 Police Special is currently down on the street, skip drawing upper-floor fighters/enemies/props
