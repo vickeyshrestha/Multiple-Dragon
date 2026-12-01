@@ -92,7 +92,7 @@ export class Foliage3DEngine {
         powerPreference: 'high-performance',
       });
       this.renderer.setClearColor(0x000000, 0);
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      this.renderer.setPixelRatio(1);
     } catch {
       this.renderer = null;
     }

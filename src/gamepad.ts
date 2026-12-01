@@ -1,5 +1,5 @@
 export type ControllerBrand = 'xbox' | 'playstation';
-export type DeviceChoice = 'any' | 'keyboard' | 'keyboard2' | 'gamepad0' | 'gamepad1' | 'gamepad2' | 'gamepad3';
+export type DeviceChoice = 'any' | 'keyboard' | 'gamepad0' | 'gamepad1' | 'gamepad2' | 'gamepad3';
 
 export interface GamepadInput {
   connected: boolean;

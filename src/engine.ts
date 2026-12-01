@@ -35,6 +35,17 @@ interface StreetTrash {
   color: string;
 }
 
+interface PendingJoinSlot {
+  slotNum: 2 | 3 | 4;
+  label: 'P2' | 'P3' | 'P4';
+  color: string;
+  device: DeviceChoice;
+  brand: 'keyboard' | ControllerBrand;
+  fighterIdx: number;
+  navDirY: number;
+  nextNavTime: number;
+}
+
 interface WaveZone {
   triggerX: number;
   lockX: number;
@@ -109,7 +120,7 @@ export class BeatEmUpEngine {
     if (this.extraPlayers[0]) this.extraPlayers[0].fighter = val;
   }
   public p1Device: DeviceChoice = 'any';
-  public p2Device: DeviceChoice = 'keyboard2';
+  public p2Device: DeviceChoice = 'gamepad0';
   public p1ActiveBrand: 'keyboard' | ControllerBrand = 'keyboard';
   public get p2ActiveBrand(): 'keyboard' | ControllerBrand {
     return this.extraPlayers[0]?.brand ?? 'keyboard';
@@ -120,6 +131,8 @@ export class BeatEmUpEngine {
   public p2UsesMainKeys = false;
   private p1ActivePadIndex = 0;
   private streetTrash: StreetTrash[] = [];
+  private pendingJoins: PendingJoinSlot[] = [];
+  private readonly isMacOS = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent);
 
   private keys = new Set<string>();
   private running = false;
@@ -370,60 +383,77 @@ export class BeatEmUpEngine {
     return 1 + this.extraPlayers.length;
   }
 
-  public joinPlayer2(
-    mode: 'numpad' | 'mainKeys' | 'gamepad' = 'numpad',
-    padIdx = 0,
-    padBrand: ControllerBrand = 'xbox'
-  ): void {
-    if (this.isMobilePortrait || this.extraPlayers.length >= 3) return;
-    const slotNum = this.extraPlayers.length + 2; // 2, 3, or 4
-    const id = (`player${slotNum}`) as 'player2' | 'player3' | 'player4';
-    const label = (`P${slotNum}`) as 'P2' | 'P3' | 'P4';
-    const colors = ['#38bdf8', '#4ade80', '#f472b6'];
-    const color = colors[slotNum - 2] ?? '#38bdf8';
+  private getAvailableFighters(): FighterId[] {
     const roster: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
     const used = new Set<FighterId>([this.selectedFighter, ...this.extraPlayers.map((e) => e.fighter)]);
-    const fighter = roster.find((f) => !used.has(f)) ?? 'kiran';
+    return roster.filter((f) => !used.has(f));
+  }
 
-    const spawnX = Math.max(this.cameraX + 55, Math.min(this.cameraX + this.viewW - 55, this.player.x - 50 * (slotNum - 1)));
+  private startJoinHeroSelect(device: DeviceChoice, brand: 'keyboard' | ControllerBrand): void {
+    if (this.isMobilePortrait) return;
+    if (this.extraPlayers.length + this.pendingJoins.length >= 3) return;
+    if (this.pendingJoins.some((pj) => pj.device === device)) return;
+    if (this.extraPlayers.some((ep) => ep.device === device)) return;
+
+    const takenNums = new Set<number>([
+      ...this.extraPlayers.map((e) => (e.id === 'player2' ? 2 : e.id === 'player3' ? 3 : 4)),
+      ...this.pendingJoins.map((pj) => pj.slotNum),
+    ]);
+    const slotNum = ([2, 3, 4] as const).find((n) => !takenNums.has(n));
+    if (!slotNum) return;
+
+    const avail = this.getAvailableFighters();
+    if (avail.length === 0) return;
+
+    if (this.p1Device === 'any') {
+      if (device === 'keyboard') {
+        this.p1Device = (`gamepad${this.p1ActivePadIndex}`) as DeviceChoice;
+      } else if (this.p1ActiveBrand === 'keyboard') {
+        this.p1Device = 'keyboard';
+      } else {
+        this.p1Device = (`gamepad${this.p1ActivePadIndex}`) as DeviceChoice;
+      }
+    }
+
+    const colors: Record<2 | 3 | 4, string> = { 2: '#38bdf8', 3: '#4ade80', 4: '#f472b6' };
+    this.pendingJoins.push({
+      slotNum,
+      label: (`P${slotNum}`) as 'P2' | 'P3' | 'P4',
+      color: colors[slotNum],
+      device,
+      brand,
+      fighterIdx: 0,
+      navDirY: 0,
+      nextNavTime: 0,
+    });
+    this.sound.playGoChime();
+  }
+
+  private confirmPendingJoin(pj: PendingJoinSlot): void {
+    this.pendingJoins = this.pendingJoins.filter((item) => item !== pj);
+    if (this.isMobilePortrait || this.extraPlayers.length >= 3) return;
+
+    const avail = this.getAvailableFighters();
+    if (avail.length === 0) return;
+    const fighter = avail[pj.fighterIdx % avail.length];
+
+    const id = (`player${pj.slotNum}`) as 'player2' | 'player3' | 'player4';
+    const spawnX = Math.max(this.cameraX + 55, Math.min(this.cameraX + this.viewW - 55, this.player.x - 50 * (pj.slotNum - 1)));
     const newPlayer = this.createPlayer(spawnX, 100, 5, 0, id);
-    newPlayer.z = Math.min(this.laneBottom - 20, Math.max(this.laneTop + 20, this.player.z + 20 * (slotNum - 1)));
+    newPlayer.z = Math.min(this.laneBottom - 20, Math.max(this.laneTop + 20, this.player.z + 20 * (pj.slotNum - 1)));
     newPlayer.specialUses = 2;
     newPlayer.invulnTimer = 2.0;
 
-    let device: DeviceChoice = 'keyboard2';
-    let brand: 'keyboard' | ControllerBrand = 'keyboard';
-    let usesMainKeys = false;
-    if (mode === 'gamepad') {
-      if (this.p1Device === 'any') {
-        this.p1Device = (`gamepad${this.p1ActivePadIndex}`) as DeviceChoice;
-      }
-      device = (`gamepad${Math.min(3, Math.max(0, padIdx))}`) as DeviceChoice;
-      brand = padBrand;
-    } else if (mode === 'mainKeys') {
-      if (this.p1Device === 'any') {
-        this.p1Device = (`gamepad${this.p1ActivePadIndex}`) as DeviceChoice;
-      }
-      device = 'keyboard';
-      usesMainKeys = true;
-    } else {
-      if (this.p1Device === 'any') {
-        this.p1Device = 'keyboard';
-        this.p1ActiveBrand = 'keyboard';
-      }
-      device = 'keyboard2';
-    }
-
     this.extraPlayers.push({
       id,
-      label,
-      color,
+      label: pj.label,
+      color: pj.color,
       player: newPlayer,
       fighter,
-      device,
-      brand,
+      device: pj.device,
+      brand: pj.brand,
       latestGp: null,
-      usesMainKeys,
+      usesMainKeys: pj.device === 'keyboard',
       respawnDropPending: false,
       targetEnemy: null,
     });
@@ -431,20 +461,29 @@ export class BeatEmUpEngine {
       this.soccerBalls.push(this.createSoccerBall(id, newPlayer));
     }
     this.sound.playGoChime();
-    this.spawnSpark(newPlayer.x, newPlayer.z - 125, `${label} JOINED!`, color);
+    this.spawnSpark(newPlayer.x, newPlayer.z - 125, `${pj.label} JOINED!`, pj.color);
+  }
+
+  public joinPlayer2(
+    mode: 'numpad' | 'mainKeys' | 'gamepad' = 'gamepad',
+    padIdx = 0,
+    padBrand: ControllerBrand = 'xbox'
+  ): void {
+    const dev: DeviceChoice = mode === 'gamepad' ? ((`gamepad${Math.min(3, Math.max(0, padIdx))}`) as DeviceChoice) : 'keyboard';
+    const brand: 'keyboard' | ControllerBrand = mode === 'gamepad' ? padBrand : 'keyboard';
+    this.startJoinHeroSelect(dev, brand);
   }
 
   private initKeyListeners(): void {
     window.addEventListener('keydown', (e) => {
       const code = e.code;
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Numpad8', 'Numpad2', 'Numpad4', 'Numpad6', 'Numpad5'].includes(code)) {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) {
         e.preventDefault();
       }
       if (!this.running) return;
       this.sound.resumeIfNeeded();
 
-      const usingKb2 = this.extraPlayers.some((s) => s.device === 'keyboard2' && !s.usesMainKeys);
-      if (code === 'Escape' || (code === 'KeyP' && !usingKb2)) {
+      if (code === 'Escape' || code === 'KeyP') {
         this.paused = !this.paused;
         if (this.paused) this.pauseMenuIdx = 0;
         return;
@@ -473,27 +512,62 @@ export class BeatEmUpEngine {
       if (!this.keys.has(code)) {
         this.keys.add(code);
         if (!this.paused) {
-          // Drop-in extra players (P2..P4) anytime during PC play via Numpad 0 (or Enter if P1 is on Controller)
-          if (!this.isMobilePortrait && this.extraPlayers.length < 3 && !this.stageIntroCutscene && !this.bossCutscene && !this.bossIntroPending && !this.ufoAbduction) {
-            if (code === 'Numpad0' && !this.extraPlayers.some((s) => s.device === 'keyboard2')) {
-              this.joinPlayer2('numpad');
-              return;
+          // Keyboard Hero Select if keyboard player is joining
+          const kbJoin = this.pendingJoins.find((pj) => pj.device === 'keyboard');
+          if (kbJoin) {
+            const avail = this.getAvailableFighters();
+            if (avail.length > 0) {
+              if (code === 'ArrowUp' || code === 'ArrowLeft') {
+                kbJoin.fighterIdx = (kbJoin.fighterIdx - 1 + avail.length) % avail.length;
+                this.sound.playWhoosh();
+                return;
+              }
+              if (code === 'ArrowDown' || code === 'ArrowRight') {
+                kbJoin.fighterIdx = (kbJoin.fighterIdx + 1) % avail.length;
+                this.sound.playWhoosh();
+                return;
+              }
+              if (code === 'Enter' || code === 'KeyZ' || code === 'Space') {
+                this.confirmPendingJoin(kbJoin);
+                return;
+              }
+              if (code === 'KeyX') {
+                this.pendingJoins = this.pendingJoins.filter((pj) => pj !== kbJoin);
+                return;
+              }
             }
-            if (code === 'Enter' && this.p1ActiveBrand !== 'keyboard' && !this.extraPlayers.some((s) => s.device === 'keyboard')) {
-              this.joinPlayer2('mainKeys');
+          }
+
+          // Drop-in extra player via Keyboard Enter ONLY when P1 is on a Controller and keyboard is free
+          if (
+            !this.isMobilePortrait &&
+            this.extraPlayers.length + this.pendingJoins.length < 3 &&
+            !this.stageIntroCutscene &&
+            !this.bossCutscene &&
+            !this.bossIntroPending &&
+            !this.ufoAbduction
+          ) {
+            if (
+              code === 'Enter' &&
+              this.p1ActiveBrand !== 'keyboard' &&
+              this.p1Device !== 'keyboard' &&
+              !this.extraPlayers.some((s) => s.device === 'keyboard') &&
+              !this.pendingJoins.some((pj) => pj.device === 'keyboard')
+            ) {
+              this.startJoinHeroSelect('keyboard', 'keyboard');
               return;
             }
           }
 
           if (this.stageIntroCutscene) {
-            if (this.stageIntroCutscene.timer >= 0.6 && ['KeyZ', 'Enter', 'Space', 'KeyU'].includes(code)) {
+            if (this.stageIntroCutscene.timer >= 0.6 && ['KeyZ', 'Enter', 'Space'].includes(code)) {
               this.stageIntroCutscene = null;
               this.sound.playWhoosh();
             }
             return;
           }
           if (this.bossCutscene) {
-            if (code === 'KeyZ' || code === 'KeyU') this.advanceBossCutscene();
+            if (code === 'KeyZ') this.advanceBossCutscene();
             return;
           }
           if (this.bossIntroPending) return;
@@ -511,20 +585,12 @@ export class BeatEmUpEngine {
 
           for (const slot of this.extraPlayers) {
             if (slot.player.lives <= 0) continue;
-            if (slot.device === 'keyboard' || (slot.device === 'keyboard2' && slot.usesMainKeys)) {
+            if (slot.device === 'keyboard') {
               slot.brand = 'keyboard';
               if (code === 'KeyZ') this.handleAttackPress(slot.player);
               if (code === 'KeyX') this.handleKickPress(slot.player);
               if (code === 'KeyC' || code === 'Space') this.handleJumpPress(slot.player);
               if (code === 'KeyA') this.handleSpecialPress(slot.player);
-            } else if (slot.device === 'keyboard2') {
-              if (['Numpad8', 'Numpad2', 'Numpad4', 'Numpad6', 'Numpad5', 'KeyU', 'KeyI', 'KeyO', 'KeyP'].includes(code)) {
-                slot.brand = 'keyboard';
-              }
-              if (code === 'KeyU') this.handleAttackPress(slot.player);
-              if (code === 'KeyI') this.handleKickPress(slot.player);
-              if (code === 'KeyO') this.handleJumpPress(slot.player);
-              if (code === 'KeyP') this.handleSpecialPress(slot.player);
             }
           }
         }
@@ -680,7 +746,7 @@ export class BeatEmUpEngine {
       const configs: Array<{ fighter: FighterId; device: DeviceChoice }> = options.extraConfigs
         ? options.extraConfigs
         : options.twoPlayer
-          ? [{ fighter: options.p2Fighter ?? (fighter === 'saroj' ? 'kiran' : 'saroj'), device: options.p2Device ?? 'keyboard2' }]
+          ? [{ fighter: options.p2Fighter ?? (fighter === 'saroj' ? 'kiran' : 'saroj'), device: options.p2Device ?? 'gamepad0' }]
           : [];
       configs.slice(0, 3).forEach((cfg, idx) => {
         const pl = this.createPlayer(Math.max(80, startX - 45 * (idx + 1)), 100, 5, 0, slotIds[idx]);
@@ -722,6 +788,7 @@ export class BeatEmUpEngine {
     this.cameraX = Math.max(0, startX - 240);
     this.enemies = [];
     this.streetTrash = [];
+    this.pendingJoins = [];
     this.soccerBalls = [];
     if (fighter === 'striker') {
       this.soccerBalls.push(this.createSoccerBall('player', this.player));
@@ -870,7 +937,7 @@ export class BeatEmUpEngine {
       // 1.5x Stage 3: 2 Street Waves -> 8 Batches inside Elevator -> Rooftop Boss Vickey Clone #3
       this.waves = [
         { triggerX: 220, lockX: 140, count: 4, spawned: false, cleared: false },
-        { triggerX: 1020, lockX: 940, count: 4, spawned: false, cleared: false },
+        { triggerX: 740, lockX: 540, count: 4, spawned: false, cleared: false },
         { triggerX: 2050, lockX: 2000, count: 3, spawned: false, cleared: false },
         { triggerX: 2050, lockX: 2000, count: 4, spawned: false, cleared: false },
         { triggerX: 2050, lockX: 2000, count: 4, spawned: false, cleared: false },
@@ -1064,8 +1131,43 @@ export class BeatEmUpEngine {
       }
     }
 
+    // Handle controller Hero Select for any pending P2..P4 joiners
+    for (const pj of [...this.pendingJoins]) {
+      const idx = padIndexOf(pj.device);
+      if (idx < 0) continue;
+      const raw = pads[idx];
+      if (!raw || !raw.connected) continue;
+      pj.brand = raw.brand;
+      const avail = this.getAvailableFighters();
+      if (avail.length === 0) {
+        this.pendingJoins = this.pendingJoins.filter((item) => item !== pj);
+        continue;
+      }
+      const now = performance.now();
+      const dir = raw.mz !== 0 ? raw.mz : raw.mx;
+      if (dir !== 0) {
+        if (dir !== pj.navDirY || now >= pj.nextNavTime) {
+          pj.fighterIdx = (pj.fighterIdx + (dir > 0 ? 1 : -1) + avail.length) % avail.length;
+          this.sound.playWhoosh();
+          pj.navDirY = dir;
+          pj.nextNavTime = now + 220;
+        }
+      } else {
+        pj.navDirY = 0;
+        pj.nextNavTime = 0;
+      }
+      if (raw.jumpPressed || raw.startPressed || raw.punchPressed) {
+        this.confirmPendingJoin(pj);
+        continue;
+      }
+      if (raw.specialPressed) {
+        this.pendingJoins = this.pendingJoins.filter((item) => item !== pj);
+        continue;
+      }
+    }
+
     // Drop-in additional players (up to P4) if Start pressed on an unassigned controller
-    if (!this.isMobilePortrait && this.extraPlayers.length < 3 && !this.paused && !this.stageIntroCutscene && !this.bossCutscene && !this.bossIntroPending && !this.ufoAbduction) {
+    if (!this.isMobilePortrait && this.extraPlayers.length + this.pendingJoins.length < 3 && !this.paused && !this.stageIntroCutscene && !this.bossCutscene && !this.bossIntroPending && !this.ufoAbduction) {
       const claimed = new Set<number>();
       const p1Idx = padIndexOf(this.p1Device);
       if (p1Idx >= 0) claimed.add(p1Idx);
@@ -1074,9 +1176,13 @@ export class BeatEmUpEngine {
         const si = padIndexOf(s.device);
         if (si >= 0) claimed.add(si);
       }
+      for (const pj of this.pendingJoins) {
+        const pi = padIndexOf(pj.device);
+        if (pi >= 0) claimed.add(pi);
+      }
       for (let i = 0; i < pads.length; i++) {
         if (!claimed.has(i) && pads[i].connected && pads[i].startPressed) {
-          this.joinPlayer2('gamepad', i, pads[i].brand);
+          this.startJoinHeroSelect((`gamepad${i}`) as DeviceChoice, pads[i].brand);
           break;
         }
       }
@@ -2353,16 +2459,11 @@ export class BeatEmUpEngine {
           if (this.keys.has('ArrowUp')) mz -= 1;
           if (this.keys.has('ArrowDown')) mz += 1;
         }
-      } else if (slot?.device === 'keyboard' || slot?.usesMainKeys) {
+      } else if (slot?.device === 'keyboard') {
         if (this.keys.has('ArrowLeft')) mx -= 1;
         if (this.keys.has('ArrowRight')) mx += 1;
         if (this.keys.has('ArrowUp')) mz -= 1;
         if (this.keys.has('ArrowDown')) mz += 1;
-      } else if (slot?.device === 'keyboard2') {
-        if (this.keys.has('Numpad4')) mx -= 1;
-        if (this.keys.has('Numpad6')) mx += 1;
-        if (this.keys.has('Numpad8')) mz -= 1;
-        if (this.keys.has('Numpad2') || this.keys.has('Numpad5')) mz += 1;
       }
       if (gpInput && (gpInput.mx !== 0 || gpInput.mz !== 0)) {
         mx = gpInput.mx;
@@ -2773,7 +2874,12 @@ export class BeatEmUpEngine {
           ? Math.max(0, 1920 - this.viewW)
           : Math.max(3400, 4520 - this.viewW)
         : stageWorldMax - this.viewW;
-    const targetCam = Math.max(minCam, Math.max(this.cameraX, Math.min(maxCam, leadX - this.viewW * 0.36)));
+    const allowBacktrackStage3Street =
+      this.currentStage === 3 &&
+      this.stage3Phase === 'street' &&
+      Boolean(this.waves[0]?.cleared && this.waves[1]?.cleared);
+    const desiredCam = Math.max(minCam, Math.min(maxCam, leadX - this.viewW * 0.36));
+    const targetCam = allowBacktrackStage3Street ? desiredCam : Math.max(this.cameraX, desiredCam);
     this.cameraX += (targetCam - this.cameraX) * 0.14;
 
     // Trigger next wave
@@ -2945,7 +3051,12 @@ export class BeatEmUpEngine {
         this.enemies.push(en);
       } else {
         const fromRight = i % 2 === 0;
-        const sx = fromRight ? wave.lockX + this.viewW + 40 + i * 35 : wave.lockX - 40 - i * 35;
+        const rawX = fromRight ? wave.lockX + this.viewW + 40 + i * 35 : wave.lockX - 40 - i * 35;
+        const sx = this.isMobilePortrait
+          ? fromRight
+            ? wave.lockX + this.viewW - 28 - (i % 3) * 18
+            : wave.lockX + 28 + (i % 3) * 18
+          : rawX;
         this.enemies.push(this.createEnemy(t, sx, sz));
       }
     }
@@ -5203,7 +5314,7 @@ export class BeatEmUpEngine {
       this.ctx.rotate(rotation);
     }
     if (flash) {
-      if (this.isMobilePortrait) {
+      if (this.isMobilePortrait || this.isMacOS) {
         this.ctx.globalAlpha = 0.6;
       } else {
         this.ctx.filter = 'brightness(2.2) saturate(1.4)';
@@ -5365,9 +5476,7 @@ export class BeatEmUpEngine {
         const brand = slot ? slot.brand : this.p1ActiveBrand;
         const devLabel =
           brand === 'keyboard'
-            ? slot && !slot.usesMainKeys
-              ? 'KB2'
-              : 'KB1'
+            ? 'KB'
             : brand === 'playstation'
               ? 'PS'
               : 'XBOX';
@@ -5517,7 +5626,7 @@ export class BeatEmUpEngine {
         ctx.font = 'bold 10px "Press Start 2P", monospace';
         ctx.fillStyle = '#e2e8f0';
         if (this.p2ActiveBrand === 'keyboard') {
-          ctx.fillText(this.p2UsesMainKeys ? 'P2 KB: Z X C A' : 'P2 KB: NUM + U I O P', w - 292, 111);
+          ctx.fillText('P2 KB: Z X C A', w - 292, 111);
         } else {
           ctx.fillText(this.p2ActiveBrand === 'playstation' ? 'P2 PS:' : 'P2 XBOX:', w - 292, 111);
           drawGamepadButtonIcon(ctx, w - 180, 106, this.p2ActiveBrand, 'punch', 11);
@@ -5616,35 +5725,70 @@ export class BeatEmUpEngine {
       ctx.strokeRect(bx, bHudY + 32, bw, 18);
     }
 
-    // Blinking P2 Join Prompt on PC (or "INSERT COIN" on Mobile) when P2 has not joined yet
-    if (!this.player2 && Math.floor(this.elapsed * 2.4) % 2 === 0) {
-      ctx.save();
-      ctx.font = compact ? '9px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
-      ctx.textAlign = 'right';
-      const coinX = compact ? w - 26 : w - 20;
-      const coinY = compact ? 75 : boss ? 100 : 34;
-      const promptText = compact
-        ? 'INSERT COIN'
-        : this.p1ActiveBrand === 'keyboard'
-          ? 'P2: NUM 0 / PAD START'
-          : 'P2: ENTER / NUM 0';
-
-      if (!compact) {
-        const pillW = 248;
-        const pillH = 28;
-        ctx.fillStyle = 'rgba(12, 9, 20, 0.82)';
-        this.fillRoundedRect(ctx, coinX - pillW + 8, coinY - 20, pillW, pillH, 6);
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.78)';
-        ctx.lineWidth = 1.5;
-        this.strokeRoundedRect(ctx, coinX - pillW + 8, coinY - 20, pillW, pillH, 6);
+    // Top-of-screen P2 / P3 / P4 Press Start prompts & Hero Select cards on PC (or "INSERT COIN" on Mobile)
+    if (compact) {
+      if (!this.player2 && Math.floor(this.elapsed * 2.4) % 2 === 0) {
+        ctx.save();
+        ctx.font = '9px "Press Start 2P", monospace';
+        ctx.textAlign = 'right';
+        ctx.strokeStyle = '#000';
+        ctx.lineWidth = 3;
+        ctx.strokeText('INSERT COIN', w - 26, 75);
+        ctx.fillStyle = '#fde047';
+        ctx.fillText('INSERT COIN', w - 26, 75);
+        ctx.restore();
       }
-
-      ctx.strokeStyle = '#000';
-      ctx.lineWidth = 3;
-      ctx.strokeText(promptText, coinX, coinY);
-      ctx.fillStyle = compact ? '#fde047' : '#38bdf8';
-      ctx.fillText(promptText, coinX, coinY);
-      ctx.restore();
+    } else {
+      const slotDefs: Array<{ num: 2 | 3 | 4; label: 'P2' | 'P3' | 'P4'; color: string }> = [
+        { num: 2, label: 'P2', color: '#38bdf8' },
+        { num: 3, label: 'P3', color: '#4ade80' },
+        { num: 4, label: 'P4', color: '#f472b6' },
+      ];
+      const availFighters = this.getAvailableFighters();
+      const pendingOrOpen = slotDefs.filter(
+        (sd) => !this.extraPlayers.some((ep) => ep.label === sd.label)
+      );
+      if (pendingOrOpen.length > 0 && !boss) {
+        const boxW = 210;
+        const gap = 8;
+        const startX = w - 12 - pendingOrOpen.length * boxW - (pendingOrOpen.length - 1) * gap;
+        pendingOrOpen.forEach((sd, idx) => {
+          const bx = startX + idx * (boxW + gap);
+          const pj = this.pendingJoins.find((item) => item.slotNum === sd.num);
+          if (pj && availFighters.length > 0) {
+            const heroId = availFighters[pj.fighterIdx % availFighters.length];
+            const heroName = (CHARACTER_STORIES[heroId]?.displayName ?? heroId.toUpperCase()).slice(0, 12);
+            ctx.save();
+            ctx.fillStyle = 'rgba(12, 9, 20, 0.94)';
+            this.fillRoundedRect(ctx, bx, 12, boxW, 74, 6);
+            ctx.strokeStyle = sd.color;
+            ctx.lineWidth = 2;
+            this.strokeRoundedRect(ctx, bx, 12, boxW, 74, 6);
+            ctx.font = 'bold 9px "Press Start 2P", monospace';
+            ctx.fillStyle = sd.color;
+            ctx.fillText(`${sd.label} SELECT HERO`, bx + 10, 29);
+            ctx.font = 'bold 10px "Press Start 2P", monospace';
+            ctx.fillStyle = '#fde047';
+            ctx.fillText(`▲▼ ${heroName}`, bx + 10, 52);
+            ctx.font = '8px "Press Start 2P", monospace';
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillText(pj.device === 'keyboard' ? 'ENTER:OK  X:BACK' : 'A/START:OK B:BACK', bx + 10, 72);
+            ctx.restore();
+          } else if (Math.floor(this.elapsed * 2.2) % 2 === 0) {
+            ctx.save();
+            ctx.fillStyle = 'rgba(12, 9, 20, 0.8)';
+            this.fillRoundedRect(ctx, bx, 12, boxW, 30, 6);
+            ctx.strokeStyle = sd.color;
+            ctx.lineWidth = 1.5;
+            this.strokeRoundedRect(ctx, bx, 12, boxW, 30, 6);
+            ctx.font = 'bold 9px "Press Start 2P", monospace';
+            ctx.fillStyle = sd.color;
+            ctx.textAlign = 'center';
+            ctx.fillText(`${sd.label} PRESS START`, bx + boxW / 2, 31);
+            ctx.restore();
+          }
+        });
+      }
     }
 
     // Flashing GO -> Arrow

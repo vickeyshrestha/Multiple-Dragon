@@ -6,11 +6,16 @@ const { autoUpdater } = require('electron-updater');
 
 // Maximize local GPU/CPU hardware utilization and controller support
 app.commandLine.appendSwitch('enable-gpu-rasterization');
-app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
-app.commandLine.appendSwitch('enable-features', 'CanvasOopRasterization');
 app.commandLine.appendSwitch('enable-gamepad-extensions');
+if (process.platform === 'darwin') {
+  // Use native Metal backend on macOS without Linux/Windows-only zero-copy/OOP raster flags that can stall macOS
+  app.commandLine.appendSwitch('use-angle', 'metal');
+} else {
+  app.commandLine.appendSwitch('enable-zero-copy');
+  app.commandLine.appendSwitch('enable-features', 'CanvasOopRasterization');
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
