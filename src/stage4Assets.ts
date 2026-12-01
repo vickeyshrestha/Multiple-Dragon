@@ -323,9 +323,9 @@ export function renderChitwanStage(
     ctx.fillRect(fx, laneTop - 22, 6, 22);
   }
 
-  // 4. Sunny Hot Chitwan Safari Road -> Diagonal Riverbank Path (8400..10800) -> Shallow Rapti River (10800..15200)
-  const riverStart = 8400;
-  const riverFull = 10800;
+  // 4. Sunny Hot Chitwan Safari Road -> Diagonal Riverbank Path (12600..16200) -> Shallow Rapti River (16200..22800)
+  const riverStart = 12600;
+  const riverFull = 16200;
 
   if (cameraX + viewW < riverStart) {
     // Pure Safari Road

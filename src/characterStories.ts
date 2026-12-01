@@ -177,4 +177,70 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'player', name: 'KIRAN', text: 'Vickey Dai is training to join the Dragons?! We will be ready for the next chapter!' },
     ],
   },
+  striker: {
+    id: 'striker',
+    displayName: 'STRIKER',
+    portraitPath: '/portraits/striker.jpg',
+    prologueTitle: 'EPISODE III',
+    prologueSubtitle: 'YOU WILL NEVER WALK ALONE',
+    prologueParagraphs: [
+      'Wearing his beloved Liverpool FC red kit, Nepali street-footballer STRIKER touches down in Kathmandu after a Sunday League final got out of hand.',
+      'Instead of shin guards and corner flags, he finds the streets overrun by Vickey clones, biker punks, and alien thugs.',
+      'Never letting go of his match ball—even in the middle of a fistfight—STRIKER laces up his studded boots to curl top-bin shots and bicycle kicks through every wave...',
+    ],
+    stage1ArrivalTitle: 'KICKOFF: KATHMANDU',
+    stage1ArrivalText:
+      'Match ball at his feet and Liverpool crest on his chest! Striker steps onto Kathmandu’s streets ready for a 90-minute street brawl!',
+    stage2ArrivalTitle: 'AWAY MATCH: POKHARA',
+    stage2ArrivalText:
+      'Touching down in rainy Pokhara! Wet turf makes the ball skip even faster—watch out for the Vickey Twin at Lakeside!',
+    stage3ArrivalTitle: 'POKHARA: CIYA CAFE',
+    stage3ArrivalText:
+      'Up the Ciya Cafe elevator to the rooftop pitch! Clear every floor and curl a bicycle kick straight through Clone #3!',
+    stage4ArrivalTitle: 'CUP FINAL: CHITWAN',
+    stage4ArrivalText:
+      'Scorching Chitwan heat, wild rhinos, and the Maha Nayak Rajesh Hamal in the river arena! Time to bring home the trophy!',
+    bossIntroDialogue: [
+      { speaker: 'player', name: 'STRIKER', text: 'Red card offense, Vickey Clone! Nobody blocks the street on matchday!' },
+      { speaker: 'boss', name: 'VICKEY CLONE', text: 'Wait—why did you bring a soccer ball to a Narayanhiti street fight?!' },
+      { speaker: 'player', name: 'STRIKER', text: 'Because my boots do the talking! Keeper, get ready for top bins!' },
+    ],
+    bossOutroDialogue: [
+      { speaker: 'player', name: 'STRIKER', text: 'Full time! Three points in Kathmandu! Who is managing this team?!' },
+      { speaker: 'boss', name: 'VICKEY CLONE', text: 'Ask my twin in Pokhara... my human suit is deflating... *GLORP!*' },
+    ],
+    stage2BossIntroDialogue: [
+      { speaker: 'player', name: 'STRIKER', text: 'Away leg at Lakeside! Ready for another nutmeg, Vickey Twin?' },
+      { speaker: 'boss', name: 'VICKEY TWIN', text: 'Rainy pitch or not, you are not scoring at Pokhara Peace Plaza!' },
+      { speaker: 'player', name: 'STRIKER', text: 'Liverpool red thrives in the rain! Kickoff!' },
+    ],
+    stage2BossOutroDialogue: [
+      { speaker: 'player', name: 'STRIKER', text: 'Clean sheet in Pokhara! Where is the next match?!' },
+      { speaker: 'boss', name: 'VICKEY TWIN', text: 'Ciya Cafe... rooftop... *GLORP!*' },
+    ],
+    stage3BossIntroDialogue: [
+      { speaker: 'player', name: 'STRIKER', text: 'Five floors and zero yellow cards! Your turn, Clone #3!' },
+      { speaker: 'boss', name: 'VICKEY CLONE #3', text: 'No footballs allowed in the VIP rooftop lounge!' },
+      { speaker: 'player', name: 'STRIKER', text: 'Tell that to my bicycle kick!' },
+    ],
+    stage3BossOutroDialogue: [
+      { speaker: 'player', name: 'STRIKER', text: 'Hat trick of Vickey clones! Who is waiting in the final?!' },
+      { speaker: 'boss', name: 'VICKEY CLONE #3', text: 'The Maha Nayak... awaits in CHITWAN... *GLORP!*' },
+    ],
+    stage4BossIntroDialogue: [
+      { speaker: 'player', name: 'STRIKER', text: 'Rajesh Dai! Facing the legend of Nepal in my Liverpool kit is an honor!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Show me your footwork, striker! Let us see if your ball hits harder than my punch!' },
+    ],
+    stage4BossOutroDialogue: [
+      { speaker: 'player', name: 'STRIKER', text: 'What a final! Champions of Nepal! Wait—what is that UFO doing?!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Look up, striker! Even the aliens want your autograph!' },
+    ],
+    alienApologyDialogue: [
+      { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'Forgive us, Liverpool Striker! Your bicycle kicks dented three of our scout saucers!' },
+      { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'We are leaving Earth forever—and yes, you won the golden boot AND free momos!' },
+      { speaker: 'player', name: 'STRIKER', text: 'Golden boot AND free momos?! You’ll never walk alone, space bros!' },
+      { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'And the lost Vickey Dai—he is training somewhere in the world to join the Dragons’ fight soon!' },
+      { speaker: 'player', name: 'STRIKER', text: 'Tell Vickey Dai there is always a spot in our starting XI!' },
+    ],
+  },
 };

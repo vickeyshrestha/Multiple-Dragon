@@ -6,7 +6,7 @@ import { drawNepalAirlinesPlane, renderForegroundStreetLamps, renderKathmanduSta
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
 import { ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
 import { GamePersistence } from './supabaseClient';
-import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, GoreChunk, GroundItem, HitSpark, ItemType, Player } from './types';
+import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoreChunk, GroundItem, HitSpark, ItemType, Player, SoccerBall } from './types';
 import { WeatherSystem } from './weather';
 
 interface WaveZone {
@@ -59,7 +59,7 @@ export class BeatEmUpEngine {
   public laneBottom = 685;
   public isMobilePortrait = false;
   public currentStage: 1 | 2 | 3 | 4 = 1;
-  public selectedFighter: 'saroj' | 'kiran' = 'saroj';
+  public selectedFighter: FighterId = 'saroj';
   private stage3Phase: 'street' | 'elevator' | 'rooftop' = 'street';
   private stage3Elevator = {
     mode: 'none' as 'none' | 'entering' | 'riding' | 'arrived',
@@ -72,7 +72,7 @@ export class BeatEmUpEngine {
     rooftopReveal: 0,
   };
   public player2: Player | null = null;
-  public p2Fighter: 'saroj' | 'kiran' = 'kiran';
+  public p2Fighter: FighterId = 'kiran';
   public p1Device: DeviceChoice = 'any';
   public p2Device: DeviceChoice = 'keyboard';
   public p1ActiveBrand: 'keyboard' | ControllerBrand = 'keyboard';
@@ -109,8 +109,10 @@ export class BeatEmUpEngine {
   private lastCheckpointSaved = -1;
   private sarojPortrait: HTMLImageElement;
   private kiranPortrait: HTMLImageElement;
+  private strikerPortrait: HTMLImageElement;
   private vickeyPortrait: HTMLImageElement;
   private rajeshPortrait: HTMLImageElement;
+  private soccerBalls: SoccerBall[] = [];
   private bossCutscene: {
     mode: 'intro' | 'outro' | 'apology';
     step: number;
@@ -210,6 +212,8 @@ export class BeatEmUpEngine {
     this.sarojPortrait.src = '/portraits/saroj.jpg';
     this.kiranPortrait = new Image();
     this.kiranPortrait.src = '/portraits/kiran.jpg';
+    this.strikerPortrait = new Image();
+    this.strikerPortrait.src = '/portraits/striker.jpg';
     this.vickeyPortrait = new Image();
     this.vickeyPortrait.src = '/portraits/vickey.jpg';
     this.rajeshPortrait = new Image();
@@ -270,6 +274,8 @@ export class BeatEmUpEngine {
       attackHitIds: new Set(),
       specialCharge: 100,
       specialUses: 3,
+      soccerHitCombo: 0,
+      soccerKickStep: 0,
     };
   }
 
@@ -282,6 +288,9 @@ export class BeatEmUpEngine {
     this.p2Fighter = this.selectedFighter === 'saroj' ? 'kiran' : 'saroj';
     const spawnX = Math.max(this.cameraX + 55, Math.min(this.cameraX + this.viewW - 55, this.player.x - 65));
     this.player2 = this.createPlayer(spawnX, 100, 5, 0, 'player2');
+    if ((this.p2Fighter as FighterId) === 'striker' && !this.soccerBalls.some((b) => b.owner === 'p2')) {
+      this.soccerBalls.push(this.createSoccerBall('p2', this.player2));
+    }
     this.player2.z = Math.min(this.laneBottom - 20, Math.max(this.laneTop + 20, this.player.z + 24));
     this.player2.specialUses = 2;
     this.player2.invulnTimer = 2.0;
@@ -528,10 +537,10 @@ export class BeatEmUpEngine {
     score = 0,
     existingSessionId: string | null = null,
     stage: 1 | 2 | 3 | 4 = 1,
-    fighter: 'saroj' | 'kiran' = this.selectedFighter,
+    fighter: FighterId = this.selectedFighter,
     options?: {
       twoPlayer?: boolean;
-      p2Fighter?: 'saroj' | 'kiran';
+      p2Fighter?: FighterId;
       p1Device?: DeviceChoice;
       p2Device?: DeviceChoice;
     }
@@ -570,6 +579,13 @@ export class BeatEmUpEngine {
     this.p2TargetEnemy = null;
     this.cameraX = Math.max(0, startX - 240);
     this.enemies = [];
+    this.soccerBalls = [];
+    if (fighter === 'striker') {
+      this.soccerBalls.push(this.createSoccerBall('p1', this.player));
+    }
+    if (this.player2 && this.p2Fighter === 'striker') {
+      this.soccerBalls.push(this.createSoccerBall('p2', this.player2));
+    }
     this.sparks = [];
     this.blood = [];
     this.bloodPools = [];
@@ -609,16 +625,17 @@ export class BeatEmUpEngine {
       { id: 'item_init_1', type: 'momo', x: 2850, z: this.laneTop + 150, bobPhase: 1, ttl: 999 },
     ];
     this.breakables = [
-      { id: 'brk_1', type: 'crate', x: 850, z: this.laneTop + 70, hp: 2, hitFlash: 0, dropType: 'momo' },
-      { id: 'brk_2', type: 'crate', x: 2150, z: this.laneTop + 185, hp: 2, hitFlash: 0, dropType: 'momo_plate' },
-      { id: 'brk_3', type: 'crate', x: 3450, z: this.laneTop + 65, hp: 2, hitFlash: 0, dropType: 'tea' },
-      { id: 'brk_4', type: 'crate', x: 4650, z: this.laneTop + 175, hp: 2, hitFlash: 0, dropType: 'tandoori' },
+      { id: 'brk_1', type: 'crate', x: 920, z: this.laneTop + 70, hp: 2, hitFlash: 0, dropType: 'momo' },
+      { id: 'brk_2', type: 'crate', x: 2450, z: this.laneTop + 185, hp: 2, hitFlash: 0, dropType: 'momo_plate' },
+      { id: 'brk_3', type: 'crate', x: 4050, z: this.laneTop + 65, hp: 2, hitFlash: 0, dropType: 'tea' },
+      { id: 'brk_4', type: 'crate', x: 5650, z: this.laneTop + 175, hp: 2, hitFlash: 0, dropType: 'tandoori' },
+      { id: 'brk_5', type: 'crate', x: 6950, z: this.laneTop + 75, hp: 2, hitFlash: 0, dropType: 'momo_plate' },
     ];
-    if (startX <= 5150) {
+    if (startX <= 7850) {
       this.breakables.push({
         id: 'sf_bonus_car',
         type: 'car',
-        x: 5210,
+        x: 7910,
         z: (this.laneTop + this.laneBottom) * 0.5,
         hp: 20,
         maxHp: 20,
@@ -651,69 +668,85 @@ export class BeatEmUpEngine {
 
     if (stage === 4) {
       this.items = [
-        { id: 'item_s4_1', type: 'momo_plate', x: 2400, z: this.laneTop + 135, bobPhase: 0, ttl: 999 },
-        { id: 'item_s4_2', type: 'tandoori', x: 5600, z: this.laneTop + 145, bobPhase: 1, ttl: 999 },
-        { id: 'item_s4_3', type: 'momo_plate', x: 8900, z: this.laneTop + 140, bobPhase: 2, ttl: 999 },
-        { id: 'item_s4_4', type: 'tandoori', x: 11800, z: this.laneTop + 140, bobPhase: 3, ttl: 999 },
+        { id: 'item_s4_1', type: 'momo_plate', x: 3200, z: this.laneTop + 135, bobPhase: 0, ttl: 999 },
+        { id: 'item_s4_2', type: 'tandoori', x: 7600, z: this.laneTop + 145, bobPhase: 1, ttl: 999 },
+        { id: 'item_s4_3', type: 'momo_plate', x: 12200, z: this.laneTop + 140, bobPhase: 2, ttl: 999 },
+        { id: 'item_s4_4', type: 'tandoori', x: 16800, z: this.laneTop + 140, bobPhase: 3, ttl: 999 },
+        { id: 'item_s4_5', type: 'momo_plate', x: 19400, z: this.laneTop + 135, bobPhase: 1, ttl: 999 },
       ];
       this.breakables = [
-        { id: 's4_brk_1', type: 'crate', x: 1100, z: this.laneTop + 70, hp: 2, hitFlash: 0, dropType: 'momo' },
-        { id: 's4_brk_2', type: 'crate', x: 3800, z: this.laneTop + 175, hp: 2, hitFlash: 0, dropType: 'tea' },
-        { id: 's4_brk_3', type: 'crate', x: 6600, z: this.laneTop + 75, hp: 2, hitFlash: 0, dropType: 'momo_plate' },
-        { id: 's4_brk_4', type: 'crate', x: 9400, z: this.laneTop + 165, hp: 2, hitFlash: 0, dropType: 'tea' },
-        { id: 's4_brk_5', type: 'crate', x: 12600, z: this.laneTop + 80, hp: 2, hitFlash: 0, dropType: 'tandoori' },
+        { id: 's4_brk_1', type: 'crate', x: 1400, z: this.laneTop + 70, hp: 2, hitFlash: 0, dropType: 'momo' },
+        { id: 's4_brk_2', type: 'crate', x: 4800, z: this.laneTop + 175, hp: 2, hitFlash: 0, dropType: 'tea' },
+        { id: 's4_brk_3', type: 'crate', x: 8600, z: this.laneTop + 75, hp: 2, hitFlash: 0, dropType: 'momo_plate' },
+        { id: 's4_brk_4', type: 'crate', x: 12400, z: this.laneTop + 165, hp: 2, hitFlash: 0, dropType: 'tea' },
+        { id: 's4_brk_5', type: 'crate', x: 15800, z: this.laneTop + 80, hp: 2, hitFlash: 0, dropType: 'tandoori' },
+        { id: 's4_brk_6', type: 'crate', x: 18600, z: this.laneTop + 160, hp: 2, hitFlash: 0, dropType: 'momo_plate' },
       ];
       this.rhinos = [
-        { id: 'rhino_1', x: 1450, z: (this.laneTop + this.laneBottom) * 0.52, facing: -1, state: 'docile', timer: 0, patrolDir: -1, animTime: 0 },
-        { id: 'rhino_2', x: 3250, z: (this.laneTop + this.laneBottom) * 0.5, facing: 1, state: 'docile', timer: 0, patrolDir: 1, animTime: 1 },
-        { id: 'rhino_3', x: 5150, z: (this.laneTop + this.laneBottom) * 0.54, facing: -1, state: 'docile', timer: 0, patrolDir: -1, animTime: 2 },
-        { id: 'rhino_4', x: 7150, z: (this.laneTop + this.laneBottom) * 0.52, facing: 1, state: 'docile', timer: 0, patrolDir: 1, animTime: 3 },
+        { id: 'rhino_1', x: 1800, z: (this.laneTop + this.laneBottom) * 0.52, facing: -1, state: 'docile', timer: 0, patrolDir: -1, animTime: 0 },
+        { id: 'rhino_2', x: 4400, z: (this.laneTop + this.laneBottom) * 0.5, facing: 1, state: 'docile', timer: 0, patrolDir: 1, animTime: 1 },
+        { id: 'rhino_3', x: 7200, z: (this.laneTop + this.laneBottom) * 0.54, facing: -1, state: 'docile', timer: 0, patrolDir: -1, animTime: 2 },
+        { id: 'rhino_4', x: 10200, z: (this.laneTop + this.laneBottom) * 0.52, facing: 1, state: 'docile', timer: 0, patrolDir: 1, animTime: 3 },
       ];
       this.riverCrocs = [
-        { id: 'croc_1', x: 11400, z: this.laneTop + 72, facing: 1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: 1, minX: 10900, maxX: 12100 },
-        { id: 'croc_2', x: 12650, z: this.laneBottom - 45, facing: -1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: -1, minX: 12000, maxX: 13400 },
-        { id: 'croc_3', x: 14050, z: (this.laneTop + this.laneBottom) * 0.54, facing: -1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: -1, minX: 13550, maxX: 14650 },
+        { id: 'croc_1', x: 16900, z: this.laneTop + 72, facing: 1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: 1, minX: 16400, maxX: 17900 },
+        { id: 'croc_2', x: 18600, z: this.laneBottom - 45, facing: -1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: -1, minX: 17900, maxX: 19600 },
+        { id: 'croc_3', x: 20900, z: (this.laneTop + this.laneBottom) * 0.54, facing: -1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: -1, minX: 20200, maxX: 21800 },
       ];
-      // 3x Longer Final Stage: Safari Road (1-6) -> Diagonal Riverbank (7-8) -> Shallow Rapti River & Final Boss Rajesh Hamal (9-12)
+      // 1.5x Longer Final Stage (22800px): Safari Road -> Diagonal Riverbank (12600..16200) -> Shallow Rapti River & Final Boss Rajesh Hamal
       this.waves = [
         { triggerX: 320, lockX: 250, count: 4, spawned: false, cleared: false },
-        { triggerX: 1500, lockX: 1400, count: 4, spawned: false, cleared: false },
-        { triggerX: 2800, lockX: 2700, count: 4, spawned: false, cleared: false },
-        { triggerX: 4100, lockX: 4000, count: 4, spawned: false, cleared: false },
-        { triggerX: 5400, lockX: 5300, count: 4, spawned: false, cleared: false },
-        { triggerX: 6800, lockX: 6700, count: 5, spawned: false, cleared: false },
-        { triggerX: 8300, lockX: 8200, count: 4, spawned: false, cleared: false },
-        { triggerX: 9600, lockX: 9500, count: 4, spawned: false, cleared: false },
-        { triggerX: 11000, lockX: 10900, count: 4, spawned: false, cleared: false },
-        { triggerX: 12200, lockX: 12100, count: 5, spawned: false, cleared: false },
-        { triggerX: 13700, lockX: 13600, count: 3, spawned: false, cleared: false, isBoss: true },
+        { triggerX: 1700, lockX: 1600, count: 4, spawned: false, cleared: false },
+        { triggerX: 3150, lockX: 3050, count: 4, spawned: false, cleared: false },
+        { triggerX: 4600, lockX: 4500, count: 4, spawned: false, cleared: false },
+        { triggerX: 6050, lockX: 5950, count: 4, spawned: false, cleared: false },
+        { triggerX: 7500, lockX: 7400, count: 5, spawned: false, cleared: false },
+        { triggerX: 9000, lockX: 8900, count: 4, spawned: false, cleared: false },
+        { triggerX: 10500, lockX: 10400, count: 4, spawned: false, cleared: false },
+        { triggerX: 12000, lockX: 11900, count: 5, spawned: false, cleared: false },
+        { triggerX: 13500, lockX: 13400, count: 4, spawned: false, cleared: false },
+        { triggerX: 15000, lockX: 14900, count: 4, spawned: false, cleared: false },
+        { triggerX: 16600, lockX: 16500, count: 4, spawned: false, cleared: false },
+        { triggerX: 18100, lockX: 18000, count: 5, spawned: false, cleared: false },
+        { triggerX: 19300, lockX: 19200, count: 5, spawned: false, cleared: false },
+        { triggerX: 20600, lockX: 20500, count: 3, spawned: false, cleared: false, isBoss: true },
       ];
     } else if (stage === 3) {
-      this.items = [{ id: 'item_s3_1', type: 'tea', x: 760, z: this.laneTop + 140, bobPhase: 0, ttl: 999 }];
+      this.items = [
+        { id: 'item_s3_1', type: 'tea', x: 760, z: this.laneTop + 140, bobPhase: 0, ttl: 999 },
+        { id: 'item_s3_2', type: 'momo_plate', x: 1350, z: this.laneTop + 145, bobPhase: 1, ttl: 999 },
+      ];
       this.breakables = [
         { id: 's3_brk_1', type: 'crate', x: 520, z: this.laneTop + 75, hp: 2, hitFlash: 0, dropType: 'momo' },
         { id: 's3_brk_2', type: 'crate', x: 3860, z: this.laneTop + 170, hp: 2, hitFlash: 0, dropType: 'tandoori' },
       ];
-      // Stage 3: Wave 0 (Pokhara Street) -> Waves 1..5 (5 batches inside Elevator) -> Wave 6 (Rooftop Boss Vickey Clone #3)
+      // 1.5x Stage 3: 2 Street Waves -> 8 Batches inside Elevator -> Rooftop Boss Vickey Clone #3
       this.waves = [
         { triggerX: 220, lockX: 140, count: 4, spawned: false, cleared: false },
+        { triggerX: 1020, lockX: 940, count: 4, spawned: false, cleared: false },
         { triggerX: 2050, lockX: 2000, count: 3, spawned: false, cleared: false },
         { triggerX: 2050, lockX: 2000, count: 4, spawned: false, cleared: false },
         { triggerX: 2050, lockX: 2000, count: 4, spawned: false, cleared: false },
         { triggerX: 2050, lockX: 2000, count: 4, spawned: false, cleared: false },
+        { triggerX: 2050, lockX: 2000, count: 4, spawned: false, cleared: false },
+        { triggerX: 2050, lockX: 2000, count: 4, spawned: false, cleared: false },
+        { triggerX: 2050, lockX: 2000, count: 5, spawned: false, cleared: false },
         { triggerX: 2050, lockX: 2000, count: 5, spawned: false, cleared: false },
         { triggerX: 3580, lockX: 3450, count: 3, spawned: false, cleared: false, isBoss: true },
       ];
     } else {
-      // 7 paced waves across ~3 minutes of Kathmandu street brawling + Narayanhiti Palace Boss
+      // 1.5x Longer Stages 1 & 2 (9600px): 10 street waves + Boss Arena at 7820
       this.waves = [
         { triggerX: 320, lockX: 250, count: 3, spawned: false, cleared: false },
-        { triggerX: 1120, lockX: 1050, count: 3, spawned: false, cleared: false },
+        { triggerX: 1120, lockX: 1050, count: 4, spawned: false, cleared: false },
         { triggerX: 1950, lockX: 1850, count: 4, spawned: false, cleared: false },
-        { triggerX: 2800, lockX: 2700, count: 3, spawned: false, cleared: false },
+        { triggerX: 2800, lockX: 2700, count: 4, spawned: false, cleared: false },
         { triggerX: 3650, lockX: 3550, count: 4, spawned: false, cleared: false },
-        { triggerX: 4480, lockX: 4380, count: 4, spawned: false, cleared: false },
-        { triggerX: 5220, lockX: 5120, count: 3, spawned: false, cleared: false, isBoss: true },
+        { triggerX: 4500, lockX: 4400, count: 4, spawned: false, cleared: false },
+        { triggerX: 5350, lockX: 5250, count: 4, spawned: false, cleared: false },
+        { triggerX: 6200, lockX: 6100, count: 5, spawned: false, cleared: false },
+        { triggerX: 7050, lockX: 6950, count: 4, spawned: false, cleared: false },
+        { triggerX: 7920, lockX: 7820, count: 3, spawned: false, cleared: false, isBoss: true },
       ];
     }
 
@@ -932,6 +965,8 @@ export class BeatEmUpEngine {
 
   private handleKickPress(p: Player = this.player): void {
     if (['hurt', 'falling', 'down', 'recovery', 'special'].includes(p.state)) return;
+    const isP2 = p.id === 'player2';
+    const fighter = isP2 ? this.p2Fighter : this.selectedFighter;
 
     if (p.yOffset < -10) {
       if (p.state !== 'airAttack' && p.state !== 'airPunch') {
@@ -940,12 +975,42 @@ export class BeatEmUpEngine {
         p.animTime = 0;
         p.attackHitIds.clear();
         this.sound.playWhoosh();
+        if (fighter === 'striker') this.launchSoccerSpike(p);
       }
       return;
     }
 
     const isAttacking = ['punch1', 'punch2', 'punch3', 'kick'].includes(p.state);
     if (isAttacking && p.stateTimer > 0.08) return;
+
+    if (fighter === 'striker') {
+      const step = p.soccerHitCombo % 4;
+      p.soccerKickStep = step;
+      if (step === 3) {
+        // 4th kick combo: spectacular bicycle kick!
+        p.soccerHitCombo = 0;
+        p.state = 'kick';
+        p.stateTimer = 0.46;
+        p.animTime = 0;
+        p.vy = -380;
+        p.yOffset = -1;
+        p.vx = -p.facing * 90;
+        p.invulnTimer = Math.max(p.invulnTimer, 0.46);
+        p.attackHitIds.clear();
+        this.sound.playPunch(true);
+        this.launchSoccerShot(p, 3);
+        return;
+      }
+      p.state = 'kick';
+      p.stateTimer = 0.34;
+      p.animTime = 0;
+      p.comboStep = 3;
+      p.comboWindow = 0.45;
+      p.attackHitIds.clear();
+      this.sound.playWhoosh();
+      this.launchSoccerShot(p, step);
+      return;
+    }
 
     p.state = 'kick';
     p.stateTimer = 0.34;
@@ -960,31 +1025,35 @@ export class BeatEmUpEngine {
     if (['hurt', 'falling', 'down', 'recovery', 'special'].includes(p.state)) return;
 
     if (this.handlePickupPress(p)) return;
+    const isP2 = p.id === 'player2';
+    const fighter = isP2 ? this.p2Fighter : this.selectedFighter;
 
     if (p.yOffset < -10) {
       if (p.state !== 'airAttack' && p.state !== 'airPunch') {
         p.state = 'airPunch';
-        p.stateTimer = 0.34;
+        p.stateTimer = 0.36;
         p.animTime = 0;
         p.attackHitIds.clear();
         this.sound.playWhoosh();
+        if (fighter === 'striker') this.launchSoccerSpike(p);
       }
       return;
     }
 
-    // Combo chain: punch1 -> punch2 -> punch3 -> kick finisher
+    // Combo chain: punch1 -> punch2 -> punch3 -> kick finisher (striker keeps punch1..punch3 pure)
     const isAttacking = ['punch1', 'punch2', 'punch3', 'kick'].includes(p.state);
     if (isAttacking && p.stateTimer > 0.08) return;
 
+    const maxCombo = fighter === 'striker' ? 3 : 4;
     if (p.comboWindow > 0) {
-      p.comboStep = (p.comboStep + 1) % 4;
+      p.comboStep = (p.comboStep + 1) % maxCombo;
     } else {
       p.comboStep = 0;
     }
 
     const states = ['punch1', 'punch2', 'punch3', 'kick'] as const;
     p.state = states[p.comboStep];
-    p.stateTimer = p.state === 'kick' ? 0.34 : 0.24;
+    p.stateTimer = p.state === 'kick' ? 0.34 : p.state === 'punch3' && fighter === 'striker' ? 0.32 : 0.24;
     p.animTime = 0;
     p.comboWindow = 0.55;
     p.attackHitIds.clear();
@@ -1250,6 +1319,7 @@ export class BeatEmUpEngine {
 
     if (this.player.lives > 0) this.updatePlayer(dt, this.player, false, this.latestP1Gp);
     if (this.player2 && this.player2.lives > 0) this.updatePlayer(dt, this.player2, true, this.latestP2Gp);
+    if (this.soccerBalls.length > 0) this.updateSoccerBalls(dt);
     if (this.currentStage === 3) {
       this.updateStage3ElevatorFlow(dt);
     }
@@ -1293,7 +1363,7 @@ export class BeatEmUpEngine {
           }
         }
         const boss = this.enemies.find((e) => e.type === 'vickey' && e.hp > 0);
-        const tankCenterX = 5150 + 465;
+        const tankCenterX = 7850 + 465;
         if (boss) {
           this.tankState.facing = boss.x >= tankCenterX ? 1 : -1;
         }
@@ -1690,6 +1760,328 @@ export class BeatEmUpEngine {
     }
   }
 
+  private createSoccerBall(owner: 'p1' | 'p2', p: Player): SoccerBall {
+    return {
+      owner,
+      x: p.x + p.facing * 26,
+      z: p.z + 2,
+      yOffset: 0,
+      vx: 0,
+      vz: 0,
+      vy: 0,
+      angle: 0,
+      spin: 0,
+      mode: 'possessed',
+      power: 26,
+      hitIds: new Set(),
+      bounces: 0,
+      isBicycle: false,
+      timer: 0,
+    };
+  }
+
+  private getBallForPlayer(p: Player): SoccerBall | null {
+    const owner: 'p1' | 'p2' = p.id === 'player2' ? 'p2' : 'p1';
+    return this.soccerBalls.find((b) => b.owner === owner) ?? null;
+  }
+
+  private launchSoccerShot(p: Player, step: number): void {
+    const ball = this.getBallForPlayer(p);
+    if (!ball) return;
+    if (ball.mode !== 'possessed') {
+      // Allow a crisp mid-range one-touch volley only if the ball is already returning close to feet
+      const nearFeet = Math.hypot(ball.x - p.x, ball.z - p.z) < 88 && ball.yOffset > -65;
+      if (!nearFeet) return;
+    }
+    const speeds = [640, 750, 860, 980];
+    const powers = [28, 34, 42, 62];
+    const vyArcs = [-120, -165, -210, -250];
+    ball.x = p.x + p.facing * 32;
+    ball.z = p.z + 2;
+    ball.yOffset = step === 3 ? -78 : -16;
+    ball.vx = p.facing * speeds[step];
+    ball.vz = 0;
+    ball.vy = vyArcs[step];
+    ball.spin = p.facing * (14 + step * 5);
+    ball.mode = 'shot';
+    ball.power = powers[step];
+    ball.isBicycle = step === 3;
+    ball.hitIds.clear();
+    ball.bounces = 0;
+    ball.timer = 0;
+    this.spawnSpark(ball.x, ball.z - 22, step === 3 ? 'BICYCLE KICK!' : 'STRIKE!', step === 3 ? '#facc15' : '#ef4444');
+  }
+
+  private launchSoccerSpike(p: Player): void {
+    const ball = this.getBallForPlayer(p);
+    if (!ball) return;
+    if (ball.mode !== 'possessed') {
+      const nearBody = Math.hypot(ball.x - p.x, ball.z - p.z) < 96;
+      if (!nearBody) return;
+    }
+    ball.x = p.x + p.facing * 36;
+    ball.z = p.z + 2;
+    ball.yOffset = Math.min(-55, p.yOffset - 22);
+    ball.vx = p.facing * 520;
+    ball.vz = 0;
+    ball.vy = 640; // spike sharply downward toward ground-level opponents
+    ball.spin = p.facing * 20;
+    ball.mode = 'spike';
+    ball.power = 46;
+    ball.isBicycle = false;
+    ball.hitIds.clear();
+    ball.bounces = 0;
+    ball.timer = 0;
+    this.spawnSpark(ball.x, ball.z + ball.yOffset - 16, 'VOLLEY SPIKE!', '#38bdf8');
+  }
+
+  private startBallRebound(ball: SoccerBall, p: Player, bounceScale = 1): void {
+    ball.mode = 'rebound';
+    ball.timer = 0;
+    const dx = p.x - ball.x;
+    const dz = p.z - ball.z;
+    const dist = Math.hypot(dx, dz);
+    // Intelligent rebound: travel speed and loft scale with distance back to striker (never teleports)
+    const travelTime = Math.max(0.28, Math.min(0.72, dist / 620));
+    ball.vx = (dx / travelTime) * bounceScale;
+    ball.vz = dz / travelTime;
+    ball.vy = -(220 + Math.min(220, dist * 0.45));
+    ball.spin = -Math.sign(ball.vx || 1) * 12;
+  }
+
+  private updateSoccerBalls(dt: number): void {
+    const BALL_GRAVITY = 1050;
+    for (const ball of this.soccerBalls) {
+      const p = ball.owner === 'p2' ? this.player2 : this.player;
+      if (!p || p.lives <= 0) continue;
+
+      if (ball.mode === 'possessed') {
+        // Ball stays under the striker's feet with natural dribbling/footwork bob & subtle roll
+        const isPunch = p.state === 'punch1' || p.state === 'punch2' || p.state === 'punch3';
+        const footSide =
+          p.state === 'walk'
+            ? Math.sin(p.animTime * 10) * 8
+            : isPunch
+              ? Math.sin(p.animTime * 14) * 5
+              : Math.sin(p.animTime * 7) * 6;
+        ball.x = p.x + p.facing * 26 + footSide;
+        ball.z = p.z + 3;
+        ball.yOffset = p.yOffset < 0 ? p.yOffset * 0.85 : p.state === 'idle' ? -Math.abs(Math.sin(p.animTime * 7)) * 5 : 0;
+        ball.angle += (p.state === 'walk' ? p.facing * 8 : footSide * 0.4) * dt;
+        continue;
+      }
+
+      ball.timer += dt;
+      ball.x += ball.vx * dt;
+      ball.z += ball.vz * dt;
+      ball.vy += BALL_GRAVITY * dt;
+      ball.yOffset += ball.vy * dt;
+      ball.angle += ball.spin * dt;
+      ball.z = Math.max(this.laneTop + 8, Math.min(this.laneBottom - 6, ball.z));
+
+      // Ground bounce physics
+      if (ball.yOffset >= 0) {
+        ball.yOffset = 0;
+        if (ball.mode === 'spike') {
+          this.screenShake = Math.max(this.screenShake, 7);
+          this.sound.playSlam();
+          this.spawnSpark(ball.x, ball.z - 12, 'BOOM!', '#38bdf8');
+          if (this.isInChitwanRiver(ball.x, ball.z)) {
+            this.spawnRiverSplash(ball.x, ball.z, 8);
+          }
+          // Splash shockwave hits nearby ground enemies on spike bounce
+          for (const en of this.enemies) {
+            if (en.hp <= 0 || en.state === 'down' || ball.hitIds.has(en.id)) continue;
+            if (Math.hypot(en.x - ball.x, en.z - ball.z) <= 68 && en.yOffset > -40) {
+              this.applyBallHitEnemy(ball, p, en);
+            }
+          }
+          this.startBallRebound(ball, p);
+          continue;
+        }
+        ball.bounces++;
+        ball.vy = -Math.max(140, Math.abs(ball.vy) * 0.56);
+        ball.vx *= 0.86;
+        if (this.isInChitwanRiver(ball.x, ball.z)) {
+          this.spawnRiverSplash(ball.x, ball.z, 4);
+        }
+        if (ball.mode === 'shot' && ball.bounces >= 2) {
+          this.startBallRebound(ball, p);
+          continue;
+        }
+      }
+
+      // Check collision with enemies while in shot/spike flight
+      if (ball.mode === 'shot' || ball.mode === 'spike') {
+        let hitEnemy = false;
+        for (const en of this.enemies) {
+          if (en.hp <= 0 || en.state === 'down' || ball.hitIds.has(en.id)) continue;
+          if (Math.abs(en.z - ball.z) > 40) continue;
+          if (Math.abs(en.x - ball.x) > 36) continue;
+          if (Math.abs(en.yOffset - ball.yOffset) > 95) continue;
+          this.applyBallHitEnemy(ball, p, en);
+          hitEnemy = true;
+          break;
+        }
+        if (hitEnemy) {
+          this.startBallRebound(ball, p);
+          continue;
+        }
+
+        // Check collision with breakables (crates & blocking car — does not count toward bicycle combo)
+        let hitProp = false;
+        for (let bi = this.breakables.length - 1; bi >= 0; bi--) {
+          const brk = this.breakables[bi];
+          if (brk.hp <= 0 || ball.hitIds.has(brk.id)) continue;
+          const zTol = brk.type === 'car' ? (this.isMobilePortrait ? 420 : 145) : 44;
+          const xTol = brk.type === 'car' ? this.getCarRenderMetrics().edgeOffset + 22 : 38;
+          if (Math.abs(brk.z - ball.z) > zTol || Math.abs(brk.x - ball.x) > xTol) continue;
+          ball.hitIds.add(brk.id);
+          brk.hp = Math.max(0, brk.hp - (ball.isBicycle ? 3 : 2));
+          brk.hitFlash = 0.16;
+          this.sound.playPunch(brk.hp <= 0);
+          this.screenShake = Math.max(this.screenShake, brk.hp <= 0 ? 10 : 5);
+          this.spawnSpark(ball.x, ball.z - 40, brk.hp <= 0 ? 'SMASH!' : 'THUD!', '#fb923c');
+          if (brk.hp <= 0) {
+            const wasCar = brk.type === 'car';
+            if (!wasCar) this.breakables.splice(bi, 1);
+            p.score += wasCar ? 1500 : 150;
+            if (wasCar) this.sound.playSlam();
+            if (brk.dropType !== 'none') {
+              this.items.push({
+                id: `item_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                type: brk.dropType,
+                x: wasCar ? brk.x + 215 : brk.x,
+                z: brk.z,
+                bobPhase: 0,
+                ttl: 45,
+                ...(wasCar ? { startX: brk.x + 20, startZ: brk.z, jumpTimer: 0, jumpDur: 0.55 } : {}),
+              });
+            }
+          }
+          hitProp = true;
+          break;
+        }
+        if (hitProp) {
+          this.startBallRebound(ball, p, 0.9);
+          continue;
+        }
+
+        // Screen edge rebound
+        if (ball.x <= this.cameraX + 24 || ball.x >= this.cameraX + this.viewW - 24 || ball.timer > 1.35) {
+          this.startBallRebound(ball, p, 0.88);
+          continue;
+        }
+      }
+
+      // Intelligent rebound steering & possession recovery when back near striker
+      if (ball.mode === 'rebound') {
+        const dx = p.x + p.facing * 22 - ball.x;
+        const dz = p.z - ball.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist <= 38 && Math.abs(ball.yOffset - p.yOffset) <= 75) {
+          ball.mode = 'possessed';
+          ball.vx = 0;
+          ball.vz = 0;
+          ball.vy = 0;
+          ball.yOffset = 0;
+          continue;
+        }
+        // Gentle homing pull on rebound velocity so ball smoothly curves back to feet
+        const desiredVx = Math.max(-720, Math.min(720, dx * 3.2));
+        const desiredVz = Math.max(-360, Math.min(360, dz * 3.2));
+        ball.vx += (desiredVx - ball.vx) * Math.min(1, dt * 6);
+        ball.vz += (desiredVz - ball.vz) * Math.min(1, dt * 6);
+        if (ball.timer > 2.4) {
+          // Safety catch if player ran very far away
+          ball.x = p.x + p.facing * 26;
+          ball.z = p.z + 2;
+          ball.yOffset = 0;
+          ball.mode = 'possessed';
+        }
+      }
+    }
+  }
+
+  private applyBallHitEnemy(ball: SoccerBall, p: Player, en: Enemy): void {
+    ball.hitIds.add(en.id);
+    const isBoss = en.type === 'vickey' || en.type === 'rajesh';
+    const isKnockdown = ball.isBicycle || ball.mode === 'spike' || ball.power >= 40;
+    const hitDir: 1 | -1 = ball.vx >= 0 ? 1 : -1;
+
+    // Count ONLY opponent hits toward the 4-hit Bicycle Kick combo (not crates/cars/misses)
+    if (!ball.isBicycle) {
+      p.soccerHitCombo = Math.min(3, p.soccerHitCombo + 1);
+    }
+
+    en.hp = Math.max(0, en.hp - ball.power);
+    en.hitFlash = 0.2;
+    this.sound.playPunch(isKnockdown);
+    this.screenShake = Math.max(this.screenShake, isKnockdown ? 10 : 5);
+    this.vibratePlayerPad(p.id === 'player2', isKnockdown ? 0.78 : 0.42, 0.85, isKnockdown ? 170 : 90);
+    this.spawnSpark(
+      en.x,
+      en.z - 80,
+      ball.isBicycle ? `GOAL! -${ball.power}` : `-${ball.power}`,
+      ball.isBicycle ? '#facc15' : '#38bdf8'
+    );
+    this.spawnBlood(en.x, en.z - 80, en.z, hitDir, isKnockdown ? 14 : 7);
+
+    const targetInfo = { id: en.id, name: en.name, hp: en.hp, maxHp: en.maxHp, isBoss, timer: 2.5 };
+    if (p.id === 'player2') this.p2TargetEnemy = targetInfo;
+    else this.p1TargetEnemy = targetInfo;
+
+    if (en.hp <= 0) {
+      en.state = 'falling';
+      en.stateTimer = 0.36;
+      en.vx = hitDir * 240;
+      en.animTime = 0;
+      p.koCount++;
+      p.score += en.scoreValue;
+      this.sound.playKO();
+      this.spawnSpark(en.x, en.z - 125, 'RED CARD KO!', '#ef4444');
+    } else if (isKnockdown && (!isBoss || en.armor === 0)) {
+      en.state = 'falling';
+      en.stateTimer = 0.34;
+      en.vx = hitDir * 220;
+      en.animTime = 0;
+    } else if (!isBoss || en.armor === 0) {
+      en.state = 'hurt';
+      en.stateTimer = 0.28;
+      en.animTime = 0;
+    }
+  }
+
+  private drawSoccerBall(ball: SoccerBall): void {
+    const img = this.sprites.get('props/soccer_ball.png');
+    if (!img) return;
+    const ds = this.getDepthScale(ball.z);
+    const size = 30 * ds;
+    const sx = ball.x - this.cameraX;
+    const sy = ball.z + ball.yOffset * ds;
+    const ctx = this.ctx;
+
+    // Ground shadow scales slightly smaller as ball rises
+    const shadowScale = Math.max(0.45, 1 + ball.yOffset / 240);
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.beginPath();
+    ctx.ellipse(sx, ball.z + 4, 14 * ds * shadowScale, 5 * ds * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(sx, sy - size * 0.45);
+    ctx.rotate(ball.angle);
+    if (ball.isBicycle && ball.mode === 'shot') {
+      ctx.shadowColor = '#facc15';
+      ctx.shadowBlur = 14;
+    } else if (ball.mode === 'spike') {
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 12;
+    }
+    ctx.drawImage(img, -size / 2, -size / 2, size, size);
+    ctx.restore();
+  }
+
   private updatePlayer(dt: number, p: Player = this.player, isP2 = false, gpInput: GamepadInput | null = null): void {
     p.animTime += dt;
     if (p.invulnTimer > 0) p.invulnTimer -= dt;
@@ -1810,13 +2202,13 @@ export class BeatEmUpEngine {
     }
 
     // Clamp to active screen bounds, blocking car, Stage 3 zone, & lane depth
-    const stageWorldMax = this.currentStage === 4 ? 15200 : WORLD_WIDTH;
+    const stageWorldMax = this.currentStage === 4 ? 22800 : WORLD_WIDTH;
     const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
     let minX = activeWave ? activeWave.lockX + 35 : this.cameraX + 35;
     let zoneMaxX = stageWorldMax - 40;
     if (this.currentStage === 3) {
       if (this.stage3Phase === 'street') {
-        zoneMaxX = 1400;
+        zoneMaxX = 1860;
       } else if (this.stage3Phase === 'elevator') {
         minX = 2130;
         zoneMaxX = 2970;
@@ -1832,9 +2224,33 @@ export class BeatEmUpEngine {
     p.x = Math.max(minX, Math.min(maxX, p.x));
     p.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, p.z));
 
-    // Check player attack hitboxes
+    const bossVictoryWave = this.waves.find((w) => w.spawned && !w.cleared);
+    if (bossVictoryWave?.isBoss && (this.enemies.find((e) => e.type === 'vickey' || e.type === 'rajesh')?.hp ?? 1) <= 0) {
+      if (this.selectedFighter === 'striker' && this.player.yOffset === 0 && ['idle', 'walk'].includes(this.player.state)) {
+        this.player.state = 'victory';
+      }
+      if (this.player2 && this.p2Fighter === 'striker' && this.player2.yOffset === 0 && ['idle', 'walk'].includes(this.player2.state)) {
+        this.player2.state = 'victory';
+      }
+    }
+    const checkFighter = isP2 ? this.p2Fighter : this.selectedFighter;
+    // Striker can hold ShiftLeft / ShiftRight to raise block stance
+    if (
+      checkFighter === 'striker' &&
+      !isP2 &&
+      p.yOffset === 0 &&
+      ['idle', 'walk', 'block'].includes(p.state) &&
+      (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'))
+    ) {
+      p.state = 'block';
+    } else if (p.state === 'block' && !this.keys.has('ShiftLeft') && !this.keys.has('ShiftRight')) {
+      p.state = 'idle';
+    }
+    // Check player attack hitboxes (striker's kicks/aerials deal damage through the physical ball!)
     if (['punch1', 'punch2', 'punch3', 'kick', 'airAttack', 'airPunch', 'special'].includes(p.state)) {
-      this.checkPlayerHits(p, isP2 ? this.p2Fighter : this.selectedFighter);
+      if (!(checkFighter === 'striker' && ['kick', 'airAttack', 'airPunch'].includes(p.state))) {
+        this.checkPlayerHits(p, checkFighter);
+      }
     }
   }
 
@@ -1848,7 +2264,7 @@ export class BeatEmUpEngine {
     }
   }
 
-  private checkPlayerHits(p: Player = this.player, fighter: 'saroj' | 'kiran' = this.selectedFighter): void {
+  private checkPlayerHits(p: Player = this.player, fighter: FighterId = this.selectedFighter): void {
     const isP2 = p.id === 'player2';
     const isSpecial = p.state === 'special';
     const isFinisher = p.state === 'kick' || p.state === 'airAttack' || p.state === 'airPunch';
@@ -2051,7 +2467,7 @@ export class BeatEmUpEngine {
 
     if (this.currentStage === 3 && this.stage3Phase === 'elevator') {
       this.cameraX = 2000;
-      const nextElevWave = this.waves.slice(1, 6).find((w) => !w.spawned);
+      const nextElevWave = this.waves.slice(2, 10).find((w) => !w.spawned);
       if (nextElevWave && this.stage3Elevator.mode === 'riding' && this.stage3Elevator.nextWaveDelay <= 0) {
         nextElevWave.spawned = true;
         this.spawnWaveEnemies(nextElevWave);
@@ -2060,11 +2476,11 @@ export class BeatEmUpEngine {
     }
 
     const minCam = this.currentStage === 3 && this.stage3Phase === 'rooftop' ? 3400 : 0;
-    const stageWorldMax = this.currentStage === 4 ? 15200 : WORLD_WIDTH;
+    const stageWorldMax = this.currentStage === 4 ? 22800 : WORLD_WIDTH;
     const maxCam =
       this.currentStage === 3
         ? this.stage3Phase === 'street'
-          ? Math.max(0, 1460 - this.viewW)
+          ? Math.max(0, 1920 - this.viewW)
           : Math.max(3400, 4520 - this.viewW)
         : stageWorldMax - this.viewW;
     const targetCam = Math.max(minCam, Math.max(this.cameraX, Math.min(maxCam, leadX - this.viewW * 0.36)));
@@ -2081,7 +2497,7 @@ export class BeatEmUpEngine {
   private updateStage3ElevatorFlow(dt: number): void {
     const el = this.stage3Elevator;
     if (this.stage3Phase === 'street') {
-      const streetCleared = Boolean(this.waves[0]?.cleared);
+      const streetCleared = Boolean(this.waves[0]?.cleared && this.waves[1]?.cleared);
       if (streetCleared && el.mode === 'none') {
         el.doorOpen = Math.min(1, el.doorOpen + dt * 1.4);
         const doorCenterX = 850;
@@ -2140,14 +2556,14 @@ export class BeatEmUpEngine {
     }
 
     if (this.stage3Phase === 'elevator') {
-      const doneBatches = this.waves.slice(1, 6).filter((w) => w.cleared).length;
+      const doneBatches = this.waves.slice(2, 10).filter((w) => w.cleared).length;
       if (doneBatches > el.clearedBatches) {
         el.clearedBatches = doneBatches;
-        el.floor = Math.min(11, 2 + doneBatches * 2);
+        el.floor = Math.min(11, 2 + doneBatches);
         el.nextWaveDelay = 0.85;
         this.sound.playPickup();
-        this.spawnSpark(this.player.x, this.player.z - 125, `BATCH ${doneBatches}/5 CLEARED!`, '#22c55e');
-        if (doneBatches === 3) {
+        this.spawnSpark(this.player.x, this.player.z - 125, `BATCH ${doneBatches}/8 CLEARED!`, '#22c55e');
+        if (doneBatches === 4) {
           this.items.push({
             id: `elev_heal_${Date.now()}`,
             type: 'tandoori',
@@ -2163,7 +2579,7 @@ export class BeatEmUpEngine {
       }
       if (el.mode === 'riding') {
         el.rideDist += dt * 240;
-        if (doneBatches >= 5) {
+        if (doneBatches >= 8) {
           el.mode = 'arrived';
           el.timer = 0;
           el.floor = 11;
@@ -2208,7 +2624,7 @@ export class BeatEmUpEngine {
   }
 
   private spawnWaveEnemies(wave: WaveZone): void {
-    const types: EnemyType[] = ['thug1', 'thug2', 'thug3', 'kala', 'rekha', 'kalyani'];
+    const types: EnemyType[] = ['thug1', 'thug2', 'thug3', 'punk', 'kala', 'rekha', 'kalyani'];
     const count = Math.min(MAX_ACTIVE_ENEMIES - this.enemies.length, wave.count);
 
     if (wave.isBoss) {
@@ -2267,12 +2683,24 @@ export class BeatEmUpEngine {
       'THAMEL THUNDER',
       'SUKUTI SLASHER',
     ];
+    const bikerPunkNames = [
+      'MOHAWK MADAN',
+      'CHROME CHIRAG',
+      'BIKER BISHNU',
+      'SPARKPLUG SURAJ',
+      'SPIKE SHAMBHU',
+      'WHEELIE WAGLE',
+      'CHOPPER CHETAN',
+      'NITRO NABIN',
+    ];
     const randomPunkName = () => punkNames[Math.floor(Math.random() * punkNames.length)];
+    const randomBikerName = () => bikerPunkNames[Math.floor(Math.random() * bikerPunkNames.length)];
     // CPU difficulty tuned 1.5x, Boss Vickey tuned 2x
     const configs: Record<EnemyType, { name: string; hp: number; dmg: number; spd: number; score: number }> = {
       thug1: { name: randomPunkName(), hp: 105, dmg: 14, spd: 180, score: 225 },
       thug2: { name: randomPunkName(), hp: 175, dmg: 23, spd: 132, score: 360 },
       thug3: { name: randomPunkName(), hp: 130, dmg: 18, spd: 165, score: 285 },
+      punk: { name: randomBikerName(), hp: 145, dmg: 20, spd: 175, score: 380 },
       kala: { name: 'KALA', hp: 105, dmg: 12, spd: 160, score: 340 },
       rekha: { name: 'REKHA', hp: 110, dmg: 13, spd: 165, score: 360 },
       kalyani: { name: 'KALYANI', hp: 108, dmg: 13, spd: 162, score: 355 },
@@ -2442,6 +2870,9 @@ export class BeatEmUpEngine {
               en.state = 'punch';
               en.stateTimer = 0.36;
             }
+          } else if (en.type === 'punk') {
+            en.state = Math.random() < 0.52 ? 'punch' : 'kick';
+            en.stateTimer = en.state === 'kick' ? 0.42 : 0.36;
           } else {
             en.state = 'punch';
             en.stateTimer = 0.32;
@@ -2543,6 +2974,14 @@ export class BeatEmUpEngine {
   }
 
   private damagePlayer(amount: number, dir: 1 | -1, knockdown: boolean, p: Player = this.player): void {
+    if (p.state === 'block') {
+      const chip = Math.max(2, Math.floor(amount * 0.25));
+      p.hp = Math.max(1, p.hp - chip);
+      p.vx = dir * 90;
+      this.sound.playPunch(false);
+      this.spawnSpark(p.x + p.facing * 20, p.z - 105, `BLOCK -${chip}`, '#38bdf8');
+      return;
+    }
     p.hp = Math.max(0, p.hp - amount);
     p.hitFlash = 0.2;
     this.sound.playPunch(knockdown);
@@ -2882,9 +3321,9 @@ export class BeatEmUpEngine {
 
   private isInChitwanRiver(x: number, z: number): boolean {
     if (this.currentStage !== 4) return false;
-    if (x >= 10800) return true;
-    if (x >= 8400) {
-      const diagZ = this.laneTop + ((10800 - x) / 2400) * (this.viewH - this.laneTop);
+    if (x >= 16200) return true;
+    if (x >= 12600) {
+      const diagZ = this.laneTop + ((16200 - x) / 3600) * (this.viewH - this.laneTop);
       return z >= diagZ;
     }
     return false;
@@ -3028,7 +3467,7 @@ export class BeatEmUpEngine {
           this.laneTop,
           this.laneBottom,
           psView ? 0 : this.stage3Elevator.doorOpen,
-          !psView && Boolean(this.waves[0]?.cleared) && this.stage3Elevator.mode === 'none'
+          !psView && Boolean(this.waves[0]?.cleared && this.waves[1]?.cleared) && this.stage3Elevator.mode === 'none'
         );
       } else if (activePhase === 'elevator') {
         renderStage3Elevator(
@@ -3162,6 +3601,9 @@ export class BeatEmUpEngine {
     }
     for (const en of this.enemies) {
       drawables.push({ z: en.z, draw: () => this.drawEnemy(en) });
+    }
+    for (const ball of this.soccerBalls) {
+      drawables.push({ z: ball.z + 2, draw: () => this.drawSoccerBall(ball) });
     }
     for (const r of this.rhinos) {
       drawables.push({
@@ -3643,7 +4085,7 @@ export class BeatEmUpEngine {
     const t = this.elapsed;
     const bx = boss.x - this.cameraX;
     const by = boss.z - 68;
-    const tankBarrelX = 5150 + 465 + this.tankState.facing * 106 - this.cameraX;
+    const tankBarrelX = 7850 + 465 + this.tankState.facing * 106 - this.cameraX;
     const tankBarrelY = this.laneTop - 16 - 64;
 
     ctx.save();
@@ -3697,7 +4139,7 @@ export class BeatEmUpEngine {
 
     // Nepal Police tank comic speech bubble
     if (!this.bossCutscene && this.tankState.speechShow > 0) {
-      const tankCx = 5150 + 465 - this.cameraX;
+      const tankCx = 7850 + 465 - this.cameraX;
       const tankTopY = this.laneTop - 16 - 126;
       if (tankCx > -140 && tankCx < this.viewW + 140) {
         const msg = TANK_POLICE_LINES[this.tankState.speechIdx];
@@ -4160,7 +4602,8 @@ export class BeatEmUpEngine {
     }
 
     // Mobile only: the car is height-capped, so close the open road below it with construction cones
-    if (this.isMobilePortrait && brk.hp > 0) {
+    // (kept under the burnt wreck as well, so the gap below the car never looks empty)
+    if (this.isMobilePortrait) {
       this.drawMobileConeBarrier(sx - edgeOffset, sx + edgeOffset, topTarget + dh * 0.62, this.viewH - 14);
     }
 
@@ -4228,13 +4671,13 @@ export class BeatEmUpEngine {
     ctx.drawImage(img, sx - dw / 2, sy - dh, dw, dh);
   }
 
-  private drawPlayer(p: Player = this.player, fighter: 'saroj' | 'kiran' = this.selectedFighter, isP2 = false): void {
-    const fname = this.sprites.getPlayerFrame(p.state, p.animTime, p.yOffset < 0, p.vy, fighter);
+  private drawPlayer(p: Player = this.player, fighter: FighterId = this.selectedFighter, isP2 = false): void {
+    const fname = this.sprites.getPlayerFrame(p.state, p.animTime, p.yOffset < 0, p.vy, fighter, p.soccerKickStep);
     const img = this.sprites.get(fname);
     if (!img) return;
 
     const ds = this.getDepthScale(p.z);
-    const scale = 1.28 * ds;
+    const scale = (fighter === 'striker' ? 0.82 : 1.28) * ds;
     const walkBob = p.state === 'walk' && p.yOffset === 0 ? Math.abs(Math.sin(p.animTime * 12)) * -3 : 0;
     const sx = p.x - this.cameraX;
     const sy = p.z + p.yOffset * ds + walkBob;
@@ -4336,7 +4779,9 @@ export class BeatEmUpEngine {
             ? 1.35
             : en.type === 'rekha'
               ? 1.34
-              : 1.24;
+              : en.type === 'punk'
+                ? 1.12
+                : 1.24;
     const scale = baseScale * ds;
     const walkBob = en.state === 'walk' ? Math.abs(Math.sin(en.animTime * 11)) * -4 : 0;
     const attackOffset =
@@ -4956,6 +5401,8 @@ export class BeatEmUpEngine {
           { x: 3180, zFrac: 0.62, idx: 3, scale: 0.27, rot: 0.05, phase: 0.7 },
           { x: 4060, zFrac: 0.48, idx: 1, scale: 0.36, rot: -0.04, phase: 1.9 },
           { x: 5580, zFrac: 0.66, idx: 2, scale: 0.34, rot: 0.07, phase: 2.8 },
+          { x: 6820, zFrac: 0.54, idx: 4, scale: 0.33, rot: -0.05, phase: 1.2 },
+          { x: 8280, zFrac: 0.62, idx: 3, scale: 0.34, rot: 0.06, phase: 2.1 },
         ]
       : [
           { x: 580, zFrac: 0.56, idx: 4, scale: 0.33, rot: 0.05, phase: 0.3 },
@@ -4964,6 +5411,8 @@ export class BeatEmUpEngine {
           { x: 3260, zFrac: 0.46, idx: 3, scale: 0.26, rot: -0.05, phase: 0.9 },
           { x: 4180, zFrac: 0.61, idx: 1, scale: 0.34, rot: 0.04, phase: 1.8 },
           { x: 5640, zFrac: 0.52, idx: 4, scale: 0.32, rot: -0.06, phase: 2.6 },
+          { x: 6940, zFrac: 0.48, idx: 2, scale: 0.33, rot: 0.05, phase: 1.1 },
+          { x: 8340, zFrac: 0.58, idx: 5, scale: 0.34, rot: -0.04, phase: 2.4 },
         ];
 
     for (const pd of puddles) {
@@ -5204,7 +5653,11 @@ export class BeatEmUpEngine {
 
     this.drawComicPortrait(
       ctx,
-      this.selectedFighter === 'kiran' ? this.kiranPortrait : this.sarojPortrait,
+      this.selectedFighter === 'kiran'
+        ? this.kiranPortrait
+        : this.selectedFighter === 'striker'
+          ? this.strikerPortrait
+          : this.sarojPortrait,
       leftX,
       portraitY,
       cardW,
@@ -5525,7 +5978,12 @@ export class BeatEmUpEngine {
 
     // Portrait thumbnail
     const pSize = compact ? 86 : 112;
-    const pImg = this.selectedFighter === 'kiran' ? this.kiranPortrait : this.sarojPortrait;
+    const pImg =
+      this.selectedFighter === 'kiran'
+        ? this.kiranPortrait
+        : this.selectedFighter === 'striker'
+          ? this.strikerPortrait
+          : this.sarojPortrait;
     ctx.save();
     ctx.beginPath();
     ctx.rect(cardX + 14, cardY + (cardH - pSize) / 2, pSize, pSize);

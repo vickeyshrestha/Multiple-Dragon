@@ -1,5 +1,7 @@
 export type Facing = 1 | -1;
 
+export type FighterId = 'saroj' | 'kiran' | 'striker';
+
 export type PlayerState =
   | 'idle'
   | 'walk'
@@ -10,12 +12,14 @@ export type PlayerState =
   | 'airAttack'
   | 'airPunch'
   | 'special'
+  | 'block'
+  | 'victory'
   | 'hurt'
   | 'falling'
   | 'down'
   | 'recovery';
 
-export type EnemyType = 'thug1' | 'thug2' | 'thug3' | 'kala' | 'rekha' | 'kalyani' | 'vickey' | 'rajesh';
+export type EnemyType = 'thug1' | 'thug2' | 'thug3' | 'punk' | 'kala' | 'rekha' | 'kalyani' | 'vickey' | 'rajesh';
 
 export type EnemyState =
   | 'idle'
@@ -59,6 +63,26 @@ export interface Player extends Fighter {
   attackHitIds: Set<string>;
   specialCharge: number; // 0..100
   specialUses: number; // max 3 per stage
+  soccerHitCombo: number; // 0..3 successful ball hits -> 4th is bicycle kick
+  soccerKickStep: number; // 0..3 visual kick variant currently playing
+}
+
+export interface SoccerBall {
+  owner: 'p1' | 'p2';
+  x: number;
+  z: number;
+  yOffset: number;
+  vx: number;
+  vz: number;
+  vy: number;
+  angle: number;
+  spin: number;
+  mode: 'possessed' | 'shot' | 'spike' | 'rebound';
+  power: number;
+  hitIds: Set<string>;
+  bounces: number;
+  isBicycle: boolean;
+  timer: number;
 }
 
 export interface Enemy extends Fighter {

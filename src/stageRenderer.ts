@@ -1,5 +1,5 @@
 // Renders the 2.5D Kathmandu & Narayanhiti Palace Stage 1 backdrop with multi-layer parallax & living NPCs
-export const WORLD_WIDTH = 6400;
+export const WORLD_WIDTH = 9600;
 
 export function renderKathmanduStage(
   ctx: CanvasRenderingContext2D,
@@ -332,6 +332,8 @@ function drawPalaceDistrict(
     { x: 2150, name: 'KATHMANDU ARTS', color: '#1e3a8a', awning: '#eab308' },
     { x: 3050, name: 'THAKALI KITCHEN', color: '#78350f', awning: '#ef4444' },
     { x: 4050, name: 'PASHMINA SHOP', color: '#4c1d95', awning: '#facc15' },
+    { x: 5350, name: 'THAMEL BOOKS', color: '#0f766e', awning: '#f59e0b' },
+    { x: 6450, name: 'HIMALAYAN HERBS', color: '#166534', awning: '#ef4444' },
   ];
   for (const sh of shops) {
     const sx = sh.x - cameraX;
@@ -381,6 +383,10 @@ function drawPalaceDistrict(
     { x: 4120, kind: 'work', shirt: '#3b82f6' },
     { x: 4460, kind: 'newar_man', shirt: '#f8fafc' },
     { x: 4620, kind: 'newar_woman', shirt: '#b91c1c' },
+    { x: 5210, kind: 'dance', shirt: '#ec4899' },
+    { x: 5980, kind: 'newar_man', shirt: '#f1f5f9' },
+    { x: 6320, kind: 'panic', shirt: '#f59e0b' },
+    { x: 7020, kind: 'newar_woman', shirt: '#dc2626' },
   ];
   for (const n of npcs) {
     const nx = n.x - cameraX;
@@ -399,7 +405,7 @@ function drawPalaceDistrict(
   });
 
   // Ornate Nepali Background Street Lamps & Sidewalk Props along Kathmandu Avenue (placed clear of shop signs)
-  for (let lxWorld = 240; lxWorld <= 4880; lxWorld += 340) {
+  for (let lxWorld = 240; lxWorld <= 7580; lxWorld += 340) {
     if (shops.some((sh) => lxWorld >= sh.x - 24 && lxWorld <= sh.x + 250)) continue;
     const lx = lxWorld - cameraX;
     if (lx < -80 || lx > viewW + 80) continue;
@@ -425,10 +431,10 @@ function drawPalaceDistrict(
     drawLadiesGroupDance(ctx, dx, base + 4, time);
   });
 
-  // Grand Narayanhiti Palace Complex & Ceremonial Gates (Boss Arena: x=5050..6350)
-  const palaceX = 5150 - cameraX;
+  // Grand Narayanhiti Palace Complex & Ceremonial Gates (Boss Arena: x=7750..9550)
+  const palaceX = 7850 - cameraX;
   if (palaceX < viewW + 200 && palaceX + 1250 > -200) {
-    drawNarayanhitiPalace(ctx, palaceX, base, time, cameraX >= 4550, palaceImg);
+    drawNarayanhitiPalace(ctx, palaceX, base, time, cameraX >= 7250, palaceImg);
   }
 }
 
@@ -2175,6 +2181,9 @@ function drawPokharaLakeside(
     { x: 2640, w: 225, h: 114, sign: 'SARANGKOT COFFEE', wall: '#581c87', awning: '#fde047' },
     { x: 3520, w: 240, h: 120, sign: 'HIMALAYAN TREK GEAR', wall: '#7f1d1d', awning: '#22c55e' },
     { x: 4320, w: 230, h: 116, sign: 'LAKESIDE CAFE & MOMOS', wall: '#1e3a8a', awning: '#facc15' },
+    { x: 5300, w: 235, h: 118, sign: 'FEWA MUSIC LOUNGE', wall: '#3b0764', awning: '#ec4899' },
+    { x: 6350, w: 230, h: 115, sign: 'POKHARA BAKERY', wall: '#14532d', awning: '#fde047' },
+    { x: 7150, w: 225, h: 116, sign: 'ANNAPURNA SOUVENIRS', wall: '#7c2d12', awning: '#38bdf8' },
   ];
   for (const s of shops) {
     const sx = s.x - cameraX;
@@ -2219,7 +2228,7 @@ function drawPokharaLakeside(
 
   // Background Pokhara Party Street Lamps with multi-color god rays (placed clear of shop & cave signs)
   let pLampIdx = 0;
-  for (let lxWorld = 220; lxWorld <= 4900; lxWorld += 360) {
+  for (let lxWorld = 220; lxWorld <= 7580; lxWorld += 360) {
     if (shops.some((s) => lxWorld >= s.x - 24 && lxWorld <= s.x + s.w + 24)) continue;
     if ([1460, 3160].some((cx) => lxWorld >= cx - 20 && lxWorld <= cx + 170)) continue;
     const lx = lxWorld - cameraX;
@@ -2247,7 +2256,7 @@ function drawPokharaLakeside(
   });
 
   // Stage 2 Boss Arena: Pokhara Peace Plaza + Background Tank!
-  const plazaX = 5150 - cameraX;
+  const plazaX = 7850 - cameraX;
   if (plazaX < viewW + 200 && plazaX + 1250 > -200) {
     // Ceremonial Lakeside Peace Gate
     ctx.fillStyle = '#e2e8f0';
@@ -2265,7 +2274,7 @@ function drawPokharaLakeside(
     drawNepalFlag(ctx, plazaX + 631, base - 236, time);
 
     // Background Military Tank stationed behind the arena!
-    if (cameraX >= 4550) {
+    if (cameraX >= 7250) {
       drawPokharaBackgroundTank(ctx, plazaX + 465, base + 4, time, tankMuzzleFlash, tankFacing, tankSmoke, colonelShout);
     }
   }

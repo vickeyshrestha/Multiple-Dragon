@@ -5,7 +5,7 @@ import { BeatEmUpEngine } from './engine';
 import { DeviceChoice, getConnectedGamepads, pollGamepad } from './gamepad';
 import { SpriteBank } from './sprites';
 import { GamePersistence, getStoredPlayerName, setStoredPlayerName } from './supabaseClient';
-import { HighScoreRow, SavedSession } from './types';
+import { FighterId, HighScoreRow, SavedSession } from './types';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const overlay = document.getElementById('ui-overlay') as HTMLDivElement;
@@ -20,7 +20,7 @@ let pressEnterListener: ((e: KeyboardEvent) => void) | null = null;
 let local2PEnabled = false;
 let p1DeviceChoice: DeviceChoice = 'keyboard';
 let p2DeviceChoice: DeviceChoice = 'keyboard';
-let p2SelectedFighter: 'saroj' | 'kiran' = 'kiran';
+let p2SelectedFighter: FighterId = 'kiran';
 let devModeUnlocked = false;
 
 function isPcDevice(): boolean {
@@ -225,6 +225,7 @@ function renderDevModeScreen(): void {
           <select id="dev-fighter" style="background:#0f172a;color:#facc15;border:1px solid #c084fc;border-radius:6px;padding:6px 10px;font-family:'Press Start 2P',monospace;font-size:10px;">
             <option value="saroj" ${selectedFighter === 'saroj' ? 'selected' : ''}>SAROJ</option>
             <option value="kiran" ${selectedFighter === 'kiran' ? 'selected' : ''}>KIRAN</option>
+            <option value="striker" ${selectedFighter === 'striker' ? 'selected' : ''}>STRIKER (LFC)</option>
           </select>
         </div>
         <div class="menu-stack">
@@ -240,7 +241,7 @@ function renderDevModeScreen(): void {
 
   const fighterSel = document.getElementById('dev-fighter') as HTMLSelectElement | null;
   fighterSel?.addEventListener('change', (e) => {
-    selectedFighter = (e.target as HTMLSelectElement).value as 'saroj' | 'kiran';
+    selectedFighter = (e.target as HTMLSelectElement).value as FighterId;
   });
 
   const launchStage = (stage: 1 | 2 | 3 | 4) => {
@@ -319,6 +320,7 @@ function renderOptionsScreen(from2PMenu = false): void {
               <select id="opt-p2-hero" style="background:#0f172a;color:#fff;border:1px solid #475569;padding:5px 8px;border-radius:4px;">
                 <option value="kiran" ${p2SelectedFighter === 'kiran' ? 'selected' : ''}>KIRAN</option>
                 <option value="saroj" ${p2SelectedFighter === 'saroj' ? 'selected' : ''}>SAROJ</option>
+                <option value="striker" ${p2SelectedFighter === 'striker' ? 'selected' : ''}>STRIKER (LFC)</option>
               </select>
             </div>
           </div>`
@@ -346,7 +348,7 @@ function renderOptionsScreen(from2PMenu = false): void {
     p2DeviceChoice = (e.target as HTMLSelectElement).value as DeviceChoice;
   });
   document.getElementById('opt-p2-hero')?.addEventListener('change', (e) => {
-    p2SelectedFighter = (e.target as HTMLSelectElement).value as 'saroj' | 'kiran';
+    p2SelectedFighter = (e.target as HTMLSelectElement).value as FighterId;
   });
   document.getElementById('opt-refresh-pads')?.addEventListener('click', () => {
     renderOptionsScreen(from2PMenu);
@@ -553,7 +555,7 @@ async function renderAdminDashboardScreen(): Promise<void> {
   document.getElementById('btn-admin-exit')?.addEventListener('click', renderMainMenuScreen);
 }
 
-let selectedFighter: 'saroj' | 'kiran' = 'saroj';
+let selectedFighter: FighterId = 'saroj';
 
 function renderFighterSelectScreen(): void {
   clearPressEnterListener();
@@ -609,6 +611,17 @@ function renderFighterSelectScreen(): void {
           </div>
           <img src="/sprites/kiran/kiran_01.png" alt="Kiran Sprite" style="height:88px;object-fit:contain;" />
         </div>
+
+        <div class="fighter-card" id="card-striker" style="cursor:pointer;${selectedFighter === 'striker' ? 'border:2px solid #ef4444;box-shadow:0 0 18px rgba(239,68,68,0.55);' : 'opacity:0.78;border:2px solid #334155;'}">
+          <img class="fighter-portrait" src="/portraits/striker.jpg" alt="Striker" />
+          <div class="fighter-info" style="flex:1;">
+            <h4>STRIKER <span style="font-size:9px;color:#ef4444;">LFC</span></h4>
+            <div class="stat-line">POWER <div class="stat-bar"><span style="width:94%"></span></div></div>
+            <div class="stat-line">SPEED <div class="stat-bar"><span style="width:91%"></span></div></div>
+            <div class="stat-line">BALL <div class="stat-bar"><span style="width:98%"></span></div></div>
+          </div>
+          <img src="/sprites/striker/striker_01.png" alt="Striker Sprite" style="height:88px;object-fit:contain;" />
+        </div>
       </div>
 
       <div class="name-row">
@@ -637,12 +650,17 @@ function renderFighterSelectScreen(): void {
 
   document.getElementById('card-saroj')?.addEventListener('click', () => {
     selectedFighter = 'saroj';
-    if (nameInput && nameInput.value.trim().toUpperCase() === 'KIRAN') nameInput.value = 'SAROJ';
+    if (nameInput && ['KIRAN', 'STRIKER'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'SAROJ';
     renderFighterSelectScreen();
   });
   document.getElementById('card-kiran')?.addEventListener('click', () => {
     selectedFighter = 'kiran';
-    if (nameInput && nameInput.value.trim().toUpperCase() === 'SAROJ') nameInput.value = 'KIRAN';
+    if (nameInput && ['SAROJ', 'STRIKER'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'KIRAN';
+    renderFighterSelectScreen();
+  });
+  document.getElementById('card-striker')?.addEventListener('click', () => {
+    selectedFighter = 'striker';
+    if (nameInput && ['SAROJ', 'KIRAN'].includes(nameInput.value.trim().toUpperCase())) nameInput.value = 'STRIKER';
     renderFighterSelectScreen();
   });
 

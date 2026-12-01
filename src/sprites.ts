@@ -1,4 +1,4 @@
-import { EnemyState, EnemyType, PlayerState } from './types';
+import { EnemyState, EnemyType, FighterId, PlayerState } from './types';
 
 export class SpriteBank {
   private images = new Map<string, HTMLImageElement>();
@@ -8,6 +8,8 @@ export class SpriteBank {
     const files: string[] = ['enemy_01_punch.png', 'saroj_air_punch.png', 'boss_alien_dead.png', 'bg_pokhara_night.png'];
     for (let i = 1; i <= 19; i++) files.push(`saroj_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 30; i++) files.push(`kiran/kiran_${String(i).padStart(2, '0')}.png`);
+    for (let i = 1; i <= 72; i++) files.push(`striker/striker_${String(i).padStart(2, '0')}.png`);
+    for (let i = 1; i <= 28; i++) files.push(`punk/punk_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 31; i++) files.push(`kala/kala_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 25; i++) files.push(`kalyani/kalyani_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 27; i++) files.push(`rekha/rekha_${String(i).padStart(2, '0')}.png`);
@@ -46,6 +48,7 @@ export class SpriteBank {
       'props/puddle_5.png',
       'props/prop_rupee.png',
       'props/prop_gold.png',
+      'props/soccer_ball.png',
       'police/carmove.png',
       'police/carStop.png',
       'police/cop1.png',
@@ -98,10 +101,14 @@ export class SpriteBank {
     animTime: number,
     isAirborne: boolean,
     vy = 0,
-    fighter: 'saroj' | 'kiran' = 'saroj'
+    fighter: FighterId = 'saroj',
+    soccerKickStep = 0
   ): string {
     if (fighter === 'kiran') {
       return this.getKiranFrame(state, animTime, isAirborne, vy);
+    }
+    if (fighter === 'striker') {
+      return this.getStrikerFrame(state, animTime, isAirborne, vy, soccerKickStep);
     }
     if (state === 'airAttack') {
       return animTime < 0.12 ? 'saroj_09.png' : 'saroj_07.png';
@@ -141,8 +148,79 @@ export class SpriteBank {
         return animTime < 0.2 ? 'saroj_17.png' : 'saroj_18.png';
       case 'down':
         return 'saroj_19.png';
+      case 'block':
+      case 'victory':
+        return 'saroj_01.png';
       case 'recovery':
         return animTime < 0.18 ? 'saroj_15.png' : 'saroj_13.png';
+    }
+  }
+
+  private getStrikerFrame(
+    state: PlayerState,
+    animTime: number,
+    isAirborne: boolean,
+    vy: number,
+    soccerKickStep: number
+  ): string {
+    const f = (n: number) => `striker/striker_${String(n).padStart(2, '0')}.png`;
+    // Jump + Punch / Jump + Kick -> Volleyball aerial spike (61..66)
+    if (state === 'airPunch' || state === 'airAttack') {
+      const seq = [61, 62, 63, 64, 65, 66];
+      return f(seq[Math.min(seq.length - 1, Math.floor((animTime / 0.36) * seq.length))]);
+    }
+    if (state === 'special' || (state === 'kick' && soccerKickStep === 3)) {
+      // Bicycle kick (55..60)
+      const seq = [55, 56, 57, 58, 59, 60];
+      return f(seq[Math.min(seq.length - 1, Math.floor((animTime / 0.46) * seq.length))]);
+    }
+    if (isAirborne && !['falling', 'hurt', 'down'].includes(state)) {
+      return vy < -120 ? f(15) : f(17);
+    }
+    switch (state) {
+      case 'idle': {
+        const seq = [1, 2, 3, 4, 5, 6, 5, 4];
+        return f(seq[Math.floor(animTime * 7) % seq.length]);
+      }
+      case 'walk': {
+        const seq = [7, 8, 9, 10, 11, 12];
+        return f(seq[Math.floor(animTime * 10) % seq.length]);
+      }
+      case 'punch1': {
+        const seq = [19, 20, 21];
+        return f(seq[Math.min(seq.length - 1, Math.floor((animTime / 0.22) * seq.length))]);
+      }
+      case 'punch2': {
+        const seq = [22, 23, 24];
+        return f(seq[Math.min(seq.length - 1, Math.floor((animTime / 0.24) * seq.length))]);
+      }
+      case 'punch3': {
+        const seq = [25, 26, 27, 28, 29, 30];
+        return f(seq[Math.min(seq.length - 1, Math.floor((animTime / 0.34) * seq.length))]);
+      }
+      case 'kick': {
+        const banks = [
+          [37, 38, 39, 40, 41, 42], // Kick 1: standard instep shot
+          [43, 44, 45, 46, 47, 48], // Kick 2: aggressive side-foot power drive
+          [49, 50, 51, 52, 53, 54], // Kick 3: thunderous high follow-through
+        ];
+        const seq = banks[Math.min(2, Math.max(0, soccerKickStep))];
+        return f(seq[Math.min(seq.length - 1, Math.floor((animTime / 0.34) * seq.length))]);
+      }
+      case 'block':
+        return Math.floor(animTime * 8) % 2 === 0 ? f(33) : f(34);
+      case 'victory': {
+        const seq = [67, 68, 69, 68];
+        return f(seq[Math.floor(animTime * 5) % seq.length]);
+      }
+      case 'hurt':
+        return Math.floor(animTime * 10) % 2 === 0 ? f(31) : f(32);
+      case 'falling':
+        return f(35);
+      case 'down':
+        return animTime < 0.2 ? f(36) : f(72);
+      case 'recovery':
+        return f(18);
     }
   }
 
@@ -202,6 +280,9 @@ export class SpriteBank {
         return `kiran/kiran_${String(idx).padStart(2, '0')}.png`;
       }
       case 'hurt':
+        return 'kiran/kiran_01.png';
+      case 'block':
+      case 'victory':
         return 'kiran/kiran_01.png';
       case 'falling':
       case 'down':
@@ -430,6 +511,41 @@ export class SpriteBank {
           return 'rajesh/rajesh_31.png';
         default:
           return 'rajesh/rajesh_01.png';
+      }
+    }
+
+    if (type === 'punk') {
+      const f = (n: number) => `punk/punk_${String(n).padStart(2, '0')}.png`;
+      switch (state) {
+        case 'idle': {
+          const seq = [1, 2, 3, 2];
+          return f(seq[Math.floor(animTime * 5) % seq.length]);
+        }
+        case 'walk': {
+          const seq = [4, 5, 6, 7, 8, 7, 6, 5];
+          return f(seq[Math.floor(animTime * 9) % seq.length]);
+        }
+        case 'windup':
+          return f(9);
+        case 'punch': {
+          const seq = [9, 10, 11, 12, 13, 14];
+          return f(seq[Math.min(seq.length - 1, Math.floor(animTime * 13))]);
+        }
+        case 'kick':
+        case 'sweep': {
+          const seq = [15, 16, 17, 18, 19, 20, 21];
+          return f(seq[Math.min(seq.length - 1, Math.floor(animTime * 12))]);
+        }
+        case 'hurt': {
+          const seq = [22, 23, 24];
+          return f(seq[Math.min(seq.length - 1, Math.floor(animTime * 10))]);
+        }
+        case 'falling':
+          return animTime < 0.18 ? f(25) : f(26);
+        case 'down':
+          return animTime < 0.25 ? f(27) : f(28);
+        default:
+          return f(1);
       }
     }
 
