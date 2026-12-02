@@ -5455,7 +5455,8 @@ export class BeatEmUpEngine {
             0,
             false,
             this.sprites.get('props/narayanhiti_palace.png'),
-            this.sprites.get('props/dharahara.png')
+            this.sprites.get('props/dharahara.png'),
+            1
           );
           renderStage3StreetBuilding(
             ctx,
@@ -5489,7 +5490,8 @@ export class BeatEmUpEngine {
             0,
             false,
             this.sprites.get('props/narayanhiti_palace.png'),
-            this.sprites.get('props/dharahara.png')
+            this.sprites.get('props/dharahara.png'),
+            1
           );
           renderStage3StreetBuilding(
             ctx,
@@ -5553,7 +5555,8 @@ export class BeatEmUpEngine {
         this.tankState.smokeTimer,
         colonelShout,
         this.sprites.get('props/narayanhiti_palace.png'),
-        this.sprites.get('props/dharahara.png')
+        this.sprites.get('props/dharahara.png'),
+        this.currentStage === 2 ? 2 : 0
       );
       this.weather.drawBackgroundWeather(ctx);
       this.drawPokharaPuddles();
@@ -6401,10 +6404,10 @@ export class BeatEmUpEngine {
           ctx.save();
           ctx.translate(rx + rw / 2, ry + rh / 2);
           ctx.rotate(diveAngle);
-          this.drawRocketExhaustBloom(-rw * 0.24, 0, rw * 0.42);
+          this.drawRocketExhaustBloom(-rw * 0.24, 0, rw * 0.45);
           ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
           ctx.globalCompositeOperation = 'lighter';
-          ctx.globalAlpha = 0.2;
+          ctx.globalAlpha = 0.35;
           ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
           ctx.restore();
         }
@@ -6429,13 +6432,13 @@ export class BeatEmUpEngine {
       if (glow) {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        // Soft toned-down ambient ground & center bloom fading smoothly with explosion
-        ctx.globalAlpha = alpha * 0.16;
-        const gx = radius * 1.45;
-        const gy = radius * 0.42;
+        // Vivid ambient ground & center bloom fading smoothly with explosion
+        ctx.globalAlpha = alpha * 0.22;
+        const gx = radius * 1.55;
+        const gy = radius * 0.46;
         ctx.drawImage(glow, exX - gx, ex.y + 6 - gy, gx * 2, gy * 2);
-        ctx.globalAlpha = alpha * 0.24;
-        const br = radius * 1.35;
+        ctx.globalAlpha = alpha * 0.45;
+        const br = radius * 1.45;
         ctx.drawImage(glow, exX - br, ex.y - 24 - br, br * 2, br * 2);
         ctx.globalCompositeOperation = 'source-over';
         ctx.globalAlpha = 1;
@@ -6595,10 +6598,10 @@ export class BeatEmUpEngine {
           ctx.save();
           ctx.translate(rx, ry);
           ctx.rotate(launchAngle);
-          this.drawRocketExhaustBloom(-rw * 0.24, 0, rw * 0.42);
+          this.drawRocketExhaustBloom(-rw * 0.24, 0, rw * 0.45);
           ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
           ctx.globalCompositeOperation = 'lighter';
-          ctx.globalAlpha = 0.2;
+          ctx.globalAlpha = 0.35;
           ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
           ctx.restore();
         }
@@ -6628,10 +6631,10 @@ export class BeatEmUpEngine {
           ctx.save();
           ctx.translate(curX, curY);
           ctx.rotate(diveAngle);
-          this.drawRocketExhaustBloom(-rw * 0.24, 0, rw * 0.42);
+          this.drawRocketExhaustBloom(-rw * 0.24, 0, rw * 0.45);
           ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
           ctx.globalCompositeOperation = 'lighter';
-          ctx.globalAlpha = 0.2;
+          ctx.globalAlpha = 0.35;
           ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
           ctx.restore();
         }
@@ -6645,9 +6648,9 @@ export class BeatEmUpEngine {
     const glow = getFireGlowTexture();
     if (!glow) return;
     const ctx = this.ctx;
-    const flickerScale = 1 + (Math.random() - 0.5) * 0.1; // +/- 5%
-    const bloomAlpha = 0.18 + Math.random() * 0.1; // 0.18 .. 0.28
-    const ambientAlpha = 0.08 + Math.random() * 0.06; // 0.08 .. 0.14
+    const flickerScale = 1 + (Math.random() - 0.5) * 0.16; // +/- 8%
+    const bloomAlpha = 0.35 + Math.random() * 0.2; // 0.35 .. 0.55
+    const ambientAlpha = 0.15 + Math.random() * 0.1; // 0.15 .. 0.25
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -6655,17 +6658,17 @@ export class BeatEmUpEngine {
     // 1. Bazooka backblast flame bloom centered on rear nozzle fire
     const bx = tx - dw * 0.24;
     const by = tz - dh * 0.66;
-    const br = dw * 0.28 * flickerScale;
+    const br = dw * 0.32 * flickerScale;
     ctx.globalAlpha = bloomAlpha;
     ctx.drawImage(glow, bx - br, by - br, br * 2, br * 2);
 
     // 2. Dynamic surrounding warm orange light on truck body, policeman, road asphalt & background
     ctx.globalAlpha = ambientAlpha;
-    const bodyR = dw * 0.5;
+    const bodyR = dw * 0.54;
     ctx.drawImage(glow, tx - dw * 0.06 - bodyR, tz - dh * 0.52 - bodyR, bodyR * 2, bodyR * 2);
-    const roadR = dw * 0.44;
+    const roadR = dw * 0.46;
     ctx.drawImage(glow, tx - dw * 0.16 - roadR, tz + 6 - roadR * 0.55, roadR * 2, roadR * 1.1);
-    const bgR = dw * 0.58;
+    const bgR = dw * 0.64;
     ctx.drawImage(glow, bx - bgR, by - bgR, bgR * 2, bgR * 2);
 
     ctx.globalCompositeOperation = 'source-over';
@@ -6677,11 +6680,11 @@ export class BeatEmUpEngine {
     const glow = getFireGlowTexture();
     if (!glow) return;
     const ctx = this.ctx;
-    const flickerScale = 1 + (Math.random() - 0.5) * 0.1;
+    const flickerScale = 1 + (Math.random() - 0.5) * 0.16; // +/- 8%
     const r = baseR * flickerScale;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = 0.18 + Math.random() * 0.1;
+    ctx.globalAlpha = 0.35 + Math.random() * 0.2; // 0.35 .. 0.55
     ctx.drawImage(glow, lx - r, ly - r, r * 2, r * 2);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
@@ -6696,7 +6699,7 @@ export class BeatEmUpEngine {
     const groundY = (wb.minY + wb.maxY) * 0.5;
     const heightAboveGround = Math.max(0, groundY - rocketScreenY);
     const heightNorm = Math.min(1, heightAboveGround / 480);
-    const alpha = 0.22 * (1 - heightNorm * 0.65);
+    const alpha = 0.25 * (1 - heightNorm * 0.4); // 0.15 .. 0.25
     const rx = (this.isMobilePortrait ? 65 : 105) * (1 + heightNorm * 0.65);
     const ry = rx * 0.26;
 

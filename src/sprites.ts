@@ -2,29 +2,68 @@ import { EnemyState, EnemyType, FighterId, PlayerState } from './types';
 
 export const STANDARD_HUMAN_HEIGHT = 184;
 
-const silhouetteCache = new Map<string, HTMLCanvasElement>();
-let fireGlowCanvas: HTMLCanvasElement | null = null;
+export type GlowColorKey = 'fire' | 'amber' | 'cyan' | 'magenta' | 'red' | 'green';
 
-/** Pre-render a single reusable 128x128 soft radial fire glow texture once for zero-lag additive bloom. */
-export function getFireGlowTexture(): HTMLCanvasElement | null {
-  if (fireGlowCanvas) return fireGlowCanvas;
+const silhouetteCache = new Map<string, HTMLCanvasElement>();
+const coloredGlowCache = new Map<GlowColorKey, HTMLCanvasElement>();
+
+const GLOW_PALETTES: Record<GlowColorKey, { inner: string; mid: string; outer: string }> = {
+  fire: { inner: '#FFF3B0', mid: '#FF7B00', outer: 'rgba(255, 80, 0, 0)' },
+  amber: { inner: '#FEF08A', mid: '#F59E0B', outer: 'rgba(245, 158, 11, 0)' },
+  cyan: { inner: '#E0F2FE', mid: '#38BDF8', outer: 'rgba(56, 189, 248, 0)' },
+  magenta: { inner: '#FCE7F3', mid: '#EC4899', outer: 'rgba(236, 72, 153, 0)' },
+  red: { inner: '#FEE2E2', mid: '#EF4444', outer: 'rgba(239, 68, 68, 0)' },
+  green: { inner: '#DCFCE7', mid: '#22C55E', outer: 'rgba(34, 197, 94, 0)' },
+};
+
+/** Pre-render and cache a reusable 128x128 soft radial glow texture per color for zero-lag additive bloom. */
+export function getColoredGlowTexture(key: GlowColorKey): HTMLCanvasElement | null {
+  const existing = coloredGlowCache.get(key);
+  if (existing) return existing;
   try {
     const c = document.createElement('canvas');
     c.width = 128;
     c.height = 128;
     const gctx = c.getContext('2d');
     if (!gctx) return null;
+    const pal = GLOW_PALETTES[key];
     const grad = gctx.createRadialGradient(64, 64, 2, 64, 64, 64);
-    grad.addColorStop(0, '#FFF3B0');
-    grad.addColorStop(0.38, '#FF7B00');
-    grad.addColorStop(1, 'rgba(255, 80, 0, 0)');
+    grad.addColorStop(0, pal.inner);
+    grad.addColorStop(0.38, pal.mid);
+    grad.addColorStop(1, pal.outer);
     gctx.fillStyle = grad;
     gctx.fillRect(0, 0, 128, 128);
-    fireGlowCanvas = c;
-    return fireGlowCanvas;
+    coloredGlowCache.set(key, c);
+    return c;
   } catch {
     return null;
   }
+}
+
+export function getFireGlowTexture(): HTMLCanvasElement | null {
+  return getColoredGlowTexture('fire');
+}
+
+/** Stamp a pre-rendered radial glow texture with additive blending and immediately restore state. */
+export function stampAdditiveGlow(
+  ctx: CanvasRenderingContext2D,
+  key: GlowColorKey,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  alpha: number
+): void {
+  if (alpha <= 0.005) return;
+  const glow = getColoredGlowTexture(key);
+  if (!glow) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = Math.min(1, alpha);
+  ctx.drawImage(glow, cx - rx, cy - ry, rx * 2, ry * 2);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  ctx.restore();
 }
 
 /** Return a cached solid-black offscreen silhouette canvas for the given sprite image. */

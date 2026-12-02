@@ -1,4 +1,6 @@
 // Renders the 2.5D Kathmandu & Narayanhiti Palace Stage 1 backdrop with multi-layer parallax & living NPCs
+import { GlowColorKey, stampAdditiveGlow } from './sprites';
+
 export const WORLD_WIDTH = 9600;
 
 export function renderKathmanduStage(
@@ -14,7 +16,8 @@ export function renderKathmanduStage(
   tankSmoke = 0,
   colonelShout = false,
   palaceImg?: HTMLImageElement,
-  dharaharaImg?: HTMLImageElement
+  dharaharaImg?: HTMLImageElement,
+  weatherLevel: 0 | 1 | 2 = 0
 ): void {
   if (stage === 2) {
     renderPokharaStage(
@@ -27,7 +30,8 @@ export function renderKathmanduStage(
       tankMuzzleFlash,
       tankFacing,
       tankSmoke,
-      colonelShout
+      colonelShout,
+      weatherLevel
     );
     return;
   }
@@ -63,7 +67,7 @@ export function renderKathmanduStage(
   drawValleySkyline(ctx, cameraX * 0.22, time, viewW, laneTop);
 
   // 4. Midground: Narayanhiti Palace Wall, Nepali Shops, Temples, Flags & Living NPCs
-  drawPalaceDistrict(ctx, cameraX, time, viewW, laneTop, palaceImg, dharaharaImg);
+  drawPalaceDistrict(ctx, cameraX, time, viewW, laneTop, palaceImg, dharaharaImg, weatherLevel);
 
   // 5. Playable 2.5D Street Plane (Durbar Marg / Narayanhiti Avenue)
   const streetGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
@@ -293,7 +297,8 @@ function drawPalaceDistrict(
   viewW: number,
   laneTop: number,
   palaceImg?: HTMLImageElement,
-  dharaharaImg?: HTMLImageElement
+  dharaharaImg?: HTMLImageElement,
+  weatherLevel: 0 | 1 | 2 = 0
 ): void {
   const base = laneTop - 18;
   const wallStart = -cameraX;
@@ -321,17 +326,24 @@ function drawPalaceDistrict(
     if (wx % 480 === 0) {
       drawLantern(ctx, sx + 230, base - 175, time);
     } else if (wx % 960 === 240) {
-      drawNepalFlag(ctx, sx + 230, base - 184, time);
+      drawNepalFlag(ctx, sx + 230, base - 184, time, weatherLevel);
     }
   }
 
-  // Nepali Shops along the street (Tea Shop, Momo Kitchen, Pashmina, Souvenir)
+  // Extra Storefront & Balcony Nepal Flags reacting to stage weather
+  [240, 1420, 2650, 3880, 5120].forEach((fxWorld) => {
+    const fx = fxWorld - cameraX;
+    if (fx < -60 || fx > viewW + 60) return;
+    drawNepalFlag(ctx, fx, base - 176, time, weatherLevel);
+  });
+
+  // Nepali Shops along the street (with blinking Devanagari & English neon signs)
   const shops = [
-    { x: 420, name: 'CHIYA PASAL', color: '#9a3412', awning: '#f59e0b' },
-    { x: 1180, name: 'MOMO HOUSE', color: '#7f1d1d', awning: '#dc2626' },
-    { x: 2150, name: 'KATHMANDU ARTS', color: '#1e3a8a', awning: '#eab308' },
-    { x: 3050, name: 'THAKALI KITCHEN', color: '#78350f', awning: '#ef4444' },
-    { x: 4050, name: 'PASHMINA SHOP', color: '#4c1d95', awning: '#facc15' },
+    { x: 420, name: 'चिया पसल', color: '#9a3412', awning: '#f59e0b' },
+    { x: 1180, name: 'म:म: हाउस', color: '#7f1d1d', awning: '#dc2626' },
+    { x: 2150, name: 'किराना पसल', color: '#1e3a8a', awning: '#eab308' },
+    { x: 3050, name: 'होटल नेपाल', color: '#78350f', awning: '#ef4444' },
+    { x: 4050, name: 'मिठाई पसल', color: '#4c1d95', awning: '#facc15' },
     { x: 5350, name: 'THAMEL BOOKS', color: '#0f766e', awning: '#f59e0b' },
     { x: 6450, name: 'HIMALAYAN HERBS', color: '#166534', awning: '#ef4444' },
   ];
@@ -552,29 +564,62 @@ function drawNepaliShop(
     ctx.fillRect(ax, base - 124, 12, 22);
   }
 
-  // Neon-lit Shop Signboard (thick neon tubing, all stages, extra vibrant in Pokhara)
-  const neonColors = ['#ec4899', '#38bdf8', '#22c55e', '#facc15', '#a855f7'];
-  const neonCol = isPokhara ? neonColors[label.length % neonColors.length] : awningColor;
-  const flicker = 0.9 + Math.sin(time * 5 + label.length) * 0.1;
+  // Neon-lit Shop Signboard (lightweight additive bloom + independent realistic neon blink/flicker)
+  const neonColors = ['#ec4899', '#38bdf8', '#22c55e', '#facc15', '#ef4444'];
+  const glowKeys: GlowColorKey[] = ['magenta', 'cyan', 'green', 'amber', 'red'];
+  const colorIdx = (label.length + (label.charCodeAt(0) || 0)) % neonColors.length;
+  const neonCol = isPokhara || /[\u0900-\u097F]/.test(label) ? neonColors[colorIdx] : awningColor;
+  const glowKey: GlowColorKey =
+    neonCol === '#ec4899'
+      ? 'magenta'
+      : neonCol === '#38bdf8'
+        ? 'cyan'
+        : neonCol === '#22c55e'
+          ? 'green'
+          : neonCol === '#ef4444' || neonCol === '#dc2626'
+            ? 'red'
+            : 'amber';
+
+  // Independent neon pattern: either slow rhythmic on/off blinking or steady with occasional electrical flicker
+  const signSeed = (label.charCodeAt(0) || 1) * 0.73 + (label.length || 3) * 1.9;
+  const isRhythmicBlink = (label.length & 1) === 0;
+  let neonPower = 1.0;
+  if (isRhythmicBlink) {
+    const wave = Math.sin(time * 2.4 + signSeed);
+    neonPower = wave > -0.25 ? 0.92 + 0.08 * Math.sin(time * 18 + signSeed) : 0.18;
+  } else {
+    const glitch = Math.sin(time * 23 + signSeed) * Math.sin(time * 7.3 + signSeed);
+    neonPower = glitch > 0.86 ? 0.28 : 0.92 + Math.sin(time * 5 + signSeed) * 0.08;
+  }
+
   ctx.save();
   ctx.fillStyle = '#090d16';
   ctx.fillRect(x + 20, base - 134, 160, 22);
-  ctx.shadowColor = neonCol;
-  ctx.shadowBlur = isPokhara ? 20 * flicker : 12 * flicker;
-  ctx.strokeStyle = neonCol;
+
+  // Lightweight additive bloom behind neon signboard
+  if (neonPower > 0.3) {
+    stampAdditiveGlow(ctx, glowKey, x + 100, base - 123, 98, 22, 0.34 * neonPower);
+  }
+
+  ctx.strokeStyle = neonPower > 0.3 ? neonCol : '#334155';
   ctx.lineWidth = isPokhara ? 3.2 : 2.5;
   ctx.strokeRect(x + 20, base - 134, 160, 22);
-  ctx.font = 'bold 11px "Rajdhani", sans-serif';
-  ctx.fillStyle = isPokhara ? '#ffffff' : '#fef08a';
+  ctx.font = /[\u0900-\u097F]/.test(label)
+    ? 'bold 13px "Noto Sans Devanagari", "Mangal", "Rajdhani", sans-serif'
+    : 'bold 11px "Rajdhani", sans-serif';
+  ctx.fillStyle = neonPower > 0.3 ? (isPokhara || /[\u0900-\u097F]/.test(label) ? '#ffffff' : '#fef08a') : '#64748b';
   ctx.textAlign = 'center';
-  ctx.fillText(label, x + 100, base - 119);
+  ctx.fillText(label, x + 100, base - 118);
   ctx.textAlign = 'left';
 
   // Thick 3D Neon Tubing surrounding ALL corners (front face + 3D side extrusion) in Pokhara
   if (isPokhara) {
-    const altNeon = neonColors[(label.length + 2) % neonColors.length];
-    ctx.shadowColor = altNeon;
-    ctx.shadowBlur = 22;
+    const altIdx = (colorIdx + 2) % neonColors.length;
+    const altNeon = neonColors[altIdx];
+    const altGlowKey = glowKeys[altIdx];
+    stampAdditiveGlow(ctx, altGlowKey, x + w * 0.5, base - h + 4, w * 0.62, 18, 0.22);
+    stampAdditiveGlow(ctx, altGlowKey, x + w + depth * 0.5, base - h * 0.5, 22, h * 0.58, 0.2);
+
     ctx.strokeStyle = altNeon;
     ctx.lineWidth = 4.2;
 
@@ -589,7 +634,6 @@ function drawNepaliShop(
     ctx.stroke();
 
     // Bright white inner neon core for true glowing 3D tube look
-    ctx.shadowBlur = 0;
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
     ctx.lineWidth = 1.4;
     ctx.strokeRect(x + 2, base - h + 2, w - 4, h - 4);
@@ -600,8 +644,7 @@ function drawNepaliShop(
     ctx.stroke();
 
     // Glowing neon "OPEN" window sign
-    ctx.shadowColor = neonCol;
-    ctx.shadowBlur = 14;
+    stampAdditiveGlow(ctx, glowKey, x + 150, base - 70, 26, 14, 0.28 * neonPower);
     ctx.strokeStyle = neonCol;
     ctx.lineWidth = 2.5;
     ctx.fillStyle = '#090d16';
@@ -616,7 +659,7 @@ function drawNepaliShop(
   ctx.restore();
 
   // Decorative twinkling Christmas / festoon string lights on shop eaves
-  if (isPokhara || label.includes('MOMO') || label.includes('THAKALI')) {
+  if (isPokhara || label.includes('MOMO') || label.includes('THAKALI') || /[\u0900-\u097F]/.test(label)) {
     drawStringLights(ctx, x + 6, base - h + 8, w - 12, time, x);
   }
 }
@@ -1684,17 +1727,30 @@ function drawPalaceSecurityGuard(
   ctx.restore();
 }
 
-function drawNepalFlag(ctx: CanvasRenderingContext2D, x: number, y: number, time: number): void {
+function drawNepalFlag(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  time: number,
+  weatherLevel: 0 | 1 | 2 = 0
+): void {
   ctx.fillStyle = '#d4af37';
   ctx.fillRect(x - 2, y, 4, 46);
-  const wave = Math.sin(time * 7 + x * 0.05) * 4.5;
+  const speed = weatherLevel === 2 ? 13.0 : weatherLevel === 1 ? 6.8 : 3.2;
+  const amp = weatherLevel === 2 ? 9.0 : weatherLevel === 1 ? 5.5 : 2.8;
+  const flutter = weatherLevel === 2 ? Math.sin(time * 22 + x * 0.25) * 2.2 : 0;
+  const w1 = Math.sin(time * speed + x * 0.05) * (amp * 0.65) + flutter * 0.5;
+  const w2 = Math.sin(time * speed + x * 0.05 - 1.2) * amp + flutter;
+  const w3 = Math.sin(time * speed + x * 0.05 - 2.3) * (amp * 0.85) - flutter * 0.6;
+  const yTip1 = y + 15 + Math.cos(time * speed + x * 0.05) * (amp * 0.35);
+  const yTip2 = y + 30 + Math.cos(time * speed + x * 0.05 - 1.5) * (amp * 0.4);
 
   ctx.fillStyle = '#1d4ed8';
   ctx.beginPath();
   ctx.moveTo(x + 2, y);
-  ctx.lineTo(x + 32 + wave, y + 15);
-  ctx.lineTo(x + 15, y + 15);
-  ctx.lineTo(x + 34 + wave, y + 30);
+  ctx.quadraticCurveTo(x + 17, y + 7 + w1 * 0.35, x + 32 + w2, yTip1);
+  ctx.lineTo(x + 15 + w1 * 0.4, y + 15 + w1 * 0.2);
+  ctx.quadraticCurveTo(x + 24, y + 22 + w3 * 0.35, x + 34 + w3, yTip2);
   ctx.lineTo(x + 2, y + 30);
   ctx.closePath();
   ctx.fill();
@@ -1702,17 +1758,17 @@ function drawNepalFlag(ctx: CanvasRenderingContext2D, x: number, y: number, time
   ctx.fillStyle = '#dc2626';
   ctx.beginPath();
   ctx.moveTo(x + 4, y + 3);
-  ctx.lineTo(x + 27 + wave, y + 14);
-  ctx.lineTo(x + 12, y + 14);
-  ctx.lineTo(x + 29 + wave, y + 27);
+  ctx.quadraticCurveTo(x + 16, y + 8 + w1 * 0.3, x + 27 + w2, yTip1 - 1);
+  ctx.lineTo(x + 12 + w1 * 0.35, y + 14 + w1 * 0.2);
+  ctx.quadraticCurveTo(x + 21, y + 21 + w3 * 0.3, x + 29 + w3, yTip2 - 3);
   ctx.lineTo(x + 4, y + 27);
   ctx.closePath();
   ctx.fill();
 
   // White Crescent Moon (upper triangle) & 12-ray Sun (lower triangle)
   ctx.fillStyle = '#ffffff';
-  const moonX = x + 10 + wave * 0.25;
-  const moonY = y + 11;
+  const moonX = x + 10 + w1 * 0.25;
+  const moonY = y + 11 + w1 * 0.12;
   ctx.beginPath();
   ctx.arc(moonX, moonY, 2.7, 0, Math.PI, false);
   ctx.fill();
@@ -1720,8 +1776,8 @@ function drawNepalFlag(ctx: CanvasRenderingContext2D, x: number, y: number, time
   ctx.arc(moonX, moonY + 0.5, 1.8, 0, Math.PI * 2);
   ctx.fill();
 
-  const sunX = x + 11 + wave * 0.3;
-  const sunY = y + 22;
+  const sunX = x + 11 + w2 * 0.28;
+  const sunY = y + 22 + w3 * 0.14;
   ctx.beginPath();
   for (let i = 0; i < 16; i++) {
     const ang = (Math.PI / 8) * i;
@@ -1745,7 +1801,8 @@ function renderPokharaStage(
   tankMuzzleFlash: number,
   tankFacing: 1 | -1,
   tankSmoke: number,
-  colonelShout: boolean
+  colonelShout: boolean,
+  weatherLevel: 0 | 1 | 2 = 2
 ): void {
   // 1. Pokhara Golden-Teal Himalayan Sky
   const skyGrad = ctx.createLinearGradient(0, 0, 0, laneTop);
@@ -1779,7 +1836,7 @@ function renderPokharaStage(
   drawPhewaLakeAndLandmarks(ctx, cameraX, time, viewW, laneTop);
 
   // 4. Lakeside Promenade, Pokhara Shops, Daily-Life NPCs & Boss Plaza
-  drawPokharaLakeside(ctx, cameraX, time, viewW, laneTop, tankMuzzleFlash, tankFacing, tankSmoke, colonelShout);
+  drawPokharaLakeside(ctx, cameraX, time, viewW, laneTop, tankMuzzleFlash, tankFacing, tankSmoke, colonelShout, weatherLevel);
 
   // 5. Playable 2.5D Lakeside Street Plane
   const streetGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
@@ -2160,7 +2217,8 @@ function drawPokharaLakeside(
   tankMuzzleFlash: number,
   tankFacing: 1 | -1,
   tankSmoke: number,
-  colonelShout: boolean
+  colonelShout: boolean,
+  weatherLevel: 0 | 1 | 2 = 2
 ): void {
   const base = laneTop - 16;
 
@@ -2172,15 +2230,15 @@ function drawPokharaLakeside(
     ctx.fillRect(px, base - 16, 4, 16);
   }
 
-  // Pokhara Lakeside Shops & Landmarks
+  // Pokhara Lakeside Shops & Landmarks (with blinking Devanagari & English neon signs)
   const shops = [
-    { x: 260, w: 230, h: 118, sign: 'LAKESIDE MOMO & THUKPA', wall: '#7c2d12', awning: '#facc15' },
+    { x: 260, w: 230, h: 118, sign: 'म:म: हाउस', wall: '#7c2d12', awning: '#facc15' },
     { x: 980, w: 220, h: 110, sign: 'FEWA BOAT RENTALS', wall: '#075985', awning: '#38bdf8' },
-    { x: 1780, w: 240, h: 122, sign: 'POKHARA PARAGLIDING', wall: '#14532d', awning: '#fb923c' },
-    { x: 2640, w: 225, h: 114, sign: 'SARANGKOT COFFEE', wall: '#581c87', awning: '#fde047' },
-    { x: 3520, w: 240, h: 120, sign: 'HIMALAYAN TREK GEAR', wall: '#7f1d1d', awning: '#22c55e' },
+    { x: 1780, w: 240, h: 122, sign: 'चिया पसल', wall: '#14532d', awning: '#fb923c' },
+    { x: 2640, w: 225, h: 114, sign: 'होटल नेपाल', wall: '#581c87', awning: '#fde047' },
+    { x: 3520, w: 240, h: 120, sign: 'किराना पसल', wall: '#7f1d1d', awning: '#22c55e' },
     { x: 4320, w: 230, h: 116, sign: 'LAKESIDE CAFE & MOMOS', wall: '#1e3a8a', awning: '#facc15' },
-    { x: 5300, w: 235, h: 118, sign: 'FEWA MUSIC LOUNGE', wall: '#3b0764', awning: '#ec4899' },
+    { x: 5300, w: 235, h: 118, sign: 'मिठाई पसल', wall: '#3b0764', awning: '#ec4899' },
     { x: 6350, w: 230, h: 115, sign: 'POKHARA BAKERY', wall: '#14532d', awning: '#fde047' },
     { x: 7150, w: 225, h: 116, sign: 'ANNAPURNA SOUVENIRS', wall: '#7c2d12', awning: '#38bdf8' },
   ];
@@ -2189,6 +2247,13 @@ function drawPokharaLakeside(
     if (sx + s.w < -60 || sx > viewW + 60) continue;
     drawNepaliShop(ctx, sx, base, s.sign, s.wall, s.awning, time, true);
   }
+
+  // Weather-reactive Nepal National Flags mounted along Pokhara storefronts & promenade
+  [180, 1280, 2480, 3920, 5120].forEach((fxWorld) => {
+    const fx = fxWorld - cameraX;
+    if (fx < -60 || fx > viewW + 60) return;
+    drawNepalFlag(ctx, fx, base - 168, time, weatherLevel);
+  });
 
   // Bat Cave (Chamero Gufa) rocky cliff & fluttering bats in Pokhara!
   [1460, 3160].forEach((cxWorld) => {
@@ -2269,8 +2334,8 @@ function drawPokharaLakeside(
     ctx.fillText('POKHARA PEACE PLAZA', plazaX + 466, base - 171);
     ctx.textAlign = 'left';
 
-    drawNepalFlag(ctx, plazaX + 301, base - 236, time);
-    drawNepalFlag(ctx, plazaX + 631, base - 236, time);
+    drawNepalFlag(ctx, plazaX + 301, base - 236, time, weatherLevel);
+    drawNepalFlag(ctx, plazaX + 631, base - 236, time, weatherLevel);
 
     // Background Military Tank stationed behind the arena! (shifted inward on narrow mobile screens so tank & colonel fit)
     if (cameraX >= 7250) {
@@ -2995,16 +3060,10 @@ function drawStreetLamp(
   ctx.quadraticCurveTo(14, -158, 22, -142);
   ctx.stroke();
 
-  // Warm pulsing lantern halo
-  const pulse = 0.72 + Math.sin(time * 4.2 + x * 0.015) * 0.14;
-  const glow = ctx.createRadialGradient(22, -130, 3, 22, -130, 46);
-  glow.addColorStop(0, `rgba(254, 240, 138, ${pulse})`);
-  glow.addColorStop(0.5, `rgba(251, 191, 36, ${pulse * 0.35})`);
-  glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(22, -130, 46, 0, Math.PI * 2);
-  ctx.fill();
+  // Warm pulsing lantern halo + ground light pool (lightweight additive glow sprites)
+  const pulse = 0.78 + Math.sin(time * 4.2 + x * 0.015) * 0.14;
+  stampAdditiveGlow(ctx, 'amber', 22, -130, 50, 50, 0.42 * pulse);
+  stampAdditiveGlow(ctx, 'amber', 18, 4, 62, 15, 0.24 * pulse);
 
   // Pagoda-style lantern housing
   ctx.fillStyle = '#fef08a';
@@ -3131,11 +3190,11 @@ function drawPokharaPartyLamp(
   ctx.closePath();
   ctx.fill();
 
-  // Illuminated party pool on the pavement
-  ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${0.24 * pulse})`;
-  ctx.beginPath();
-  ctx.ellipse(headX + 5, 4, 42, 11, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // Lightweight additive bloom around lamp head & stretched ground light pool
+  const partyKeys: GlowColorKey[] = ['magenta', 'cyan', 'magenta', 'green', 'amber', 'fire'];
+  const pKey = partyKeys[(colorIdx + Math.floor(time * 0.25)) % partyKeys.length];
+  stampAdditiveGlow(ctx, pKey, headX, headY + 2, 46, 46, 0.42 * pulse);
+  stampAdditiveGlow(ctx, pKey, headX + 5, 4, 58, 15, 0.25 * pulse);
 
   // Sleek modern lakeside pedestal & curved steel pole
   ctx.fillStyle = '#0f172a';
@@ -3175,6 +3234,7 @@ function drawStringLights(
   seed: number
 ): void {
   const bulbs = ['#ef4444', '#facc15', '#22c55e', '#38bdf8', '#ec4899'];
+  const bulbGlows: GlowColorKey[] = ['red', 'amber', 'green', 'cyan', 'magenta'];
   ctx.save();
   ctx.strokeStyle = 'rgba(15, 23, 42, 0.75)';
   ctx.lineWidth = 1.4;
@@ -3188,15 +3248,14 @@ function drawStringLights(
     const t = i / count;
     const bx = x + width * t;
     const by = y + 4 * t * (1 - t) * 12;
-    const col = bulbs[(i + Math.floor(seed)) % bulbs.length];
+    const idx = (i + Math.floor(Math.abs(seed))) % bulbs.length;
+    const col = bulbs[idx];
     const on = Math.sin(time * 5 + i * 1.4 + seed) > -0.35;
     if (on) {
+      stampAdditiveGlow(ctx, bulbGlows[idx], bx, by + 2.5, 11, 11, 0.36);
       ctx.fillStyle = col;
-      ctx.shadowColor = col;
-      ctx.shadowBlur = 7;
     } else {
       ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
-      ctx.shadowBlur = 0;
     }
     ctx.beginPath();
     ctx.arc(bx, by + 2.5, 2.4, 0, Math.PI * 2);
