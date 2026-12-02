@@ -520,48 +520,71 @@ export class SoundEngine {
     return task;
   }
 
-  private playFilteredVoice(url: string, gainBoost = 1.65): void {
-    if (this.muted) return;
+  private bossVoicePlaying = false;
+
+  public isBossVoicePlaying(): boolean {
+    if (this.muted) this.bossVoicePlaying = false;
+    return this.bossVoicePlaying;
+  }
+
+  private playFilteredVoice(url: string, gainBoost = 1.65, onEnded?: () => void): void {
+    if (this.muted) {
+      onEnded?.();
+      return;
+    }
     const ctx = this.ensureCtx();
-    if (!ctx) return;
-    void this.getVoiceBuffer(url).then((buf) => {
-      if (!buf || this.muted) return;
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
+    if (!ctx) {
+      onEnded?.();
+      return;
+    }
+    void this.getVoiceBuffer(url)
+      .then((buf) => {
+        if (!buf || this.muted) {
+          onEnded?.();
+          return;
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
 
-      // Voice clarity chain: remove low rumble, boost vocal presence, tame highs, compress & amplify
-      const hp = ctx.createBiquadFilter();
-      hp.type = 'highpass';
-      hp.frequency.value = 135;
+        // Voice clarity chain: remove low rumble, boost vocal presence, tame highs, compress & amplify
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 135;
 
-      const presence = ctx.createBiquadFilter();
-      presence.type = 'peaking';
-      presence.frequency.value = 2500;
-      presence.Q.value = 1.1;
-      presence.gain.value = 5.5;
+        const presence = ctx.createBiquadFilter();
+        presence.type = 'peaking';
+        presence.frequency.value = 2500;
+        presence.Q.value = 1.1;
+        presence.gain.value = 5.5;
 
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = 7800;
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 7800;
 
-      const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -22;
-      comp.knee.value = 12;
-      comp.ratio.value = 4;
-      comp.attack.value = 0.004;
-      comp.release.value = 0.14;
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -22;
+        comp.knee.value = 12;
+        comp.ratio.value = 4;
+        comp.attack.value = 0.004;
+        comp.release.value = 0.14;
 
-      const gain = ctx.createGain();
-      gain.gain.value = gainBoost;
+        const gain = ctx.createGain();
+        gain.gain.value = gainBoost;
 
-      src.connect(hp);
-      hp.connect(presence);
-      presence.connect(lp);
-      lp.connect(comp);
-      comp.connect(gain);
-      gain.connect(ctx.destination);
-      src.start();
-    });
+        src.connect(hp);
+        hp.connect(presence);
+        presence.connect(lp);
+        lp.connect(comp);
+        comp.connect(gain);
+        gain.connect(ctx.destination);
+        src.onended = () => {
+          onEnded?.();
+        };
+        src.start();
+      })
+      .catch(() => {
+        onEnded?.();
+      });
   }
 
   playPoliceWarning(): void {
@@ -569,7 +592,11 @@ export class SoundEngine {
   }
 
   playBossVoice(index: 1 | 2 | 3 | 4 | 5): void {
-    this.playFilteredVoice(`/audio/boss${index}.mp3`, 1.85);
+    if (this.muted || this.bossVoicePlaying) return;
+    this.bossVoicePlaying = true;
+    this.playFilteredVoice(`/audio/boss${index}.mp3`, 1.85, () => {
+      this.bossVoicePlaying = false;
+    });
   }
 
   playSiren(): void {

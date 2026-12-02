@@ -139,6 +139,10 @@ export class BeatEmUpEngine {
   private slotDevices: DeviceChoice[] = ['gamepad0', 'gamepad1', 'gamepad2'];
   private streetTrash: StreetTrash[] = [];
   private pendingJoins: PendingJoinSlot[] = [];
+  private slotContinues = new Map<
+    Player,
+    { phase: 'countdown' | 'hero_select'; timer: number; heroIdx: number; navDir: number; navTime: number }
+  >();
   private bossVoiceTimer = 1.2;
   private bossVoiceBag: Array<1 | 2 | 3 | 4 | 5> = [];
   private lastBossVoice: number = 0;
@@ -781,6 +785,37 @@ export class BeatEmUpEngine {
             }
           }
 
+          // Per-player Continue / Hero Re-select on Keyboard when dead while teammates are alive
+          const kbContPlayer =
+            this.onlineRole !== 'guest' && (this.p1Device === 'any' || this.p1Device === 'keyboard') && this.slotContinues.has(this.player)
+              ? this.player
+              : this.extraPlayers.find((s) => s.device === 'keyboard' && this.slotContinues.has(s.player))?.player;
+          if (kbContPlayer) {
+            const cont = this.slotContinues.get(kbContPlayer)!;
+            if (cont.phase === 'countdown') {
+              if (code === 'Enter' || code === 'KeyZ' || code === 'Space') {
+                cont.phase = 'hero_select';
+                this.sound.playGoChime();
+                return;
+              }
+            } else {
+              if (code === 'ArrowUp' || code === 'ArrowLeft') {
+                cont.heroIdx = (cont.heroIdx + 3) % 4;
+                this.sound.playWhoosh();
+                return;
+              }
+              if (code === 'ArrowDown' || code === 'ArrowRight') {
+                cont.heroIdx = (cont.heroIdx + 1) % 4;
+                this.sound.playWhoosh();
+                return;
+              }
+              if (code === 'Enter' || code === 'KeyZ' || code === 'Space') {
+                this.confirmSlotContinue(kbContPlayer);
+                return;
+              }
+            }
+          }
+
           // Drop-in extra player via Keyboard Enter ONLY when P1 is on a Controller and keyboard is free
           if (
             !this.isMobilePortrait &&
@@ -810,7 +845,7 @@ export class BeatEmUpEngine {
             return;
           }
           if (this.bossCutscene) {
-            if (code === 'KeyZ') this.advanceBossCutscene();
+            if (code === 'KeyZ' || code === 'Enter' || code === 'Space') this.advanceBossCutscene();
             return;
           }
           if (this.bossIntroPending) return;
@@ -1131,6 +1166,7 @@ export class BeatEmUpEngine {
     this.enemies = [];
     this.streetTrash = [];
     this.pendingJoins = [];
+    this.slotContinues.clear();
     this.continueOverlay = null;
     this.bossVoiceTimer = 1.2;
     this.bossVoiceBag = [];
@@ -1837,6 +1873,34 @@ export class BeatEmUpEngine {
         this.p1ActivePadIndex = gp1Idx;
         this.sound.resumeIfNeeded();
       }
+      const p1Cont = !this.paused ? this.slotContinues.get(this.player) : undefined;
+      if (p1Cont) {
+        if (p1Cont.phase === 'countdown') {
+          if (g.startPressed || g.jumpPressed || g.punchPressed) {
+            p1Cont.phase = 'hero_select';
+            this.sound.playGoChime();
+            return;
+          }
+        } else {
+          const now = performance.now();
+          const dir = g.mz !== 0 ? g.mz : g.mx;
+          if (dir !== 0) {
+            if (dir !== p1Cont.navDir || now >= p1Cont.navTime) {
+              p1Cont.heroIdx = (p1Cont.heroIdx + (dir > 0 ? 1 : 3)) % 4;
+              this.sound.playWhoosh();
+              p1Cont.navDir = dir;
+              p1Cont.navTime = now + 220;
+            }
+          } else {
+            p1Cont.navDir = 0;
+            p1Cont.navTime = 0;
+          }
+          if (g.startPressed || g.jumpPressed || g.punchPressed) {
+            this.confirmSlotContinue(this.player);
+            return;
+          }
+        }
+      }
       if (g.startPressed) {
         if (this.paused && this.pauseAssignMode) {
           this.pauseAssignMode = false;
@@ -1944,9 +2008,46 @@ export class BeatEmUpEngine {
       slot.latestGp = raw;
       slot.brand = raw.brand;
       if (raw.anyActive) this.sound.resumeIfNeeded();
+      const slotCont = !this.paused ? this.slotContinues.get(slot.player) : undefined;
+      if (slotCont) {
+        if (slotCont.phase === 'countdown') {
+          if (raw.startPressed || raw.jumpPressed || raw.punchPressed) {
+            slotCont.phase = 'hero_select';
+            this.sound.playGoChime();
+            continue;
+          }
+        } else {
+          const now = performance.now();
+          const dir = raw.mz !== 0 ? raw.mz : raw.mx;
+          if (dir !== 0) {
+            if (dir !== slotCont.navDir || now >= slotCont.navTime) {
+              slotCont.heroIdx = (slotCont.heroIdx + (dir > 0 ? 1 : 3)) % 4;
+              this.sound.playWhoosh();
+              slotCont.navDir = dir;
+              slotCont.navTime = now + 220;
+            }
+          } else {
+            slotCont.navDir = 0;
+            slotCont.navTime = 0;
+          }
+          if (raw.startPressed || raw.jumpPressed || raw.punchPressed) {
+            this.confirmSlotContinue(slot.player);
+            continue;
+          }
+        }
+      }
       if (raw.startPressed) {
         this.paused = !this.paused;
         return;
+      }
+      if (!this.paused && this.stageIntroCutscene && this.stageIntroCutscene.timer >= 0.6 && (raw.punchPressed || raw.jumpPressed)) {
+        this.stageIntroCutscene = null;
+        this.sound.playWhoosh();
+        continue;
+      }
+      if (!this.paused && this.bossCutscene && raw.punchPressed) {
+        this.advanceBossCutscene();
+        continue;
       }
       if (!this.paused && !this.stageIntroCutscene && !this.bossCutscene && !this.bossIntroPending && slot.player.lives > 0) {
         if (raw.punchPressed) this.handleAttackPress(slot.player);
@@ -2146,17 +2247,32 @@ export class BeatEmUpEngine {
         if (!this.paused) {
           if (this.onlineRole === 'host') {
             for (const slot of this.extraPlayers) {
-              if (!slot.onlinePeerId || slot.player.lives <= 0) continue;
+              if (!slot.onlinePeerId) continue;
               const rem = this.onlineRemoteInputs.get(slot.onlinePeerId);
               if (rem) {
-                if (rem.punch) this.handleAttackPress(slot.player);
-                if (rem.kick) this.handleKickPress(slot.player);
-                if (rem.jump) this.handleJumpPress(slot.player);
-                if (rem.special) this.handleSpecialPress(slot.player);
+                if (this.bossCutscene && rem.punch) {
+                  this.advanceBossCutscene();
+                  rem.punch = false;
+                  continue;
+                }
+                if (slot.player.lives > 0) {
+                  if (rem.punch) this.handleAttackPress(slot.player);
+                  if (rem.kick) this.handleKickPress(slot.player);
+                  if (rem.jump) this.handleJumpPress(slot.player);
+                  if (rem.special) this.handleSpecialPress(slot.player);
+                }
                 rem.punch = false;
                 rem.kick = false;
                 rem.jump = false;
                 rem.special = false;
+              }
+            }
+          }
+          for (const [pl, cont] of this.slotContinues.entries()) {
+            if (cont.phase === 'countdown') {
+              cont.timer -= dt;
+              if (cont.timer <= 0) {
+                this.slotContinues.delete(pl);
               }
             }
           }
@@ -2573,7 +2689,7 @@ export class BeatEmUpEngine {
       this.updateStreetTrash(dt);
     }
 
-    // Vickey Boss random voice lines every 5s once the boss fight has actually started
+    // Vickey Boss random voice lines: wait for previous line to finish, then 4s break before picking next
     const vickeyAlive = this.enemies.some((e) => e.type === 'vickey' && e.hp > 0);
     if (
       vickeyAlive &&
@@ -2583,23 +2699,25 @@ export class BeatEmUpEngine {
       !this.policeSpecial &&
       !this.ufoAbduction
     ) {
-      this.bossVoiceTimer -= dt;
-      if (this.bossVoiceTimer <= 0) {
-        if (this.bossVoiceBag.length === 0) {
-          const pool: Array<1 | 2 | 3 | 4 | 5> = [1, 2, 3, 4, 5];
-          for (let i = pool.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [pool[i], pool[j]] = [pool[j], pool[i]];
+      if (!this.sound.isBossVoicePlaying()) {
+        this.bossVoiceTimer -= dt;
+        if (this.bossVoiceTimer <= 0) {
+          if (this.bossVoiceBag.length === 0) {
+            const pool: Array<1 | 2 | 3 | 4 | 5> = [1, 2, 3, 4, 5];
+            for (let i = pool.length - 1; i > 0; i--) {
+              const j = Math.floor(Math.random() * (i + 1));
+              [pool[i], pool[j]] = [pool[j], pool[i]];
+            }
+            if (pool[pool.length - 1] === this.lastBossVoice && pool.length > 1) {
+              [pool[0], pool[pool.length - 1]] = [pool[pool.length - 1], pool[0]];
+            }
+            this.bossVoiceBag = pool;
           }
-          if (pool[pool.length - 1] === this.lastBossVoice && pool.length > 1) {
-            [pool[0], pool[pool.length - 1]] = [pool[pool.length - 1], pool[0]];
-          }
-          this.bossVoiceBag = pool;
+          const clip = this.bossVoiceBag.pop()!;
+          this.lastBossVoice = clip;
+          this.sound.playBossVoice(clip);
+          this.bossVoiceTimer = 4.0;
         }
-        const clip = this.bossVoiceBag.pop()!;
-        this.lastBossVoice = clip;
-        this.sound.playBossVoice(clip);
-        this.bossVoiceTimer = 5.0;
       }
     }
     if (this.currentStage === 3) {
@@ -4451,6 +4569,16 @@ export class BeatEmUpEngine {
       const label = this.getAllPlayerEntries().find((e) => e.p === p)?.label ?? 'P1';
       if (otherAlive) {
         p.hp = 0;
+        const roster: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
+        const curFighter = this.getAllPlayerEntries().find((e) => e.p === p)?.fighter ?? this.selectedFighter;
+        this.slotContinues.set(p, {
+          phase: 'countdown',
+          timer: 10.0,
+          heroIdx: Math.max(0, roster.indexOf(curFighter)),
+          navDir: 0,
+          navTime: 0,
+        });
+        this.sound.playGoChime();
         this.spawnSpark(p.x, p.z - 120, `${label} OUT!`, '#ef4444');
         return;
       }
@@ -4467,7 +4595,45 @@ export class BeatEmUpEngine {
     }
   }
 
+  private confirmSlotContinue(p: Player): void {
+    const cont = this.slotContinues.get(p);
+    if (!cont) return;
+    const roster: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
+    const chosen = roster[cont.heroIdx % roster.length];
+    this.slotContinues.delete(p);
+
+    const slot = this.extraPlayers.find((s) => s.player === p);
+    if (slot) {
+      slot.fighter = chosen;
+      p.lives = 5;
+      slot.respawnDropPending = true;
+    } else {
+      this.selectedFighter = chosen;
+      p.lives = 7;
+      this.respawnDropPending = true;
+    }
+    p.hp = p.maxHp;
+    p.state = 'idle';
+    p.stateTimer = 0;
+    p.animTime = 0;
+    p.yOffset = -560;
+    p.vy = 180;
+    p.vx = 0;
+    p.vz = 0;
+    p.invulnTimer = 3.2;
+    p.specialUses = Math.max(2, p.specialUses);
+    if (chosen === 'striker') {
+      const ownerId = slot ? slot.id : 'player';
+      if (!this.soccerBalls.some((b) => b.owner === ownerId)) {
+        this.soccerBalls.push(this.createSoccerBall(ownerId, p));
+      }
+    }
+    this.sound.playGoChime();
+    this.spawnSpark(p.x, p.z - 130, 'CONTINUE!', '#22c55e');
+  }
+
   public continueInPlace(): void {
+    this.slotContinues.clear();
     const revive = (pl: Player, lives: number, isP2: boolean) => {
       pl.lives = lives;
       pl.hp = pl.maxHp;
@@ -4736,11 +4902,17 @@ export class BeatEmUpEngine {
         this.items.splice(i, 1);
         continue;
       }
-      // Auto pick up when player walks over item (after jump-out finishes)
+      // Auto pick up when ANY alive player (P1-P4) walks over item (after jump-out finishes)
       const landed = !it.jumpDur || it.jumpTimer === undefined || it.jumpTimer >= it.jumpDur;
-      if (landed && Math.abs(it.x - this.player.x) < 48 && Math.abs(it.z - this.player.z) < 36 && this.player.yOffset > -28) {
-        this.items.splice(i, 1);
-        this.applyItemPickup(it);
+      if (landed) {
+        const picker = this.getAllPlayerEntries().find(
+          (e) => e.p.lives > 0 && Math.abs(it.x - e.p.x) < 48 && Math.abs(it.z - e.p.z) < 36 && e.p.yOffset > -28
+        );
+        if (picker) {
+          this.items.splice(i, 1);
+          this.applyItemPickup(it, picker.p);
+          continue;
+        }
       }
     }
     const p = this.player;
@@ -6307,6 +6479,79 @@ export class BeatEmUpEngine {
       ctx.textAlign = 'left';
       ctx.fillText('BOSS', sx - 12, badgeY - 6);
       ctx.restore();
+
+      // Comic shouting bubble when Vickey is speaking ("%#$%$#$" + skull icon)
+      if (en.type === 'vickey' && this.sound.isBossVoicePlaying()) {
+        const shakeX = Math.sin(this.elapsed * 34) * 2;
+        const shakeY = Math.cos(this.elapsed * 28) * 1.5;
+        const bblW = 136;
+        const bblH = 34;
+        const bx = Math.max(8, Math.min(this.viewW - bblW - 8, sx - bblW / 2 + shakeX));
+        const by = Math.max(58, badgeY - bh - bblH - 14 + shakeY);
+
+        ctx.save();
+        // Spiky shouting speech bubble
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#dc2626';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bblW, bblH, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        // Pointer tail toward Vickey
+        const tailX = Math.max(bx + 18, Math.min(bx + bblW - 18, sx));
+        ctx.beginPath();
+        ctx.moveTo(tailX - 7, by + bblH - 1);
+        ctx.lineTo(tailX, by + bblH + 10);
+        ctx.lineTo(tailX + 7, by + bblH - 1);
+        ctx.closePath();
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = '#dc2626';
+        ctx.beginPath();
+        ctx.moveTo(tailX - 7, by + bblH);
+        ctx.lineTo(tailX, by + bblH + 10);
+        ctx.lineTo(tailX + 7, by + bblH);
+        ctx.stroke();
+
+        // Unreadable comic swear text "%#$%$#$"
+        ctx.font = 'bold 11px "Press Start 2P", monospace';
+        ctx.fillStyle = '#111827';
+        ctx.textAlign = 'left';
+        ctx.fillText('%#$%$#$', bx + 10, by + 23);
+
+        // Crisp drawn skull icon on the right of the bubble
+        const skX = bx + bblW - 22;
+        const skY = by + 16;
+        ctx.fillStyle = '#111827';
+        ctx.beginPath();
+        ctx.arc(skX, skY - 2, 7.5, Math.PI, 0, false);
+        ctx.lineTo(skX + 7.5, skY + 2);
+        ctx.lineTo(skX + 4.5, skY + 5);
+        ctx.lineTo(skX + 4.5, skY + 8);
+        ctx.lineTo(skX - 4.5, skY + 8);
+        ctx.lineTo(skX - 4.5, skY + 5);
+        ctx.lineTo(skX - 7.5, skY + 2);
+        ctx.closePath();
+        ctx.fill();
+        // Eye sockets
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(skX - 2.8, skY - 1, 2, 0, Math.PI * 2);
+        ctx.arc(skX + 2.8, skY - 1, 2, 0, Math.PI * 2);
+        ctx.fill();
+        // Teeth slits
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(skX - 2, skY + 5);
+        ctx.lineTo(skX - 2, skY + 8);
+        ctx.moveTo(skX + 2, skY + 5);
+        ctx.lineTo(skX + 2, skY + 8);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
   }
 
@@ -6443,6 +6688,74 @@ export class BeatEmUpEngine {
     }
   }
 
+  private drawSlotContinueCard(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    label: string,
+    color: string,
+    isKb: boolean,
+    cont: { phase: 'countdown' | 'hero_select'; timer: number; heroIdx: number }
+  ): void {
+    ctx.save();
+    ctx.fillStyle = 'rgba(12, 9, 20, 0.94)';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, w, h);
+
+    if (cont.phase === 'countdown') {
+      const sec = Math.max(0, Math.min(9, Math.floor(cont.timer)));
+      ctx.font = w < 260 ? 'bold 10px "Press Start 2P", monospace' : 'bold 12px "Press Start 2P", monospace';
+      ctx.fillStyle = color;
+      ctx.textAlign = 'left';
+      ctx.fillText(`${label} CONTINUE?`, x + 10, y + 26);
+
+      ctx.font = w < 260 ? 'bold 20px "Press Start 2P", monospace' : 'bold 26px "Press Start 2P", monospace';
+      ctx.fillStyle = sec <= 3 ? '#ef4444' : '#38bdf8';
+      ctx.textAlign = 'right';
+      ctx.fillText(String(sec), x + w - 14, y + 36);
+
+      if (Math.floor(this.elapsed * 2.5) % 2 === 0) {
+        ctx.font = w < 260 ? '8px "Press Start 2P", monospace' : '9px "Press Start 2P", monospace';
+        ctx.fillStyle = '#4ade80';
+        ctx.textAlign = 'center';
+        ctx.fillText(isKb ? 'PRESS ENTER TO CONTINUE' : 'PRESS START TO CONTINUE', x + w / 2, y + h - 14);
+      }
+    } else {
+      const roster: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
+      const heroId = roster[cont.heroIdx % roster.length];
+      const heroName = (CHARACTER_STORIES[heroId]?.displayName ?? heroId.toUpperCase()).slice(0, w < 260 ? 8 : 12);
+      const portrait = this.getPortraitForFighter(heroId);
+      const pSize = h - 20;
+      if (portrait.complete && portrait.naturalWidth > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(x + 8, y + 10, pSize, pSize, 5);
+        ctx.clip();
+        ctx.drawImage(portrait, x + 8, y + 10, pSize, pSize);
+        ctx.restore();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x + 8, y + 10, pSize, pSize);
+      }
+      const tx = x + pSize + 18;
+      ctx.textAlign = 'left';
+      ctx.font = '8px "Press Start 2P", monospace';
+      ctx.fillStyle = color;
+      ctx.fillText(`${label} SELECT HERO`, tx, y + 22);
+      ctx.font = w < 260 ? 'bold 9px "Press Start 2P", monospace' : 'bold 11px "Press Start 2P", monospace';
+      ctx.fillStyle = '#fde047';
+      ctx.fillText(`▲▼ ${heroName}`, tx, y + 43);
+      ctx.font = '7px "Press Start 2P", monospace';
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillText(isKb ? 'ENTER / Z: FIGHT' : 'A / START: FIGHT', tx, y + h - 12);
+    }
+    ctx.restore();
+  }
+
   private drawArcadeHud(): void {
     const ctx = this.ctx;
     const p = this.player;
@@ -6462,6 +6775,12 @@ export class BeatEmUpEngine {
       allEntries.forEach(({ p: pl, fighter, label, slot }, idx) => {
         const cx = 12 + idx * (cardW + gap);
         const col = colors[idx % colors.length];
+        const cont = pl.lives <= 0 ? this.slotContinues.get(pl) : undefined;
+        if (cont) {
+          const isKb = slot ? slot.device === 'keyboard' : this.p1ActiveBrand === 'keyboard';
+          this.drawSlotContinueCard(ctx, cx, 10, cardW, 72, label, col, isKb, cont);
+          return;
+        }
         ctx.fillStyle = 'rgba(12, 9, 20, 0.82)';
         ctx.fillRect(cx, 10, cardW, 72);
         ctx.strokeStyle = col;
@@ -6527,42 +6846,47 @@ export class BeatEmUpEngine {
     } else {
       // Top-left Player HUD
       const hudW = compact ? w - 24 : 420;
-      ctx.fillStyle = 'rgba(12, 9, 20, 0.78)';
-      ctx.fillRect(12, 12, hudW, 74);
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(12, 12, hudW, 74);
+      const p1Cont = p.lives <= 0 ? this.slotContinues.get(p) : undefined;
+      if (p1Cont && !compact) {
+        this.drawSlotContinueCard(ctx, 12, 12, hudW, 74, 'P1', '#facc15', this.p1ActiveBrand === 'keyboard', p1Cont);
+      } else {
+        ctx.fillStyle = 'rgba(12, 9, 20, 0.78)';
+        ctx.fillRect(12, 12, hudW, 74);
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(12, 12, hudW, 74);
 
-      ctx.font = compact ? '11px "Press Start 2P", monospace' : '13px "Press Start 2P", monospace';
-      ctx.fillStyle = '#facc15';
-      const p1Name = CHARACTER_STORIES[this.selectedFighter]?.displayName ?? this.selectedFighter.toUpperCase();
-      ctx.fillText(`${p1Name} x${p.lives}`, 24, 34);
+        ctx.font = compact ? '11px "Press Start 2P", monospace' : '13px "Press Start 2P", monospace';
+        ctx.fillStyle = '#facc15';
+        const p1Name = CHARACTER_STORIES[this.selectedFighter]?.displayName ?? this.selectedFighter.toUpperCase();
+        ctx.fillText(`${p1Name} x${p.lives}`, 24, 34);
 
-      ctx.font = compact ? '10px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
-      ctx.fillStyle = '#fff';
-      ctx.textAlign = 'right';
-      ctx.fillText(`SCORE ${String(p.score).padStart(6, '0')}`, 12 + hudW - 14, 34);
-      ctx.textAlign = 'left';
+        ctx.font = compact ? '10px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'right';
+        ctx.fillText(`SCORE ${String(p.score).padStart(6, '0')}`, 12 + hudW - 14, 34);
+        ctx.textAlign = 'left';
 
-      // Health bar
-      const hpW = compact ? hudW - 125 : 260;
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(24, 44, hpW, 14);
-      const hpRatio = Math.max(0, p.hp / p.maxHp);
-      ctx.fillStyle = hpRatio > 0.35 ? '#22c55e' : '#ef4444';
-      ctx.fillRect(24, 44, hpW * hpRatio, 14);
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(24, 44, hpW, 14);
+        // Health bar
+        const hpW = compact ? hudW - 125 : 260;
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(24, 44, hpW, 14);
+        const hpRatio = Math.max(0, p.hp / p.maxHp);
+        ctx.fillStyle = hpRatio > 0.35 ? '#22c55e' : '#ef4444';
+        ctx.fillRect(24, 44, hpW * hpRatio, 14);
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(24, 44, hpW, 14);
 
-      // Police Special uses remaining (3 per stage)
-      ctx.font = '10px "Press Start 2P", monospace';
-      ctx.fillStyle = p.specialUses > 0 ? '#38bdf8' : '#64748b';
-      ctx.fillText(`POLICE x${p.specialUses}`, 24, 75);
+        // Police Special uses remaining (3 per stage)
+        ctx.font = '10px "Press Start 2P", monospace';
+        ctx.fillStyle = p.specialUses > 0 ? '#38bdf8' : '#64748b';
+        ctx.fillText(`POLICE x${p.specialUses}`, 24, 75);
 
-      ctx.font = '10px "Press Start 2P", monospace';
-      ctx.fillStyle = '#cbd5e1';
-      ctx.fillText(`KO:${p.koCount}`, 24 + hpW + 12, 56);
+        ctx.font = '10px "Press Start 2P", monospace';
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillText(`KO:${p.koCount}`, 24 + hpW + 12, 56);
+      }
 
       // P1 Active Device Icon Strip on PC (bigger & clearer in 2P mode too)
       if (!compact) {
@@ -6607,37 +6931,43 @@ export class BeatEmUpEngine {
       const p2 = this.player2;
       if (p2 && !compact) {
         const p2X = w - hudW - 12;
-        ctx.fillStyle = 'rgba(12, 9, 20, 0.78)';
-        ctx.fillRect(p2X, 12, hudW, 74);
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(p2X, 12, hudW, 74);
+        const p2Cont = p2.lives <= 0 ? this.slotContinues.get(p2) : undefined;
+        if (p2Cont) {
+          this.drawSlotContinueCard(ctx, p2X, 12, hudW, 74, 'P2', '#38bdf8', this.p2ActiveBrand === 'keyboard', p2Cont);
+        } else {
+          ctx.fillStyle = 'rgba(12, 9, 20, 0.78)';
+          ctx.fillRect(p2X, 12, hudW, 74);
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(p2X, 12, hudW, 74);
 
-        ctx.font = '13px "Press Start 2P", monospace';
-        ctx.fillStyle = '#38bdf8';
-        const p2Name = CHARACTER_STORIES[this.p2Fighter]?.displayName ?? this.p2Fighter.toUpperCase();
-        ctx.fillText(`P2 ${p2Name} x${p2.lives}`, p2X + 12, 34);
+          ctx.font = '13px "Press Start 2P", monospace';
+          ctx.fillStyle = '#38bdf8';
+          const p2Name = CHARACTER_STORIES[this.p2Fighter]?.displayName ?? this.p2Fighter.toUpperCase();
+          ctx.fillText(`P2 ${p2Name} x${p2.lives}`, p2X + 12, 34);
 
-        ctx.font = '11px "Press Start 2P", monospace';
-        ctx.fillStyle = '#fff';
-        ctx.textAlign = 'right';
-        ctx.fillText(`SCORE ${String(p2.score).padStart(6, '0')}`, p2X + hudW - 14, 34);
-        ctx.textAlign = 'left';
+          ctx.font = '11px "Press Start 2P", monospace';
+          ctx.fillStyle = '#fff';
+          ctx.textAlign = 'right';
+          ctx.fillText(`SCORE ${String(p2.score).padStart(6, '0')}`, p2X + hudW - 14, 34);
+          ctx.textAlign = 'left';
 
-        ctx.fillStyle = '#1e293b';
-        ctx.fillRect(p2X + 12, 44, hpW, 14);
-        const p2Ratio = Math.max(0, p2.hp / p2.maxHp);
-        ctx.fillStyle = p2Ratio > 0.35 ? '#38bdf8' : '#ef4444';
-        ctx.fillRect(p2X + 12, 44, hpW * p2Ratio, 14);
-        ctx.strokeStyle = '#fff';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(p2X + 12, 44, hpW, 14);
+          const hpW = 260;
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(p2X + 12, 44, hpW, 14);
+          const p2Ratio = Math.max(0, p2.hp / p2.maxHp);
+          ctx.fillStyle = p2Ratio > 0.35 ? '#38bdf8' : '#ef4444';
+          ctx.fillRect(p2X + 12, 44, hpW * p2Ratio, 14);
+          ctx.strokeStyle = '#fff';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(p2X + 12, 44, hpW, 14);
 
-        ctx.font = '10px "Press Start 2P", monospace';
-        ctx.fillStyle = p2.specialUses > 0 ? '#38bdf8' : '#64748b';
-        ctx.fillText(`POLICE x${p2.specialUses}`, p2X + 12, 75);
-        ctx.fillStyle = '#cbd5e1';
-        ctx.fillText(`KO:${p2.koCount}`, p2X + 12 + hpW + 12, 56);
+          ctx.font = '10px "Press Start 2P", monospace';
+          ctx.fillStyle = p2.specialUses > 0 ? '#38bdf8' : '#64748b';
+          ctx.fillText(`POLICE x${p2.specialUses}`, p2X + 12, 75);
+          ctx.fillStyle = '#cbd5e1';
+          ctx.fillText(`KO:${p2.koCount}`, p2X + 12 + hpW + 12, 56);
+        }
 
         // P2 Active Device Icon Strip (bigger & clearer)
         ctx.save();
