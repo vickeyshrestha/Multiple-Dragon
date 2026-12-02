@@ -2500,14 +2500,13 @@ export class BeatEmUpEngine {
     const isStage3Upper = this.currentStage === 3 && (this.stage3Phase === 'elevator' || this.stage3Phase === 'rooftop');
     let savedCamY = this.cameraY;
     if (isStage3Upper) {
-      const maxVerticalScroll = Math.round(this.viewH * 3.0);
+      const maxVerticalScroll = Math.round(this.viewH * 10.0); // Skyscraper scale (~7200px at 720p)
       if (this.stage3Phase === 'rooftop') {
         savedCamY = -maxVerticalScroll;
       } else {
-        const minElevVert = this.viewH * 0.55;
-        const maxElevVert = maxVerticalScroll * 0.88;
-        const prog = Math.max(0, Math.min(1, this.stage3Elevator.elevatorAscentProgress));
-        savedCamY = -Math.round(minElevVert + (maxElevVert - minElevVert) * prog);
+        const perFloorPx = maxVerticalScroll / 10.5;
+        const effectiveFloor = Math.max(1.5, this.stage3Elevator.floor + this.stage3Elevator.elevatorAscentProgress * 0.35);
+        savedCamY = -Math.round(Math.min(maxVerticalScroll * 0.94, effectiveFloor * perFloorPx));
       }
       this.cameraY = savedCamY;
     }
@@ -3116,10 +3115,11 @@ export class BeatEmUpEngine {
     if (!ps) return;
     const t = ps.timer;
     const centerTruckX = ps.leftCamX + this.viewW / 2;
-    const CAM_SPEED = 1400; // matches standard 5600px / 4.0s
+    const CAM_SPEED = 1400; // matches standard horizontal 5600px / 4.0s
+    const VERT_SPEED = Math.max(2200, Math.round(this.viewH * 3.2)); // dramatic ~3.1s drop from 7200px skyscraper rooftop
     const streetExitCamX = Math.max(0, 1460 - this.viewW);
-    const savedCamY = ps.savedCamY ?? -(ps.savedStage3Phase === 'rooftop' ? this.viewH * 2 : this.viewH);
-    const dropDur = Math.max(0.6, Math.hypot(ps.savedCamX - streetExitCamX, Math.abs(savedCamY)) / CAM_SPEED);
+    const savedCamY = ps.savedCamY ?? -this.viewH;
+    const dropDur = Math.max(0.55, Math.abs(savedCamY) / VERT_SPEED);
     const panLeftDur = Math.max(1.0, Math.abs(streetExitCamX - ps.leftCamX) / CAM_SPEED);
     const tArrive = dropDur + panLeftDur;
     const tFire = tArrive + 1.2;
@@ -5365,7 +5365,7 @@ export class BeatEmUpEngine {
           ctx.fillRect(this.viewW * 0.22 - 8, yStart, 10, yEnd - yStart);
           ctx.fillRect(this.viewW * 0.78 - 2, yStart, 10, yEnd - yStart);
 
-          // Repeating building floor bands & warm lit windows
+          // Repeating building floor bands, warm lit windows & passing floor markers
           const firstWorldY = Math.floor((this.cameraY + yStart) / floorBandH) * floorBandH;
           for (let wy = firstWorldY; wy <= this.cameraY + yEnd; wy += floorBandH) {
             if (wy >= 0 || wy < upperBaseY) continue;
@@ -5381,6 +5381,11 @@ export class BeatEmUpEngine {
               ctx.lineWidth = 2;
               ctx.strokeRect(wx, sy + 24, 52, 84);
             }
+            const floorIdx = Math.max(1, Math.min(10, Math.round((Math.abs(wy) / Math.max(1, this.viewH * 10)) * 10)));
+            ctx.fillStyle = 'rgba(250, 204, 21, 0.65)';
+            ctx.font = 'bold 11px "Press Start 2P", monospace';
+            ctx.textAlign = 'left';
+            ctx.fillText(`${String(floorIdx).padStart(2, '0')}F`, this.viewW * 0.14, sy + 24);
           }
           ctx.restore();
         }
@@ -5424,8 +5429,9 @@ export class BeatEmUpEngine {
         const streetOffsetY = -this.cameraY;
         if (streetOffsetY < this.viewH && streetOffsetY + this.viewH > 0) {
           const streetExitCamX = Math.max(0, 1460 - this.viewW);
-          const savedCamY = ps.savedCamY ?? -(ps.savedStage3Phase === 'rooftop' ? this.viewH * 2 : this.viewH);
-          const dropDur = Math.max(0.6, Math.hypot(ps.savedCamX - streetExitCamX, Math.abs(savedCamY)) / 1400);
+          const savedCamY = ps.savedCamY ?? -this.viewH;
+          const vertSpeed = Math.max(2200, Math.round(this.viewH * 3.2));
+          const dropDur = Math.max(0.55, Math.abs(savedCamY) / vertSpeed);
           const panLeftDur = Math.max(1.0, Math.abs(streetExitCamX - ps.leftCamX) / 1400);
           const tClimbStart = dropDur + panLeftDur + 1.2 + 4.85 + panLeftDur;
           const streetCamX = ps.timer < dropDur || ps.timer >= tClimbStart ? streetExitCamX : this.cameraX;
@@ -6439,9 +6445,10 @@ export class BeatEmUpEngine {
     const toStreetDeltaY = -upperBaseY;
 
     const CAM_SPEED = 1400;
+    const VERT_SPEED = Math.max(2200, Math.round(this.viewH * 3.2));
     const streetExitCamX = Math.max(0, 1460 - this.viewW);
     const savedCamY = ps.savedCamY ?? upperBaseY;
-    const dropDur = Math.max(0.6, Math.hypot(ps.savedCamX - streetExitCamX, Math.abs(savedCamY)) / CAM_SPEED);
+    const dropDur = Math.max(0.55, Math.abs(savedCamY) / VERT_SPEED);
     const panLeftDur = Math.max(1.0, Math.abs(streetExitCamX - ps.leftCamX) / CAM_SPEED);
     const tArrive = dropDur + panLeftDur;
     const tFire = tArrive + 1.2;
