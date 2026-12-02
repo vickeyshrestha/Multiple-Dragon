@@ -66,6 +66,7 @@ export interface GameCallbacks {
   onGraphicsFilterChange?: (filter: 'none' | 'scanlines' | 'trinitron') => void;
   onDevicesChanged?: (devices: [DeviceChoice, DeviceChoice, DeviceChoice, DeviceChoice]) => void;
   onToggleFullscreen?: () => void;
+  onStageReached?: (stage: 1 | 2 | 3 | 4) => void;
 }
 
 const MAX_ACTIVE_ENEMIES = 6;
@@ -1121,6 +1122,7 @@ export class BeatEmUpEngine {
     const gameOverPlayers: Player[] = [];
     this.stop();
     this.currentStage = stage;
+    this.callbacks.onStageReached?.(stage);
     this.selectedFighter = fighter;
     this.elapsed = 0;
     this.player = this.createPlayer(startX, prevP1GameOver ? 0 : hp, prevP1GameOver ? 0 : lives, score, 'player');
