@@ -65,6 +65,8 @@ export interface Player extends Fighter {
   specialUses: number; // max 3 per stage
   soccerHitCombo: number; // 0..3 successful ball hits -> 4th is bicycle kick
   soccerKickStep: number; // 0..3 visual kick variant currently playing
+  bufferedInput?: 'atk' | 'kick' | 'jmp' | 'spc' | null;
+  bufferTimer?: number;
 }
 
 export interface SoccerBall {

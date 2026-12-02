@@ -273,6 +273,7 @@ export class BeatEmUpEngine {
     bombardSpawnAcc: number;
     explosions: Array<{ x: number; y: number; r: number; life: number; maxLife: number }>;
     isStage3Upper?: boolean;
+    savedCamY?: number;
     savedStage3Phase?: 'street' | 'elevator' | 'rooftop';
     savedFloor?: number;
     savedRideDist?: number;
@@ -2370,7 +2371,11 @@ export class BeatEmUpEngine {
     }
 
     const isAttacking = ['punch1', 'punch2', 'punch3', 'kick'].includes(p.state);
-    if (isAttacking && p.stateTimer > 0.08) return;
+    if (isAttacking && p.stateTimer > 0.08) {
+      p.bufferedInput = 'kick';
+      p.bufferTimer = 0.15;
+      return;
+    }
 
     if (fighter === 'striker') {
       const step = p.soccerHitCombo % 4;
@@ -2428,9 +2433,13 @@ export class BeatEmUpEngine {
       return;
     }
 
-    // Combo chain: punch1 -> punch2 -> punch3 -> kick finisher (striker & khukuri keep punch1..punch3 pure)
+    // Combo chain: punch1 -> punch2 -> punch3 -> kick finisher (150ms input buffer if pressed early)
     const isAttacking = ['punch1', 'punch2', 'punch3', 'kick'].includes(p.state);
-    if (isAttacking && p.stateTimer > 0.08) return;
+    if (isAttacking && p.stateTimer > 0.08) {
+      p.bufferedInput = 'atk';
+      p.bufferTimer = 0.15;
+      return;
+    }
 
     const maxCombo = fighter === 'striker' || fighter === 'khukuri' ? 3 : 4;
     if (p.comboWindow > 0) {
@@ -2457,10 +2466,19 @@ export class BeatEmUpEngine {
 
   private handleJumpPress(p: Player = this.player): void {
     if (['hurt', 'falling', 'down', 'recovery', 'special'].includes(p.state)) return;
-    if (p.yOffset === 0) {
+    const isAttacking = ['punch1', 'punch2', 'punch3', 'kick'].includes(p.state);
+    const inPunchCancel = isAttacking && p.stateTimer <= 0.12;
+    if (p.yOffset === 0 && (!isAttacking || inPunchCancel)) {
+      p.state = 'idle';
+      p.stateTimer = 0;
       p.vy = -640;
       p.yOffset = -1;
       this.sound.playWhoosh();
+      return;
+    }
+    if (isAttacking || p.yOffset < 0) {
+      p.bufferedInput = 'jmp';
+      p.bufferTimer = 0.15;
     }
   }
 
@@ -2474,11 +2492,15 @@ export class BeatEmUpEngine {
     this.sound.playPoliceWarning();
 
     const savedCamX = this.cameraX;
-    const isStage3Upper = this.currentStage === 3 && (this.stage3Phase === 'elevator' || this.stage3Phase === 'rooftop');
+    const savedCamY = this.cameraY;
+    const isStage3Upper =
+      (this.currentStage === 3 && (this.stage3Phase === 'elevator' || this.stage3Phase === 'rooftop')) ||
+      this.currentStage === 4;
     const leftCamX = isStage3Upper ? 0 : savedCamX - 5600;
     this.policeSpecial = {
       timer: 0,
       savedCamX,
+      savedCamY,
       leftCamX,
       truckX: leftCamX - 380,
       truckZ: this.laneTop + (this.laneBottom - this.laneTop) * 0.62,
@@ -3065,11 +3087,12 @@ export class BeatEmUpEngine {
       return;
     }
 
-    // 0.45..0.90: Fade into Pokhara street
+    // 0.45..0.90: Fade into street / first flat area
     if (t < 0.9) {
       ps.stage3SpecialView = 'street';
       ps.fadeAlpha = Math.max(0, 1 - (t - 0.45) / 0.45);
       this.cameraX = ps.leftCamX;
+      this.cameraY = 0;
       return;
     }
     ps.fadeAlpha = 0;
@@ -3078,6 +3101,7 @@ export class BeatEmUpEngine {
     if (t < 2.1) {
       ps.stage3SpecialView = 'street';
       this.cameraX = ps.leftCamX;
+      this.cameraY = 0;
       if (!ps.enginePlayed) {
         ps.enginePlayed = true;
         this.sound.playPoliceEngine(1.0);
@@ -3125,27 +3149,30 @@ export class BeatEmUpEngine {
       return;
     }
 
-    // 7.65..8.10: Fade back into Elevator or Rooftop
+    // 7.65..8.10: Fade back into Elevator, Rooftop, or Chitwan location
     ps.stage3SpecialView = 'restore';
     this.cameraX = ps.savedCamX;
+    this.cameraY = ps.savedCamY ?? 0;
     if (t < 8.1) {
       ps.fadeAlpha = Math.max(0, 1 - (t - 7.65) / 0.45);
       return;
     }
     ps.fadeAlpha = 0;
 
-    // 8.10..9.00: Rockets dive onto Elevator/Rooftop
+    // 8.10..9.00: Rockets dive onto target area
     if (t < 9.0) return;
 
-    // 9.00..11.80: Full bombardment right inside Elevator or Rooftop!
+    // 9.00..11.80: Full bombardment right inside target area!
     ps.bombardSpawnAcc += dt;
     if (ps.bombardSpawnAcc >= 0.14 && t < 11.5) {
       ps.bombardSpawnAcc = 0;
       this.screenShake = 14;
       this.sound.playSlam();
+      const ex = ps.savedCamX + 55 + Math.random() * Math.max(200, this.viewW - 110);
+      const eb = this.getWalkableBounds(ex);
       ps.explosions.push({
-        x: ps.savedCamX + 55 + Math.random() * Math.max(200, this.viewW - 110),
-        y: this.laneTop + 18 + Math.random() * Math.max(80, this.laneBottom - this.laneTop - 30),
+        x: ex,
+        y: eb.minY + 18 + Math.random() * Math.max(80, eb.maxY - eb.minY - 30),
         r: 62 + Math.random() * 34,
         life: 0.72,
         maxLife: 0.72,
@@ -3607,6 +3634,25 @@ export class BeatEmUpEngine {
           p.state = 'idle';
         }
       }
+    }
+
+    if (p.bufferTimer && p.bufferTimer > 0) {
+      p.bufferTimer = Math.max(0, p.bufferTimer - dt);
+      if (p.bufferTimer === 0) p.bufferedInput = null;
+    }
+    if (
+      p.bufferedInput &&
+      (p.state === 'idle' ||
+        p.state === 'walk' ||
+        (['punch1', 'punch2', 'punch3', 'kick'].includes(p.state) && p.stateTimer <= 0.08))
+    ) {
+      const act = p.bufferedInput;
+      p.bufferedInput = null;
+      p.bufferTimer = 0;
+      if (act === 'atk') this.handleAttackPress(p);
+      else if (act === 'kick') this.handleKickPress(p);
+      else if (act === 'jmp') this.handleJumpPress(p);
+      else if (act === 'spc') this.handleSpecialPress(p);
     }
 
     // Movement (frozen while waiting for boss intro walk-up)
@@ -4594,17 +4640,21 @@ export class BeatEmUpEngine {
       const isBossApproach = en.type === 'vickey' || en.type === 'rajesh';
       const desiredDist = isBossApproach ? 92 : en.type === 'kalyani' ? 84 : isAgileLady ? 76 : 68;
       const flankSide = en.flankSide ?? (en.x < p.x ? -1 : 1);
-      const activeAttackers = this.enemies.filter(
+      // Attack Slot System: max 2 enemies hold active attack slots per player (left & right flanks);
+      // additional enemies enter a circling/taunting state at a safe distance until a slot opens.
+      const slotHolders = this.enemies
+        .filter((other) => other.hp > 0 && other.state !== 'down' && other.state !== 'falling' && other.targetPlayerId === p.id)
+        .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+      const hasAttackSlot = isBossApproach || slotHolders.indexOf(en) < 2;
+      const activeAttackers = slotHolders.filter(
         (other) =>
           other !== en &&
-          other.hp > 0 &&
-          other.targetPlayerId === p.id &&
           ['windup', 'punch', 'kick', 'baton', 'sweep', 'flying', 'slam', 'charge'].includes(other.state)
       ).length;
       const playerSwinging = ['punch1', 'punch2', 'punch3', 'kick', 'special'].includes(p.state);
 
       // Agile ladies & Final Boss Rajesh Hamal can leap into flying attacks from mid-range
-      if ((isAgileLady || en.type === 'rajesh') && Math.abs(dx) > desiredDist && Math.abs(dx) <= 220 && Math.abs(dz) <= 32 && en.aiCooldown <= 0 && Math.random() < (en.type === 'rajesh' ? 0.032 : 0.011)) {
+      if ((isAgileLady || en.type === 'rajesh') && hasAttackSlot && Math.abs(dx) > desiredDist && Math.abs(dx) <= 220 && Math.abs(dz) <= 32 && en.aiCooldown <= 0 && Math.random() < (en.type === 'rajesh' ? 0.032 : 0.011)) {
         en.facing = dx >= 0 ? 1 : -1;
         en.state = 'flying';
         en.stateTimer = 0.56;
@@ -4618,7 +4668,7 @@ export class BeatEmUpEngine {
         en.aiCooldown = 0.48;
         en.strafeDir = en.z >= p.z ? 1 : -1;
         en.state = 'walk';
-      } else if (Math.abs(dx) <= desiredDist && Math.abs(dz) <= 24 && en.aiCooldown <= 0 && (isBossApproach || activeAttackers < 2)) {
+      } else if (hasAttackSlot && Math.abs(dx) <= desiredDist && Math.abs(dz) <= 24 && en.aiCooldown <= 0 && (isBossApproach || activeAttackers < 2)) {
         en.facing = dx >= 0 ? 1 : -1;
         en.state = 'windup';
         en.stateTimer = en.type === 'rajesh' ? 0.26 : en.type === 'vickey' ? 0.34 : isAgileLady ? 0.46 : 0.38;
@@ -4626,12 +4676,14 @@ export class BeatEmUpEngine {
         en.animTime = 0;
       } else {
         en.state = 'walk';
-        const waitOffset = !isBossApproach && (en.aiCooldown > 0 || activeAttackers >= 2) ? 48 : 0;
+        const circling = !hasAttackSlot;
+        const circlePace = circling ? Math.sin(this.elapsed * 2.1 + i * 1.3) * 28 : 0;
+        const waitOffset = circling ? 92 + circlePace : !isBossApproach && (en.aiCooldown > 0 || activeAttackers >= 2) ? 52 : 0;
         const targetX = p.x + flankSide * (desiredDist - 6 + waitOffset);
         const crossingPlayer = (en.x - p.x) * flankSide < -12 && Math.abs(dx) < 110;
         const rawTargetZ = crossingPlayer
           ? p.z + (en.strafeDir ?? 1) * 44
-          : p.z + (waitOffset > 0 ? (en.flankZ ?? 0) : 0);
+          : p.z + (waitOffset > 0 ? (en.flankZ ?? 0) + (circling ? Math.cos(this.elapsed * 1.7 + i) * 18 : 0) : 0);
         const enBounds = this.getWalkableBounds(en.x);
         const targetZ = Math.max(enBounds.minY + 12, Math.min(enBounds.maxY - 10, rawTargetZ));
 
@@ -5075,8 +5127,12 @@ export class BeatEmUpEngine {
   private isInChitwanRiver(x: number, z: number): boolean {
     if (this.currentStage !== 4) return false;
     const bounds = this.getWalkableBounds(x);
-    if (x >= CHITWAN_SLOPE_END) return z >= bounds.maxY - 48;
-    if (x >= CHITWAN_SLOPE_START) return z >= bounds.maxY - 32;
+    if (x >= CHITWAN_SLOPE_END) return z >= bounds.minY - 8;
+    if (x >= CHITWAN_SLOPE_START) {
+      const t = (x - CHITWAN_SLOPE_START) / (CHITWAN_SLOPE_END - CHITWAN_SLOPE_START);
+      const shoreZ = (bounds.maxY - 12) * (1 - t) + (bounds.minY - 8) * t;
+      return z >= shoreZ;
+    }
     return false;
   }
 
@@ -5182,15 +5238,16 @@ export class BeatEmUpEngine {
         },
         this.cameraY
       );
-      // Retro 320x180 WebGL GLSL Riverfront Water Shader (Zone 2 slope shoreline -> Zone 3 riverfront)
+      // Retro 320x180 WebGL GLSL Riverfront Water Shader (Zone 2 diagonal flood -> full Zone 3 Riverfront boss arena)
       if (this.cameraX + this.viewW > CHITWAN_SLOPE_START) {
         const x0 = this.cameraX;
         const x1 = this.cameraX + this.viewW;
         const shorePxAt = (wx: number) => {
           const b = this.getWalkableBounds(wx);
-          return wx < CHITWAN_SLOPE_START
-            ? this.viewH + 60
-            : b.maxY - 34 - this.cameraY;
+          if (wx < CHITWAN_SLOPE_START) return this.viewH + 60;
+          if (wx >= CHITWAN_SLOPE_END) return b.minY - 8 - this.cameraY;
+          const t = (wx - CHITWAN_SLOPE_START) / (CHITWAN_SLOPE_END - CHITWAN_SLOPE_START);
+          return ((b.maxY - 12) * (1 - t) + (b.minY - 8) * t) - this.cameraY;
         };
         const y0 = shorePxAt(Math.max(x0, CHITWAN_SLOPE_START)) / this.viewH;
         const y1 = shorePxAt(x1) / this.viewH;
@@ -6505,10 +6562,11 @@ export class BeatEmUpEngine {
     const sx = p.x - this.cameraX;
     const sy = p.z + p.yOffset * ds + walkBob + footPad;
 
-    // Ground shadow
-    this.ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    // Ground shadow pinned to groundY (p.z), shrinking slightly as character jumps higher
+    const pShadowScale = Math.max(0.45, 1 + p.yOffset / 280);
+    this.ctx.fillStyle = `rgba(0,0,0,${(0.45 * pShadowScale).toFixed(2)})`;
     this.ctx.beginPath();
-    this.ctx.ellipse(sx, p.z + 4, 34 * ds, 10 * ds, 0, 0, Math.PI * 2);
+    this.ctx.ellipse(sx, p.z + 4, 34 * ds * pShadowScale, 10 * ds * pShadowScale, 0, 0, Math.PI * 2);
     this.ctx.fill();
 
     if (p.invulnTimer > 0 && Math.floor(p.invulnTimer * 16) % 2 === 0) {
@@ -6613,9 +6671,11 @@ export class BeatEmUpEngine {
     const sx = en.x - this.cameraX + attackOffset;
     const sy = en.z + en.yOffset * ds + walkBob + footPad;
 
-    this.ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    // Ground shadow pinned to groundY (en.z), shrinking slightly as enemy jumps/launches higher
+    const enShadowScale = Math.max(0.45, 1 + en.yOffset / 280);
+    this.ctx.fillStyle = `rgba(0,0,0,${(0.45 * enShadowScale).toFixed(2)})`;
     this.ctx.beginPath();
-    this.ctx.ellipse(sx, en.z + 4, (isBoss ? 46 : 32) * ds, 10 * ds, 0, 0, Math.PI * 2);
+    this.ctx.ellipse(sx, en.z + 4, (isBoss ? 46 : 32) * ds * enShadowScale, 10 * ds * enShadowScale, 0, 0, Math.PI * 2);
     this.ctx.fill();
 
     this.drawSprite(img, sx, sy, scale, en.facing, en.hitFlash > 0, koRot);

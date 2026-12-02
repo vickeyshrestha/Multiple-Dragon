@@ -96,7 +96,7 @@ export function renderChitwanStage(
   }
 
   // 2. Distant Churia Hills & Rapti River
-  const hillBase = midTop - 32;
+  const hillBase = Math.min(midTop - 32, topAt(cameraX) - 32, topAt(cameraX + viewW) - 32);
   ctx.fillStyle = '#365314';
   ctx.beginPath();
   ctx.moveTo(0, hillBase);
@@ -110,16 +110,31 @@ export function renderChitwanStage(
   ctx.fill();
 
   // Glistening Rapti River strip
-  const riverGrad = ctx.createLinearGradient(0, hillBase, 0, laneTop - 10);
+  const riverGrad = ctx.createLinearGradient(0, hillBase, 0, hillBase + 24);
   riverGrad.addColorStop(0, '#0ea5e9');
   riverGrad.addColorStop(1, '#0284c7');
   ctx.fillStyle = riverGrad;
-  ctx.fillRect(0, hillBase, viewW, 22);
+  ctx.fillRect(0, hillBase, viewW, 24);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';
   for (let rx = -((cameraX * 0.3) % 90); rx < viewW; rx += 90) {
     const shimmer = 14 + Math.sin(elapsed * 4 + rx * 0.05) * 6;
     ctx.fillRect(rx, hillBase + 8, shimmer, 2);
   }
+
+  // Continuous Green Jungle Ground under all trees, huts, tigers, & fence down to the sloped road edge
+  ctx.beginPath();
+  ctx.moveTo(0, hillBase + 18);
+  ctx.lineTo(viewW + 24, hillBase + 18);
+  for (let x = viewW + 24; x >= 0; x -= 24) {
+    ctx.lineTo(x, topAt(cameraX + x) + 6);
+  }
+  ctx.closePath();
+  const grassGrad = ctx.createLinearGradient(0, hillBase + 18, 0, Math.max(midTop, hillBase + 80));
+  grassGrad.addColorStop(0, '#14532d');
+  grassGrad.addColorStop(0.5, '#166534');
+  grassGrad.addColorStop(1, '#15803d');
+  ctx.fillStyle = grassGrad;
+  ctx.fill();
 
   // 3. Chitwan Safari Lodges, Tharu Huts, Jungle Palms, Wildlife & Cheering NPCs
   const segW = 460;
@@ -128,18 +143,21 @@ export function renderChitwanStage(
 
   for (let s = startSeg; s <= endSeg; s++) {
     const sx = s * segW - cameraX;
-    const segLaneTop = topAt(s * segW + segW * 0.5);
+    const treeTop = topAt(s * segW + 60);
+    const hutTop = topAt(s * segW + 235);
+    const tigerTop = topAt(s * segW + 55);
+    const npcTop = topAt(s * segW + 380);
 
     // Jungle Sal / Palm tree
     const treeX = sx + 60;
     ctx.fillStyle = '#78350f';
-    ctx.fillRect(treeX - 7, segLaneTop - 135, 14, 135);
+    ctx.fillRect(treeX - 7, treeTop - 135, 14, 135);
     const sway = Math.sin(elapsed * 2.2 + s) * 4;
     ctx.fillStyle = '#15803d';
     for (let f = 0; f < 5; f++) {
       const ang = -Math.PI + (f / 4) * Math.PI + sway * 0.01;
       ctx.beginPath();
-      ctx.ellipse(treeX + Math.cos(ang) * 28, segLaneTop - 135 + Math.sin(ang) * 14, 34, 10, ang * 0.4, 0, Math.PI * 2);
+      ctx.ellipse(treeX + Math.cos(ang) * 28, treeTop - 135 + Math.sin(ang) * 14, 34, 10, ang * 0.4, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -147,7 +165,7 @@ export function renderChitwanStage(
     if (s % 2 === 0) {
       const hx = sx + 145;
       const hw = 180;
-      const hy = segLaneTop - 92;
+      const hy = hutTop - 92;
       // Mud-plaster wall
       ctx.fillStyle = '#fde68a';
       ctx.fillRect(hx, hy + 28, hw, 64);
@@ -285,7 +303,7 @@ export function renderChitwanStage(
       const th = (animals.tiger.height / animals.tiger.width) * tw;
       if (tVar === 0) {
         const tx = sx + 35 + Math.sin(elapsed * 0.9 + s) * 18;
-        const ty = laneTop - 10;
+        const ty = tigerTop - 10;
         ctx.fillStyle = 'rgba(0,0,0,0.3)';
         ctx.beginPath();
         ctx.ellipse(tx, ty, 34, 6, 0, 0, Math.PI * 2);
@@ -294,7 +312,7 @@ export function renderChitwanStage(
       } else if (tVar === 1) {
         // Crouching/stalking tiger facing LEFT
         const tx = sx + 75 - Math.sin(elapsed * 1.1 + s) * 16;
-        const ty = laneTop - 12;
+        const ty = tigerTop - 12;
         ctx.save();
         ctx.translate(tx, ty);
         ctx.scale(-1, 0.88);
@@ -303,7 +321,7 @@ export function renderChitwanStage(
       } else if (tVar === 2) {
         // Tiger + Cub walking together
         const tx = sx + 55;
-        const ty = laneTop - 10;
+        const ty = tigerTop - 10;
         ctx.drawImage(animals.tiger, tx - tw / 2, ty - th, tw, th);
         ctx.drawImage(animals.tiger, tx + 44, ty - th * 0.62, tw * 0.62, th * 0.62);
       } else if (s % 2 === 1) {
@@ -320,7 +338,7 @@ export function renderChitwanStage(
 
     // Spotted Deer / Peacock & Roadside Chitwan NPCs cheering!
     const npcX = sx + 380;
-    const npcY = laneTop - 6;
+    const npcY = npcTop - 6;
     const waveArm = Math.sin(elapsed * 7 + s) * 6;
     // NPC body
     ctx.fillStyle = s % 2 === 0 ? '#ea580c' : '#0d9488';
