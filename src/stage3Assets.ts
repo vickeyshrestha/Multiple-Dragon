@@ -179,14 +179,15 @@ export function renderStage3Elevator(
   viewW: number,
   viewH: number,
   laneTop: number,
-  laneBottom: number,
+  _laneBottom: number,
   floorNum: number,
   rideDist: number,
   doorOpen: number,
   isAscending: boolean,
   bgNightImg?: HTMLImageElement,
   rooftopReveal = 0,
-  showExitPrompt = false
+  showExitPrompt = false,
+  bossPortraits?: { rajesh?: HTMLImageElement; vickey?: HTMLImageElement }
 ): void {
   ctx.save();
   const humY = isAscending ? Math.sin(elapsed * 28) * 1.1 : 0;
@@ -276,13 +277,13 @@ export function renderStage3Elevator(
   }
   ctx.restore();
 
-  // 3D Left & Right Angled Mahogany + Brushed-Steel Cabin Walls
+  // 3D Left & Right Angled Mahogany + Brushed-Steel Cabin Walls (True 1-Point Perspective)
   const drawSideWall = (isLeft: boolean) => {
     const outerX = isLeft ? 0 : viewW;
     const innerX = isLeft ? winX : winX + winW;
     const wallGrad = ctx.createLinearGradient(outerX, 0, innerX, 0);
     wallGrad.addColorStop(0, '#3b2314');
-    wallGrad.addColorStop(0.5, '#5c341d');
+    wallGrad.addColorStop(0.55, '#5c341d');
     wallGrad.addColorStop(1, '#1e1b2e');
 
     ctx.fillStyle = wallGrad;
@@ -290,29 +291,30 @@ export function renderStage3Elevator(
     ctx.moveTo(outerX, 0);
     ctx.lineTo(innerX, winY);
     ctx.lineTo(innerX, laneTop);
-    ctx.lineTo(outerX, laneBottom);
+    ctx.lineTo(outerX, viewH);
     ctx.closePath();
     ctx.fill();
 
     // Vertical mahogany wood-grain panels & brushed-steel divider strips receding in perspective
     const panels = 4;
+    const perspT = (idx: number) => 1 - Math.pow(1 - idx / panels, 1.35);
     for (let p = 0; p < panels; p++) {
-      const t0 = p / panels;
-      const t1 = (p + 1) / panels;
+      const t0 = perspT(p);
+      const t1 = perspT(p + 1);
       const x0 = outerX + (innerX - outerX) * t0;
       const x1 = outerX + (innerX - outerX) * t1;
       const top0 = winY * t0;
       const top1 = winY * t1;
-      const bot0 = laneBottom + (laneTop - laneBottom) * t0;
-      const bot1 = laneBottom + (laneTop - laneBottom) * t1;
+      const bot0 = viewH + (laneTop - viewH) * t0;
+      const bot1 = viewH + (laneTop - viewH) * t1;
 
       // Recessed wood panel highlight + wood grain streaks
       ctx.fillStyle = p % 2 === 0 ? 'rgba(180, 83, 9, 0.28)' : 'rgba(120, 53, 15, 0.24)';
       ctx.beginPath();
       ctx.moveTo(x0, top0 + 18 * (1 - t0 * 0.4));
       ctx.lineTo(x1, top1 + 18 * (1 - t1 * 0.4));
-      ctx.lineTo(x1, bot1 - 14 * (1 - t1 * 0.4));
-      ctx.lineTo(x0, bot0 - 14 * (1 - t0 * 0.4));
+      ctx.lineTo(x1, bot1 - 16 * (1 - t1 * 0.4));
+      ctx.lineTo(x0, bot0 - 16 * (1 - t0 * 0.4));
       ctx.closePath();
       ctx.fill();
 
@@ -320,53 +322,110 @@ export function renderStage3Elevator(
       ctx.strokeStyle = 'rgba(245, 158, 11, 0.14)';
       ctx.lineWidth = 1;
       for (let g = 1; g <= 3; g++) {
-        const gx = x0 + ((x1 - x0) * g) / 4;
         const gt = t0 + ((t1 - t0) * g) / 4;
+        const gx = outerX + (innerX - outerX) * gt;
         ctx.beginPath();
         ctx.moveTo(gx, winY * gt + 22 * (1 - gt * 0.4));
-        ctx.lineTo(gx, laneBottom + (laneTop - laneBottom) * gt - 18 * (1 - gt * 0.4));
+        ctx.lineTo(gx, viewH + (laneTop - viewH) * gt - 18 * (1 - gt * 0.4));
         ctx.stroke();
       }
 
       // Brushed steel vertical seam strip
-      ctx.strokeStyle = 'rgba(203, 213, 225, 0.55)';
-      ctx.lineWidth = 2.5 - t0;
+      ctx.strokeStyle = 'rgba(203, 213, 225, 0.52)';
+      ctx.lineWidth = Math.max(1, 2.5 - t0 * 1.2);
       ctx.beginPath();
       ctx.moveTo(x0, top0);
       ctx.lineTo(x0, bot0);
       ctx.stroke();
     }
 
-    // Wall baseboard kickplate (brushed steel)
-    ctx.fillStyle = '#475569';
+    // Wall baseboard kickplate trim flush with angled floor edge
+    ctx.fillStyle = '#334155';
     ctx.beginPath();
-    ctx.moveTo(outerX, laneBottom - 16);
+    ctx.moveTo(outerX, viewH - 18);
     ctx.lineTo(innerX, laneTop - 9);
     ctx.lineTo(innerX, laneTop);
-    ctx.lineTo(outerX, laneBottom);
+    ctx.lineTo(outerX, viewH);
     ctx.closePath();
     ctx.fill();
+    ctx.strokeStyle = 'rgba(202, 138, 4, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(outerX, viewH - 18);
+    ctx.lineTo(innerX, laneTop - 9);
+    ctx.stroke();
+
+    // Framed Boss Portrait mounted flat in perspective on each side wall
+    const portraitImg = isLeft ? bossPortraits?.rajesh : bossPortraits?.vickey;
+    const tCenter = 0.46;
+    const px = outerX + (innerX - outerX) * tCenter;
+    const wallTopAtP = winY * tCenter;
+    const wallBotAtP = viewH + (laneTop - viewH) * tCenter;
+    const py = wallTopAtP + (wallBotAtP - wallTopAtP) * 0.42;
+    const midWallSlope =
+      ((winY + laneTop) * 0.5 - (0 + viewH) * 0.5) / (innerX - outerX);
+    const frameW = Math.min(72, Math.abs(innerX - outerX) * 0.32);
+    const frameH = frameW * 1.28;
+
+    ctx.save();
+    ctx.transform(1, midWallSlope, 0, 1, px, py);
+    // Drop shadow against angled wall
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.fillRect(-frameW / 2 + (isLeft ? 5 : -5), -frameH / 2 + 6, frameW, frameH);
+    // Dark wood / gold frame
+    ctx.fillStyle = '#451a03';
+    ctx.fillRect(-frameW / 2, -frameH / 2, frameW, frameH);
+    ctx.strokeStyle = '#ca8a04';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(-frameW / 2 + 2, -frameH / 2 + 2, frameW - 4, frameH - 4);
+    // Inner dark portrait matte
+    const pad = 6;
+    const innerW = frameW - pad * 2;
+    const innerH = frameH - pad * 2;
+    ctx.fillStyle = '#1e1b2e';
+    ctx.fillRect(-innerW / 2, -innerH / 2, innerW, innerH);
+    if (portraitImg && portraitImg.complete && portraitImg.naturalWidth > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-innerW / 2, -innerH / 2, innerW, innerH);
+      ctx.clip();
+      const cropH = portraitImg.naturalHeight * 0.52;
+      const scale = Math.max(innerW / portraitImg.naturalWidth, innerH / cropH);
+      const dw = portraitImg.naturalWidth * scale;
+      const dh = portraitImg.naturalHeight * scale;
+      ctx.drawImage(portraitImg, -dw / 2, -innerH / 2 - dh * 0.04, dw, dh);
+      ctx.restore();
+    }
+    ctx.restore();
   };
 
   drawSideWall(true);
   drawSideWall(false);
 
-  // 3D Elevator Button Console on Right Wall
-  const ctrlX = winX + winW + (viewW - (winX + winW)) * 0.34;
-  const ctrlY = laneTop - 88;
+  // 3D Elevator Button Console on Right Wall (skewed flush with angled right wall perspective)
+  const tCtrl = 0.72;
+  const ctrlX = viewW + (winX + winW - viewW) * tCtrl;
+  const ctrlWallBot = viewH + (laneTop - viewH) * tCtrl;
+  const ctrlY = ctrlWallBot - 115;
+  const rightWallSlope = (laneTop - viewH) / (winX + winW - viewW);
+  ctx.save();
+  ctx.transform(1, rightWallSlope * 0.55, 0, 1, ctrlX, ctrlY);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  ctx.fillRect(-2, 2, 24, 58);
   ctx.fillStyle = '#94a3b8';
-  ctx.fillRect(ctrlX, ctrlY, 26, 62);
+  ctx.fillRect(0, 0, 24, 58);
   ctx.strokeStyle = '#334155';
   ctx.lineWidth = 1.5;
-  ctx.strokeRect(ctrlX, ctrlY, 26, 62);
+  ctx.strokeRect(0, 0, 24, 58);
   for (let b = 0; b < 6; b++) {
-    const bx = ctrlX + 6 + (b % 2) * 10;
-    const by = ctrlY + 10 + Math.floor(b / 2) * 14;
+    const bx = 6 + (b % 2) * 10;
+    const by = 10 + Math.floor(b / 2) * 14;
     ctx.fillStyle = b === 5 ? '#facc15' : '#cbd5e1';
     ctx.beginPath();
-    ctx.arc(bx, by, 3, 0, Math.PI * 2);
+    ctx.arc(bx, by, 2.8, 0, Math.PI * 2);
     ctx.fill();
   }
+  ctx.restore();
 
   // Brass / Mahogany Shaft Frame
   ctx.strokeStyle = '#ca8a04';
@@ -392,13 +451,19 @@ export function renderStage3Elevator(
   const floorLabel = floorNum >= 11 ? 'ROOFTOP ▲' : `▲ FLOOR ${String(floorNum).padStart(2, '0')}F`;
   ctx.fillText(floorLabel, viewW / 2, 18);
 
-  // 3D Perspective Textured Granite & Brass-Inlay Elevator Floor
+  // 3D Perspective Textured Granite & Brass-Inlay Elevator Floor (strictly trapezoidal so side walls remain visible)
   const floorGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
   floorGrad.addColorStop(0, '#1e293b');
   floorGrad.addColorStop(0.5, '#273549');
   floorGrad.addColorStop(1, '#0f172a');
   ctx.fillStyle = floorGrad;
-  ctx.fillRect(0, laneTop, viewW, viewH - laneTop);
+  ctx.beginPath();
+  ctx.moveTo(winX, laneTop);
+  ctx.lineTo(winX + winW, laneTop);
+  ctx.lineTo(viewW, viewH);
+  ctx.lineTo(0, viewH);
+  ctx.closePath();
+  ctx.fill();
 
   // Perspective checkered granite tiles (light slate & dark basalt)
   const cols = 10;
@@ -448,19 +513,9 @@ export function renderStage3Elevator(
   ctx.fillStyle = spotGrad;
   ctx.fillRect(0, laneTop, viewW, viewH - laneTop);
 
-  // Brass threshold trim along back glass & foreground
+  // Brass threshold trim along back glass
   ctx.fillStyle = '#ca8a04';
   ctx.fillRect(winX, laneTop - 2, winW, 4);
-
-  // Chrome handrails along back & angled side walls
-  ctx.strokeStyle = '#e2e8f0';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(14, laneBottom - 44);
-  ctx.lineTo(winX + 8, laneTop - 26);
-  ctx.lineTo(winX + winW - 8, laneTop - 26);
-  ctx.lineTo(viewW - 14, laneBottom - 44);
-  ctx.stroke();
 
   if (showExitPrompt) {
     const exitW = 180;

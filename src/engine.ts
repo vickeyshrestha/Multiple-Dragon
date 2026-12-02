@@ -5353,7 +5353,8 @@ export class BeatEmUpEngine {
             false,
             bgNightImg,
             0,
-            false
+            false,
+            { rajesh: this.sprites.get('rajesh/rajesh_01.png'), vickey: this.sprites.get('vickey_01.png') }
           );
           ctx.restore();
         }
@@ -5442,7 +5443,8 @@ export class BeatEmUpEngine {
             this.stage3Elevator.mode === 'riding',
             bgNightImg,
             this.stage3Elevator.rooftopReveal,
-            this.stage3Elevator.mode === 'arrived' && this.stage3Elevator.doorOpen >= 0.85
+            this.stage3Elevator.mode === 'arrived' && this.stage3Elevator.doorOpen >= 0.85,
+            { rajesh: this.sprites.get('rajesh/rajesh_01.png'), vickey: this.sprites.get('vickey_01.png') }
           );
         } else {
           renderStage3Rooftop(
