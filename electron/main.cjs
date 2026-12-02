@@ -80,8 +80,32 @@ function startStaticServer(distDir) {
         filePath = path.join(distDir, 'index.html');
       }
 
+      const stat = fs.statSync(filePath);
+      const total = stat.size;
       const ext = path.extname(filePath).toLowerCase();
-      res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream');
+      const mime = MIME_TYPES[ext] || 'application/octet-stream';
+      const range = req.headers.range;
+
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Content-Type', mime);
+
+      if (range) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+        if (match) {
+          const start = match[1] ? parseInt(match[1], 10) : 0;
+          const end = match[2] ? Math.min(total - 1, parseInt(match[2], 10)) : total - 1;
+          if (start <= end && start < total) {
+            res.writeHead(206, {
+              'Content-Range': `bytes ${start}-${end}/${total}`,
+              'Content-Length': end - start + 1,
+            });
+            fs.createReadStream(filePath, { start, end }).pipe(res);
+            return;
+          }
+        }
+      }
+
+      res.writeHead(200, { 'Content-Length': total });
       fs.createReadStream(filePath).pipe(res);
     });
 

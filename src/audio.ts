@@ -73,63 +73,50 @@ export class SoundEngine {
     return this.ctx;
   }
 
-  private ensureIntroBgm(): HTMLAudioElement {
-    if (!this.introBgm) {
-      this.introBgm = new Audio('/audio/intro.mp3');
-      this.introBgm.loop = true;
-      this.introBgm.volume = 0.55;
-      this.introBgm.preload = 'auto';
-      this.introBgm.setAttribute('playsinline', '');
+  private createBgmTrack(src: string, volume: number, fallbackSrc?: string): HTMLAudioElement {
+    const el = new Audio(src);
+    el.loop = true;
+    el.volume = volume;
+    el.preload = 'auto';
+    el.setAttribute('playsinline', '');
+    if (fallbackSrc) {
+      el.addEventListener('error', () => {
+        if (!el.src.endsWith(fallbackSrc)) {
+          el.src = fallbackSrc;
+        }
+      });
     }
+    el.addEventListener('ended', () => {
+      if (!this.muted && !this.intentionallyPaused && el === this.getActiveTrack()) {
+        el.currentTime = 0;
+        void el.play().catch(() => {});
+      }
+    });
+    return el;
+  }
+
+  private ensureIntroBgm(): HTMLAudioElement {
+    if (!this.introBgm) this.introBgm = this.createBgmTrack('/audio/intro.mp3', 0.55);
     return this.introBgm;
   }
 
   private ensureBgm(): HTMLAudioElement {
-    if (!this.bgm) {
-      this.bgm = new Audio('/audio/bgm.mp3');
-      this.bgm.loop = true;
-      this.bgm.volume = 0.42;
-      this.bgm.preload = 'auto';
-      this.bgm.setAttribute('playsinline', '');
-    }
+    if (!this.bgm) this.bgm = this.createBgmTrack('/audio/bgm.mp3', 0.42);
     return this.bgm;
   }
 
   private ensureStage2Bgm(): HTMLAudioElement {
-    if (!this.stage2Bgm) {
-      this.stage2Bgm = new Audio('/audio/stage2.mp3');
-      this.stage2Bgm.loop = true;
-      this.stage2Bgm.volume = 0.45;
-      this.stage2Bgm.preload = 'auto';
-      this.stage2Bgm.setAttribute('playsinline', '');
-    }
+    if (!this.stage2Bgm) this.stage2Bgm = this.createBgmTrack('/audio/stage2.mp3', 0.45);
     return this.stage2Bgm;
   }
 
   private ensureStage3Bgm(): HTMLAudioElement {
-    if (!this.stage3Bgm) {
-      this.stage3Bgm = new Audio('/audio/stage3.mp3');
-      this.stage3Bgm.loop = true;
-      this.stage3Bgm.volume = 0.45;
-      this.stage3Bgm.preload = 'auto';
-      this.stage3Bgm.setAttribute('playsinline', '');
-      this.stage3Bgm.addEventListener('error', () => {
-        if (this.stage3Bgm && !this.stage3Bgm.src.endsWith('/audio/stage2.mp3')) {
-          this.stage3Bgm.src = '/audio/stage2.mp3';
-        }
-      });
-    }
+    if (!this.stage3Bgm) this.stage3Bgm = this.createBgmTrack('/audio/stage3.mp3', 0.45, '/audio/stage2.mp3');
     return this.stage3Bgm;
   }
 
   private ensureEndingBgm(): HTMLAudioElement {
-    if (!this.endingBgm) {
-      this.endingBgm = new Audio('/audio/ending.mp3');
-      this.endingBgm.loop = true;
-      this.endingBgm.volume = 0.45;
-      this.endingBgm.preload = 'auto';
-      this.endingBgm.setAttribute('playsinline', '');
-    }
+    if (!this.endingBgm) this.endingBgm = this.createBgmTrack('/audio/ending.mp3', 0.45);
     return this.endingBgm;
   }
 
@@ -140,13 +127,7 @@ export class SoundEngine {
   }
 
   private ensureBossBgm(): HTMLAudioElement {
-    if (!this.bossBgm) {
-      this.bossBgm = new Audio('/audio/boss.mp3');
-      this.bossBgm.loop = true;
-      this.bossBgm.volume = 0.5;
-      this.bossBgm.preload = 'auto';
-      this.bossBgm.setAttribute('playsinline', '');
-    }
+    if (!this.bossBgm) this.bossBgm = this.createBgmTrack('/audio/boss.mp3', 0.5);
     return this.bossBgm;
   }
 
