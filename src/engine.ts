@@ -3105,32 +3105,42 @@ export class BeatEmUpEngine {
     if (!ps) return;
     const t = ps.timer;
     const centerTruckX = ps.leftCamX + this.viewW / 2;
+    const CAM_SPEED = 1400; // matches standard 5600px / 4.0s
     const streetExitCamX = Math.max(0, 1460 - this.viewW);
     const savedCamY = ps.savedCamY ?? -(ps.savedStage3Phase === 'rooftop' ? this.viewH * 2 : this.viewH);
+    const dropDur = Math.max(0.6, Math.hypot(ps.savedCamX - streetExitCamX, Math.abs(savedCamY)) / CAM_SPEED);
+    const panLeftDur = Math.max(1.0, Math.abs(streetExitCamX - ps.leftCamX) / CAM_SPEED);
+    const tArrive = dropDur + panLeftDur;
+    const tFire = tArrive + 1.2;
+    const tLaunch = tFire + 1.25;
+    const tReturnStart = tFire + 4.85;
+    const tClimbStart = tReturnStart + panLeftDur;
+    const tBombard = tClimbStart + dropDur;
+    const tEnd = tBombard + 3.15;
     ps.fadeAlpha = 0;
 
-    // 0.00..0.90: Rapid vertical drop down shaft from rooftop/elevator to street level
-    if (t < 0.9) {
+    // 1. Scroll down shaft from Rooftop/Elevator to Street entrance at standard speed
+    if (t < dropDur) {
       ps.stage3SpecialView = 'street';
-      const p = Math.min(1, t / 0.9);
+      const p = Math.min(1, t / dropDur);
       const easeInOut = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
       this.cameraY = savedCamY * (1 - easeInOut);
       this.cameraX = ps.savedCamX + (streetExitCamX - ps.savedCamX) * easeInOut;
       return;
     }
 
-    // 0.90..2.30: Fast whip-pan left along street to far-left (-5600)
-    if (t < 2.3) {
+    // 2. Pan left along Street to far-left (-5600) at standard speed (1400 px/s)
+    if (t < tArrive) {
       ps.stage3SpecialView = 'street';
       this.cameraY = 0;
-      const p = (t - 0.9) / 1.4;
-      const ease = 1 - Math.pow(1 - p, 2.5);
+      const p = Math.min(1, (t - dropDur) / panLeftDur);
+      const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
       this.cameraX = streetExitCamX + (ps.leftCamX - streetExitCamX) * ease;
       return;
     }
 
-    // 2.30..3.40: Police vehicle arrives on street at far-left
-    if (t < 3.4) {
+    // 3. Police vehicle rolls in (exact standard 1.2s)
+    if (t < tFire) {
       ps.stage3SpecialView = 'street';
       this.cameraX = ps.leftCamX;
       this.cameraY = 0;
@@ -3138,11 +3148,11 @@ export class BeatEmUpEngine {
         ps.enginePlayed = true;
         this.sound.playPoliceEngine(1.0);
       }
-      if (t >= 3.3 && !ps.brakePlayed) {
+      if (t >= tArrive + 1.12 && !ps.brakePlayed) {
         ps.brakePlayed = true;
         this.sound.playTireScreech();
       }
-      const pRoll = (t - 2.3) / 1.1;
+      const pRoll = (t - tArrive) / 1.2;
       const easeOut = 1 - Math.pow(1 - pRoll, 3);
       ps.truckX = ps.leftCamX - 380 + (centerTruckX - (ps.leftCamX - 380)) * easeOut;
       return;
@@ -3150,49 +3160,49 @@ export class BeatEmUpEngine {
 
     ps.truckX = centerTruckX;
 
-    // 3.40..5.20: Cops pop out and fire launcher at 4.35s
-    if (t < 5.2) {
+    // 4. Cops pop out and fire launcher (exact standard 4.85s hold)
+    if (t < tReturnStart) {
       ps.stage3SpecialView = 'street';
       this.cameraX = ps.leftCamX;
       this.cameraY = 0;
-      if (t >= 4.35 && t - dt < 4.35) {
+      if (t >= tLaunch && t - dt < tLaunch) {
         this.sound.playSlam();
         this.screenShake = 12;
       }
       return;
     }
 
-    // 5.20..7.40: High-speed reverse camera path (pan right to building -> zip back up shaft to elevator/rooftop)
+    // 5. Reverse camera path following rockets at standard speed (Street pan right -> Elevator/Rooftop climb)
     if (!ps.missileSoundPlayed) {
       ps.missileSoundPlayed = true;
-      this.sound.playMissileIncoming(2.8);
+      this.sound.playMissileIncoming(panLeftDur + dropDur);
     }
-    if (t < 6.45) {
+    if (t < tClimbStart) {
       ps.stage3SpecialView = 'rocket_up';
       this.cameraY = 0;
-      const k = Math.min(1, (t - 5.2) / 1.25);
-      const ease = k * k * (3 - 2 * k);
-      this.cameraX = ps.leftCamX + (streetExitCamX - ps.leftCamX) * ease;
+      const k = Math.min(1, (t - tReturnStart) / panLeftDur);
+      const rocketStartX = ps.leftCamX + this.viewW * 0.72;
+      const rocketEndX = streetExitCamX + this.viewW * 0.55;
+      const rocketWorldX = rocketStartX + (rocketEndX - rocketStartX) * k;
+      this.cameraX = Math.max(ps.leftCamX, Math.min(streetExitCamX, rocketWorldX - this.viewW * 0.45));
       return;
     }
-    if (t < 7.4) {
+    if (t < tBombard) {
       ps.stage3SpecialView = 'rocket_up';
-      const k = Math.min(1, (t - 6.45) / 0.95);
+      const k = Math.min(1, (t - tClimbStart) / dropDur);
       const easeInOut = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       this.cameraY = savedCamY * easeInOut;
       this.cameraX = streetExitCamX + (ps.savedCamX - streetExitCamX) * easeInOut;
       return;
     }
 
-    // 7.40..8.20: Rockets dive onto target area
+    // 6. Full 3.0s bombardment right inside target area!
     ps.stage3SpecialView = 'restore';
     this.cameraX = ps.savedCamX;
     this.cameraY = savedCamY;
-    if (t < 8.2) return;
 
-    // 8.20..11.00: Full bombardment right inside target area!
     ps.bombardSpawnAcc += dt;
-    if (ps.bombardSpawnAcc >= 0.14 && t < 10.7) {
+    if (ps.bombardSpawnAcc >= 0.14 && t < tBombard + 2.85) {
       ps.bombardSpawnAcc = 0;
       this.screenShake = 14;
       this.sound.playSlam();
@@ -3256,7 +3266,7 @@ export class BeatEmUpEngine {
       }
     }
 
-    if (t >= 11.0) {
+    if (t >= tEnd) {
       this.cameraX = ps.savedCamX;
       this.cameraY = 0;
       this.policeSpecial = null;
@@ -6352,18 +6362,28 @@ export class BeatEmUpEngine {
     const tz = ps.truckZ;
     const streetOffsetY = -this.cameraY;
     const upperBaseY = ps.savedStage3Phase === 'rooftop' ? -this.viewH * 2 : -this.viewH;
-    // drawStage3UpperPoliceSpecial is called inside the upper-floor ctx.translate(0, upperBaseY - this.cameraY)
-    // so to draw in Street space, we offset by -upperBaseY (since ctx already has upperBaseY - this.cameraY)!
     const toStreetDeltaY = -upperBaseY;
 
-    // 1. Draw police vehicle & cops on street (0.9s .. 7.4s)
-    if (t >= 0.9 && t < 7.4) {
+    const CAM_SPEED = 1400;
+    const streetExitCamX = Math.max(0, 1460 - this.viewW);
+    const savedCamY = ps.savedCamY ?? upperBaseY;
+    const dropDur = Math.max(0.6, Math.hypot(ps.savedCamX - streetExitCamX, Math.abs(savedCamY)) / CAM_SPEED);
+    const panLeftDur = Math.max(1.0, Math.abs(streetExitCamX - ps.leftCamX) / CAM_SPEED);
+    const tArrive = dropDur + panLeftDur;
+    const tFire = tArrive + 1.2;
+    const tLaunch = tFire + 1.25;
+    const tReturnStart = tFire + 4.85;
+    const tClimbStart = tReturnStart + panLeftDur;
+    const tBombard = tClimbStart + dropDur;
+
+    // 1. Draw police vehicle & cops on street (exact standard frame timings)
+    if (t >= tArrive && t < tClimbStart) {
       let truckFile = 'police/carmove.png';
-      if (t < 3.4) truckFile = 'police/carmove.png';
-      else if (t < 3.65) truckFile = 'police/carStop.png';
-      else if (t < 3.9) truckFile = 'police/cop1.png';
-      else if (t < 4.15) truckFile = 'police/cop2.png';
-      else if (t < 4.35) truckFile = 'police/cop3.png';
+      if (t < tFire) truckFile = 'police/carmove.png';
+      else if (t < tFire + 0.35) truckFile = 'police/carStop.png';
+      else if (t < tFire + 0.65) truckFile = 'police/cop1.png';
+      else if (t < tFire + 0.95) truckFile = 'police/cop2.png';
+      else if (t < tLaunch) truckFile = 'police/cop3.png';
       else truckFile = 'police/cop4.png';
 
       const truckImg = this.sprites.get(truckFile);
@@ -6382,7 +6402,7 @@ export class BeatEmUpEngine {
         ctx.fill();
         ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh, dw, dh);
 
-        if (t >= 3.7 && t < 5.2) {
+        if (t >= tFire + 0.4 && t < tReturnStart) {
           ctx.save();
           const bx = tx + (this.isMobilePortrait ? 0 : 20);
           const by = tz - dh - 28;
@@ -6406,40 +6426,44 @@ export class BeatEmUpEngine {
       }
     }
 
-    // 2. Rockets shoot right on street (4.35s .. 6.45s), climb shaft (6.45s .. 7.4s), then dive onto target (7.4s .. 8.25s)
+    // 2. Rockets fire at tLaunch, track across street at standard speed, climb shaft, and dive onto upper target
     const rFile = Math.floor(t * 16) % 2 === 0 ? 'police/police_rocket_01.png' : 'police/police_rocket_02.png';
     const rImg = this.sprites.get(rFile);
-    if (rImg && ((t >= 4.35 && t < 7.4) || (t >= 7.4 && t < 8.25))) {
+    if (rImg && t >= tLaunch && t < tBombard + 0.03) {
       const rw = this.isMobilePortrait ? 126 : 210;
       const rh = this.isMobilePortrait ? 30 : 50;
-      if (t < 7.4) {
+      const muzzleX = ps.truckX + (this.isMobilePortrait ? 65 : 110);
+      const midScreenX = ps.leftCamX + this.viewW * 0.72;
+      const rocketEndX = streetExitCamX + this.viewW * 0.55;
+
+      let leadRocketWorldX: number;
+      if (t < tReturnStart) {
+        const pOut = Math.min(1, (t - tLaunch) / 1.1);
+        leadRocketWorldX = muzzleX + (midScreenX - muzzleX) * (1 - Math.pow(1 - pOut, 2));
+      } else {
+        const kBack = Math.min(1, (t - tReturnStart) / panLeftDur);
+        leadRocketWorldX = midScreenX + (rocketEndX - midScreenX) * kBack;
+      }
+
+      if (t < tClimbStart) {
         ctx.save();
         ctx.translate(0, toStreetDeltaY);
-        const muzzleX = ps.truckX + (this.isMobilePortrait ? 65 : 110);
-        const streetRightCam = Math.max(0, 1460 - this.viewW);
-        const flyT = Math.min(1, (t - 4.35) / 2.1);
-        const climbT = t < 6.45 ? 0 : Math.min(1, (t - 6.45) / 0.95);
-        const wx = muzzleX + (streetRightCam + this.viewW * 0.55 - muzzleX) * flyT;
-        const angle = t < 6.45 ? -0.18 : -1.15;
         for (let r = 0; r < 3; r++) {
-          const rx = wx - r * (this.isMobilePortrait ? 70 : 115) - this.cameraX - rw / 2;
-          const baseY = tz - (this.isMobilePortrait ? 145 : 245) + (r - 1) * (this.isMobilePortrait ? 28 : 42);
-          const ry = baseY + upperBaseY * climbT;
-          ctx.save();
-          ctx.translate(rx + rw / 2, ry + rh / 2);
-          ctx.rotate(angle);
-          ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
-          ctx.restore();
+          const rx = (leadRocketWorldX - r * (this.isMobilePortrait ? 70 : 115)) - this.cameraX - rw / 2;
+          const ry = tz - (this.isMobilePortrait ? 145 : 245) + (r - 1) * (this.isMobilePortrait ? 30 : 48);
+          ctx.drawImage(rImg, rx, ry, rw, rh);
         }
         ctx.restore();
       } else {
-        const diveT = Math.max(0, Math.min(1, (t - 7.4) / 0.85));
+        const diveT = Math.max(0, Math.min(1, (t - tClimbStart) / dropDur));
+        const diveAngle = -0.75 + diveT * 1.42;
         for (let r = 0; r < 3; r++) {
-          const rx = this.viewW * (0.16 + 0.52 * diveT) - r * 75 - rw / 2;
-          const ry = -60 + (this.laneTop + 85 + r * 42 + 60) * (diveT * diveT);
+          const rx = this.viewW * (0.2 + 0.45 * diveT) - r * 75 - rw / 2;
+          const groundTargetY = this.laneTop + 80 + r * 45;
+          const ry = -80 + (groundTargetY + 80) * (diveT * diveT);
           ctx.save();
           ctx.translate(rx + rw / 2, ry + rh / 2);
-          ctx.rotate(0.62);
+          ctx.rotate(diveAngle);
           ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
           ctx.restore();
         }

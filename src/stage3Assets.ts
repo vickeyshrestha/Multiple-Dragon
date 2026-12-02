@@ -510,10 +510,10 @@ export function renderStage3Rooftop(
 
   // 1. Amazing Photorealistic Pokhara Night Backdrop (clear starry sky, moon, Himalayas, Phewa Lake & city lights)
   if (bgNightImg) {
-    const parallaxX = Math.max(0, (cameraX - 3400) * 0.18);
-    const drawW = viewW + 180;
+    const parallaxX = Math.max(-60, Math.min(180, (cameraX - 3400) * 0.18));
+    const drawW = viewW + 240;
     const drawH = laneTop + 95;
-    ctx.drawImage(bgNightImg, -parallaxX, 0, drawW, drawH);
+    ctx.drawImage(bgNightImg, -60 - parallaxX, 0, drawW, drawH);
   } else {
     const sky = ctx.createLinearGradient(0, 0, 0, laneTop);
     sky.addColorStop(0, '#020617');
@@ -522,9 +522,9 @@ export function renderStage3Rooftop(
     ctx.fillRect(0, 0, viewW, laneTop);
   }
 
-  // Subtle animated twinkling stars layered gently in upper clear night sky
+  // Subtle animated twinkling stars layered gently in upper clear night sky (world-anchored parallax)
   for (let i = 0; i < 28; i++) {
-    const sx = ((i * 197 + 43) % viewW);
+    const sx = (((i * 197 + 43 - cameraX * 0.08) % viewW) + viewW) % viewW;
     const sy = ((i * 73 + 17) % Math.max(40, laneTop * 0.42));
     const alpha = 0.25 + 0.65 * Math.abs(Math.sin(elapsed * 1.8 + i * 1.3));
     ctx.fillStyle = `rgba(255, 255, 240, ${alpha.toFixed(2)})`;
