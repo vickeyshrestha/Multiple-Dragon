@@ -3354,7 +3354,8 @@ export class BeatEmUpEngine {
       ball.vy += BALL_GRAVITY * dt;
       ball.yOffset += ball.vy * dt;
       ball.angle += ball.spin * dt;
-      ball.z = Math.max(this.laneTop + 8, Math.min(this.laneBottom - 6, ball.z));
+      const bBounds = this.getWalkableBounds(ball.x);
+      ball.z = Math.max(bBounds.minY + 8, Math.min(bBounds.maxY - 6, ball.z));
 
       // Ground bounce physics
       if (ball.yOffset >= 0) {
@@ -4248,8 +4249,8 @@ export class BeatEmUpEngine {
     const types: EnemyType[] = ['thug1', 'thug2', 'thug3', 'punk', 'kala', 'rekha', 'kalyani'];
     const nPlayers = this.getActivePlayerCount();
     const enemyMult = nPlayers === 1 ? 1 : (nPlayers - 1) * 2;
-    const maxCap = nPlayers > 1 ? 16 : MAX_ACTIVE_ENEMIES;
-    const targetNonBoss = Math.min(16, wave.count * enemyMult);
+    const maxCap = nPlayers > 1 ? 18 : MAX_ACTIVE_ENEMIES + 2;
+    const targetNonBoss = Math.min(18, wave.count * enemyMult + 2);
     const count = wave.isBoss ? Math.min(MAX_ACTIVE_ENEMIES - this.enemies.length, wave.count) : Math.max(0, Math.min(maxCap - this.enemies.length, targetNonBoss));
 
     if (wave.isBoss) {
@@ -4663,15 +4664,15 @@ export class BeatEmUpEngine {
         en.armor = en.type === 'rajesh' ? 1 : 0;
         en.animTime = 0;
         en.attackHitPlayer = false;
-      } else if (!isBossApproach && playerSwinging && Math.abs(dx) < 88 && Math.abs(dz) < 28 && en.aiCooldown <= 0 && Math.random() < (isAgileLady ? 0.08 : 0.035)) {
-        // Smart defensive backstep / sidestep when player swings right in front of them
+      } else if (!isBossApproach && !hasAttackSlot && playerSwinging && Math.abs(dx) < 88 && Math.abs(dz) < 28 && en.aiCooldown <= 0 && Math.random() < (isAgileLady ? 0.08 : 0.035)) {
+        // Smart defensive backstep / sidestep for non-slot enemies when player swings nearby
         en.aiCooldown = 0.48;
         en.strafeDir = en.z >= p.z ? 1 : -1;
         en.state = 'walk';
       } else if (hasAttackSlot && Math.abs(dx) <= desiredDist && Math.abs(dz) <= 24 && en.aiCooldown <= 0 && (isBossApproach || activeAttackers < 2)) {
         en.facing = dx >= 0 ? 1 : -1;
         en.state = 'windup';
-        en.stateTimer = en.type === 'rajesh' ? 0.26 : en.type === 'vickey' ? 0.34 : isAgileLady ? 0.46 : 0.38;
+        en.stateTimer = 0.2 + Math.random() * 0.15;
         en.armor = isBossApproach ? 1 : 0;
         en.animTime = 0;
       } else {
