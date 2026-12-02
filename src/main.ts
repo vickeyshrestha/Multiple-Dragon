@@ -35,7 +35,7 @@ declare global {
 type GraphicsFilter = 'none' | 'scanlines' | 'trinitron';
 const GFX_STORAGE_KEY = 'clash_graphics_filter';
 let availableUpdateVersion: string | null = null;
-const CURRENT_APP_VERSION = '1.2.1';
+const CURRENT_APP_VERSION = '1.2.2';
 
 function isNewerVersion(latestRaw: string, currentRaw: string): boolean {
   const clean = (v: string) => v.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -141,18 +141,33 @@ let topScores: HighScoreRow[] = [];
 let pressEnterListener: ((e: KeyboardEvent) => void) | null = null;
 const DEVICE_STORAGE_KEY = 'cik_device_assignments';
 const loadSavedDevices = (): [DeviceChoice, DeviceChoice, DeviceChoice, DeviceChoice] => {
+  const valid: DeviceChoice[] = ['keyboard', 'gamepad0', 'gamepad1', 'gamepad2', 'gamepad3'];
+  const defaults: [DeviceChoice, DeviceChoice, DeviceChoice, DeviceChoice] = ['keyboard', 'gamepad0', 'gamepad1', 'gamepad2'];
   try {
     const raw = localStorage.getItem(DEVICE_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as DeviceChoice[];
       if (Array.isArray(parsed) && parsed.length === 4) {
-        return [parsed[0], parsed[1], parsed[2], parsed[3]];
+        const used = new Set<DeviceChoice>();
+        const out: DeviceChoice[] = [];
+        for (let i = 0; i < 4; i++) {
+          const cand = parsed[i];
+          if (valid.includes(cand) && !used.has(cand)) {
+            out.push(cand);
+            used.add(cand);
+          } else {
+            const fallback = valid.find((v) => !used.has(v)) ?? defaults[i];
+            out.push(fallback);
+            used.add(fallback);
+          }
+        }
+        return [out[0], out[1], out[2], out[3]];
       }
     }
   } catch {
     // ignore
   }
-  return ['keyboard', 'gamepad0', 'gamepad1', 'gamepad2'];
+  return defaults;
 };
 const [initD1, initD2, initD3, initD4] = loadSavedDevices();
 let local2PEnabled = false;

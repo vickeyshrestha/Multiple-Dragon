@@ -441,8 +441,8 @@ export class BeatEmUpEngine {
       ...this.pendingJoins.map((pj) => pj.slotNum),
     ]);
     const desiredNum = ([2, 3, 4] as const).find((n) => this.slotDevices[n - 2] === device && !takenNums.has(n));
-    const slotNum = desiredNum ?? ([2, 3, 4] as const).find((n) => !takenNums.has(n));
-    if (!slotNum) return;
+    if (!desiredNum) return;
+    const slotNum: 2 | 3 | 4 = desiredNum;
 
     const avail = this.getAvailableFighters();
     if (avail.length === 0) return;
@@ -1166,7 +1166,7 @@ export class BeatEmUpEngine {
         });
         if (isDead) gameOverPlayers.push(pl);
       });
-    } else {
+    } else if (this.isMobilePortrait) {
       this.p1Device = 'any';
     }
 
