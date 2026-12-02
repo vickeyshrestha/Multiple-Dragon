@@ -132,6 +132,9 @@ export class BeatEmUpEngine {
   private p1ActivePadIndex = 0;
   private streetTrash: StreetTrash[] = [];
   private pendingJoins: PendingJoinSlot[] = [];
+  private bossVoiceTimer = 1.2;
+  private bossVoiceBag: Array<1 | 2 | 3 | 4 | 5> = [];
+  private lastBossVoice: number = 0;
   private readonly isMacOS = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent);
 
   private keys = new Set<string>();
@@ -789,6 +792,9 @@ export class BeatEmUpEngine {
     this.enemies = [];
     this.streetTrash = [];
     this.pendingJoins = [];
+    this.bossVoiceTimer = 1.2;
+    this.bossVoiceBag = [];
+    this.lastBossVoice = 0;
     this.soccerBalls = [];
     if (fighter === 'striker') {
       this.soccerBalls.push(this.createSoccerBall('player', this.player));
@@ -1337,7 +1343,7 @@ export class BeatEmUpEngine {
     p.specialUses--;
     p.invulnTimer = 0;
     // Freeze player & all enemies in exact current pose/position (even mid-air kick/jump!)
-    this.sound.playSiren();
+    this.sound.playPoliceWarning();
 
     const savedCamX = this.cameraX;
     const isStage3Upper = this.currentStage === 3 && (this.stage3Phase === 'elevator' || this.stage3Phase === 'rooftop');
@@ -1593,6 +1599,36 @@ export class BeatEmUpEngine {
     if (this.soccerBalls.length > 0) this.updateSoccerBalls(dt);
     if (this.currentStage !== 3 && !this.epilogueTimer) {
       this.updateStreetTrash(dt);
+    }
+
+    // Vickey Boss random voice lines every 5s once the boss fight has actually started
+    const vickeyAlive = this.enemies.some((e) => e.type === 'vickey' && e.hp > 0);
+    if (
+      vickeyAlive &&
+      !this.bossCutscene &&
+      !this.bossIntroPending &&
+      !this.bossOutroDelayTimer &&
+      !this.policeSpecial &&
+      !this.ufoAbduction
+    ) {
+      this.bossVoiceTimer -= dt;
+      if (this.bossVoiceTimer <= 0) {
+        if (this.bossVoiceBag.length === 0) {
+          const pool: Array<1 | 2 | 3 | 4 | 5> = [1, 2, 3, 4, 5];
+          for (let i = pool.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [pool[i], pool[j]] = [pool[j], pool[i]];
+          }
+          if (pool[pool.length - 1] === this.lastBossVoice && pool.length > 1) {
+            [pool[0], pool[pool.length - 1]] = [pool[pool.length - 1], pool[0]];
+          }
+          this.bossVoiceBag = pool;
+        }
+        const clip = this.bossVoiceBag.pop()!;
+        this.lastBossVoice = clip;
+        this.sound.playBossVoice(clip);
+        this.bossVoiceTimer = 5.0;
+      }
     }
     if (this.currentStage === 3) {
       this.updateStage3ElevatorFlow(dt);
@@ -5350,16 +5386,16 @@ export class BeatEmUpEngine {
 
     const paperCount = this.streetTrash.filter((t) => t.kind === 'paper').length;
     const canCount = this.streetTrash.filter((t) => t.kind === 'can').length;
-    if (paperCount < 3 && Math.random() < dt * (isStorm ? 1.4 : 0.65)) {
-      const colors = ['#f8fafc', '#fef3c7', '#e2e8f0'];
+    if (paperCount < 8 && Math.random() < dt * (isStorm ? 2.8 : 1.5)) {
+      const colors = ['#f8fafc', '#f1f5f9', '#fef3c7', '#e2e8f0'];
       this.streetTrash.push({
         kind: 'paper',
-        x: this.cameraX + this.viewW + 30 + Math.random() * 70,
-        y: this.laneTop - 40 + Math.random() * (this.laneBottom - this.laneTop + 20),
-        vx: -18 - Math.random() * 28,
-        vy: -12 + Math.random() * 24,
+        x: this.cameraX + this.viewW + 30 + Math.random() * 80,
+        y: this.laneTop - 55 + Math.random() * (this.laneBottom - this.laneTop + 35),
+        vx: -24 - Math.random() * 34,
+        vy: -14 + Math.random() * 28,
         rot: Math.random() * Math.PI * 2,
-        vrot: (Math.random() - 0.5) * 4.5,
+        vrot: (Math.random() - 0.5) * 5.2,
         color: colors[Math.floor(Math.random() * colors.length)],
       });
     }
@@ -5390,17 +5426,25 @@ export class BeatEmUpEngine {
       if (t.kind === 'paper') {
         ctx.rotate(t.rot);
         ctx.fillStyle = t.color;
-        ctx.globalAlpha = 0.85;
+        ctx.globalAlpha = 0.88;
         ctx.beginPath();
-        ctx.moveTo(-7, -5);
-        ctx.lineTo(8, -4);
-        ctx.lineTo(6, 5);
-        ctx.lineTo(-8, 4);
+        ctx.moveTo(-10, -7);
+        ctx.lineTo(11, -6);
+        ctx.lineTo(9, 7);
+        ctx.lineTo(-11, 6);
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.75)';
+        ctx.strokeStyle = 'rgba(100, 116, 139, 0.75)';
         ctx.lineWidth = 0.8;
         ctx.stroke();
+        // Newspaper headline & text columns
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+        ctx.fillRect(-7, -4.5, 14, 2);
+        ctx.fillStyle = 'rgba(51, 65, 85, 0.45)';
+        ctx.fillRect(-7, -1, 6, 1.3);
+        ctx.fillRect(1, -1, 6, 1.3);
+        ctx.fillRect(-7, 2, 6, 1.3);
+        ctx.fillRect(1, 2, 6, 1.3);
       } else {
         // Ground shadow under rolling can
         ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
@@ -5749,9 +5793,10 @@ export class BeatEmUpEngine {
         (sd) => !this.extraPlayers.some((ep) => ep.label === sd.label)
       );
       if (pendingOrOpen.length > 0 && !boss) {
-        const boxW = 210;
+        const boxW = 196;
         const gap = 8;
         const startX = w - 12 - pendingOrOpen.length * boxW - (pendingOrOpen.length - 1) * gap;
+        const boxY = 44;
         pendingOrOpen.forEach((sd, idx) => {
           const bx = startX + idx * (boxW + gap);
           const pj = this.pendingJoins.find((item) => item.slotNum === sd.num);
@@ -5760,31 +5805,31 @@ export class BeatEmUpEngine {
             const heroName = (CHARACTER_STORIES[heroId]?.displayName ?? heroId.toUpperCase()).slice(0, 12);
             ctx.save();
             ctx.fillStyle = 'rgba(12, 9, 20, 0.94)';
-            this.fillRoundedRect(ctx, bx, 12, boxW, 74, 6);
+            this.fillRoundedRect(ctx, bx, boxY, boxW, 70, 6);
             ctx.strokeStyle = sd.color;
             ctx.lineWidth = 2;
-            this.strokeRoundedRect(ctx, bx, 12, boxW, 74, 6);
+            this.strokeRoundedRect(ctx, bx, boxY, boxW, 70, 6);
             ctx.font = 'bold 9px "Press Start 2P", monospace';
             ctx.fillStyle = sd.color;
-            ctx.fillText(`${sd.label} SELECT HERO`, bx + 10, 29);
+            ctx.fillText(`${sd.label} SELECT HERO`, bx + 10, boxY + 17);
             ctx.font = 'bold 10px "Press Start 2P", monospace';
             ctx.fillStyle = '#fde047';
-            ctx.fillText(`▲▼ ${heroName}`, bx + 10, 52);
+            ctx.fillText(`▲▼ ${heroName}`, bx + 10, boxY + 39);
             ctx.font = '8px "Press Start 2P", monospace';
             ctx.fillStyle = '#cbd5e1';
-            ctx.fillText(pj.device === 'keyboard' ? 'ENTER:OK  X:BACK' : 'A/START:OK B:BACK', bx + 10, 72);
+            ctx.fillText(pj.device === 'keyboard' ? 'ENTER:OK  X:BACK' : 'A/START:OK B:BACK', bx + 10, boxY + 58);
             ctx.restore();
           } else if (Math.floor(this.elapsed * 2.2) % 2 === 0) {
             ctx.save();
             ctx.fillStyle = 'rgba(12, 9, 20, 0.8)';
-            this.fillRoundedRect(ctx, bx, 12, boxW, 30, 6);
+            this.fillRoundedRect(ctx, bx, boxY, boxW, 30, 6);
             ctx.strokeStyle = sd.color;
             ctx.lineWidth = 1.5;
-            this.strokeRoundedRect(ctx, bx, 12, boxW, 30, 6);
+            this.strokeRoundedRect(ctx, bx, boxY, boxW, 30, 6);
             ctx.font = 'bold 9px "Press Start 2P", monospace';
             ctx.fillStyle = sd.color;
             ctx.textAlign = 'center';
-            ctx.fillText(`${sd.label} PRESS START`, bx + boxW / 2, 31);
+            ctx.fillText(`${sd.label} PRESS START`, bx + boxW / 2, boxY + 19);
             ctx.restore();
           }
         });
@@ -5910,9 +5955,13 @@ export class BeatEmUpEngine {
       ctx.restore();
     }
 
-    // Bottom Control Prompts Bar (desktop only — never inside play area on mobile)
+    // Bottom Control Prompts Bar (desktop only, and ONLY when at least one player is using Keyboard)
     const isTouchDevice = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-    if (!compact && !isTouchDevice) {
+    const anyUsingKeyboard =
+      this.p1ActiveBrand === 'keyboard' ||
+      this.extraPlayers.some((s) => s.brand === 'keyboard') ||
+      this.pendingJoins.some((pj) => pj.device === 'keyboard');
+    if (!compact && !isTouchDevice && anyUsingKeyboard) {
       ctx.fillStyle = 'rgba(9, 7, 15, 0.84)';
       ctx.fillRect(0, h - 34, w, 34);
       ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';

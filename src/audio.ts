@@ -7,6 +7,8 @@ export class SoundEngine {
   private stage3Bgm: HTMLAudioElement | null = null;
   private endingBgm: HTMLAudioElement | null = null;
   private bossBgm: HTMLAudioElement | null = null;
+  private voiceBuffers = new Map<string, AudioBuffer>();
+  private voiceLoading = new Map<string, Promise<AudioBuffer | null>>();
   private intentionallyPaused = true;
   public muted = false;
   public bossMode = false;
@@ -509,6 +511,84 @@ export class SoundEngine {
       voice.start(t);
       voice.stop(t + 0.19);
     }
+  }
+
+  private async getVoiceBuffer(url: string): Promise<AudioBuffer | null> {
+    const cached = this.voiceBuffers.get(url);
+    if (cached) return cached;
+    const inflight = this.voiceLoading.get(url);
+    if (inflight) return inflight;
+    const ctx = this.ensureCtx();
+    if (!ctx) return null;
+
+    const task = (async () => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        const arr = await res.arrayBuffer();
+        const decoded = await ctx.decodeAudioData(arr);
+        this.voiceBuffers.set(url, decoded);
+        return decoded;
+      } catch {
+        return null;
+      } finally {
+        this.voiceLoading.delete(url);
+      }
+    })();
+    this.voiceLoading.set(url, task);
+    return task;
+  }
+
+  private playFilteredVoice(url: string, gainBoost = 1.65): void {
+    if (this.muted) return;
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    void this.getVoiceBuffer(url).then((buf) => {
+      if (!buf || this.muted) return;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+
+      // Voice clarity chain: remove low rumble, boost vocal presence, tame highs, compress & amplify
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 135;
+
+      const presence = ctx.createBiquadFilter();
+      presence.type = 'peaking';
+      presence.frequency.value = 2500;
+      presence.Q.value = 1.1;
+      presence.gain.value = 5.5;
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 7800;
+
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -22;
+      comp.knee.value = 12;
+      comp.ratio.value = 4;
+      comp.attack.value = 0.004;
+      comp.release.value = 0.14;
+
+      const gain = ctx.createGain();
+      gain.gain.value = gainBoost;
+
+      src.connect(hp);
+      hp.connect(presence);
+      presence.connect(lp);
+      lp.connect(comp);
+      comp.connect(gain);
+      gain.connect(ctx.destination);
+      src.start();
+    });
+  }
+
+  playPoliceWarning(): void {
+    this.playFilteredVoice('/audio/police_warning.mp3', 1.6);
+  }
+
+  playBossVoice(index: 1 | 2 | 3 | 4 | 5): void {
+    this.playFilteredVoice(`/audio/boss${index}.mp3`, 1.85);
   }
 
   playSiren(): void {
