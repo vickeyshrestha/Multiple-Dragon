@@ -3119,13 +3119,13 @@ export class BeatEmUpEngine {
     const tEnd = tBombard + 3.15;
     ps.fadeAlpha = 0;
 
-    // 1. Scroll down shaft from Rooftop/Elevator to Street entrance at standard speed
+    // 1. Scroll straight down shaft from Rooftop/Elevator to Street level (keep cameraX fixed so upper enemies stay pinned to ground)
     if (t < dropDur) {
       ps.stage3SpecialView = 'street';
       const p = Math.min(1, t / dropDur);
       const easeInOut = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
       this.cameraY = savedCamY * (1 - easeInOut);
-      this.cameraX = ps.savedCamX + (streetExitCamX - ps.savedCamX) * easeInOut;
+      this.cameraX = ps.savedCamX;
       return;
     }
 
@@ -3192,7 +3192,7 @@ export class BeatEmUpEngine {
       const k = Math.min(1, (t - tClimbStart) / dropDur);
       const easeInOut = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       this.cameraY = savedCamY * easeInOut;
-      this.cameraX = streetExitCamX + (ps.savedCamX - streetExitCamX) * easeInOut;
+      this.cameraX = ps.savedCamX;
       return;
     }
 
@@ -4227,7 +4227,6 @@ export class BeatEmUpEngine {
         el.floor = Math.min(11, 2 + doneBatches);
         el.nextWaveDelay = 0.85;
         this.sound.playPickup();
-        this.spawnSpark(this.player.x, this.player.z - 125, `BATCH ${doneBatches}/8 CLEARED!`, '#22c55e');
         if (doneBatches === 4) {
           this.items.push({
             id: `elev_heal_${Date.now()}`,
@@ -5361,11 +5360,17 @@ export class BeatEmUpEngine {
 
         const streetOffsetY = -this.cameraY;
         if (streetOffsetY < this.viewH && streetOffsetY + this.viewH > 0) {
+          const streetExitCamX = Math.max(0, 1460 - this.viewW);
+          const savedCamY = ps.savedCamY ?? -(ps.savedStage3Phase === 'rooftop' ? this.viewH * 2 : this.viewH);
+          const dropDur = Math.max(0.6, Math.hypot(ps.savedCamX - streetExitCamX, Math.abs(savedCamY)) / 1400);
+          const panLeftDur = Math.max(1.0, Math.abs(streetExitCamX - ps.leftCamX) / 1400);
+          const tClimbStart = dropDur + panLeftDur + 1.2 + 4.85 + panLeftDur;
+          const streetCamX = ps.timer < dropDur || ps.timer >= tClimbStart ? streetExitCamX : this.cameraX;
           ctx.save();
           ctx.translate(0, streetOffsetY);
           renderKathmanduStage(
             ctx,
-            this.cameraX,
+            streetCamX,
             this.elapsed,
             this.viewW,
             this.viewH,
@@ -5380,7 +5385,7 @@ export class BeatEmUpEngine {
           );
           renderStage3StreetBuilding(
             ctx,
-            this.cameraX,
+            streetCamX,
             this.elapsed,
             this.viewW,
             this.viewH,
@@ -7681,13 +7686,16 @@ export class BeatEmUpEngine {
       }
     }
 
-    // Flashing GO -> Arrow (in Stage 3 Street once elevator door opens, point directly to the elevator!)
+    // Flashing GO -> Arrow:
+    // - Stage 3 Street once elevator door opens: point directly to street elevator door
+    // - Stage 3 Elevator while going up: point UP; once arrived on rooftop & door opens: point to exit door
     const stage3DoorOpen =
       this.currentStage === 3 &&
       this.stage3Phase === 'street' &&
       Boolean(this.waves[0]?.cleared && this.waves[1]?.cleared) &&
       this.stage3Elevator.mode === 'none' &&
       this.stage3Elevator.doorOpen > 0.35;
+    const stage3ElevPhase = this.currentStage === 3 && this.stage3Phase === 'elevator';
 
     if (stage3DoorOpen && Math.floor(this.elapsed * 7) % 2 === 0) {
       const doorScreenX = 850 - this.cameraX;
@@ -7712,7 +7720,22 @@ export class BeatEmUpEngine {
         ctx.fillText('GO ▼', clampedX, arrowY);
       }
       ctx.restore();
-    } else if (!stage3DoorOpen && this.goArrowTimer > 0 && Math.floor(this.elapsed * 7) % 2 === 0) {
+    } else if (stage3ElevPhase && Math.floor(this.elapsed * 7) % 2 === 0) {
+      const elevDoorOpen = this.stage3Elevator.mode === 'arrived' && this.stage3Elevator.doorOpen > 0.35;
+      const elevRidingUp = this.stage3Elevator.mode === 'riding' && this.goArrowTimer > 0;
+      if (elevDoorOpen || elevRidingUp) {
+        ctx.save();
+        ctx.font = compact ? '18px "Press Start 2P", monospace' : '24px "Press Start 2P", monospace';
+        ctx.fillStyle = '#facc15';
+        ctx.strokeStyle = '#b91c1c';
+        ctx.lineWidth = 5;
+        ctx.textAlign = 'center';
+        const gy = elevDoorOpen ? Math.max(95, this.laneTop - 95) : compact ? 180 : 130;
+        ctx.strokeText('GO ▲', w / 2, gy);
+        ctx.fillText('GO ▲', w / 2, gy);
+        ctx.restore();
+      }
+    } else if (!stage3DoorOpen && !stage3ElevPhase && this.goArrowTimer > 0 && Math.floor(this.elapsed * 7) % 2 === 0) {
       ctx.save();
       ctx.font = compact ? '20px "Press Start 2P", monospace' : '26px "Press Start 2P", monospace';
       ctx.fillStyle = '#facc15';
