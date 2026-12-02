@@ -35,7 +35,7 @@ declare global {
 type GraphicsFilter = 'none' | 'scanlines' | 'trinitron';
 const GFX_STORAGE_KEY = 'clash_graphics_filter';
 let availableUpdateVersion: string | null = null;
-const CURRENT_APP_VERSION = '1.1.7';
+const CURRENT_APP_VERSION = '1.1.8';
 
 function isNewerVersion(latestRaw: string, currentRaw: string): boolean {
   const clean = (v: string) => v.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -2276,17 +2276,16 @@ function renderEndScreen(
 
   overlay.innerHTML = `
     <div class="panel">
-      <div class="arcade-title">CONTINUE?</div>
-      <div class="subtitle">UNLIMITED CONTINUES • RESUME RIGHT WHERE YOU FELL</div>
+      <div class="arcade-title">GAME OVER</div>
+      <div class="subtitle">TRY AGAIN OR RETURN TO MAIN MENU</div>
       <div class="controls-grid">
-        <div><b>CURRENT SCORE:</b> ${stats.score}</div>
+        <div><b>FINAL SCORE:</b> ${stats.score}</div>
         <div><b>ENEMIES KO:</b> ${stats.koCount}</div>
         <div><b>TIME:</b> ${Math.floor(stats.timeSeconds / 60)}:${String(stats.timeSeconds % 60).padStart(2, '0')}</div>
         <div><b>WARDEN:</b> ${stats.bossDefeated ? 'DEFEATED' : 'STILL STANDING'}</div>
       </div>
       <div class="btn-row">
-        <button id="btn-continue" class="arcade-btn">CONTINUE (RIGHT HERE)</button>
-        <button id="btn-retry" class="arcade-btn secondary">RESTART STAGE 1</button>
+        <button id="btn-retry" class="arcade-btn">RETRY STAGE 1</button>
         <button id="btn-menu" class="arcade-btn secondary">MAIN MENU</button>
       </div>
       <div class="leaderboard">
@@ -2296,13 +2295,12 @@ function renderEndScreen(
     </div>
   `;
 
-  document.getElementById('btn-continue')?.addEventListener('click', () => {
-    overlay.innerHTML = '';
-    engine.continueInPlace();
-  });
   document.getElementById('btn-retry')?.addEventListener('click', () => {
     overlay.innerHTML = '';
-    engine.startNewGame(140, 100, 7, 0, null);
+    engine.startNewGame(140, 100, 7, 0, null, 1, selectedFighter, {
+      p1Device: isPcDevice() ? p1DeviceChoice : 'any',
+      slotDevices: [p2DeviceChoice, p3DeviceChoice, p4DeviceChoice],
+    });
   });
   document.getElementById('btn-menu')?.addEventListener('click', () => {
     renderMainMenuScreen();
