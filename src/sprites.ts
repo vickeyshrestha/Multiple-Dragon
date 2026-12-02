@@ -1,16 +1,92 @@
 import { EnemyState, EnemyType, FighterId, PlayerState } from './types';
 
+export const STANDARD_HUMAN_HEIGHT = 184;
+
+const silhouetteCache = new Map<string, HTMLCanvasElement>();
+
+/** Return a cached solid-black offscreen silhouette canvas for the given sprite image. */
+export function getBlackSilhouette(img: HTMLImageElement): HTMLCanvasElement | null {
+  if (!img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) return null;
+  const key = img.src;
+  const cached = silhouetteCache.get(key);
+  if (cached) return cached;
+  try {
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const sctx = c.getContext('2d');
+    if (!sctx) return null;
+    sctx.drawImage(img, 0, 0);
+    sctx.globalCompositeOperation = 'source-in';
+    sctx.fillStyle = '#000000';
+    sctx.fillRect(0, 0, c.width, c.height);
+    silhouetteCache.set(key, c);
+    return c;
+  } catch {
+    return null;
+  }
+}
+
+export interface SilhouetteShadowOptions {
+  facing?: 1 | -1;
+  yOffset?: number;
+  slopeRad?: number;
+  baseAlpha?: number;
+  scaleY?: number;
+  skewX?: number;
+  footPadPx?: number;
+}
+
+/**
+ * Draw a real-time ground-projected silhouette shadow anchored at (groundX, groundY).
+ * Supports jump-height shrinking/fading and sloped terrain alignment.
+ */
+export function drawSilhouetteShadow(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  groundX: number,
+  groundY: number,
+  drawW: number,
+  drawH: number,
+  opts: SilhouetteShadowOptions = {}
+): void {
+  const sil = getBlackSilhouette(img);
+  if (!sil) return;
+  const facing = opts.facing ?? 1;
+  const yOffset = opts.yOffset ?? 0;
+  const slopeRad = opts.slopeRad ?? 0;
+  const baseAlpha = opts.baseAlpha ?? 0.4;
+  const scaleY = opts.scaleY ?? -0.28;
+  const skewX = opts.skewX ?? -0.36;
+  const footPadPx = opts.footPadPx ?? 0;
+
+  const jumpFactor = Math.max(0.45, Math.min(1, 1 + yOffset / 280));
+  ctx.save();
+  ctx.translate(groundX, groundY);
+  if (slopeRad !== 0) {
+    ctx.rotate(slopeRad);
+  }
+  ctx.globalAlpha *= baseAlpha * jumpFactor;
+  // Project onto the ground plane with horizontal shear & vertical flip-flatten
+  ctx.transform(facing * jumpFactor, 0, skewX * jumpFactor, scaleY * jumpFactor, 0, 0);
+  ctx.drawImage(sil, -drawW / 2, -drawH + footPadPx, drawW, drawH);
+  ctx.restore();
+}
+
 export class SpriteBank {
   private images = new Map<string, HTMLImageElement>();
-  private bottomPadCache = new Map<string, number>();
+  private boundsCache = new Map<string, { topPad: number; bottomPad: number; visibleHeight: number }>();
+  private standardScaleCache = new Map<string, number>();
   private padCanvas: HTMLCanvasElement | null = null;
   public loaded = false;
 
-  getBottomPad(img: HTMLImageElement): number {
+  getVisibleBounds(img: HTMLImageElement): { topPad: number; bottomPad: number; visibleHeight: number } {
     const key = img.src;
-    const cached = this.bottomPadCache.get(key);
+    const cached = this.boundsCache.get(key);
     if (cached !== undefined) return cached;
-    if (!img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) return 0;
+    if (!img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) {
+      return { topPad: 0, bottomPad: 0, visibleHeight: img.height || 1 };
+    }
     try {
       if (!this.padCanvas) this.padCanvas = document.createElement('canvas');
       const w = img.naturalWidth;
@@ -18,11 +94,24 @@ export class SpriteBank {
       this.padCanvas.width = w;
       this.padCanvas.height = h;
       const ctx = this.padCanvas.getContext('2d', { willReadFrequently: true });
-      if (!ctx) return 0;
+      if (!ctx) return { topPad: 0, bottomPad: 0, visibleHeight: h };
       ctx.clearRect(0, 0, w, h);
       ctx.drawImage(img, 0, 0);
       const data = ctx.getImageData(0, 0, w, h).data;
-      let pad = 0;
+      let topPad = 0;
+      for (let y = 0; y < h; y++) {
+        let rowHasOpaque = false;
+        const rowStart = y * w * 4;
+        for (let x = 0; x < w; x++) {
+          if (data[rowStart + x * 4 + 3] > 24) {
+            rowHasOpaque = true;
+            break;
+          }
+        }
+        if (rowHasOpaque) break;
+        topPad++;
+      }
+      let bottomPad = 0;
       for (let y = h - 1; y >= 0; y--) {
         let rowHasOpaque = false;
         const rowStart = y * w * 4;
@@ -33,14 +122,33 @@ export class SpriteBank {
           }
         }
         if (rowHasOpaque) break;
-        pad++;
+        bottomPad++;
       }
-      this.bottomPadCache.set(key, pad);
-      return pad;
+      const visibleHeight = Math.max(1, h - topPad - bottomPad);
+      const res = { topPad, bottomPad, visibleHeight };
+      this.boundsCache.set(key, res);
+      return res;
     } catch {
-      this.bottomPadCache.set(key, 0);
-      return 0;
+      const res = { topPad: 0, bottomPad: 0, visibleHeight: img.naturalHeight || 1 };
+      this.boundsCache.set(key, res);
+      return res;
     }
+  }
+
+  getBottomPad(img: HTMLImageElement): number {
+    return this.getVisibleBounds(img).bottomPad;
+  }
+
+  /** Compute uniform aspect-preserving scale so a human's standing visible height equals STANDARD_HUMAN_HEIGHT. */
+  getStandardHumanScale(standingFrameName: string, fallbackScale: number): number {
+    const cached = this.standardScaleCache.get(standingFrameName);
+    if (cached !== undefined) return cached;
+    const img = this.images.get(standingFrameName);
+    if (!img || !img.complete || img.naturalHeight === 0) return fallbackScale;
+    const { visibleHeight } = this.getVisibleBounds(img);
+    const scale = STANDARD_HUMAN_HEIGHT / Math.max(1, visibleHeight);
+    this.standardScaleCache.set(standingFrameName, scale);
+    return scale;
   }
 
   async loadAll(): Promise<void> {

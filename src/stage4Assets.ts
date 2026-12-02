@@ -1,3 +1,5 @@
+import { drawSilhouetteShadow } from './sprites';
+
 export interface ChitwanRhino {
   id: string;
   x: number;
@@ -453,11 +455,23 @@ export function drawChitwanRhino(
   ctx.save();
   ctx.translate(rx, ry);
 
-  // Ground shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.beginPath();
-  ctx.ellipse(0, 4, 88 * ds, 18 * ds, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // Real-time projected silhouette shadow (aligned with Zone 2 slope if on slope)
+  const slopeRad =
+    rhino.x >= CHITWAN_SLOPE_START && rhino.x <= CHITWAN_SLOPE_END
+      ? Math.atan(CHITWAN_SLOPE_DROP / (CHITWAN_SLOPE_END - CHITWAN_SLOPE_START))
+      : 0;
+  if (rhinoImg) {
+    const rw = 205 * ds;
+    const rh = (rhinoImg.height / rhinoImg.width) * rw;
+    drawSilhouetteShadow(ctx, rhinoImg, 0, 2, rw, rh, {
+      facing: rhino.facing,
+      slopeRad,
+      baseAlpha: 0.42,
+      scaleY: -0.28,
+      skewX: -0.35,
+      footPadPx: 8 * ds,
+    });
+  }
 
   ctx.scale(rhino.facing * ds, ds);
 
@@ -520,11 +534,16 @@ export function drawChitwanCroc(
   ctx.translate(cx, cy);
   ctx.scale(croc.facing * ds, ds);
 
-  // Dark underwater silhouette + bright expanding water ripples around croc
-  ctx.fillStyle = 'rgba(2, 24, 34, 0.45)';
-  ctx.beginPath();
-  ctx.ellipse(0, 6, cw * 0.46, 15, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // Real-time silhouette shadow in water + bright expanding water ripples around croc
+  if (crocImg) {
+    drawSilhouetteShadow(ctx, crocImg, lunge, 4, cw, ch, {
+      facing: 1,
+      baseAlpha: 0.36,
+      scaleY: -0.26,
+      skewX: -0.28,
+      footPadPx: ch * 0.42,
+    });
+  }
 
   ctx.strokeStyle = croc.state === 'snapping' ? 'rgba(255, 255, 255, 0.95)' : 'rgba(224, 242, 254, 0.8)';
   ctx.lineWidth = croc.state === 'snapping' ? 3.5 : 2.5;

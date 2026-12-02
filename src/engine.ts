@@ -2,10 +2,10 @@ import { SoundEngine } from './audio';
 import { CHARACTER_STORIES } from './characterStories';
 import { Foliage3DEngine } from './foliage3d';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, pollGamepad, vibrateGamepad } from './gamepad';
-import { SpriteBank } from './sprites';
+import { drawSilhouetteShadow, SpriteBank } from './sprites';
 import { drawNepalAirlinesPlane, renderForegroundStreetLamps, renderKathmanduStage, WORLD_WIDTH } from './stageRenderer';
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
-import { CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
+import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoreChunk, GroundItem, HitSpark, ItemType, Player, SoccerBall } from './types';
 import { OnlineCoopManager, OnlinePlatform, OnlineStatePacket } from './onlineCoop';
@@ -6248,10 +6248,15 @@ export class BeatEmUpEngine {
         const xAlign =
           (truckFile === 'police/cop4.png' ? -52 : truckFile === 'police/carmove.png' ? -24 : 0) *
           (uniformScale / 2.35);
-        ctx.fillStyle = 'rgba(0,0,0,0.5)';
-        ctx.beginPath();
-        ctx.ellipse(tx, tz + 10, this.isMobilePortrait ? 190 : 320, this.isMobilePortrait ? 14 : 24, 0, 0, Math.PI * 2);
-        ctx.fill();
+        const truckFootPad = this.sprites.getBottomPad(truckImg) * uniformScale;
+        drawSilhouetteShadow(ctx, truckImg, tx + xAlign, tz, dw, dh, {
+          facing: 1,
+          footPadPx: truckFootPad,
+          slopeRad: this.getGroundSlopeRad(ps.truckX),
+          baseAlpha: 0.42,
+          scaleY: -0.26,
+          skewX: -0.32,
+        });
         ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh, dw, dh);
 
         if (t >= 5.6 && t < 10.05) {
@@ -6317,10 +6322,15 @@ export class BeatEmUpEngine {
         const xAlign =
           (truckFile === 'police/cop4.png' ? -52 : truckFile === 'police/carmove.png' ? -24 : 0) *
           (uniformScale / 2.35);
-        ctx.fillStyle = 'rgba(0,0,0,0.5)';
-        ctx.beginPath();
-        ctx.ellipse(tx, tz + 10, this.isMobilePortrait ? 190 : 320, this.isMobilePortrait ? 14 : 24, 0, 0, Math.PI * 2);
-        ctx.fill();
+        const truckFootPad = this.sprites.getBottomPad(truckImg) * uniformScale;
+        drawSilhouetteShadow(ctx, truckImg, tx + xAlign, tz, dw, dh, {
+          facing: 1,
+          footPadPx: truckFootPad,
+          slopeRad: this.getGroundSlopeRad(ps.truckX),
+          baseAlpha: 0.42,
+          scaleY: -0.26,
+          skewX: -0.32,
+        });
         ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh, dw, dh);
 
         // Cop text dialogue "Good luck sir! Here comes your support" while on police truck screen (5.6s..10.05s)
@@ -6477,10 +6487,15 @@ export class BeatEmUpEngine {
         const xAlign =
           (truckFile === 'police/cop4.png' ? -52 : truckFile === 'police/carmove.png' ? -24 : 0) *
           (uniformScale / 2.35);
-        ctx.fillStyle = 'rgba(0,0,0,0.5)';
-        ctx.beginPath();
-        ctx.ellipse(tx, tz + 10, this.isMobilePortrait ? 190 : 320, this.isMobilePortrait ? 14 : 24, 0, 0, Math.PI * 2);
-        ctx.fill();
+        const truckFootPad = this.sprites.getBottomPad(truckImg) * uniformScale;
+        drawSilhouetteShadow(ctx, truckImg, tx + xAlign, tz, dw, dh, {
+          facing: 1,
+          footPadPx: truckFootPad,
+          slopeRad: this.getGroundSlopeRad(ps.truckX),
+          baseAlpha: 0.42,
+          scaleY: -0.26,
+          skewX: -0.32,
+        });
         ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh, dw, dh);
 
         if (t >= tFire + 0.4 && t < tReturnStart) {
@@ -6592,6 +6607,13 @@ export class BeatEmUpEngine {
     const t = Math.max(0, Math.min(1, (z - this.cameraY - this.laneTop) / Math.max(1, this.laneBottom - this.laneTop)));
     // Arabian Fight-style pseudo-3D scaling: smaller when up/far, larger when down/close
     return 0.78 + t * 0.54;
+  }
+
+  private getGroundSlopeRad(worldX: number): number {
+    if (this.currentStage === 4 && worldX >= CHITWAN_SLOPE_START && worldX <= CHITWAN_SLOPE_END) {
+      return Math.atan(CHITWAN_SLOPE_DROP / (CHITWAN_SLOPE_END - CHITWAN_SLOPE_START));
+    }
+    return 0;
   }
 
   private drawBreakable(brk: BreakableProp): void {
@@ -6856,19 +6878,32 @@ export class BeatEmUpEngine {
     if (!img) return;
 
     const ds = this.getDepthScale(p.z);
-    const scale = (fighter === 'striker' ? 0.82 : fighter === 'khukuri' ? 0.48 : 1.28) * ds;
+    const refFrame =
+      fighter === 'kiran'
+        ? 'kiran/kiran_01.png'
+        : fighter === 'striker'
+          ? 'striker/striker_01.png'
+          : fighter === 'khukuri'
+            ? 'khukuri/khukuri_01.png'
+            : 'saroj_01.png';
+    const fallbackScale = fighter === 'striker' ? 0.82 : fighter === 'khukuri' ? 0.48 : 1.28;
+    const scale = this.sprites.getStandardHumanScale(refFrame, fallbackScale) * ds;
     const walkBob = p.state === 'walk' && p.yOffset === 0 ? Math.abs(Math.sin(p.animTime * 12)) * -3 : 0;
     const koRot = fighter === 'kiran' && (p.state === 'down' || p.state === 'falling') ? -Math.PI / 2 : 0;
     const footPad = koRot === 0 ? this.sprites.getBottomPad(img) * scale : 0;
     const sx = p.x - this.cameraX;
     const sy = p.z + p.yOffset * ds + walkBob + footPad;
 
-    // Ground shadow pinned to groundY (p.z), shrinking slightly as character jumps higher
-    const pShadowScale = Math.max(0.45, 1 + p.yOffset / 280);
-    this.ctx.fillStyle = `rgba(0,0,0,${(0.45 * pShadowScale).toFixed(2)})`;
-    this.ctx.beginPath();
-    this.ctx.ellipse(sx, p.z + 4, 34 * ds * pShadowScale, 10 * ds * pShadowScale, 0, 0, Math.PI * 2);
-    this.ctx.fill();
+    // Real-time projected silhouette shadow pinned to groundY (p.z), shrinking/fading on jump & aligned on slope
+    drawSilhouetteShadow(this.ctx, img, sx, p.z, img.width * scale, img.height * scale, {
+      facing: p.facing,
+      yOffset: p.yOffset,
+      slopeRad: this.getGroundSlopeRad(p.x),
+      baseAlpha: 0.4,
+      scaleY: -0.28,
+      skewX: -0.36,
+      footPadPx: footPad,
+    });
 
     if (p.invulnTimer > 0 && Math.floor(p.invulnTimer * 16) % 2 === 0) {
       this.ctx.globalAlpha = 0.45;
@@ -6951,10 +6986,22 @@ export class BeatEmUpEngine {
 
     const ds = this.getDepthScale(en.z);
     const isBoss = en.type === 'vickey' || en.type === 'rajesh';
-    const baseScale =
-      isBoss
-        ? 1.42
-        : en.type === 'kala'
+    let baseScale: number;
+    if (isBoss) {
+      baseScale = 1.42;
+    } else {
+      const refFrame =
+        en.type === 'kala'
+          ? 'kala/kala_01.png'
+          : en.type === 'kalyani'
+            ? 'kalyani/kalyani_01.png'
+            : en.type === 'rekha'
+              ? 'rekha/rekha_01.png'
+              : en.type === 'punk'
+                ? 'punk/punk_01.png'
+                : 'enemy_01.png';
+      const fallbackScale =
+        en.type === 'kala'
           ? 1.7
           : en.type === 'kalyani'
             ? 1.35
@@ -6963,6 +7010,8 @@ export class BeatEmUpEngine {
               : en.type === 'punk'
                 ? 1.12
                 : 1.24;
+      baseScale = this.sprites.getStandardHumanScale(refFrame, fallbackScale);
+    }
     const scale = baseScale * ds;
     const walkBob = en.state === 'walk' ? Math.abs(Math.sin(en.animTime * 11)) * -4 : 0;
     const attackOffset =
@@ -6972,12 +7021,16 @@ export class BeatEmUpEngine {
     const sx = en.x - this.cameraX + attackOffset;
     const sy = en.z + en.yOffset * ds + walkBob + footPad;
 
-    // Ground shadow pinned to groundY (en.z), shrinking slightly as enemy jumps/launches higher
-    const enShadowScale = Math.max(0.45, 1 + en.yOffset / 280);
-    this.ctx.fillStyle = `rgba(0,0,0,${(0.45 * enShadowScale).toFixed(2)})`;
-    this.ctx.beginPath();
-    this.ctx.ellipse(sx, en.z + 4, (isBoss ? 46 : 32) * ds * enShadowScale, 10 * ds * enShadowScale, 0, 0, Math.PI * 2);
-    this.ctx.fill();
+    // Real-time projected silhouette shadow pinned to groundY (en.z), shrinking/fading on jump & aligned on slope
+    drawSilhouetteShadow(this.ctx, img, sx, en.z, img.width * scale, img.height * scale, {
+      facing: en.facing,
+      yOffset: en.yOffset,
+      slopeRad: this.getGroundSlopeRad(en.x),
+      baseAlpha: 0.4,
+      scaleY: -0.28,
+      skewX: -0.36,
+      footPadPx: footPad,
+    });
 
     this.drawSprite(img, sx, sy, scale, en.facing, en.hitFlash > 0, koRot);
     if (en.yOffset >= -6 && this.isInChitwanRiver(en.x, en.z)) {
