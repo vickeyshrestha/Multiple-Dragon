@@ -1582,6 +1582,11 @@ export class BeatEmUpEngine {
       this.player.invulnTimer = p1Snap.invulnTimer;
       this.player.hitFlash = p1Snap.hitFlash;
       this.player.soccerKickStep = p1Snap.soccerKickStep;
+      if (this.player.lives <= 0 && !this.slotContinues.has(this.player)) {
+        this.slotContinues.set(this.player, { phase: 'game_over', timer: 0, heroIdx: 0, navDir: 0, navTime: 0 });
+      } else if (this.player.lives > 0) {
+        this.slotContinues.delete(this.player);
+      }
     }
 
     const slotIds = ['player2', 'player3', 'player4'] as const;
