@@ -1,4 +1,4 @@
-name: Build & Release Desktop Installers (Windows & macOS)
+name: Build & Release Installers (Windows, macOS & Android)
 
 on:
   push:
@@ -77,3 +77,51 @@ jobs:
             release/*.zip
             release/*.zip.blockmap
             release/latest-mac.yml
+
+  release-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web bundle
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: npm run build
+
+      - name: Sync Capacitor Android
+        run: npx cap sync android
+
+      - name: Build Android APK
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew assembleDebug
+
+      - name: Prepare APK Release Asset
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          mkdir -p release
+          cp android/app/build/outputs/apk/debug/app-debug.apk "release/Clash-in-Kathmandu-${VERSION}.apk"
+
+      - name: Upload Android APK Release Asset
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/*.apk
