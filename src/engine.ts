@@ -134,6 +134,7 @@ export class BeatEmUpEngine {
   }
   public p2UsesMainKeys = false;
   private p1ActivePadIndex = 0;
+  private slotDevices: DeviceChoice[] = ['gamepad0', 'gamepad1', 'gamepad2'];
   private streetTrash: StreetTrash[] = [];
   private pendingJoins: PendingJoinSlot[] = [];
   private bossVoiceTimer = 1.2;
@@ -423,7 +424,8 @@ export class BeatEmUpEngine {
       ...this.extraPlayers.map((e) => (e.id === 'player2' ? 2 : e.id === 'player3' ? 3 : 4)),
       ...this.pendingJoins.map((pj) => pj.slotNum),
     ]);
-    const slotNum = ([2, 3, 4] as const).find((n) => !takenNums.has(n));
+    const desiredNum = ([2, 3, 4] as const).find((n) => this.slotDevices[n - 2] === device && !takenNums.has(n));
+    const slotNum = desiredNum ?? ([2, 3, 4] as const).find((n) => !takenNums.has(n));
     if (!slotNum) return;
 
     const avail = this.getAvailableFighters();
@@ -801,6 +803,7 @@ export class BeatEmUpEngine {
       p2Fighter?: FighterId;
       p1Device?: DeviceChoice;
       p2Device?: DeviceChoice;
+      slotDevices?: DeviceChoice[];
       extraConfigs?: Array<{ fighter: FighterId; device: DeviceChoice }>;
     }
   ): void {
@@ -811,12 +814,15 @@ export class BeatEmUpEngine {
     this.elapsed = 0;
     this.player = this.createPlayer(startX, hp, lives, score, 'player');
     this.extraPlayers = [];
+    if (options?.slotDevices && options.slotDevices.length > 0) {
+      this.slotDevices = options.slotDevices;
+    }
     const slotIds: Array<'player2' | 'player3' | 'player4'> = ['player2', 'player3', 'player4'];
     const slotLabels: Array<'P2' | 'P3' | 'P4'> = ['P2', 'P3', 'P4'];
     const slotColors = ['#38bdf8', '#4ade80', '#f472b6'];
 
     if (options && !this.isMobilePortrait) {
-      this.p1Device = options.p1Device ?? (options.twoPlayer || (options.playerCount ?? 1) > 1 ? 'keyboard' : 'any');
+      this.p1Device = options.p1Device && options.p1Device !== 'any' ? options.p1Device : 'keyboard';
       const configs: Array<{ fighter: FighterId; device: DeviceChoice }> = options.extraConfigs
         ? options.extraConfigs
         : options.twoPlayer

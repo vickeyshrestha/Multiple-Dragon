@@ -35,7 +35,7 @@ declare global {
 type GraphicsFilter = 'none' | 'scanlines' | 'trinitron';
 const GFX_STORAGE_KEY = 'clash_graphics_filter';
 let availableUpdateVersion: string | null = null;
-const CURRENT_APP_VERSION = '1.1.4';
+const CURRENT_APP_VERSION = '1.1.5';
 
 function isNewerVersion(latestRaw: string, currentRaw: string): boolean {
   const clean = (v: string) => v.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -139,12 +139,35 @@ const onlineCoop = new OnlineCoopManager();
 let activeSession: SavedSession | null = null;
 let topScores: HighScoreRow[] = [];
 let pressEnterListener: ((e: KeyboardEvent) => void) | null = null;
+const DEVICE_STORAGE_KEY = 'cik_device_assignments';
+const loadSavedDevices = (): [DeviceChoice, DeviceChoice, DeviceChoice, DeviceChoice] => {
+  try {
+    const raw = localStorage.getItem(DEVICE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as DeviceChoice[];
+      if (Array.isArray(parsed) && parsed.length === 4) {
+        return [parsed[0], parsed[1], parsed[2], parsed[3]];
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return ['keyboard', 'gamepad0', 'gamepad1', 'gamepad2'];
+};
+const [initD1, initD2, initD3, initD4] = loadSavedDevices();
 let local2PEnabled = false;
 let multiplayerCount: 1 | 2 | 3 | 4 = 1;
-let p1DeviceChoice: DeviceChoice = 'any';
-let p2DeviceChoice: DeviceChoice = 'gamepad0';
-let p3DeviceChoice: DeviceChoice = 'gamepad0';
-let p4DeviceChoice: DeviceChoice = 'gamepad1';
+let p1DeviceChoice: DeviceChoice = initD1 === 'any' ? 'keyboard' : initD1;
+let p2DeviceChoice: DeviceChoice = initD2;
+let p3DeviceChoice: DeviceChoice = initD3;
+let p4DeviceChoice: DeviceChoice = initD4;
+const saveDeviceAssignments = (): void => {
+  try {
+    localStorage.setItem(DEVICE_STORAGE_KEY, JSON.stringify([p1DeviceChoice, p2DeviceChoice, p3DeviceChoice, p4DeviceChoice]));
+  } catch {
+    // ignore
+  }
+};
 let p2SelectedFighter: FighterId = 'kiran';
 let p3SelectedFighter: FighterId = 'striker';
 let p4SelectedFighter: FighterId = 'khukuri';
@@ -583,7 +606,11 @@ async function renderOnlineMultiplayerScreen(): Promise<void> {
       if (!sprites.loaded) await sprites.loadAll();
       sound.unlockAllAudio();
       overlay.innerHTML = '';
-      engine.startNewGame(140, 100, 7, 0, null, 1, hero, { playerCount: 1 });
+      engine.startNewGame(140, 100, 7, 0, null, 1, hero, {
+        playerCount: 1,
+        p1Device: isPcDevice() ? p1DeviceChoice : 'any',
+        slotDevices: [p2DeviceChoice, p3DeviceChoice, p4DeviceChoice],
+      });
       engine.configureOnlineHost(onlineCoop, roomCode, cleanName, platform);
     } catch (err) {
       setStatus(`HOST FAILED: ${err instanceof Error ? err.message : 'ERROR'}`, true);
@@ -753,8 +780,9 @@ function renderDevModeScreen(): void {
       twoPlayer: useMulti,
       playerCount: useMulti ? multiplayerCount : 1,
       p2Fighter: p2SelectedFighter,
-      p1Device: useMulti ? p1DeviceChoice : 'any',
+      p1Device: isPcDevice() ? p1DeviceChoice : 'any',
       p2Device: p2DeviceChoice,
+      slotDevices: [p2DeviceChoice, p3DeviceChoice, p4DeviceChoice],
       extraConfigs: useMulti ? buildExtraConfigs() : [],
     });
   };
@@ -768,6 +796,7 @@ function renderDevModeScreen(): void {
 
 function renderOptionsScreen(_from2PMenu = false): void {
   clearPressEnterListener();
+  const isPc = isPcDevice();
   const pads = getConnectedGamepads();
   const padSummary =
     pads.length === 0
@@ -779,22 +808,49 @@ function renderOptionsScreen(_from2PMenu = false): void {
           )
           .join('');
 
+  const devSelectOptions = (sel: DeviceChoice): string => `
+    <option value="keyboard" ${sel === 'keyboard' ? 'selected' : ''}>KEYBOARD (ARROWS + Z/X/C/A)</option>
+    <option value="gamepad0" ${sel === 'gamepad0' ? 'selected' : ''}>CONTROLLER 1</option>
+    <option value="gamepad1" ${sel === 'gamepad1' ? 'selected' : ''}>CONTROLLER 2</option>
+    <option value="gamepad2" ${sel === 'gamepad2' ? 'selected' : ''}>CONTROLLER 3</option>
+    <option value="gamepad3" ${sel === 'gamepad3' ? 'selected' : ''}>CONTROLLER 4</option>
+  `;
+
   overlay.innerHTML = `
     <div class="press-start-bg">
-      <div class="panel" style="background:rgba(10,6,16,0.86);backdrop-filter:blur(6px);max-width:660px;">
+      <div class="panel" style="background:rgba(10,6,16,0.88);backdrop-filter:blur(6px);max-width:680px;">
         <div class="arcade-title">OPTIONS</div>
-        <div class="subtitle">CONTROLLERS &amp; DROP-IN LOCAL CO-OP</div>
+        <div class="subtitle">DEDICATED PLAYER &amp; CONTROLLER ASSIGNMENT</div>
 
-        <div style="background:rgba(15,23,42,0.8);border:1px solid #334155;border-radius:8px;padding:14px;margin-bottom:14px;text-align:left;font-size:12px;line-height:1.65;">
-          <div style="color:#facc15;font-weight:700;margin-bottom:6px;">CONTROLLERS DETECTED:</div>
-          <div style="margin-bottom:10px;">${padSummary}</div>
-          <div style="color:#cbd5e1;border-top:1px solid #1e293b;padding-top:10px;">
-            <b>1 Keyboard (1 Unit):</b> Arrow Keys + <b>Z</b> Punch, <b>X</b> Kick, <b>C/Space</b> Jump, <b>A</b> Special.<br/>
-            <b>Auto-Assignment &amp; Drop-In (Up to 4 Players on PC):</b><br/>
-            • Always start as <b>Player 1</b>. Controllers &amp; Keyboard auto-assign to P1–P4!<br/>
-            • P2, P3, and P4 can press <b>START</b> (or <b>ENTER</b> on Keyboard if P1 is on a controller) at any time during gameplay, pick a unique hero with <b>UP / DOWN</b>, and jump right in!
-          </div>
+        <div style="background:rgba(15,23,42,0.8);border:1px solid #334155;border-radius:8px;padding:12px;margin-bottom:12px;text-align:left;font-size:11px;line-height:1.6;">
+          <div style="color:#facc15;font-weight:700;margin-bottom:4px;">CONTROLLERS DETECTED:</div>
+          <div>${padSummary}</div>
         </div>
+
+        ${
+          isPc
+            ? `
+          <div style="background:rgba(15,23,42,0.88);border:1px solid #38bdf8;border-radius:8px;padding:12px;margin-bottom:12px;text-align:left;font-size:11px;display:flex;flex-direction:column;gap:8px;">
+            <div style="color:#38bdf8;font-weight:700;margin-bottom:2px;">ASSIGN DEVICE PER PLAYER (NO AUTO-SWITCHING):</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <span style="color:#facc15;font-weight:700;">PLAYER 1:</span>
+              <select id="opt-p1-dev" style="background:#0f172a;color:#fff;border:1px solid #475569;padding:5px 8px;border-radius:4px;">${devSelectOptions(p1DeviceChoice)}</select>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #1e293b;padding-top:6px;">
+              <span style="color:#38bdf8;font-weight:700;">PLAYER 2:</span>
+              <select id="opt-p2-dev" style="background:#0f172a;color:#fff;border:1px solid #475569;padding:5px 8px;border-radius:4px;">${devSelectOptions(p2DeviceChoice)}</select>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #1e293b;padding-top:6px;">
+              <span style="color:#4ade80;font-weight:700;">PLAYER 3:</span>
+              <select id="opt-p3-dev" style="background:#0f172a;color:#fff;border:1px solid #475569;padding:5px 8px;border-radius:4px;">${devSelectOptions(p3DeviceChoice)}</select>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #1e293b;padding-top:6px;">
+              <span style="color:#f472b6;font-weight:700;">PLAYER 4:</span>
+              <select id="opt-p4-dev" style="background:#0f172a;color:#fff;border:1px solid #475569;padding:5px 8px;border-radius:4px;">${devSelectOptions(p4DeviceChoice)}</select>
+            </div>
+          </div>`
+            : ''
+        }
 
         <div class="btn-row">
           <button id="opt-refresh-pads" class="arcade-btn secondary">REFRESH CONTROLLERS</button>
@@ -803,6 +859,24 @@ function renderOptionsScreen(_from2PMenu = false): void {
       </div>
     </div>
   `;
+
+  const assignSlot = (slotIdx: 1 | 2 | 3 | 4, nextDev: DeviceChoice) => {
+    const arr: [DeviceChoice, DeviceChoice, DeviceChoice, DeviceChoice] = [p1DeviceChoice, p2DeviceChoice, p3DeviceChoice, p4DeviceChoice];
+    const prevDev = arr[slotIdx - 1];
+    const conflictIdx = arr.findIndex((d, i) => i !== slotIdx - 1 && d === nextDev);
+    if (conflictIdx >= 0) {
+      arr[conflictIdx] = prevDev;
+    }
+    arr[slotIdx - 1] = nextDev;
+    [p1DeviceChoice, p2DeviceChoice, p3DeviceChoice, p4DeviceChoice] = arr;
+    saveDeviceAssignments();
+    renderOptionsScreen(false);
+  };
+
+  document.getElementById('opt-p1-dev')?.addEventListener('change', (e) => assignSlot(1, (e.target as HTMLSelectElement).value as DeviceChoice));
+  document.getElementById('opt-p2-dev')?.addEventListener('change', (e) => assignSlot(2, (e.target as HTMLSelectElement).value as DeviceChoice));
+  document.getElementById('opt-p3-dev')?.addEventListener('change', (e) => assignSlot(3, (e.target as HTMLSelectElement).value as DeviceChoice));
+  document.getElementById('opt-p4-dev')?.addEventListener('change', (e) => assignSlot(4, (e.target as HTMLSelectElement).value as DeviceChoice));
 
   document.getElementById('opt-refresh-pads')?.addEventListener('click', () => {
     renderOptionsScreen(false);
@@ -1145,8 +1219,9 @@ function renderFighterSelectScreen(): void {
         twoPlayer: use2P,
         playerCount: use2P ? multiplayerCount : 1,
         p2Fighter: p2SelectedFighter,
-        p1Device: use2P ? p1DeviceChoice : 'any',
+        p1Device: isPcDevice() ? p1DeviceChoice : 'any',
         p2Device: p2DeviceChoice,
+        slotDevices: [p2DeviceChoice, p3DeviceChoice, p4DeviceChoice],
         extraConfigs: use2P ? buildExtraConfigs() : [],
       });
     });
@@ -1166,7 +1241,11 @@ function renderFighterSelectScreen(): void {
       activeSession.score,
       activeSession.id,
       1,
-      selectedFighter
+      selectedFighter,
+      {
+        p1Device: isPcDevice() ? p1DeviceChoice : 'any',
+        slotDevices: [p2DeviceChoice, p3DeviceChoice, p4DeviceChoice],
+      }
     );
   });
 
