@@ -59,6 +59,7 @@ export interface GameCallbacks {
   onGameOver: (stats: { score: number; koCount: number; timeSeconds: number; bossDefeated: boolean }) => void;
   onVictory: (stats: { score: number; koCount: number; timeSeconds: number; bossDefeated: boolean }) => void;
   onExitToMenu?: () => void;
+  onGraphicsFilterChange?: (filter: 'none' | 'scanlines' | 'trinitron') => void;
 }
 
 const MAX_ACTIVE_ENEMIES = 6;
@@ -142,6 +143,7 @@ export class BeatEmUpEngine {
   private paused = false;
   private pauseMenuIdx = 0;
   private pauseNavDir = 0;
+  private pauseNavXHeld = false;
   private rafId = 0;
   private lastTs = 0;
   private elapsed = 0;
@@ -477,6 +479,35 @@ export class BeatEmUpEngine {
     this.startJoinHeroSelect(dev, brand);
   }
 
+  private getCurrentGraphicsFilter(): 'none' | 'scanlines' | 'trinitron' {
+    try {
+      const saved = localStorage.getItem('clash_graphics_filter');
+      if (saved === 'none' || saved === 'scanlines' || saved === 'trinitron') return saved;
+    } catch {
+      // Ignore storage errors
+    }
+    return 'trinitron';
+  }
+
+  private cycleGraphicsFilter(dir: 1 | -1 = 1): void {
+    const order: Array<'none' | 'scanlines' | 'trinitron'> = ['trinitron', 'scanlines', 'none'];
+    const cur = this.getCurrentGraphicsFilter();
+    const idx = Math.max(0, order.indexOf(cur));
+    const next = order[(idx + dir + order.length) % order.length];
+    try {
+      localStorage.setItem('clash_graphics_filter', next);
+    } catch {
+      // Ignore storage errors
+    }
+    const shell = document.querySelector('.arcade-shell');
+    if (shell) {
+      shell.classList.remove('filter-none', 'filter-scanlines', 'filter-trinitron');
+      shell.classList.add(`filter-${next}`);
+    }
+    this.callbacks.onGraphicsFilterChange?.(next);
+    this.sound.playWhoosh();
+  }
+
   private initKeyListeners(): void {
     window.addEventListener('keydown', (e) => {
       const code = e.code;
@@ -493,12 +524,17 @@ export class BeatEmUpEngine {
       }
       if (this.paused) {
         if (code === 'ArrowUp' || code === 'ArrowDown') {
-          this.pauseMenuIdx = this.pauseMenuIdx === 0 ? 1 : 0;
+          const dir = code === 'ArrowDown' ? 1 : -1;
+          this.pauseMenuIdx = (this.pauseMenuIdx + dir + 3) % 3;
           this.sound.playWhoosh();
+        } else if ((code === 'ArrowLeft' || code === 'ArrowRight') && this.pauseMenuIdx === 1) {
+          this.cycleGraphicsFilter(code === 'ArrowRight' ? 1 : -1);
         } else if (code === 'Enter' || code === 'Space') {
           e.preventDefault();
           if (this.pauseMenuIdx === 0) {
             this.paused = false;
+          } else if (this.pauseMenuIdx === 1) {
+            this.cycleGraphicsFilter(1);
           } else {
             this.paused = false;
             this.stop();
@@ -609,14 +645,17 @@ export class BeatEmUpEngine {
       const rect = this.canvas.getBoundingClientRect();
       const px = ((e.clientX - rect.left) / Math.max(1, rect.width)) * this.viewW;
       const py = ((e.clientY - rect.top) / Math.max(1, rect.height)) * this.viewH;
-      const btnW = this.isMobilePortrait ? 240 : 280;
+      const btnW = this.isMobilePortrait ? 256 : 310;
       const btnH = 44;
       const bx = this.viewW / 2 - btnW / 2;
-      const resumeY = this.viewH * 0.48;
-      const menuY = this.viewH * 0.48 + 58;
+      const resumeY = this.viewH * 0.44;
+      const filterY = this.viewH * 0.44 + 54;
+      const menuY = this.viewH * 0.44 + 108;
       if (px >= bx && px <= bx + btnW) {
         if (py >= resumeY && py <= resumeY + btnH) {
           this.paused = false;
+        } else if (py >= filterY && py <= filterY + btnH) {
+          this.cycleGraphicsFilter(1);
         } else if (py >= menuY && py <= menuY + btnH) {
           this.paused = false;
           this.stop();
@@ -1069,12 +1108,18 @@ export class BeatEmUpEngine {
       if (this.paused) {
         if (g.mz !== 0) {
           if (g.mz !== this.pauseNavDir) {
-            this.pauseMenuIdx = this.pauseMenuIdx === 0 ? 1 : 0;
+            this.pauseMenuIdx = (this.pauseMenuIdx + (g.mz > 0 ? 1 : -1) + 3) % 3;
             this.sound.playWhoosh();
           }
           this.pauseNavDir = g.mz;
         } else {
           this.pauseNavDir = 0;
+        }
+        if (g.mx !== 0 && this.pauseMenuIdx === 1 && !this.pauseNavXHeld) {
+          this.cycleGraphicsFilter(g.mx > 0 ? 1 : -1);
+          this.pauseNavXHeld = true;
+        } else if (g.mx === 0) {
+          this.pauseNavXHeld = false;
         }
         if (g.specialPressed) {
           this.paused = false;
@@ -1083,6 +1128,8 @@ export class BeatEmUpEngine {
         if (g.jumpPressed) {
           if (this.pauseMenuIdx === 0) {
             this.paused = false;
+          } else if (this.pauseMenuIdx === 1) {
+            this.cycleGraphicsFilter(1);
           } else {
             this.paused = false;
             this.stop();
@@ -5927,12 +5974,14 @@ export class BeatEmUpEngine {
       ctx.fillStyle = '#facc15';
       ctx.fillText('PAUSED', w / 2, h * 0.37);
 
-      const btnW = compact ? 240 : 280;
+      const btnW = compact ? 256 : 310;
       const btnH = 44;
       const bx = w / 2 - btnW / 2;
+      const curGfx = this.getCurrentGraphicsFilter().toUpperCase();
       const opts = [
-        { label: 'RESUME GAME', y: h * 0.48 },
-        { label: 'MAIN MENU', y: h * 0.48 + 58 },
+        { label: 'RESUME GAME', y: h * 0.44 },
+        { label: `FILTER: ${curGfx}`, y: h * 0.44 + 54 },
+        { label: 'MAIN MENU', y: h * 0.44 + 108 },
       ];
       opts.forEach((opt, idx) => {
         const selected = this.pauseMenuIdx === idx;
@@ -5944,14 +5993,14 @@ export class BeatEmUpEngine {
         ctx.fill();
         ctx.stroke();
 
-        ctx.font = compact ? '11px "Press Start 2P", monospace' : '13px "Press Start 2P", monospace';
+        ctx.font = compact ? '10px "Press Start 2P", monospace' : '12px "Press Start 2P", monospace';
         ctx.fillStyle = selected ? '#fef08a' : '#e2e8f0';
         ctx.fillText((selected ? '▶ ' : '') + opt.label, w / 2, opt.y + 28);
       });
 
       ctx.font = compact ? '8px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
       ctx.fillStyle = '#94a3b8';
-      ctx.fillText('UP/DOWN TO SELECT • START / ESC TO RESUME', w / 2, h * 0.48 + 132);
+      ctx.fillText('UP/DOWN TO SELECT • START / ESC TO RESUME', w / 2, h * 0.44 + 178);
       ctx.restore();
     }
 
