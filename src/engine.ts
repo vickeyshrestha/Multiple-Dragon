@@ -7,6 +7,7 @@ import { drawNepalAirlinesPlane, renderForegroundStreetLamps, renderKathmanduSta
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
 import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
 import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START, getQuesadillaCanvas, getStage5WalkableBounds, renderStage5EndingCutscene, renderStage5HimalayasMustang } from './stage5Assets';
+import { Stage5World3D } from './stage5_3d';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoreChunk, GroundItem, HitSpark, ItemType, Player, SoccerBall } from './types';
 import { OnlineCoopManager, OnlinePlatform, OnlineStatePacket } from './onlineCoop';
@@ -224,6 +225,7 @@ export class BeatEmUpEngine {
   } | null = null;
   private epilogueTimer = 0;
   private stage5EndingTimer = 0;
+  private stage5World3d: Stage5World3D | null = null;
   private snowFootprints: Array<{ x: number; z: number; facing: 1 | -1; life: number; maxLife: number }> = [];
   private rhinos: ChitwanRhino[] = [];
   private riverCrocs: ChitwanCroc[] = [];
@@ -354,6 +356,7 @@ export class BeatEmUpEngine {
       this.weather.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     }
     this.foliage3d.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
+    this.stage5World3d?.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     if (this.player) {
       this.player.z = Math.max(this.laneTop + 14, Math.min(this.laneBottom - 10, this.player.z));
     }
@@ -1304,6 +1307,7 @@ export class BeatEmUpEngine {
     this.sound.startMusic(stage);
     this.weather.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     this.foliage3d.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
+    this.stage5World3d?.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     this.foliage3d.configureStage(stage);
     this.stage3Phase = 'street';
     this.stage3Elevator = {
@@ -1324,6 +1328,15 @@ export class BeatEmUpEngine {
       this.weather.setPreset('snow');
     } else {
       this.weather.resetForStage(true);
+    }
+    if (stage === 5) {
+      if (!this.stage5World3d) {
+        this.stage5World3d = new Stage5World3D();
+      }
+      this.stage5World3d.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
+    } else if (this.stage5World3d) {
+      this.stage5World3d.dispose();
+      this.stage5World3d = null;
     }
 
     if (stage === 4) {
@@ -1462,6 +1475,10 @@ export class BeatEmUpEngine {
     this.running = false;
     cancelAnimationFrame(this.rafId);
     this.sound.stopMusic();
+    if (this.stage5World3d) {
+      this.stage5World3d.dispose();
+      this.stage5World3d = null;
+    }
     if (this.onlineCoop && this.onlineRole !== 'none') {
       void this.onlineCoop.leaveRoom();
     }
@@ -2658,13 +2675,21 @@ export class BeatEmUpEngine {
       for (const entry of this.getAllPlayerEntries()) {
         if (entry.p.lives > 0 && entry.p.yOffset === 0 && entry.p.state === 'walk') {
           addFootprint(entry.p.x, entry.p.z, entry.p.facing);
+          this.stage5World3d?.stampSnowTrail(entry.p.x, entry.p.z, 18, 0.72);
         }
       }
       for (const en of this.enemies) {
-        if (en.hp > 0 && en.yOffset === 0 && en.state === 'walk') {
-          addFootprint(en.x, en.z, en.facing);
+        if (en.hp > 0 && en.yOffset === 0) {
+          const isQ = en.type === 'quesadilla1' || en.type === 'quesadilla2';
+          if (en.state === 'walk') {
+            addFootprint(en.x, en.z, en.facing);
+            this.stage5World3d?.stampSnowTrail(en.x, en.z, isQ ? 54 : 18, isQ ? 0.95 : 0.65);
+          } else if (isQ && en.state === 'slam' && en.animTime < 0.15) {
+            this.stage5World3d?.stampSnowTrail(en.x + en.facing * 30, en.z, 125, 1.0);
+          }
         }
       }
+      this.stage5World3d?.updateAndRender(dt, this.cameraX, this.cameraY, this.elapsed);
     }
     if (this.groundShakeTimer > 0) {
       this.groundShakeTimer = Math.max(0, this.groundShakeTimer - dt);
@@ -5128,8 +5153,11 @@ export class BeatEmUpEngine {
     this.running = true;
     this.lastTs = performance.now();
     this.sound.resumeIfNeeded();
-    if (this.enemies.some((e) => e.type === 'vickey')) {
-      this.sound.playBossMusic();
+    if (this.enemies.some((e) => this.isBossType(e.type) && e.hp > 0)) {
+      const isS5Mini =
+        this.currentStage === 5 &&
+        this.waves.some((w) => w.spawned && !w.cleared && w.isBoss && w.bossKind === 'mini');
+      this.sound.playBossMusic(isS5Mini);
     } else {
       this.sound.startMusic(this.currentStage);
     }
@@ -5495,20 +5523,18 @@ export class BeatEmUpEngine {
     }
 
     if (this.currentStage === 5) {
-      renderStage5HimalayasMustang(ctx, this.cameraX, this.elapsed, this.viewW, this.viewH, this.laneTop);
-      // Persistent fading snow footprints
-      for (const fp of this.snowFootprints) {
-        const fx = fp.x - this.cameraX;
-        const fy = fp.z - this.cameraY;
-        if (fx < -20 || fx > this.viewW + 20) continue;
-        const alpha = Math.max(0, Math.min(0.42, (fp.life / fp.maxLife) * 0.42));
-        ctx.save();
-        ctx.fillStyle = `rgba(100, 116, 139, ${alpha.toFixed(2)})`;
-        ctx.beginPath();
-        ctx.ellipse(fx - 5, fy - 2, 6, 2.5, 0, 0, Math.PI * 2);
-        ctx.ellipse(fx + 5, fy + 2, 6, 2.5, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+      if (this.stage5World3d && this.stage5World3d.canvas.width > 0 && this.stage5World3d.canvas.height > 0) {
+        // 2.5D Alpine sky gradient behind the Three.js WebGL 3D world
+        const sky = ctx.createLinearGradient(0, 0, 0, this.viewH);
+        const inZone2 = this.cameraX >= STAGE5_ZONE2_START;
+        sky.addColorStop(0, inZone2 ? '#0f2747' : '#09162b');
+        sky.addColorStop(0.55, inZone2 ? '#3b6ea0' : '#264b73');
+        sky.addColorStop(1, '#cbe1f5');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, this.viewW, this.viewH);
+        ctx.drawImage(this.stage5World3d.canvas, 0, 0, this.viewW, this.viewH);
+      } else {
+        renderStage5HimalayasMustang(ctx, this.cameraX, this.elapsed, this.viewW, this.viewH, this.laneTop);
       }
     } else if (this.currentStage === 4) {
       renderChitwanStage(
