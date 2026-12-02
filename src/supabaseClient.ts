@@ -1,8 +1,10 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { HighScoreRow, PlayerProfile, SavedSession } from './types';
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
+const SUPABASE_URL =
+  (import.meta.env.VITE_SUPABASE_URL as string | undefined) || 'https://fdnbohkxuhxmuvoletmg.supabase.co';
+const SUPABASE_KEY =
+  (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) || 'sb_publishable_fecxk5etyuI8bYLWRFs5WQ_6VHgw7zT';
 
 const TOKEN_STORAGE_KEY = 'cik_session_token';
 const NAME_STORAGE_KEY = 'cik_player_name';
@@ -28,7 +30,17 @@ export interface VisitLogRow {
 
 let client: SupabaseClient | null = null;
 if (SUPABASE_URL && SUPABASE_KEY) {
-  client = createClient(SUPABASE_URL, SUPABASE_KEY);
+  client = createClient(SUPABASE_URL, SUPABASE_KEY, {
+    realtime: {
+      params: {
+        eventsPerSecond: 30,
+      },
+    },
+  });
+}
+
+export function getSupabaseClient(): SupabaseClient | null {
+  return client;
 }
 
 export function getSessionToken(): string {
