@@ -5,13 +5,16 @@ export class SoundEngine {
   private bgm: HTMLAudioElement | null = null;
   private stage2Bgm: HTMLAudioElement | null = null;
   private stage3Bgm: HTMLAudioElement | null = null;
+  private stage5Bgm: HTMLAudioElement | null = null;
   private endingBgm: HTMLAudioElement | null = null;
   private bossBgm: HTMLAudioElement | null = null;
+  private miniBossBgm: HTMLAudioElement | null = null;
   private voiceBuffers = new Map<string, AudioBuffer>();
   private voiceLoading = new Map<string, Promise<AudioBuffer | null>>();
   private intentionallyPaused = true;
   public muted = false;
   public bossMode = false;
+  public miniBossMode = false;
   public introMode = false;
   public endingMode = false;
   public currentStage: 1 | 2 | 3 | 4 | 5 = 1;
@@ -115,13 +118,19 @@ export class SoundEngine {
     return this.stage3Bgm;
   }
 
+  private ensureStage5Bgm(): HTMLAudioElement {
+    if (!this.stage5Bgm) this.stage5Bgm = this.createBgmTrack('/audio/stage5.mp3', 0.48);
+    return this.stage5Bgm;
+  }
+
   private ensureEndingBgm(): HTMLAudioElement {
     if (!this.endingBgm) this.endingBgm = this.createBgmTrack('/audio/ending.mp3', 0.45);
     return this.endingBgm;
   }
 
   private ensureStageBgm(): HTMLAudioElement {
-    if (this.currentStage === 3 || this.currentStage === 5) return this.ensureStage3Bgm();
+    if (this.currentStage === 5) return this.ensureStage5Bgm();
+    if (this.currentStage === 3) return this.ensureStage3Bgm();
     if (this.currentStage === 2 || this.currentStage === 4) return this.ensureStage2Bgm();
     return this.ensureBgm();
   }
@@ -129,6 +138,11 @@ export class SoundEngine {
   private ensureBossBgm(): HTMLAudioElement {
     if (!this.bossBgm) this.bossBgm = this.createBgmTrack('/audio/boss.mp3', 0.5);
     return this.bossBgm;
+  }
+
+  private ensureMiniBossBgm(): HTMLAudioElement {
+    if (!this.miniBossBgm) this.miniBossBgm = this.createBgmTrack('/audio/quesadilla_miniboss.mp3', 0.5);
+    return this.miniBossBgm;
   }
 
   public resumeIfNeeded(): void {
@@ -143,6 +157,7 @@ export class SoundEngine {
     if (this.muted || this.intentionallyPaused) return null;
     if (this.endingMode) return this.ensureEndingBgm();
     if (this.introMode) return this.ensureIntroBgm();
+    if (this.miniBossMode) return this.ensureMiniBossBgm();
     if (this.bossMode) return this.ensureBossBgm();
     return this.ensureStageBgm();
   }
@@ -187,8 +202,10 @@ export class SoundEngine {
         this.ensureBgm(),
         this.ensureStage2Bgm(),
         this.ensureStage3Bgm(),
+        this.ensureStage5Bgm(),
         this.ensureEndingBgm(),
         this.ensureBossBgm(),
+        this.ensureMiniBossBgm(),
       ];
       for (const el of all) {
         if (el === active || !el.paused) continue;
@@ -218,15 +235,19 @@ export class SoundEngine {
       ? this.ensureEndingBgm()
       : this.introMode
         ? this.ensureIntroBgm()
-        : this.bossMode
-          ? this.ensureBossBgm()
-          : this.ensureStageBgm();
+        : this.miniBossMode
+          ? this.ensureMiniBossBgm()
+          : this.bossMode
+            ? this.ensureBossBgm()
+            : this.ensureStageBgm();
     this.ensureIntroBgm().muted = this.muted;
     this.ensureBgm().muted = this.muted;
     this.ensureStage2Bgm().muted = this.muted;
     this.ensureStage3Bgm().muted = this.muted;
+    this.ensureStage5Bgm().muted = this.muted;
     this.ensureEndingBgm().muted = this.muted;
     this.ensureBossBgm().muted = this.muted;
+    this.ensureMiniBossBgm().muted = this.muted;
     if (!this.muted) {
       this.unlockAllAudio();
       if (active.paused) {
@@ -271,10 +292,15 @@ export class SoundEngine {
     this.stopEndingMusic();
     this.currentStage = stage;
     this.bossMode = false;
+    this.miniBossMode = false;
     this.intentionallyPaused = false;
     if (this.bossBgm) {
       this.bossBgm.pause();
       this.bossBgm.currentTime = 0;
+    }
+    if (this.miniBossBgm) {
+      this.miniBossBgm.pause();
+      this.miniBossBgm.currentTime = 0;
     }
     if (this.bgm && stage !== 1) {
       this.bgm.pause();
@@ -284,9 +310,13 @@ export class SoundEngine {
       this.stage2Bgm.pause();
       this.stage2Bgm.currentTime = 0;
     }
-    if (this.stage3Bgm && stage !== 3 && stage !== 5) {
+    if (this.stage3Bgm && stage !== 3) {
       this.stage3Bgm.pause();
       this.stage3Bgm.currentTime = 0;
+    }
+    if (this.stage5Bgm && stage !== 5) {
+      this.stage5Bgm.pause();
+      this.stage5Bgm.currentTime = 0;
     }
     const active = this.ensureStageBgm();
     active.muted = this.muted;
@@ -298,12 +328,15 @@ export class SoundEngine {
   playEndingMusic(): void {
     this.stopIntroMusic();
     this.bossMode = false;
+    this.miniBossMode = false;
     this.endingMode = true;
     this.intentionallyPaused = false;
     if (this.bgm) this.bgm.pause();
     if (this.stage2Bgm) this.stage2Bgm.pause();
     if (this.stage3Bgm) this.stage3Bgm.pause();
+    if (this.stage5Bgm) this.stage5Bgm.pause();
     if (this.bossBgm) this.bossBgm.pause();
+    if (this.miniBossBgm) this.miniBossBgm.pause();
     const end = this.ensureEndingBgm();
     end.muted = this.muted;
     end.currentTime = 0;
@@ -320,13 +353,17 @@ export class SoundEngine {
     }
   }
 
-  playBossMusic(): void {
-    this.bossMode = true;
+  playBossMusic(miniBoss = false): void {
+    this.bossMode = !miniBoss;
+    this.miniBossMode = miniBoss;
     this.intentionallyPaused = false;
     if (this.bgm) this.bgm.pause();
     if (this.stage2Bgm) this.stage2Bgm.pause();
     if (this.stage3Bgm) this.stage3Bgm.pause();
-    const boss = this.ensureBossBgm();
+    if (this.stage5Bgm) this.stage5Bgm.pause();
+    if (miniBoss && this.bossBgm) this.bossBgm.pause();
+    if (!miniBoss && this.miniBossBgm) this.miniBossBgm.pause();
+    const boss = miniBoss ? this.ensureMiniBossBgm() : this.ensureBossBgm();
     boss.muted = this.muted;
     boss.currentTime = 0;
     if (!this.muted) {
@@ -338,7 +375,10 @@ export class SoundEngine {
     this.intentionallyPaused = true;
     if (this.bgm && this.muted) this.bgm.pause();
     if (this.stage2Bgm && this.muted) this.stage2Bgm.pause();
+    if (this.stage3Bgm && this.muted) this.stage3Bgm.pause();
+    if (this.stage5Bgm && this.muted) this.stage5Bgm.pause();
     if (this.bossBgm && this.muted) this.bossBgm.pause();
+    if (this.miniBossBgm && this.muted) this.miniBossBgm.pause();
   }
 
   private sfxPreloaded = false;

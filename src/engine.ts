@@ -4438,7 +4438,7 @@ export class BeatEmUpEngine {
     const count = wave.isBoss ? Math.min(MAX_ACTIVE_ENEMIES - this.enemies.length, wave.count) : Math.max(0, Math.min(maxCap - this.enemies.length, targetNonBoss));
 
     if (wave.isBoss) {
-      this.sound.playBossMusic();
+      this.sound.playBossMusic(this.currentStage === 5 && wave.bossKind === 'mini');
       this.sound.playSiren();
       this.bossBannerTimer = 0;
       this.bossIntroPending = true;
