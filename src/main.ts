@@ -35,7 +35,7 @@ declare global {
 type GraphicsFilter = 'none' | 'scanlines' | 'trinitron';
 const GFX_STORAGE_KEY = 'clash_graphics_filter';
 let availableUpdateVersion: string | null = null;
-const CURRENT_APP_VERSION = '1.2.8';
+const CURRENT_APP_VERSION = '1.2.9';
 
 function isNewerVersion(latestRaw: string, currentRaw: string): boolean {
   const clean = (v: string) => v.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);

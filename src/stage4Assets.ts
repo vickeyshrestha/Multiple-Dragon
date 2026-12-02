@@ -511,8 +511,8 @@ export function drawChitwanCroc(
 ): void {
   const cx = croc.x - cameraX;
   const cy = croc.z;
-  const cw = 250;
-  const ch = crocImg ? (crocImg.height / crocImg.width) * cw : 60;
+  const cw = 280;
+  const ch = crocImg ? (crocImg.height / crocImg.width) * cw : 68;
   const lunge = croc.state === 'snapping' ? 14 : 0;
   const bob = Math.sin(elapsed * 4 + croc.x * 0.01) * 2;
 
@@ -520,35 +520,40 @@ export function drawChitwanCroc(
   ctx.translate(cx, cy);
   ctx.scale(croc.facing * ds, ds);
 
-  // Expanding water ripples around submerged croc
-  ctx.strokeStyle = croc.state === 'snapping' ? 'rgba(255, 255, 255, 0.85)' : 'rgba(224, 242, 254, 0.55)';
-  ctx.lineWidth = croc.state === 'snapping' ? 3 : 2;
+  // Dark underwater silhouette + bright expanding water ripples around croc
+  ctx.fillStyle = 'rgba(2, 24, 34, 0.45)';
   ctx.beginPath();
-  ctx.ellipse(0, 2, cw * 0.5 + Math.sin(elapsed * 4) * 8, 11, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 6, cw * 0.46, 15, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = croc.state === 'snapping' ? 'rgba(255, 255, 255, 0.95)' : 'rgba(224, 242, 254, 0.8)';
+  ctx.lineWidth = croc.state === 'snapping' ? 3.5 : 2.5;
+  ctx.beginPath();
+  ctx.ellipse(0, 3, cw * 0.52 + Math.sin(elapsed * 4) * 8, 12, 0, 0, Math.PI * 2);
   ctx.stroke();
 
   if (crocImg) {
-    // Faint submerged body visible beneath river water
+    // Lower submerged body clearly visible through shallow river water
     ctx.save();
-    ctx.globalAlpha = 0.25;
-    ctx.drawImage(crocImg, -cw / 2 + lunge, -ch * 0.5 + bob, cw, ch);
+    ctx.globalAlpha = 0.62;
+    ctx.drawImage(crocImg, -cw / 2 + lunge, -ch * 0.58 + bob, cw, ch);
     ctx.restore();
 
-    // Clip to water surface: ONLY upper head/snout/eyes & dorsal ridge peek above water!
+    // Clip to water surface: upper body, armored back, snout, eyes & jaws clearly above water!
     ctx.save();
     ctx.beginPath();
-    ctx.rect(-cw / 2 - 10, -ch - 20, cw + 20, ch * 0.52 + 20);
+    ctx.rect(-cw / 2 - 12, -ch - 24, cw + 24, ch * 0.68 + 24);
     ctx.clip();
     if (croc.state === 'snapping') {
       ctx.rotate(-0.1);
     }
-    ctx.drawImage(crocImg, -cw / 2 + lunge, -ch * 0.5 + bob, cw, ch);
+    ctx.drawImage(crocImg, -cw / 2 + lunge, -ch * 0.58 + bob, cw, ch);
     ctx.restore();
   }
 
-  // Waterline foam strip across croc's submerged body
-  ctx.fillStyle = 'rgba(186, 230, 253, 0.42)';
-  ctx.fillRect(-cw * 0.44, -2, cw * 0.88, 4);
+  // Bright frothy waterline foam strip across croc's flanks
+  ctx.fillStyle = 'rgba(240, 249, 255, 0.72)';
+  ctx.fillRect(-cw * 0.46, 0, cw * 0.92, 4);
   ctx.restore();
 
   if (croc.state === 'snapping') {

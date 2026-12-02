@@ -6289,7 +6289,7 @@ export class BeatEmUpEngine {
   }
 
   private getDepthScale(z: number): number {
-    const t = Math.max(0, Math.min(1, (z - this.laneTop) / Math.max(1, this.laneBottom - this.laneTop)));
+    const t = Math.max(0, Math.min(1, (z - this.cameraY - this.laneTop) / Math.max(1, this.laneBottom - this.laneTop)));
     // Arabian Fight-style pseudo-3D scaling: smaller when up/far, larger when down/close
     return 0.78 + t * 0.54;
   }
