@@ -930,6 +930,14 @@ function renderFighterSelectScreen(): void {
 }
 
 function showCharacterPrologue(story: CharacterStory, onDone: () => void): void {
+  if (story.id === 'saroj') {
+    showSarojComicPrologue(onDone);
+    return;
+  }
+  if (story.id === 'kiran') {
+    showKiranComicPrologue(onDone);
+    return;
+  }
   if (story.id === 'striker') {
     showManojComicPrologue(onDone);
     return;
@@ -976,6 +984,371 @@ function showCharacterPrologue(story: CharacterStory, onDone: () => void): void 
   document.querySelector('.prologue-stage')?.addEventListener('click', (e) => {
     if ((e.target as HTMLElement).id !== 'btn-skip-prologue') finish();
   });
+}
+
+function showSarojComicPrologue(onDone: () => void): void {
+  const panels = [
+    {
+      issue: 'ISSUE #1 • TIM HORTONS IN CANADA',
+      caption: 'PEACEFULLY SIPPING A TIM HORTONS DOUBLE-DOUBLE IN CANADA, SAROJ GETS AN URGENT CALL FROM NEPAL...',
+      speaker: 'SAROJ',
+      dialogue: 'Nothing beats a Canadian double-double! Wait... why is my phone blowing up at 3 AM?!',
+      sfx: 'RING!!',
+      sfxColor: '#ef4444',
+    },
+    {
+      issue: 'ISSUE #2 • THE MOMO & JACKET CRISIS',
+      caption: 'SHOCKING NEWS: HIS EX UNNATI WAS ALLEGEDLY KIDNAPPED—AND SHE STILL HAS HIS OLIVE BOMBER JACKET & TWO PLATES OF MOMOS!',
+      speaker: 'SAROJ',
+      dialogue: 'Kidnapped?! AND she never paid me back for two plates of buff momos?! Oh, it is ON!',
+      sfx: 'WHAT?!',
+      sfxColor: '#f97316',
+    },
+    {
+      issue: 'ISSUE #3 • THREE ECONOMY LAYOVERS',
+      caption: 'BOOKING THE CHEAPEST ECONOMY FLIGHT WITH THREE SUSPICIOUS LAYOVERS, SAROJ FLIES BACK TO KATHMANDU...',
+      speaker: 'SAROJ',
+      dialogue: 'No legroom, zero sleep, and middle seats all the way—somebody is catching these hands!',
+      sfx: 'WHOOSH!',
+      sfxColor: '#38bdf8',
+    },
+    {
+      issue: 'ISSUE #4 • CLEAN UP THE STREETS',
+      caption: 'LANDING AT TRIBHUVAN AIRPORT, SAROJ HITS THE STREETS TO FIND UNNATI, VICKEY DAI, AND HIS JACKET!',
+      speaker: 'SAROJ',
+      dialogue: 'Time to clean up Kathmandu and get my olive bomber jacket back!',
+      sfx: 'POW!!',
+      sfxColor: '#dc2626',
+    },
+  ];
+
+  showAnimatedComicPanels(panels, '/portraits/saroj.jpg', 'Saroj', '#b45309', '#451a03', 'FIGHT ▶', onDone, (ctx, idx, panelT, w, h, drawSpr, drawBurst) => {
+    const p = panels[idx];
+    if (idx === 0) {
+      const grd = ctx.createLinearGradient(0, 0, 0, h);
+      grd.addColorStop(0, '#0f172a');
+      grd.addColorStop(1, '#1e293b');
+      ctx.fillStyle = grd;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(0, h - 55, w, 55);
+      // Coffee cup + maple leaf badge
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(46, 30, 180, 40);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 11px "Press Start 2P", monospace';
+      ctx.fillText('TIMMIES CANADA', 56, 55);
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(460, h - 110, 190, 55);
+      ctx.fillStyle = '#fef3c7';
+      ctx.fillRect(520, h - 148, 30, 38);
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(516, h - 152, 38, 8);
+      // Ringing phone bounce
+      ctx.save();
+      ctx.translate(610, h - 132);
+      ctx.rotate(Math.sin(panelT * 24) * 0.16);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(-14, -22, 28, 44);
+      ctx.restore();
+      drawSpr(ctx, `saroj_${String(1 + (Math.floor(panelT * 6) % 2)).padStart(2, '0')}.png`, 260, h - 18, 225, false);
+      drawBurst(ctx, 610, 78, 44, p.sfx, p.sfxColor);
+    } else if (idx === 1) {
+      ctx.fillStyle = '#1f0b14';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#3b0764';
+      ctx.fillRect(0, h - 55, w, 55);
+      const momo = sprites.get('props/prop_momo_plate.png');
+      if (momo) ctx.drawImage(momo, 480, h - 115 + Math.sin(panelT * 5) * 6, 110, 74);
+      drawSpr(ctx, 'saroj_07.png', 240, h - 18, 230, false);
+      drawBurst(ctx, 430, 82, 48, p.sfx, p.sfxColor);
+    } else if (idx === 2) {
+      const sky = ctx.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, '#0284c7');
+      sky.addColorStop(1, '#0f172a');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      for (let i = 0; i < 5; i++) {
+        const cx = ((w - ((panelT * 260 + i * 190) % (w + 180))) + w + 180) % (w + 180) - 90;
+        ctx.beginPath();
+        ctx.ellipse(cx, 55 + (i % 3) * 50, 56, 20, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Airplane
+      const px = 140 + ((panelT * 140) % 480);
+      const py = 150 + Math.sin(panelT * 4) * 10;
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.ellipse(px, py, 95, 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.moveTo(px - 80, py - 8);
+      ctx.lineTo(px - 108, py - 46);
+      ctx.lineTo(px - 52, py - 14);
+      ctx.fill();
+      drawBurst(ctx, 590, 84, 48, p.sfx, p.sfxColor);
+    } else {
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#3f3f46';
+      ctx.fillRect(0, h - 55, w, 55);
+      const punchIdx = 5 + (Math.floor(panelT * 8) % 3);
+      drawSpr(ctx, `saroj_${String(punchIdx).padStart(2, '0')}.png`, 260, h - 18, 235, false);
+      drawSpr(ctx, `vickey_${String(1 + (Math.floor(panelT * 6) % 3)).padStart(2, '0')}.png`, 545, h - 18, 220, true);
+      drawBurst(ctx, 410, 96, 52, p.sfx, p.sfxColor);
+    }
+  });
+}
+
+function showKiranComicPrologue(onDone: () => void): void {
+  const panels = [
+    {
+      issue: 'ISSUE #1 • BANGKOK MUAY THAI CAMP',
+      caption: 'AFTER SIX INTENSE WEEKS OF MUAY THAI TRAINING IN BANGKOK (AND WAY TOO MUCH MANGO STICKY RICE), KIRAN PREPARES TO RETURN...',
+      speaker: 'KIRAN',
+      dialogue: 'Six weeks of Muay Thai elbows and flying knees! Time to bring this heat back to Nepal!',
+      sfx: 'HI-YAH!',
+      sfxColor: '#facc15',
+    },
+    {
+      issue: 'ISSUE #2 • CHAOS AT RATNAPARK',
+      caption: 'STEPPING OFF THE BUS AT RATNAPARK, HE DISCOVERS KATHMANDU OVERRUN BY IDENTICAL GUYS IN MAROON KURTAS!',
+      speaker: 'KIRAN',
+      dialogue: 'Hold up... why are there twenty identical maroon-kurta guys blocking Ratnapark?!',
+      sfx: 'CLONES?!',
+      sfxColor: '#38bdf8',
+    },
+    {
+      issue: 'ISSUE #3 • NOT THE CHIYA SPOT!',
+      caption: 'NOBODY MESSES WITH HIS CITY, HIS GYM MEMBERSHIP, OR HIS EVENING CHIYA SPOT!',
+      speaker: 'KIRAN',
+      dialogue: 'They closed my gym AND knocked over my evening chiya?! Unforgivable!',
+      sfx: 'NO WAY!',
+      sfxColor: '#f97316',
+    },
+    {
+      issue: 'ISSUE #4 • FLYING KICK JUSTICE',
+      caption: 'WRAPPING HIS KNUCKLES TIGHT, KIRAN LAUNCHES FLYING MUAY THAI KICKS INTO ACTION!',
+      speaker: 'KIRAN',
+      dialogue: 'Guard up, clones! Bangkok Muay Thai meets Kathmandu streets!',
+      sfx: 'SMASH!!',
+      sfxColor: '#ef4444',
+    },
+  ];
+
+  showAnimatedComicPanels(panels, '/portraits/kiran.jpg', 'Kiran', '#c2410c', '#1c1917', 'FIGHT ▶', onDone, (ctx, idx, panelT, w, h, drawSpr, drawBurst) => {
+    const p = panels[idx];
+    if (idx === 0) {
+      const grd = ctx.createLinearGradient(0, 0, 0, h);
+      grd.addColorStop(0, '#451a03');
+      grd.addColorStop(1, '#1c1917');
+      ctx.fillStyle = grd;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(0, h - 55, w, 55);
+      // Heavy bag
+      ctx.save();
+      ctx.translate(490, 40);
+      ctx.rotate(Math.sin(panelT * 5) * 0.08);
+      ctx.fillStyle = '#b91c1c';
+      ctx.fillRect(-26, 30, 52, 160);
+      ctx.restore();
+      const kIdx = 19 + (Math.floor(panelT * 10) % 5);
+      drawSpr(ctx, `kiran/kiran_${String(kIdx).padStart(2, '0')}.png`, 310, h - 18, 240, false);
+      drawBurst(ctx, 595, 86, 48, p.sfx, p.sfxColor);
+    } else if (idx === 1) {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(0, h - 55, w, 55);
+      drawSpr(ctx, 'kiran/kiran_01.png', 180, h - 18, 235, false);
+      drawSpr(ctx, 'vickey_01.png', 460, h - 18, 215, true);
+      drawSpr(ctx, 'vickey_02.png', 590, h - 18, 215, true);
+      drawBurst(ctx, 360, 82, 48, p.sfx, p.sfxColor);
+    } else if (idx === 2) {
+      ctx.fillStyle = '#1e1b4b';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#312e81';
+      ctx.fillRect(0, h - 55, w, 55);
+      const tea = sprites.get('props/prop_chiya.png');
+      if (tea) ctx.drawImage(tea, 510, h - 120 + Math.sin(panelT * 6) * 5, 72, 72);
+      drawSpr(ctx, 'kiran/kiran_07.png', 270, h - 18, 240, false);
+      drawBurst(ctx, 430, 82, 48, p.sfx, p.sfxColor);
+    } else {
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#3f3f46';
+      ctx.fillRect(0, h - 55, w, 55);
+      const fk = 25 + (Math.floor(panelT * 9) % 5);
+      drawSpr(ctx, `kiran/kiran_${String(fk).padStart(2, '0')}.png`, 265 + Math.sin(panelT * 6) * 18, h - 32, 240, false);
+      drawSpr(ctx, 'enemy_01.png', 540, h - 18, 215, true);
+      drawBurst(ctx, 420, 92, 52, p.sfx, p.sfxColor);
+    }
+  });
+}
+
+function showAnimatedComicPanels(
+  panels: Array<{ issue: string; caption: string; speaker: string; dialogue: string; sfx: string; sfxColor: string }>,
+  portraitSrc: string,
+  portraitAlt: string,
+  headerBg: string,
+  stageBg: string,
+  finalBtnText: string,
+  onDone: () => void,
+  drawScene: (
+    ctx: CanvasRenderingContext2D,
+    idx: number,
+    panelT: number,
+    w: number,
+    h: number,
+    drawSpr: (ctx: CanvasRenderingContext2D, fname: string, cx: number, botY: number, h: number, flip?: boolean) => void,
+    drawBurst: (ctx: CanvasRenderingContext2D, x: number, y: number, r: number, text: string, color: string) => void
+  ) => void
+): void {
+  overlay.innerHTML = `
+    <div class="prologue-stage" style="background:radial-gradient(circle at 50% 35%, ${stageBg} 0%, #07090f 80%);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px;box-sizing:border-box;overflow:hidden;">
+      <div style="width:100%;max-width:760px;max-height:94%;box-sizing:border-box;display:flex;flex-direction:column;background:#fef3c7;border:3px solid #09090b;box-shadow:0 12px 30px rgba(0,0,0,0.75);border-radius:10px;overflow:hidden;color:#09090b;">
+        <div style="background:${headerBg};color:#fef08a;padding:6px 10px;display:flex;justify-content:space-between;align-items:center;gap:6px;border-bottom:3px solid #09090b;font-family:'Press Start 2P',monospace;font-size:clamp(7px,1.8vw,10px);flex-shrink:0;">
+          <span id="acomic-issue" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;">${panels[0].issue}</span>
+          <span id="acomic-page" style="white-space:nowrap;flex-shrink:0;">1 / ${panels.length}</span>
+        </div>
+        <div id="acomic-caption" style="background:#fde047;color:#09090b;padding:6px 10px;border-bottom:3px solid #09090b;font-family:'Rajdhani',sans-serif;font-weight:800;font-size:clamp(11px,2.8vw,15px);line-height:1.2;text-transform:uppercase;flex-shrink:0;word-break:break-word;">
+          ${panels[0].caption}
+        </div>
+        <div id="acomic-canvas-wrap" style="position:relative;background:#0f172a;display:flex;justify-content:center;align-items:center;flex:1;min-height:0;overflow:hidden;cursor:pointer;">
+          <canvas id="acomic-canvas" width="760" height="340" style="display:block;width:100%;height:auto;max-height:100%;object-fit:contain;"></canvas>
+        </div>
+        <div style="background:#ffffff;padding:8px 10px;border-top:3px solid #09090b;display:flex;gap:8px;align-items:center;flex-shrink:0;">
+          <img src="${portraitSrc}" alt="${portraitAlt}" style="width:44px;height:44px;object-fit:cover;border:2px solid #09090b;border-radius:6px;flex-shrink:0;" />
+          <div style="flex:1;min-width:0;">
+            <div style="font-family:'Press Start 2P',monospace;font-size:8px;color:${headerBg};margin-bottom:2px;">${panels[0].speaker}:</div>
+            <div id="acomic-dialogue" style="font-family:'Rajdhani',sans-serif;font-weight:700;font-size:clamp(13px,3.2vw,17px);line-height:1.2;color:#0f172a;word-break:break-word;">“${panels[0].dialogue}”</div>
+          </div>
+        </div>
+        <div style="background:#09090b;padding:7px 10px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-shrink:0;">
+          <div style="display:flex;gap:5px;align-items:center;" id="acomic-dots">
+            ${panels.map((_, i) => `<span class="acomic-dot" style="width:8px;height:8px;border-radius:50%;background:${i === 0 ? '#facc15' : '#475569'};display:inline-block;"></span>`).join('')}
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button id="btn-anext-panel" class="arcade-btn" style="padding:6px 10px;font-size:clamp(8px,2vw,10px);white-space:nowrap;">NEXT ▶</button>
+            <button id="btn-askip-comic" class="arcade-btn secondary" style="padding:6px 10px;font-size:clamp(8px,2vw,10px);white-space:nowrap;">SKIP ▶▶</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const cCanvas = document.getElementById('acomic-canvas') as HTMLCanvasElement | null;
+  const cCtx = cCanvas?.getContext('2d') ?? null;
+  const issueEl = document.getElementById('acomic-issue');
+  const pageEl = document.getElementById('acomic-page');
+  const capEl = document.getElementById('acomic-caption');
+  const dlgEl = document.getElementById('acomic-dialogue');
+  const nextBtn = document.getElementById('btn-anext-panel') as HTMLButtonElement | null;
+  const dotsWrap = document.getElementById('acomic-dots');
+
+  let idx = 0;
+  let panelT = 0;
+  let raf = 0;
+  let last = performance.now();
+  let finished = false;
+
+  const setPanel = (n: number) => {
+    idx = n;
+    panelT = 0;
+    const p = panels[idx];
+    if (issueEl) issueEl.textContent = p.issue;
+    if (pageEl) pageEl.textContent = `${idx + 1} / ${panels.length}`;
+    if (capEl) capEl.textContent = p.caption;
+    if (dlgEl) dlgEl.textContent = `“${p.dialogue}”`;
+    if (nextBtn) nextBtn.textContent = idx + 1 >= panels.length ? finalBtnText : 'NEXT ▶';
+    dotsWrap?.querySelectorAll<HTMLElement>('.acomic-dot').forEach((d, di) => {
+      d.style.background = di === idx ? '#facc15' : di < idx ? headerBg : '#475569';
+    });
+    if (idx === 0) sound.playGoChime();
+    else if (idx === 1) sound.playWhoosh();
+    else if (idx === 2) sound.playSiren();
+    else sound.playPunch(true);
+  };
+
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    cancelAnimationFrame(raf);
+    window.removeEventListener('keydown', onKey);
+    onDone();
+  };
+
+  const advance = () => {
+    if (idx + 1 >= panels.length) finish();
+    else setPanel(idx + 1);
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      finish();
+    } else if (['KeyZ', 'Enter', 'Space'].includes(e.code)) {
+      e.preventDefault();
+      advance();
+    }
+  };
+  window.addEventListener('keydown', onKey);
+  document.getElementById('btn-anext-panel')?.addEventListener('click', advance);
+  document.getElementById('acomic-canvas-wrap')?.addEventListener('click', advance);
+  document.getElementById('btn-askip-comic')?.addEventListener('click', finish);
+
+  const drawSpr = (ctx: CanvasRenderingContext2D, fname: string, cx: number, botY: number, h: number, flip = false) => {
+    const im = sprites.get(fname);
+    if (!im) return;
+    const w = im.width * (h / im.height);
+    ctx.save();
+    ctx.translate(cx, botY);
+    if (flip) ctx.scale(-1, 1);
+    ctx.drawImage(im, -w / 2, -h, w, h);
+    ctx.restore();
+  };
+
+  const drawBurst = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number, text: string, color: string) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.sin(panelT * 6) * 0.06);
+    ctx.fillStyle = color;
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const rad = i % 2 === 0 ? r : r * 0.62;
+      if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 13px "Press Start 2P", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 0, 1);
+    ctx.restore();
+  };
+
+  const renderLoop = (now: number) => {
+    if (finished) return;
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    panelT += dt;
+    if (cCtx && cCanvas) {
+      cCtx.clearRect(0, 0, cCanvas.width, cCanvas.height);
+      drawScene(cCtx, idx, panelT, cCanvas.width, cCanvas.height, drawSpr, drawBurst);
+    }
+    raf = requestAnimationFrame(renderLoop);
+  };
+  setPanel(0);
+  raf = requestAnimationFrame(renderLoop);
 }
 
 function showManojComicPrologue(onDone: () => void): void {
