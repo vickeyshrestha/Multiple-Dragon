@@ -35,7 +35,7 @@ declare global {
 type GraphicsFilter = 'none' | 'scanlines' | 'trinitron';
 const GFX_STORAGE_KEY = 'clash_graphics_filter';
 let availableUpdateVersion: string | null = null;
-const CURRENT_APP_VERSION = '1.1.5';
+const CURRENT_APP_VERSION = '1.1.6';
 
 function isNewerVersion(latestRaw: string, currentRaw: string): boolean {
   const clean = (v: string) => v.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -200,6 +200,13 @@ const engine = new BeatEmUpEngine(canvas, sprites, sound, persistence, {
   },
   onGraphicsFilterChange: (filter) => {
     applyGraphicsFilter(filter);
+  },
+  onDevicesChanged: ([d1, d2, d3, d4]) => {
+    p1DeviceChoice = d1;
+    p2DeviceChoice = d2;
+    p3DeviceChoice = d3;
+    p4DeviceChoice = d4;
+    saveDeviceAssignments();
   },
 });
 

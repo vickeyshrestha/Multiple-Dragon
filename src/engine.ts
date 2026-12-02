@@ -63,6 +63,7 @@ export interface GameCallbacks {
   onVictory: (stats: { score: number; koCount: number; timeSeconds: number; bossDefeated: boolean }) => void;
   onExitToMenu?: () => void;
   onGraphicsFilterChange?: (filter: 'none' | 'scanlines' | 'trinitron') => void;
+  onDevicesChanged?: (devices: [DeviceChoice, DeviceChoice, DeviceChoice, DeviceChoice]) => void;
 }
 
 const MAX_ACTIVE_ENEMIES = 6;
@@ -164,6 +165,8 @@ export class BeatEmUpEngine {
   private pauseMenuIdx = 0;
   private pauseNavDir = 0;
   private pauseNavXHeld = false;
+  private pauseAssignMode = false;
+  private pauseAssignIdx = 0;
   private rafId = 0;
   private lastTs = 0;
   private elapsed = 0;
@@ -500,6 +503,52 @@ export class BeatEmUpEngine {
     this.startJoinHeroSelect(dev, brand);
   }
 
+  private formatDeviceLabel(dev: DeviceChoice): string {
+    if (dev === 'keyboard') return 'KEYBOARD';
+    if (dev === 'gamepad0') return 'CONTROLLER 1';
+    if (dev === 'gamepad1') return 'CONTROLLER 2';
+    if (dev === 'gamepad2') return 'CONTROLLER 3';
+    if (dev === 'gamepad3') return 'CONTROLLER 4';
+    return 'KEYBOARD';
+  }
+
+  private cyclePlayerDevice(slotIdx: 1 | 2 | 3 | 4, dir: 1 | -1 = 1): void {
+    const order: DeviceChoice[] = ['keyboard', 'gamepad0', 'gamepad1', 'gamepad2', 'gamepad3'];
+    const arr: [DeviceChoice, DeviceChoice, DeviceChoice, DeviceChoice] = [
+      this.p1Device === 'any' ? 'keyboard' : this.p1Device,
+      this.slotDevices[0] ?? 'gamepad0',
+      this.slotDevices[1] ?? 'gamepad1',
+      this.slotDevices[2] ?? 'gamepad2',
+    ];
+    const prevDev = arr[slotIdx - 1];
+    const curIdx = Math.max(0, order.indexOf(prevDev));
+    const nextDev = order[(curIdx + dir + order.length) % order.length];
+    const conflictIdx = arr.findIndex((d, i) => i !== slotIdx - 1 && d === nextDev);
+    if (conflictIdx >= 0) {
+      arr[conflictIdx] = prevDev;
+    }
+    arr[slotIdx - 1] = nextDev;
+
+    this.p1Device = arr[0];
+    this.p1ActiveBrand = arr[0] === 'keyboard' ? 'keyboard' : 'xbox';
+    this.slotDevices = [arr[1], arr[2], arr[3]];
+
+    // Update any already-joined local co-op players immediately
+    for (const ep of this.extraPlayers) {
+      if (ep.onlinePeerId) continue;
+      const num = ep.id === 'player2' ? 2 : ep.id === 'player3' ? 3 : 4;
+      ep.device = arr[num - 1];
+      ep.brand = ep.device === 'keyboard' ? 'keyboard' : 'xbox';
+    }
+    try {
+      localStorage.setItem('cik_device_assignments', JSON.stringify(arr));
+    } catch {
+      // ignore
+    }
+    this.callbacks.onDevicesChanged?.(arr);
+    this.sound.playWhoosh();
+  }
+
   private getCurrentGraphicsFilter(): 'none' | 'scanlines' | 'trinitron' {
     try {
       const saved = localStorage.getItem('clash_graphics_filter');
@@ -539,14 +588,39 @@ export class BeatEmUpEngine {
       this.sound.resumeIfNeeded();
 
       if (code === 'Escape' || code === 'KeyP') {
+        if (this.paused && this.pauseAssignMode) {
+          this.pauseAssignMode = false;
+          return;
+        }
         this.paused = !this.paused;
-        if (this.paused) this.pauseMenuIdx = 0;
+        if (this.paused) {
+          this.pauseMenuIdx = 0;
+          this.pauseAssignMode = false;
+        }
         return;
       }
       if (this.paused) {
+        if (this.pauseAssignMode) {
+          if (code === 'ArrowUp' || code === 'ArrowDown') {
+            this.pauseAssignIdx = (this.pauseAssignIdx + (code === 'ArrowDown' ? 1 : -1) + 5) % 5;
+            this.sound.playWhoosh();
+          } else if ((code === 'ArrowLeft' || code === 'ArrowRight') && this.pauseAssignIdx < 4) {
+            this.cyclePlayerDevice((this.pauseAssignIdx + 1) as 1 | 2 | 3 | 4, code === 'ArrowRight' ? 1 : -1);
+          } else if (code === 'Enter' || code === 'Space') {
+            e.preventDefault();
+            if (this.pauseAssignIdx < 4) {
+              this.cyclePlayerDevice((this.pauseAssignIdx + 1) as 1 | 2 | 3 | 4, 1);
+            } else {
+              this.pauseAssignMode = false;
+            }
+          }
+          return;
+        }
+
+        const optCount = this.isMobilePortrait ? 3 : 4;
         if (code === 'ArrowUp' || code === 'ArrowDown') {
           const dir = code === 'ArrowDown' ? 1 : -1;
-          this.pauseMenuIdx = (this.pauseMenuIdx + dir + 3) % 3;
+          this.pauseMenuIdx = (this.pauseMenuIdx + dir + optCount) % optCount;
           this.sound.playWhoosh();
         } else if ((code === 'ArrowLeft' || code === 'ArrowRight') && this.pauseMenuIdx === 1) {
           this.cycleGraphicsFilter(code === 'ArrowRight' ? 1 : -1);
@@ -556,6 +630,10 @@ export class BeatEmUpEngine {
             this.paused = false;
           } else if (this.pauseMenuIdx === 1) {
             this.cycleGraphicsFilter(1);
+          } else if (!this.isMobilePortrait && this.pauseMenuIdx === 2) {
+            this.pauseAssignMode = true;
+            this.pauseAssignIdx = 0;
+            this.sound.playWhoosh();
           } else {
             this.paused = false;
             this.stop();
@@ -672,21 +750,41 @@ export class BeatEmUpEngine {
       const rect = this.canvas.getBoundingClientRect();
       const px = ((e.clientX - rect.left) / Math.max(1, rect.width)) * this.viewW;
       const py = ((e.clientY - rect.top) / Math.max(1, rect.height)) * this.viewH;
-      const btnW = this.isMobilePortrait ? 256 : 310;
-      const btnH = 44;
+      const btnW = this.isMobilePortrait ? 256 : 330;
+      const btnH = 42;
       const bx = this.viewW / 2 - btnW / 2;
-      const resumeY = this.viewH * 0.44;
-      const filterY = this.viewH * 0.44 + 54;
-      const menuY = this.viewH * 0.44 + 108;
+      if (this.pauseAssignMode && !this.isMobilePortrait) {
+        const startY = this.viewH * 0.36;
+        for (let i = 0; i < 5; i++) {
+          const ry = startY + i * 48;
+          if (px >= bx && px <= bx + btnW && py >= ry && py <= ry + 40) {
+            if (i < 4) this.cyclePlayerDevice((i + 1) as 1 | 2 | 3 | 4, 1);
+            else this.pauseAssignMode = false;
+            break;
+          }
+        }
+        return;
+      }
+      const startY = this.isMobilePortrait ? this.viewH * 0.44 : this.viewH * 0.4;
+      const ys = this.isMobilePortrait
+        ? [startY, startY + 52, startY + 104]
+        : [startY, startY + 50, startY + 100, startY + 150];
       if (px >= bx && px <= bx + btnW) {
-        if (py >= resumeY && py <= resumeY + btnH) {
+        if (py >= ys[0] && py <= ys[0] + btnH) {
           this.paused = false;
-        } else if (py >= filterY && py <= filterY + btnH) {
+        } else if (py >= ys[1] && py <= ys[1] + btnH) {
           this.cycleGraphicsFilter(1);
-        } else if (py >= menuY && py <= menuY + btnH) {
-          this.paused = false;
-          this.stop();
-          this.callbacks.onExitToMenu?.();
+        } else if (!this.isMobilePortrait && py >= ys[2] && py <= ys[2] + btnH) {
+          this.pauseAssignMode = true;
+          this.pauseAssignIdx = 0;
+          this.sound.playWhoosh();
+        } else {
+          const menuY = this.isMobilePortrait ? ys[2] : ys[3];
+          if (py >= menuY && py <= menuY + btnH) {
+            this.paused = false;
+            this.stop();
+            this.callbacks.onExitToMenu?.();
+          }
         }
       }
     });
@@ -1549,14 +1647,53 @@ export class BeatEmUpEngine {
         this.sound.resumeIfNeeded();
       }
       if (g.startPressed) {
+        if (this.paused && this.pauseAssignMode) {
+          this.pauseAssignMode = false;
+          return;
+        }
         this.paused = !this.paused;
-        if (this.paused) this.pauseMenuIdx = 0;
+        if (this.paused) {
+          this.pauseMenuIdx = 0;
+          this.pauseAssignMode = false;
+        }
         return;
       }
       if (this.paused) {
+        if (this.pauseAssignMode) {
+          if (g.mz !== 0) {
+            if (g.mz !== this.pauseNavDir) {
+              this.pauseAssignIdx = (this.pauseAssignIdx + (g.mz > 0 ? 1 : -1) + 5) % 5;
+              this.sound.playWhoosh();
+            }
+            this.pauseNavDir = g.mz;
+          } else {
+            this.pauseNavDir = 0;
+          }
+          if (g.mx !== 0 && this.pauseAssignIdx < 4 && !this.pauseNavXHeld) {
+            this.cyclePlayerDevice((this.pauseAssignIdx + 1) as 1 | 2 | 3 | 4, g.mx > 0 ? 1 : -1);
+            this.pauseNavXHeld = true;
+          } else if (g.mx === 0) {
+            this.pauseNavXHeld = false;
+          }
+          if (g.specialPressed) {
+            this.pauseAssignMode = false;
+            return;
+          }
+          if (g.jumpPressed) {
+            if (this.pauseAssignIdx < 4) {
+              this.cyclePlayerDevice((this.pauseAssignIdx + 1) as 1 | 2 | 3 | 4, 1);
+            } else {
+              this.pauseAssignMode = false;
+            }
+            return;
+          }
+          return;
+        }
+
+        const optCount = this.isMobilePortrait ? 3 : 4;
         if (g.mz !== 0) {
           if (g.mz !== this.pauseNavDir) {
-            this.pauseMenuIdx = (this.pauseMenuIdx + (g.mz > 0 ? 1 : -1) + 3) % 3;
+            this.pauseMenuIdx = (this.pauseMenuIdx + (g.mz > 0 ? 1 : -1) + optCount) % optCount;
             this.sound.playWhoosh();
           }
           this.pauseNavDir = g.mz;
@@ -1578,6 +1715,10 @@ export class BeatEmUpEngine {
             this.paused = false;
           } else if (this.pauseMenuIdx === 1) {
             this.cycleGraphicsFilter(1);
+          } else if (!this.isMobilePortrait && this.pauseMenuIdx === 2) {
+            this.pauseAssignMode = true;
+            this.pauseAssignIdx = 0;
+            this.sound.playWhoosh();
           } else {
             this.paused = false;
             this.stop();
@@ -6557,37 +6698,82 @@ export class BeatEmUpEngine {
       ctx.font = compact ? 'bold 22px "Press Start 2P", monospace' : 'bold 34px "Press Start 2P", monospace';
       ctx.strokeStyle = '#000000';
       ctx.lineWidth = 6;
-      ctx.strokeText('PAUSED', w / 2, h * 0.37);
+      const titleText = this.pauseAssignMode && !compact ? 'ASSIGN CONTROLLERS' : 'PAUSED';
+      const titleY = this.pauseAssignMode && !compact ? h * 0.28 : h * 0.32;
+      ctx.strokeText(titleText, w / 2, titleY);
       ctx.fillStyle = '#facc15';
-      ctx.fillText('PAUSED', w / 2, h * 0.37);
+      ctx.fillText(titleText, w / 2, titleY);
 
-      const btnW = compact ? 256 : 310;
-      const btnH = 44;
+      const btnW = compact ? 256 : 330;
+      const btnH = 42;
       const bx = w / 2 - btnW / 2;
-      const curGfx = this.getCurrentGraphicsFilter().toUpperCase();
-      const opts = [
-        { label: 'RESUME GAME', y: h * 0.44 },
-        { label: `FILTER: ${curGfx}`, y: h * 0.44 + 54 },
-        { label: 'MAIN MENU', y: h * 0.44 + 108 },
-      ];
-      opts.forEach((opt, idx) => {
-        const selected = this.pauseMenuIdx === idx;
-        ctx.fillStyle = selected ? '#dc2626' : '#1e293b';
-        ctx.strokeStyle = selected ? '#fde047' : '#64748b';
-        ctx.lineWidth = selected ? 3 : 2;
-        ctx.beginPath();
-        ctx.roundRect(bx, opt.y, btnW, btnH, 8);
-        ctx.fill();
-        ctx.stroke();
 
-        ctx.font = compact ? '10px "Press Start 2P", monospace' : '12px "Press Start 2P", monospace';
-        ctx.fillStyle = selected ? '#fef08a' : '#e2e8f0';
-        ctx.fillText((selected ? '▶ ' : '') + opt.label, w / 2, opt.y + 28);
-      });
+      if (this.pauseAssignMode && !compact) {
+        const devs: DeviceChoice[] = [
+          this.p1Device === 'any' ? 'keyboard' : this.p1Device,
+          this.slotDevices[0] ?? 'gamepad0',
+          this.slotDevices[1] ?? 'gamepad1',
+          this.slotDevices[2] ?? 'gamepad2',
+        ];
+        const rows = [
+          `P1: ${this.formatDeviceLabel(devs[0])}`,
+          `P2: ${this.formatDeviceLabel(devs[1])}`,
+          `P3: ${this.formatDeviceLabel(devs[2])}`,
+          `P4: ${this.formatDeviceLabel(devs[3])}`,
+          'BACK TO PAUSE MENU',
+        ];
+        const startY = h * 0.36;
+        rows.forEach((label, idx) => {
+          const ry = startY + idx * 48;
+          const selected = this.pauseAssignIdx === idx;
+          ctx.fillStyle = selected ? '#0284c7' : '#1e293b';
+          ctx.strokeStyle = selected ? '#fde047' : '#64748b';
+          ctx.lineWidth = selected ? 3 : 2;
+          ctx.beginPath();
+          ctx.roundRect(bx, ry, btnW, 40, 8);
+          ctx.fill();
+          ctx.stroke();
+          ctx.font = '11px "Press Start 2P", monospace';
+          ctx.fillStyle = selected ? '#fef08a' : '#e2e8f0';
+          ctx.fillText((selected ? '▶ ' : '') + label, w / 2, ry + 26);
+        });
+        ctx.font = '9px "Press Start 2P", monospace';
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText('LEFT/RIGHT OR CLICK TO CHANGE • ESC / B: BACK', w / 2, startY + 262);
+      } else {
+        const curGfx = this.getCurrentGraphicsFilter().toUpperCase();
+        const startY = compact ? h * 0.44 : h * 0.4;
+        const opts = compact
+          ? [
+              { label: 'RESUME GAME', y: startY },
+              { label: `FILTER: ${curGfx}`, y: startY + 52 },
+              { label: 'MAIN MENU', y: startY + 104 },
+            ]
+          : [
+              { label: 'RESUME GAME', y: startY },
+              { label: `FILTER: ${curGfx}`, y: startY + 50 },
+              { label: 'ASSIGN CONTROLLERS', y: startY + 100 },
+              { label: 'MAIN MENU', y: startY + 150 },
+            ];
+        opts.forEach((opt, idx) => {
+          const selected = this.pauseMenuIdx === idx;
+          ctx.fillStyle = selected ? '#dc2626' : '#1e293b';
+          ctx.strokeStyle = selected ? '#fde047' : '#64748b';
+          ctx.lineWidth = selected ? 3 : 2;
+          ctx.beginPath();
+          ctx.roundRect(bx, opt.y, btnW, btnH, 8);
+          ctx.fill();
+          ctx.stroke();
 
-      ctx.font = compact ? '8px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillText('UP/DOWN TO SELECT • START / ESC TO RESUME', w / 2, h * 0.44 + 178);
+          ctx.font = compact ? '10px "Press Start 2P", monospace' : '12px "Press Start 2P", monospace';
+          ctx.fillStyle = selected ? '#fef08a' : '#e2e8f0';
+          ctx.fillText((selected ? '▶ ' : '') + opt.label, w / 2, opt.y + 27);
+        });
+
+        ctx.font = compact ? '8px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText('UP/DOWN TO SELECT • START / ESC TO RESUME', w / 2, startY + (compact ? 174 : 216));
+      }
       ctx.restore();
     }
 
