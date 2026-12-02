@@ -6431,48 +6431,74 @@ export class BeatEmUpEngine {
       }
     }
 
-    // 2. Rockets fire at tLaunch, track across street at standard speed, climb shaft, and dive onto upper target
+    // 2. Stage 3 Elevator/Rooftop rocket trajectories:
+    //    - Firing on Street (tLaunch .. tClimbStart): launch diagonally upward-right (-38 deg)
+    //    - Bombardment back at Elevator/Rooftop (tBombard .. tBombard + 2.4s): streak from top-left off-screen at +40 deg nose-first into ground
     const rFile = Math.floor(t * 16) % 2 === 0 ? 'police/police_rocket_01.png' : 'police/police_rocket_02.png';
     const rImg = this.sprites.get(rFile);
-    if (rImg && t >= tLaunch && t < tBombard + 0.03) {
+    if (rImg && t >= tLaunch && t < tBombard + 2.4) {
       const rw = this.isMobilePortrait ? 126 : 210;
       const rh = this.isMobilePortrait ? 30 : 50;
       const muzzleX = ps.truckX + (this.isMobilePortrait ? 65 : 110);
+      const muzzleY = tz - (this.isMobilePortrait ? 145 : 245);
       const midScreenX = ps.leftCamX + this.viewW * 0.72;
       const rocketEndX = streetExitCamX + this.viewW * 0.55;
 
-      let leadRocketWorldX: number;
-      if (t < tReturnStart) {
-        const pOut = Math.min(1, (t - tLaunch) / 1.1);
-        leadRocketWorldX = muzzleX + (midScreenX - muzzleX) * (1 - Math.pow(1 - pOut, 2));
-      } else {
-        const kBack = Math.min(1, (t - tReturnStart) / panLeftDur);
-        leadRocketWorldX = midScreenX + (rocketEndX - midScreenX) * kBack;
-      }
-
       if (t < tClimbStart) {
+        // Firing phase on street: diagonal upward-right (-38 deg, vx > 0, vy < 0)
+        let leadRocketWorldX: number;
+        if (t < tReturnStart) {
+          const pOut = Math.min(1, (t - tLaunch) / 1.1);
+          leadRocketWorldX = muzzleX + (midScreenX - muzzleX) * (1 - Math.pow(1 - pOut, 2));
+        } else {
+          const kBack = Math.min(1, (t - tReturnStart) / panLeftDur);
+          leadRocketWorldX = midScreenX + (rocketEndX - midScreenX) * kBack;
+        }
+        const vx = 1;
+        const vy = -0.78; // ~ -38 deg upward-right
+        const launchAngle = Math.atan2(vy, vx);
+        const dxTravel = Math.max(0, leadRocketWorldX - muzzleX);
+        const leadRocketWorldY = muzzleY + dxTravel * vy;
+
         ctx.save();
         ctx.translate(0, toStreetDeltaY);
+        const spacing = this.isMobilePortrait ? 68 : 110;
         for (let r = 0; r < 3; r++) {
-          const rx = (leadRocketWorldX - r * (this.isMobilePortrait ? 70 : 115)) - this.cameraX - rw / 2;
-          const ry = tz - (this.isMobilePortrait ? 145 : 245) + (r - 1) * (this.isMobilePortrait ? 30 : 48);
-          ctx.drawImage(rImg, rx, ry, rw, rh);
+          const rx = leadRocketWorldX - r * spacing * Math.cos(launchAngle) - this.cameraX;
+          const ry = leadRocketWorldY - r * spacing * Math.sin(launchAngle) + (r - 1) * 18;
           ctx.save();
+          ctx.translate(rx, ry);
+          ctx.rotate(launchAngle);
+          ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
           ctx.globalCompositeOperation = 'lighter';
           ctx.globalAlpha = 0.35;
-          ctx.drawImage(rImg, rx, ry, rw, rh);
+          ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
           ctx.restore();
         }
         ctx.restore();
-      } else {
-        const diveT = Math.max(0, Math.min(1, (t - tClimbStart) / dropDur));
-        const diveAngle = -0.75 + diveT * 1.42;
-        for (let r = 0; r < 3; r++) {
-          const rx = this.viewW * (0.2 + 0.45 * diveT) - r * 75 - rw / 2;
-          const groundTargetY = this.laneTop + 80 + r * 45;
-          const ry = -80 + (groundTargetY + 80) * (diveT * diveT);
+      } else if (t >= tBombard) {
+        // Bombardment phase back at Elevator/Rooftop: streak from top-left off-screen at +40 deg nose-first into walkable ground
+        const rel = t - tBombard;
+        const flightDur = 0.55;
+        const targets = [
+          { x: this.viewW * 0.36, y: this.laneTop + (this.laneBottom - this.laneTop) * 0.35, delay: 0.0 },
+          { x: this.viewW * 0.54, y: this.laneTop + (this.laneBottom - this.laneTop) * 0.58, delay: 0.14 },
+          { x: this.viewW * 0.72, y: this.laneTop + (this.laneBottom - this.laneTop) * 0.78, delay: 0.28 },
+          { x: this.viewW * 0.44, y: this.laneTop + (this.laneBottom - this.laneTop) * 0.65, delay: 0.62 },
+          { x: this.viewW * 0.65, y: this.laneTop + (this.laneBottom - this.laneTop) * 0.42, delay: 0.78 },
+          { x: this.viewW * 0.80, y: this.laneTop + (this.laneBottom - this.laneTop) * 0.70, delay: 0.94 },
+        ];
+        const tan40 = 0.84; // ~ +40 deg downward-right (vx > 0, vy > 0)
+        for (const tgt of targets) {
+          const prog = (rel - tgt.delay) / flightDur;
+          if (prog < 0 || prog > 1) continue;
+          const startY = -120;
+          const startX = tgt.x - (tgt.y - startY) / tan40;
+          const curX = startX + (tgt.x - startX) * prog;
+          const curY = startY + (tgt.y - startY) * prog;
+          const diveAngle = Math.atan2(tgt.y - startY, tgt.x - startX);
           ctx.save();
-          ctx.translate(rx + rw / 2, ry + rh / 2);
+          ctx.translate(curX, curY);
           ctx.rotate(diveAngle);
           ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
           ctx.globalCompositeOperation = 'lighter';
