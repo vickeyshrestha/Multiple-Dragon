@@ -7618,8 +7618,38 @@ export class BeatEmUpEngine {
       }
     }
 
-    // Flashing GO -> Arrow
-    if (this.goArrowTimer > 0 && Math.floor(this.elapsed * 7) % 2 === 0) {
+    // Flashing GO -> Arrow (in Stage 3 Street once elevator door opens, point directly to the elevator!)
+    const stage3DoorOpen =
+      this.currentStage === 3 &&
+      this.stage3Phase === 'street' &&
+      Boolean(this.waves[0]?.cleared && this.waves[1]?.cleared) &&
+      this.stage3Elevator.mode === 'none' &&
+      this.stage3Elevator.doorOpen > 0.35;
+
+    if (stage3DoorOpen && Math.floor(this.elapsed * 7) % 2 === 0) {
+      const doorScreenX = 850 - this.cameraX;
+      ctx.save();
+      ctx.font = compact ? '18px "Press Start 2P", monospace' : '24px "Press Start 2P", monospace';
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#b91c1c';
+      ctx.lineWidth = 5;
+      if (doorScreenX > w - 40) {
+        ctx.textAlign = 'right';
+        ctx.strokeText('GO ▶', w - 28, compact ? 220 : 155);
+        ctx.fillText('GO ▶', w - 28, compact ? 220 : 155);
+      } else if (doorScreenX < 40) {
+        ctx.textAlign = 'left';
+        ctx.strokeText('◀ GO', 28, compact ? 220 : 155);
+        ctx.fillText('◀ GO', 28, compact ? 220 : 155);
+      } else {
+        const clampedX = Math.max(80, Math.min(w - 80, doorScreenX));
+        const arrowY = Math.max(85, this.laneTop - 95);
+        ctx.textAlign = 'center';
+        ctx.strokeText('GO ▼', clampedX, arrowY);
+        ctx.fillText('GO ▼', clampedX, arrowY);
+      }
+      ctx.restore();
+    } else if (!stage3DoorOpen && this.goArrowTimer > 0 && Math.floor(this.elapsed * 7) % 2 === 0) {
       ctx.save();
       ctx.font = compact ? '20px "Press Start 2P", monospace' : '26px "Press Start 2P", monospace';
       ctx.fillStyle = '#facc15';
