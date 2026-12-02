@@ -341,24 +341,72 @@ export class SoundEngine {
     if (this.bossBgm && this.muted) this.bossBgm.pause();
   }
 
-  playPunch(heavy = false): void {
+  private sfxPreloaded = false;
+
+  private preloadSfx(): void {
+    if (this.sfxPreloaded) return;
+    this.sfxPreloaded = true;
+    const urls = [
+      '/audio/go.mp3',
+      '/audio/hit_effect.mp3',
+      '/audio/police2.mp3',
+      '/audio/khukri.wav',
+      '/audio/khukriblood.wav',
+      '/audio/itemPick.wav',
+      '/audio/StageClear.wav',
+    ];
+    for (const u of urls) {
+      void this.getVoiceBuffer(u);
+    }
+  }
+
+  private playSfxBuffer(url: string, volume = 1.0, maxDurationSec?: number): boolean {
+    if (this.muted) return false;
     const ctx = this.ensureCtx();
-    if (!ctx) return;
-    const now = ctx.currentTime;
+    if (!ctx) return false;
+    this.preloadSfx();
+    const cached = this.voiceBuffers.get(url);
+    if (cached) {
+      const src = ctx.createBufferSource();
+      src.buffer = cached;
+      src.loop = false;
+      const gain = ctx.createGain();
+      gain.gain.value = volume;
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      src.start();
+      if (maxDurationSec !== undefined) {
+        src.stop(ctx.currentTime + maxDurationSec);
+      }
+      return true;
+    }
+    void this.getVoiceBuffer(url).then((buf) => {
+      if (!buf || this.muted) return;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = false;
+      const gain = ctx.createGain();
+      gain.gain.value = volume;
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      src.start();
+      if (maxDurationSec !== undefined) {
+        src.stop(ctx.currentTime + maxDurationSec);
+      }
+    });
+    return false;
+  }
 
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = heavy ? 'sawtooth' : 'triangle';
-    osc.frequency.setValueAtTime(heavy ? 160 : 240, now);
-    osc.frequency.exponentialRampToValueAtTime(45, now + (heavy ? 0.16 : 0.1));
+  playPunch(heavy = false): void {
+    this.playSfxBuffer('/audio/hit_effect.mp3', heavy ? 1.15 : 0.92);
+  }
 
-    gain.gain.setValueAtTime(heavy ? 0.35 : 0.24, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.17 : 0.11));
+  playSoccerHit(): void {
+    this.playSfxBuffer('/audio/khukri.wav', 1.05);
+  }
 
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.18);
+  playKhukuriSlash(): void {
+    this.playSfxBuffer('/audio/khukriblood.wav', 1.05);
   }
 
   playWhoosh(): void {
@@ -415,21 +463,15 @@ export class SoundEngine {
   }
 
   playPickup(): void {
-    const ctx = this.ensureCtx();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    [523.25, 659.25, 783.99].forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, now + i * 0.06);
-      gain.gain.setValueAtTime(0.15, now + i * 0.06);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.12);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + i * 0.06);
-      osc.stop(now + i * 0.06 + 0.13);
-    });
+    this.playSfxBuffer('/audio/itemPick.wav', 0.95);
+  }
+
+  playGoShout(): void {
+    this.playFilteredVoice('/audio/go.mp3', 2.0);
+  }
+
+  playStageClear(): void {
+    this.playSfxBuffer('/audio/StageClear.wav', 1.0, 12);
   }
 
   playGoChime(): void {
@@ -586,6 +628,7 @@ export class SoundEngine {
 
   playPoliceWarning(): void {
     this.playFilteredVoice('/audio/police_warning.mp3', 1.6);
+    this.playSfxBuffer('/audio/police2.mp3', 0.95);
   }
 
   playBossVoice(index: 1 | 2 | 3 | 4 | 5): void {

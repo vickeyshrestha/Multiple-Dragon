@@ -3544,7 +3544,7 @@ export class BeatEmUpEngine {
 
     en.hp = Math.max(0, en.hp - ball.power);
     en.hitFlash = 0.2;
-    this.sound.playPunch(isKnockdown);
+    this.sound.playSoccerHit();
     this.screenShake = Math.max(this.screenShake, isKnockdown ? 10 : 5);
     this.vibratePlayerPad(p.id === 'player2', isKnockdown ? 0.78 : 0.42, 0.85, isKnockdown ? 170 : 90);
     this.spawnSpark(
@@ -3961,7 +3961,7 @@ export class BeatEmUpEngine {
           this.spawnSpark(brk.x, brk.z - 125, '1UP + FULL HP!', '#22c55e');
           this.goArrowTimer = 3.5;
           this.sound.playPickup();
-          this.sound.playGoChime();
+          this.sound.playGoShout();
         }
         if (brk.dropType !== 'none') {
           this.items.push({
@@ -3999,7 +3999,11 @@ export class BeatEmUpEngine {
       p.specialCharge = Math.min(100, p.specialCharge + 8);
 
       const heavy = isFinisher || isSpecial || (isKhukuriSlash && p.state === 'punch3');
-      this.sound.playPunch(heavy);
+      if (isKhukuriSlash) {
+        this.sound.playKhukuriSlash();
+      } else {
+        this.sound.playPunch(heavy);
+      }
       this.screenShake = heavy ? 8 : 4;
       this.vibratePlayerPad(isP2, heavy ? 0.62 : 0.24, heavy ? 0.85 : 0.42, heavy ? 145 : 70);
       const targetSnapshot = {
@@ -4115,7 +4119,7 @@ export class BeatEmUpEngine {
         activeWave.cleared = true;
         this.saveCheckpoint(activeWave.lockX + 120);
         this.goArrowTimer = 3.5;
-        this.sound.playGoChime();
+        this.sound.playGoShout();
       }
       return;
     }
@@ -5069,6 +5073,7 @@ export class BeatEmUpEngine {
 
   private winStage(): void {
     this.stop();
+    this.sound.playStageClear();
     const p = this.player;
     void this.persistence.saveSessionCheckpoint({
       sessionId: this.sessionId,
