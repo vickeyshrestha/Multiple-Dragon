@@ -170,6 +170,15 @@ async function createWindow() {
     mainWindow.webContents.send('fullscreen-changed', true);
   });
 
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && (input.key === 'F11' || (input.key === 'Enter' && input.alt))) {
+      event.preventDefault();
+      if (!mainWindow.isDestroyed() && !mainWindow.isFullScreen()) {
+        mainWindow.setFullScreen(true);
+      }
+    }
+  });
+
   await mainWindow.loadURL(`http://127.0.0.1:${port}/`);
 }
 

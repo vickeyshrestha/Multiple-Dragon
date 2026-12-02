@@ -34,7 +34,7 @@ declare global {
 type GraphicsFilter = 'none' | 'scanlines' | 'trinitron';
 const GFX_STORAGE_KEY = 'clash_graphics_filter';
 let availableUpdateVersion: string | null = null;
-const CURRENT_APP_VERSION = '1.0.8';
+const CURRENT_APP_VERSION = '1.0.9';
 
 function isNewerVersion(latestRaw: string, currentRaw: string): boolean {
   const clean = (v: string) => v.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -116,8 +116,6 @@ function syncFullscreenUi(): void {
 
 async function toggleFullscreen(): Promise<void> {
   if (window.desktopApp?.isDesktop) {
-    desktopFullscreenState = await window.desktopApp.toggleFullscreen();
-    syncFullscreenUi();
     return;
   }
   try {
