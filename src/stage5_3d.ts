@@ -431,12 +431,199 @@ export class Stage5World3D {
   }
 
   private buildZone2MustangVillage(): void {
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x948979, roughness: 0.92 });
+    // 1. Procedural 512x512 Himalayan Dry-Stone & Mud-Mortar Wall + Paired Bump & Roughness Maps
+    const stoneSize = 512;
+    const sColor = document.createElement('canvas');
+    sColor.width = stoneSize;
+    sColor.height = stoneSize;
+    const scCtx = sColor.getContext('2d')!;
+
+    const sBump = document.createElement('canvas');
+    sBump.width = stoneSize;
+    sBump.height = stoneSize;
+    const sbCtx = sBump.getContext('2d')!;
+
+    const sRough = document.createElement('canvas');
+    sRough.width = stoneSize;
+    sRough.height = stoneSize;
+    const srCtx = sRough.getContext('2d')!;
+
+    // Dark recessed mortar base
+    scCtx.fillStyle = '#3c352e';
+    scCtx.fillRect(0, 0, stoneSize, stoneSize);
+    sbCtx.fillStyle = '#242424';
+    sbCtx.fillRect(0, 0, stoneSize, stoneSize);
+    srCtx.fillStyle = '#f0f0f0';
+    srCtx.fillRect(0, 0, stoneSize, stoneSize);
+
+    const stonePalette = ['#7d776f', '#8f7d65', '#6e6a64', '#a18c6f', '#8c8376', '#b09e82', '#645f59'];
+    let seed = 1337;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    // Irregular stacked flat slate/granite courses
+    let cy = 0;
+    while (cy < stoneSize) {
+      const rowH = 16 + Math.floor(rand() * 14);
+      let cx = -Math.floor(rand() * 24);
+      while (cx < stoneSize) {
+        const sw = 28 + Math.floor(rand() * 42);
+        const sh = Math.max(10, rowH - 3 - Math.floor(rand() * 3));
+        const col = stonePalette[Math.floor(rand() * stonePalette.length)];
+        const bVal = 175 + Math.floor(rand() * 72);
+        const rVal = 170 + Math.floor(rand() * 60);
+
+        const drawStone = (ox: number) => {
+          scCtx.fillStyle = col;
+          scCtx.fillRect(cx + 2 + ox, cy + 2, sw - 4, sh);
+          // Subtle top highlight & bottom shadow for chiseled stone edge
+          scCtx.fillStyle = 'rgba(255,248,235,0.16)';
+          scCtx.fillRect(cx + 2 + ox, cy + 2, sw - 4, 2);
+          scCtx.fillStyle = 'rgba(20,16,12,0.25)';
+          scCtx.fillRect(cx + 2 + ox, cy + sh, sw - 4, 2);
+
+          sbCtx.fillStyle = `rgb(${bVal},${bVal},${bVal})`;
+          sbCtx.fillRect(cx + 2 + ox, cy + 2, sw - 4, sh);
+          srCtx.fillStyle = `rgb(${rVal},${rVal},${rVal})`;
+          srCtx.fillRect(cx + 2 + ox, cy + 2, sw - 4, sh);
+        };
+        drawStone(0);
+        if (cx < 0) drawStone(stoneSize);
+        if (cx + sw > stoneSize) drawStone(-stoneSize);
+        cx += sw;
+      }
+      cy += rowH;
+    }
+
+    // Subtle surface grit & mud-plaster patches
+    for (let i = 0; i < 3200; i++) {
+      const gx = Math.floor(rand() * stoneSize);
+      const gy = Math.floor(rand() * stoneSize);
+      scCtx.fillStyle = i % 2 === 0 ? 'rgba(255,250,240,0.09)' : 'rgba(30,25,20,0.11)';
+      scCtx.fillRect(gx, gy, 2, 2);
+    }
+
+    const stoneColorTex = new THREE.CanvasTexture(sColor);
+    stoneColorTex.colorSpace = THREE.SRGBColorSpace;
+    stoneColorTex.wrapS = THREE.RepeatWrapping;
+    stoneColorTex.wrapT = THREE.RepeatWrapping;
+
+    const stoneBumpTex = new THREE.CanvasTexture(sBump);
+    stoneBumpTex.wrapS = THREE.RepeatWrapping;
+    stoneBumpTex.wrapT = THREE.RepeatWrapping;
+
+    const stoneRoughTex = new THREE.CanvasTexture(sRough);
+    stoneRoughTex.wrapS = THREE.RepeatWrapping;
+    stoneRoughTex.wrapT = THREE.RepeatWrapping;
+
+    // Whitewash mud-plaster variant (pale chalky plaster over stone relief)
+    const wColor = document.createElement('canvas');
+    wColor.width = stoneSize;
+    wColor.height = stoneSize;
+    const wcCtx = wColor.getContext('2d')!;
+    wcCtx.drawImage(sColor, 0, 0);
+    wcCtx.fillStyle = 'rgba(236, 230, 218, 0.72)';
+    wcCtx.fillRect(0, 0, stoneSize, stoneSize);
+    for (let i = 0; i < 24; i++) {
+      const px = rand() * stoneSize;
+      const py = rand() * stoneSize;
+      wcCtx.fillStyle = 'rgba(130, 114, 94, 0.22)';
+      wcCtx.beginPath();
+      wcCtx.arc(px, py, 24 + rand() * 36, 0, Math.PI * 2);
+      wcCtx.fill();
+    }
+    const whitewashTex = new THREE.CanvasTexture(wColor);
+    whitewashTex.colorSpace = THREE.SRGBColorSpace;
+    whitewashTex.wrapS = THREE.RepeatWrapping;
+    whitewashTex.wrapT = THREE.RepeatWrapping;
+
+    // 2. Weathered Dark-Cedar Wood Grain Texture
+    const wCanvas = document.createElement('canvas');
+    wCanvas.width = 256;
+    wCanvas.height = 256;
+    const wCtx = wCanvas.getContext('2d')!;
+    wCtx.fillStyle = '#4a2e1b';
+    wCtx.fillRect(0, 0, 256, 256);
+    for (let y = 0; y < 256; y += 3) {
+      wCtx.fillStyle = y % 32 === 0 ? 'rgba(20, 10, 4, 0.55)' : y % 2 === 0 ? 'rgba(92, 58, 33, 0.4)' : 'rgba(34, 18, 8, 0.32)';
+      wCtx.fillRect(0, y, 256, 2);
+    }
+    const woodTex = new THREE.CanvasTexture(wCanvas);
+    woodTex.colorSpace = THREE.SRGBColorSpace;
+    woodTex.wrapS = THREE.RepeatWrapping;
+    woodTex.wrapT = THREE.RepeatWrapping;
+
+    // 3. Compacted Earth/Stone Flat Rooftop Texture
+    const rCanvas = document.createElement('canvas');
+    rCanvas.width = 256;
+    rCanvas.height = 256;
+    const rCtx = rCanvas.getContext('2d')!;
+    rCtx.fillStyle = '#7c7062';
+    rCtx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 1400; i++) {
+      rCtx.fillStyle = i % 2 === 0 ? 'rgba(220,210,195,0.14)' : 'rgba(45,38,30,0.16)';
+      rCtx.fillRect(Math.floor(rand() * 256), Math.floor(rand() * 256), 4, 3);
+    }
+    const roofTex = new THREE.CanvasTexture(rCanvas);
+    roofTex.colorSpace = THREE.SRGBColorSpace;
+    roofTex.wrapS = THREE.RepeatWrapping;
+    roofTex.wrapT = THREE.RepeatWrapping;
+
+    const stoneMat = new THREE.MeshStandardMaterial({
+      map: stoneColorTex,
+      bumpMap: stoneBumpTex,
+      bumpScale: 4.0,
+      roughnessMap: stoneRoughTex,
+      roughness: 0.92,
+      metalness: 0.02,
+    });
+    stoneMat.needsUpdate = true;
+
+    const whitewashStoneMat = new THREE.MeshStandardMaterial({
+      map: whitewashTex,
+      bumpMap: stoneBumpTex,
+      bumpScale: 2.6,
+      roughness: 0.88,
+      metalness: 0.02,
+    });
+    whitewashStoneMat.needsUpdate = true;
+
     const whitewashMat = new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.85 });
-    const timberMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.85 });
-    const darkDoorMat = new THREE.MeshStandardMaterial({ color: 0x1e1b18, roughness: 0.95 });
+    const timberMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.82, metalness: 0.04 });
+    timberMat.needsUpdate = true;
+    const roofEarthMat = new THREE.MeshStandardMaterial({ map: roofTex, roughness: 0.95 });
+    roofEarthMat.needsUpdate = true;
+    const darkDoorMat = new THREE.MeshStandardMaterial({ color: 0x1c1510, roughness: 0.92 });
+    const warmWindowMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.6,
+      roughness: 0.4,
+    });
+    const firewoodMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0x855e42, roughness: 0.9 });
     const snowPatchMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.78 });
     const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.6 });
+
+    // Scale BoxGeometry UVs proportionally to world dimensions so stones never stretch/squash
+    const scaleBoxUVs = (geo: THREE.BoxGeometry, bw: number, bh: number, bd: number, tile = 130) => {
+      const uv = geo.attributes.uv;
+      const norm = geo.attributes.normal;
+      for (let i = 0; i < uv.count; i++) {
+        const nx = Math.abs(norm.getX(i));
+        const ny = Math.abs(norm.getY(i));
+        if (nx > 0.5) {
+          uv.setXY(i, (uv.getX(i) * bd) / tile, (uv.getY(i) * bh) / tile);
+        } else if (ny > 0.5) {
+          uv.setXY(i, (uv.getX(i) * bw) / tile, (uv.getY(i) * bd) / tile);
+        } else {
+          uv.setXY(i, (uv.getX(i) * bw) / tile, (uv.getY(i) * bh) / tile);
+        }
+      }
+      uv.needsUpdate = true;
+      return geo;
+    };
 
     const backEdge = this.laneZToWorldYZ(this.laneTop - 18);
 
@@ -447,31 +634,72 @@ export class Stage5World3D {
       const hh = 170 + ((hx / 620) % 3) * 22;
       const hd = 140;
 
-      const body = new THREE.Mesh(new THREE.BoxGeometry(hw, hh, hd), hx % 1240 === 0 ? whitewashMat : stoneMat);
+      const bodyGeo = scaleBoxUVs(new THREE.BoxGeometry(hw, hh, hd), hw, hh, hd, 145);
+      const body = new THREE.Mesh(bodyGeo, hx % 1240 === 0 ? whitewashStoneMat : stoneMat);
       body.position.y = hh * 0.5;
       body.castShadow = true;
       body.receiveShadow = true;
       house.add(body);
 
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(hw + 18, 14, hd + 18), timberMat);
-      roof.position.y = hh + 7;
+      // Compacted earth/stone flat rooftop + dark-cedar parapet & exposed roof beam ends
+      const roofGeo = scaleBoxUVs(new THREE.BoxGeometry(hw + 14, 10, hd + 14), hw + 14, 10, hd + 14, 120);
+      const roof = new THREE.Mesh(roofGeo, roofEarthMat);
+      roof.position.y = hh + 5;
       roof.castShadow = true;
       house.add(roof);
 
-      const roofSnow = new THREE.Mesh(new THREE.BoxGeometry(hw * 0.78, 8, hd * 0.72), snowPatchMat);
-      roofSnow.position.set(-10, hh + 16, 6);
+      const trimGeo = scaleBoxUVs(new THREE.BoxGeometry(hw + 20, 9, hd + 20), hw + 20, 9, hd + 20, 90);
+      const roofTrim = new THREE.Mesh(trimGeo, timberMat);
+      roofTrim.position.y = hh - 2;
+      roofTrim.castShadow = true;
+      house.add(roofTrim);
+
+      for (let bx = -hw * 0.42; bx <= hw * 0.42; bx += 38) {
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(8, 8, 16), timberMat);
+        beam.position.set(bx, hh - 7, hd * 0.5 + 6);
+        house.add(beam);
+      }
+
+      // Snow drift ledge & stacked firewood pile on rooftop parapet
+      const roofSnow = new THREE.Mesh(new THREE.BoxGeometry(hw * 0.72, 7, hd * 0.65), snowPatchMat);
+      roofSnow.position.set(-14, hh + 12, 8);
       house.add(roofSnow);
 
-      const balcony = new THREE.Mesh(new THREE.BoxGeometry(hw * 0.55, 10, 26), timberMat);
+      for (let lx = 0; lx < 4; lx++) {
+        const log = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 34, 6), firewoodMat);
+        log.rotation.z = Math.PI / 2;
+        log.position.set(hw * 0.3, hh + 13 + (lx % 2) * 5, hd * 0.36 - Math.floor(lx / 2) * 7);
+        house.add(log);
+      }
+
+      // Carved wooden balcony + railing posts
+      const balcony = new THREE.Mesh(scaleBoxUVs(new THREE.BoxGeometry(hw * 0.55, 10, 26), hw * 0.55, 10, 26, 80), timberMat);
       balcony.position.set(0, hh * 0.56, hd * 0.5 + 12);
       balcony.castShadow = true;
       house.add(balcony);
 
-      const door = new THREE.Mesh(new THREE.BoxGeometry(42, 68, 6), darkDoorMat);
-      door.position.set(-hw * 0.2, 34, hd * 0.5 + 1);
+      // Traditional Tibetan/Mustang framed windows with warm amber interior glow
+      for (const wx of [hw * 0.14, hw * 0.34]) {
+        const wFrame = new THREE.Mesh(new THREE.BoxGeometry(28, 34, 6), timberMat);
+        wFrame.position.set(wx, hh * 0.72, hd * 0.5 + 1);
+        house.add(wFrame);
+        const wPane = new THREE.Mesh(new THREE.BoxGeometry(18, 24, 7), warmWindowMat);
+        wPane.position.set(wx, hh * 0.72, hd * 0.5 + 1.5);
+        house.add(wPane);
+      }
+
+      // Carved timber doorframe & dark interior doorway
+      const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(52, 74, 6), timberMat);
+      doorFrame.position.set(-hw * 0.2, 37, hd * 0.5 + 1);
+      house.add(doorFrame);
+
+      const door = new THREE.Mesh(new THREE.BoxGeometry(40, 66, 7), darkDoorMat);
+      door.position.set(-hw * 0.2, 33, hd * 0.5 + 1.5);
       house.add(door);
 
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(140, 44, 18), stoneMat);
+      // Compound dry-stone wall beside house with proportional UVs
+      const wallGeo = scaleBoxUVs(new THREE.BoxGeometry(140, 44, 18), 140, 44, 18, 120);
+      const wall = new THREE.Mesh(wallGeo, stoneMat);
       wall.position.set(hw * 0.5 + 75, 22, hd * 0.35);
       wall.castShadow = true;
       wall.receiveShadow = true;

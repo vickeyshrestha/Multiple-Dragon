@@ -4566,8 +4566,8 @@ export class BeatEmUpEngine {
       kalyani: { name: 'KALYANI', hp: 108, dmg: 13, spd: 162, score: 355 },
       vickey: { name: 'VICKEY SHRESTHA', hp: 1240, dmg: 44, spd: 175, score: 5000 },
       rajesh: { name: 'RAJESH HAMAL', hp: 2400, dmg: 54, spd: 205, score: 8000 },
-      quesadilla1: { name: 'QUESADILLA', hp: 2600, dmg: 60, spd: 175, score: 10000 },
-      quesadilla2: { name: 'TWO-HEADED QUESADILLA', hp: 3000, dmg: 70, spd: 190, score: 15000 },
+      quesadilla1: { name: 'QUESADILLA', hp: 2400, dmg: 60, spd: 175, score: 10000 },
+      quesadilla2: { name: 'TWO-HEADED QUESADILLA', hp: 2400, dmg: 70, spd: 190, score: 15000 },
     };
     const c = configs[type];
     const isAgileLady = type === 'kala' || type === 'rekha' || type === 'kalyani';
