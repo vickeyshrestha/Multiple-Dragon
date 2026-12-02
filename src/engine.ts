@@ -141,7 +141,7 @@ export class BeatEmUpEngine {
   private pendingJoins: PendingJoinSlot[] = [];
   private slotContinues = new Map<
     Player,
-    { phase: 'countdown' | 'hero_select'; timer: number; heroIdx: number; navDir: number; navTime: number }
+    { phase: 'countdown' | 'hero_select' | 'game_over'; timer: number; heroIdx: number; navDir: number; navTime: number }
   >();
   private bossVoiceTimer = 1.2;
   private bossVoiceBag: Array<1 | 2 | 3 | 4 | 5> = [];
@@ -798,7 +798,7 @@ export class BeatEmUpEngine {
                 this.sound.playGoChime();
                 return;
               }
-            } else {
+            } else if (cont.phase === 'hero_select') {
               if (code === 'ArrowUp' || code === 'ArrowLeft') {
                 cont.heroIdx = (cont.heroIdx + 3) % 4;
                 this.sound.playWhoosh();
@@ -1104,12 +1104,14 @@ export class BeatEmUpEngine {
       extraConfigs?: Array<{ fighter: FighterId; device: DeviceChoice }>;
     }
   ): void {
-    const prevExtras = stage >= 2 ? this.extraPlayers.filter((s) => s.player.lives > 0) : [];
+    const prevP1GameOver = stage >= 2 && !options && this.player.lives <= 0;
+    const prevExtras = stage >= 2 && !options ? [...this.extraPlayers] : [];
+    const gameOverPlayers: Player[] = [];
     this.stop();
     this.currentStage = stage;
     this.selectedFighter = fighter;
     this.elapsed = 0;
-    this.player = this.createPlayer(startX, hp, lives, score, 'player');
+    this.player = this.createPlayer(startX, prevP1GameOver ? 0 : hp, prevP1GameOver ? 0 : lives, score, 'player');
     this.extraPlayers = [];
     if (options?.slotDevices && options.slotDevices.length > 0) {
       this.slotDevices = options.slotDevices;
@@ -1145,9 +1147,16 @@ export class BeatEmUpEngine {
       });
     } else if (prevExtras.length > 0 && !this.isMobilePortrait) {
       prevExtras.forEach((prev, idx) => {
-        const pl = this.createPlayer(Math.max(80, startX - 45 * (idx + 1)), 100, prev.player.lives, prev.player.score, prev.id);
+        const isDead = prev.player.lives <= 0;
+        const pl = this.createPlayer(
+          Math.max(80, startX - 45 * (idx + 1)),
+          isDead ? 0 : 100,
+          prev.player.lives,
+          prev.player.score,
+          prev.id
+        );
         pl.z = Math.min(this.laneBottom - 20, this.laneTop + 36 + idx * 44);
-        pl.specialUses = 2;
+        pl.specialUses = isDead ? 0 : 2;
         this.extraPlayers.push({
           ...prev,
           player: pl,
@@ -1155,6 +1164,7 @@ export class BeatEmUpEngine {
           respawnDropPending: false,
           targetEnemy: null,
         });
+        if (isDead) gameOverPlayers.push(pl);
       });
     } else {
       this.p1Device = 'any';
@@ -1167,6 +1177,12 @@ export class BeatEmUpEngine {
     this.streetTrash = [];
     this.pendingJoins = [];
     this.slotContinues.clear();
+    if (prevP1GameOver) {
+      this.slotContinues.set(this.player, { phase: 'game_over', timer: 0, heroIdx: 0, navDir: 0, navTime: 0 });
+    }
+    for (const pl of gameOverPlayers) {
+      this.slotContinues.set(pl, { phase: 'game_over', timer: 0, heroIdx: 0, navDir: 0, navTime: 0 });
+    }
     this.continueOverlay = null;
     this.bossVoiceTimer = 1.2;
     this.bossVoiceBag = [];
@@ -1874,7 +1890,7 @@ export class BeatEmUpEngine {
         this.sound.resumeIfNeeded();
       }
       const p1Cont = !this.paused ? this.slotContinues.get(this.player) : undefined;
-      if (p1Cont) {
+      if (p1Cont && p1Cont.phase !== 'game_over') {
         if (p1Cont.phase === 'countdown') {
           if (g.startPressed || g.jumpPressed || g.punchPressed) {
             p1Cont.phase = 'hero_select';
@@ -2010,6 +2026,9 @@ export class BeatEmUpEngine {
       if (raw.anyActive) this.sound.resumeIfNeeded();
       const slotCont = !this.paused ? this.slotContinues.get(slot.player) : undefined;
       if (slotCont) {
+        if (slotCont.phase === 'game_over') {
+          continue;
+        }
         if (slotCont.phase === 'countdown') {
           if (raw.startPressed || raw.jumpPressed || raw.punchPressed) {
             slotCont.phase = 'hero_select';
@@ -2268,11 +2287,12 @@ export class BeatEmUpEngine {
               }
             }
           }
-          for (const [pl, cont] of this.slotContinues.entries()) {
+          for (const [, cont] of this.slotContinues.entries()) {
             if (cont.phase === 'countdown') {
               cont.timer -= dt;
               if (cont.timer <= 0) {
-                this.slotContinues.delete(pl);
+                cont.phase = 'game_over';
+                cont.timer = 0;
               }
             }
           }
@@ -6697,14 +6717,58 @@ export class BeatEmUpEngine {
     label: string,
     color: string,
     isKb: boolean,
-    cont: { phase: 'countdown' | 'hero_select'; timer: number; heroIdx: number }
+    cont: { phase: 'countdown' | 'hero_select' | 'game_over'; timer: number; heroIdx: number }
   ): void {
     ctx.save();
-    ctx.fillStyle = 'rgba(12, 9, 20, 0.94)';
+    ctx.fillStyle = cont.phase === 'game_over' ? 'rgba(24, 8, 12, 0.94)' : 'rgba(12, 9, 20, 0.94)';
     ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = '#facc15';
+    ctx.strokeStyle = cont.phase === 'game_over' ? '#ef4444' : '#facc15';
     ctx.lineWidth = 2;
     ctx.strokeRect(x, y, w, h);
+
+    if (cont.phase === 'game_over') {
+      // Skull Game Over icon on the left
+      const skX = x + 28;
+      const skY = y + h / 2 - 2;
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(skX, skY - 3, 12, Math.PI, 0, false);
+      ctx.lineTo(skX + 12, skY + 3);
+      ctx.lineTo(skX + 7, skY + 8);
+      ctx.lineTo(skX + 7, skY + 13);
+      ctx.lineTo(skX - 7, skY + 13);
+      ctx.lineTo(skX - 7, skY + 8);
+      ctx.lineTo(skX - 12, skY + 3);
+      ctx.closePath();
+      ctx.fill();
+      // Eye sockets
+      ctx.fillStyle = '#18080c';
+      ctx.beginPath();
+      ctx.arc(skX - 4.5, skY - 1, 3, 0, Math.PI * 2);
+      ctx.arc(skX + 4.5, skY - 1, 3, 0, Math.PI * 2);
+      ctx.fill();
+      // Teeth slits
+      ctx.strokeStyle = '#18080c';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(skX - 3, skY + 8);
+      ctx.lineTo(skX - 3, skY + 13);
+      ctx.moveTo(skX, skY + 8);
+      ctx.lineTo(skX, skY + 13);
+      ctx.moveTo(skX + 3, skY + 8);
+      ctx.lineTo(skX + 3, skY + 13);
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.font = w < 260 ? 'bold 10px "Press Start 2P", monospace' : 'bold 13px "Press Start 2P", monospace';
+      ctx.fillStyle = '#ef4444';
+      ctx.fillText(`${label} GAME OVER`, x + 50, y + h / 2 - 2);
+      ctx.font = w < 260 ? '7px "Press Start 2P", monospace' : '8px "Press Start 2P", monospace';
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('OUT OF GAME', x + 50, y + h / 2 + 16);
+      ctx.restore();
+      return;
+    }
 
     if (cont.phase === 'countdown') {
       const sec = Math.max(0, Math.min(9, Math.floor(cont.timer)));
