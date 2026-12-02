@@ -322,6 +322,7 @@ function renderGoreTitleIntro(): Promise<void> {
 
 function renderPressEnterScreen(): void {
   clearPressEnterListener();
+  const isMobile = !isPcDevice();
   overlay.innerHTML = `
     <div class="press-start-bg" id="press-enter-bg">
       <div class="panel" id="press-enter-panel" style="cursor:pointer;">
@@ -333,12 +334,35 @@ function renderPressEnterScreen(): void {
         <button id="btn-press-enter" class="press-enter-btn">
           <span>PRESS START / TAP HERE</span>
         </button>
+        ${
+          isMobile
+            ? `<div id="mob-dev-pad" style="display:flex;justify-content:center;gap:14px;margin-top:14px;">
+                <button id="mob-seq-punch" type="button" class="act-btn atk" style="position:static;width:72px;height:42px;border-radius:999px;font-size:10px;opacity:0.88;">PUNCH</button>
+                <button id="mob-seq-kick" type="button" class="act-btn kick" style="position:static;width:72px;height:42px;border-radius:999px;font-size:10px;opacity:0.88;">KICK</button>
+              </div>`
+            : ''
+        }
         <div style="font-size:10px;color:#94a3b8;margin-top:12px;letter-spacing:0.6px;opacity:0.85;">
           &copy; 2026 A GAME BY VICKEY SHRESTHA &bull; ALL RIGHTS RESERVED
         </div>
       </div>
     </div>
   `;
+
+  const unlockDevMode = () => {
+    devModeUnlocked = true;
+    sound.resumeIfNeeded();
+    sound.playGoChime();
+    const panel = document.getElementById('press-enter-panel');
+    if (panel && !document.getElementById('dev-unlocked-badge')) {
+      const badge = document.createElement('div');
+      badge.id = 'dev-unlocked-badge';
+      badge.style.cssText =
+        'margin-top:10px;padding:6px 12px;border-radius:6px;background:rgba(124,58,237,0.9);border:1.5px solid #c084fc;color:#fde047;font-family:"Press Start 2P",monospace;font-size:10px;';
+      badge.textContent = 'DEV MODE UNLOCKED!';
+      panel.appendChild(badge);
+    }
+  };
 
   const proceed = () => {
     clearPressEnterListener();
@@ -352,6 +376,25 @@ function renderPressEnterScreen(): void {
   };
 
   let typedBuf = '';
+  let mobileSeq: Array<'punch' | 'kick'> = [];
+  const pushMobileInput = (move: 'punch' | 'kick') => {
+    sound.resumeIfNeeded();
+    sound.playWhoosh();
+    mobileSeq = [...mobileSeq, move].slice(-5);
+    if (mobileSeq.join(',') === 'punch,punch,kick,kick,punch') {
+      unlockDevMode();
+    }
+  };
+
+  document.getElementById('mob-seq-punch')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    pushMobileInput('punch');
+  });
+  document.getElementById('mob-seq-kick')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    pushMobileInput('kick');
+  });
+
   pressEnterListener = (e: KeyboardEvent) => {
     if (e.code === 'Enter' || e.code === 'Space') {
       e.preventDefault();
@@ -361,18 +404,7 @@ function renderPressEnterScreen(): void {
     if (e.key.length === 1 && /[a-z]/i.test(e.key)) {
       typedBuf = (typedBuf + e.key.toLowerCase()).slice(-14);
       if (typedBuf === 'vickeyshrestha') {
-        devModeUnlocked = true;
-        sound.resumeIfNeeded();
-        sound.playGoChime();
-        const panel = document.getElementById('press-enter-panel');
-        if (panel && !document.getElementById('dev-unlocked-badge')) {
-          const badge = document.createElement('div');
-          badge.id = 'dev-unlocked-badge';
-          badge.style.cssText =
-            'margin-top:10px;padding:6px 12px;border-radius:6px;background:rgba(124,58,237,0.9);border:1.5px solid #c084fc;color:#fde047;font-family:"Press Start 2P",monospace;font-size:10px;';
-          badge.textContent = 'DEV MODE UNLOCKED!';
-          panel.appendChild(badge);
-        }
+        unlockDevMode();
       }
     }
   };

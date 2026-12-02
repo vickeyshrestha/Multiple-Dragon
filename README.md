@@ -61,6 +61,11 @@ Every hero features a 4-panel animated comic prologue, custom stage dialogue, an
 - Virtual 8-way Saturn-style D-Pad + **PUNCH**, **KICK**, **JUMP**, **SPECIAL**, and **Pause (`II`)** buttons.
 - On character select, tap a hero to preview and **tap the selected hero again** to confirm.
 
+### Dev Mode (Stage Select)
+- **Desktop Web**: On the **Press Start** screen, type `vickeyshrestha` on your keyboard to unlock **DEV MODE (STAGE SELECT)** in the Main Menu.
+- **Windows (`.exe`) & macOS (`.dmg`)**: **DEV MODE (STAGE SELECT)** is unlocked automatically in the Main Menu.
+- **Mobile (Web & Android APK)**: On the **Press Start** screen, tap the **PUNCH** and **KICK** buttons in the sequence **`Punch, Punch, Kick, Kick, Punch`** to unlock **DEV MODE (STAGE SELECT)** in the Main Menu.
+
 ---
 
 ## Download & Installation
