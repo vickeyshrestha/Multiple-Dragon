@@ -5,10 +5,11 @@ import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, pol
 import { SpriteBank } from './sprites';
 import { drawNepalAirlinesPlane, renderForegroundStreetLamps, renderKathmanduStage, WORLD_WIDTH } from './stageRenderer';
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
-import { ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
+import { CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoreChunk, GroundItem, HitSpark, ItemType, Player, SoccerBall } from './types';
 import { OnlineCoopManager, OnlinePlatform, OnlineStatePacket } from './onlineCoop';
+import { RetroWaterShader } from './waterShader';
 import { WeatherSystem } from './weather';
 
 interface ExtraPlayerSlot {
@@ -184,6 +185,8 @@ export class BeatEmUpEngine {
   private lastTs = 0;
   private elapsed = 0;
   private cameraX = 0;
+  public cameraY = 0;
+  private waterShader = new RetroWaterShader();
   private screenShake = 0;
   private goArrowTimer = 0;
   private bossBannerTimer = 0;
@@ -533,6 +536,13 @@ export class BeatEmUpEngine {
     }
     this.continueOverlay = null;
     this.continueInPlace();
+  }
+
+  public getWalkableBounds(x: number): { minY: number; maxY: number } {
+    if (this.currentStage === 4) {
+      return getChitwanWalkableBounds(x, this.laneTop, this.laneBottom);
+    }
+    return { minY: this.laneTop, maxY: this.laneBottom };
   }
 
   private isDesktopApp(): boolean {
@@ -1173,6 +1183,7 @@ export class BeatEmUpEngine {
     this.p1ActiveBrand = this.p1Device.startsWith('gamepad') ? 'xbox' : 'keyboard';
     this.p1TargetEnemy = null;
     this.cameraX = Math.max(0, startX - 240);
+    this.cameraY = 0;
     this.enemies = [];
     this.streetTrash = [];
     this.pendingJoins = [];
@@ -1279,33 +1290,37 @@ export class BeatEmUpEngine {
     }
 
     if (stage === 4) {
+      const midZ = (x: number, off = 0) => {
+        const b = this.getWalkableBounds(x);
+        return (b.minY + b.maxY) * 0.5 + off;
+      };
       this.items = [
-        { id: 'item_s4_1', type: 'momo_plate', x: 3200, z: this.laneTop + 135, bobPhase: 0, ttl: 999 },
-        { id: 'item_s4_2', type: 'tandoori', x: 7600, z: this.laneTop + 145, bobPhase: 1, ttl: 999 },
-        { id: 'item_s4_3', type: 'momo_plate', x: 12200, z: this.laneTop + 140, bobPhase: 2, ttl: 999 },
-        { id: 'item_s4_4', type: 'tandoori', x: 16800, z: this.laneTop + 140, bobPhase: 3, ttl: 999 },
-        { id: 'item_s4_5', type: 'momo_plate', x: 19400, z: this.laneTop + 135, bobPhase: 1, ttl: 999 },
+        { id: 'item_s4_1', type: 'momo_plate', x: 3200, z: midZ(3200, 10), bobPhase: 0, ttl: 999 },
+        { id: 'item_s4_2', type: 'tandoori', x: 7600, z: midZ(7600, 20), bobPhase: 1, ttl: 999 },
+        { id: 'item_s4_3', type: 'momo_plate', x: 12200, z: midZ(12200, 15), bobPhase: 2, ttl: 999 },
+        { id: 'item_s4_4', type: 'tandoori', x: 17400, z: midZ(17400, 15), bobPhase: 3, ttl: 999 },
+        { id: 'item_s4_5', type: 'momo_plate', x: 20600, z: midZ(20600, 10), bobPhase: 1, ttl: 999 },
       ];
       this.breakables = [
-        { id: 's4_brk_1', type: 'crate', x: 1400, z: this.laneTop + 70, hp: 2, hitFlash: 0, dropType: 'momo' },
-        { id: 's4_brk_2', type: 'crate', x: 4800, z: this.laneTop + 175, hp: 2, hitFlash: 0, dropType: 'tea' },
-        { id: 's4_brk_3', type: 'crate', x: 8600, z: this.laneTop + 75, hp: 2, hitFlash: 0, dropType: 'momo_plate' },
-        { id: 's4_brk_4', type: 'crate', x: 12400, z: this.laneTop + 165, hp: 2, hitFlash: 0, dropType: 'tea' },
-        { id: 's4_brk_5', type: 'crate', x: 15800, z: this.laneTop + 80, hp: 2, hitFlash: 0, dropType: 'tandoori' },
-        { id: 's4_brk_6', type: 'crate', x: 18600, z: this.laneTop + 160, hp: 2, hitFlash: 0, dropType: 'momo_plate' },
+        { id: 's4_brk_1', type: 'crate', x: 1400, z: this.getWalkableBounds(1400).minY + 70, hp: 2, hitFlash: 0, dropType: 'momo' },
+        { id: 's4_brk_2', type: 'crate', x: 4800, z: this.getWalkableBounds(4800).minY + 175, hp: 2, hitFlash: 0, dropType: 'tea' },
+        { id: 's4_brk_3', type: 'crate', x: 8600, z: this.getWalkableBounds(8600).minY + 75, hp: 2, hitFlash: 0, dropType: 'momo_plate' },
+        { id: 's4_brk_4', type: 'crate', x: 12400, z: this.getWalkableBounds(12400).minY + 165, hp: 2, hitFlash: 0, dropType: 'tea' },
+        { id: 's4_brk_5', type: 'crate', x: 16200, z: this.getWalkableBounds(16200).minY + 80, hp: 2, hitFlash: 0, dropType: 'tandoori' },
+        { id: 's4_brk_6', type: 'crate', x: 19600, z: this.getWalkableBounds(19600).minY + 160, hp: 2, hitFlash: 0, dropType: 'momo_plate' },
       ];
       this.rhinos = [
-        { id: 'rhino_1', x: 1800, z: (this.laneTop + this.laneBottom) * 0.52, facing: -1, state: 'docile', timer: 0, patrolDir: -1, animTime: 0 },
-        { id: 'rhino_2', x: 4400, z: (this.laneTop + this.laneBottom) * 0.5, facing: 1, state: 'docile', timer: 0, patrolDir: 1, animTime: 1 },
-        { id: 'rhino_3', x: 7200, z: (this.laneTop + this.laneBottom) * 0.54, facing: -1, state: 'docile', timer: 0, patrolDir: -1, animTime: 2 },
-        { id: 'rhino_4', x: 10200, z: (this.laneTop + this.laneBottom) * 0.52, facing: 1, state: 'docile', timer: 0, patrolDir: 1, animTime: 3 },
+        { id: 'rhino_1', x: 1800, z: midZ(1800, 5), facing: -1, state: 'docile', timer: 0, patrolDir: -1, animTime: 0 },
+        { id: 'rhino_2', x: 4400, z: midZ(4400, 0), facing: 1, state: 'docile', timer: 0, patrolDir: 1, animTime: 1 },
+        { id: 'rhino_3', x: 7200, z: midZ(7200, 10), facing: -1, state: 'docile', timer: 0, patrolDir: -1, animTime: 2 },
+        { id: 'rhino_4', x: 10200, z: midZ(10200, 5), facing: 1, state: 'docile', timer: 0, patrolDir: 1, animTime: 3 },
       ];
       this.riverCrocs = [
-        { id: 'croc_1', x: 16900, z: this.laneTop + 72, facing: 1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: 1, minX: 16400, maxX: 17900 },
-        { id: 'croc_2', x: 18600, z: this.laneBottom - 45, facing: -1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: -1, minX: 17900, maxX: 19600 },
-        { id: 'croc_3', x: 20900, z: (this.laneTop + this.laneBottom) * 0.54, facing: -1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: -1, minX: 20200, maxX: 21800 },
+        { id: 'croc_1', x: 16900, z: this.getWalkableBounds(16900).minY + 72, facing: 1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: 1, minX: 16400, maxX: 17900 },
+        { id: 'croc_2', x: 18600, z: this.getWalkableBounds(18600).maxY - 45, facing: -1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: -1, minX: 17900, maxX: 19600 },
+        { id: 'croc_3', x: 21500, z: midZ(21500, 10), facing: -1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: -1, minX: 20600, maxX: 22800 },
       ];
-      // 1.5x Longer Final Stage (22800px): Safari Road -> Diagonal Riverbank (12600..16200) -> Shallow Rapti River & Final Boss Rajesh Hamal
+      // 3-Zone Final Stage (24600px): Flat Street -> 20° Descending Bend (11400..13200) -> Lower Riverfront & Boss Rajesh Hamal
       this.waves = [
         { triggerX: 320, lockX: 250, count: 4, spawned: false, cleared: false },
         { triggerX: 1700, lockX: 1600, count: 4, spawned: false, cleared: false },
@@ -1316,12 +1331,12 @@ export class BeatEmUpEngine {
         { triggerX: 9000, lockX: 8900, count: 4, spawned: false, cleared: false },
         { triggerX: 10500, lockX: 10400, count: 4, spawned: false, cleared: false },
         { triggerX: 12000, lockX: 11900, count: 5, spawned: false, cleared: false },
-        { triggerX: 13500, lockX: 13400, count: 4, spawned: false, cleared: false },
-        { triggerX: 15000, lockX: 14900, count: 4, spawned: false, cleared: false },
-        { triggerX: 16600, lockX: 16500, count: 4, spawned: false, cleared: false },
-        { triggerX: 18100, lockX: 18000, count: 5, spawned: false, cleared: false },
-        { triggerX: 19300, lockX: 19200, count: 5, spawned: false, cleared: false },
-        { triggerX: 20600, lockX: 20500, count: 3, spawned: false, cleared: false, isBoss: true },
+        { triggerX: 13800, lockX: 13700, count: 4, spawned: false, cleared: false },
+        { triggerX: 15600, lockX: 15500, count: 4, spawned: false, cleared: false },
+        { triggerX: 17400, lockX: 17300, count: 4, spawned: false, cleared: false },
+        { triggerX: 19200, lockX: 19100, count: 5, spawned: false, cleared: false },
+        { triggerX: 20800, lockX: 20700, count: 5, spawned: false, cleared: false },
+        { triggerX: 22400, lockX: 22300, count: 3, spawned: false, cleared: false, isBoss: true },
       ];
     } else if (stage === 3) {
       this.items = [
@@ -3015,10 +3030,11 @@ export class BeatEmUpEngine {
         if (en.hp > 0) {
           const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
           const eMinX = activeWave ? activeWave.lockX + 35 : this.cameraX + 25;
-          const eMaxX = activeWave ? activeWave.lockX + this.viewW - 35 : WORLD_WIDTH - 40;
+          const eMaxX = activeWave ? activeWave.lockX + this.viewW - 35 : (this.currentStage === 4 ? CHITWAN_WORLD_MAX : WORLD_WIDTH) - 40;
           en.x = Math.max(eMinX, Math.min(eMaxX, en.x));
         }
-        en.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, en.z));
+        const fallB = this.getWalkableBounds(en.x);
+        en.z = Math.max(fallB.minY + 12, Math.min(fallB.maxY - 10, en.z));
         en.stateTimer -= dt;
         if (en.stateTimer <= 0) {
           en.state = 'down';
@@ -3641,8 +3657,8 @@ export class BeatEmUpEngine {
       p.x += p.vx * dt;
     }
 
-    // Clamp to active screen bounds, blocking car, Stage 3 zone, & lane depth
-    const stageWorldMax = this.currentStage === 4 ? 22800 : WORLD_WIDTH;
+    // Clamp to active screen bounds, blocking car, Stage 3 zone, & dynamic walkable lane depth
+    const stageWorldMax = this.currentStage === 4 ? CHITWAN_WORLD_MAX : WORLD_WIDTH;
     const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
     let minX = activeWave ? activeWave.lockX + 35 : this.cameraX + 35;
     let zoneMaxX = stageWorldMax - 40;
@@ -3662,7 +3678,8 @@ export class BeatEmUpEngine {
     const carMaxX = blockingCar ? blockingCar.x - carMetrics.edgeOffset : zoneMaxX;
     const maxX = Math.min(activeWave ? activeWave.lockX + this.viewW - 35 : zoneMaxX, carMaxX);
     p.x = Math.max(minX, Math.min(maxX, p.x));
-    p.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, p.z));
+    const pBounds = this.getWalkableBounds(p.x);
+    p.z = Math.max(pBounds.minY + 12, Math.min(pBounds.maxY - 10, p.z));
 
     const bossVictoryWave = this.waves.find((w) => w.spawned && !w.cleared);
     if (bossVictoryWave?.isBoss && (this.enemies.find((e) => e.type === 'vickey' || e.type === 'rajesh')?.hp ?? 1) <= 0) {
@@ -4024,7 +4041,7 @@ export class BeatEmUpEngine {
     }
 
     const minCam = this.currentStage === 3 && this.stage3Phase === 'rooftop' ? 3400 : 0;
-    const stageWorldMax = this.currentStage === 4 ? 22800 : WORLD_WIDTH;
+    const stageWorldMax = this.currentStage === 4 ? CHITWAN_WORLD_MAX : WORLD_WIDTH;
     const maxCam =
       this.currentStage === 3
         ? this.stage3Phase === 'street'
@@ -4044,6 +4061,13 @@ export class BeatEmUpEngine {
     const desiredCam = Math.max(minCam, Math.min(maxCam, maxCamForTrailing, leadX - this.viewW * 0.36));
     const targetCam = allowBacktrackStage3Street ? desiredCam : Math.max(this.cameraX, desiredCam);
     this.cameraX += (targetCam - this.cameraX) * 0.14;
+    if (this.currentStage === 4) {
+      const leadBounds = this.getWalkableBounds(leadX);
+      const targetCamY = leadBounds.minY - this.laneTop;
+      this.cameraY += (targetCamY - this.cameraY) * 0.12;
+    } else {
+      this.cameraY = 0;
+    }
 
     // Trigger next wave
     const nextWave = this.waves.find((w) => !w.spawned && leadX >= w.triggerX);
@@ -4188,12 +4212,14 @@ export class BeatEmUpEngine {
       this.bossBannerTimer = 0;
       this.bossIntroPending = true;
       const bossType: EnemyType = this.currentStage === 4 ? 'rajesh' : 'vickey';
-      this.enemies.push(this.createEnemy(bossType, wave.lockX + this.viewW + 40, this.laneTop + 125));
+      const bossSpawnX = wave.lockX + this.viewW + 40;
+      this.enemies.push(this.createEnemy(bossType, bossSpawnX, this.getWalkableBounds(bossSpawnX).minY + 125));
       // Always spawn 2 of Kala, Kalyani, or Rekha during the boss fight
       const ladyVillains: EnemyType[] = (['kala', 'kalyani', 'rekha'] as EnemyType[]).sort(() => Math.random() - 0.5);
       for (let i = 0; i < Math.min(2, count - 1); i++) {
+        const lx = wave.lockX + 100 + i * (this.viewW - 220);
         this.enemies.push(
-          this.createEnemy(ladyVillains[i % ladyVillains.length], wave.lockX + 100 + i * (this.viewW - 220), this.laneTop + 55 + i * 110)
+          this.createEnemy(ladyVillains[i % ladyVillains.length], lx, this.getWalkableBounds(lx).minY + 55 + i * 110)
         );
       }
       return;
@@ -4204,7 +4230,8 @@ export class BeatEmUpEngine {
     const inElevator = this.currentStage === 3 && this.stage3Phase === 'elevator';
     for (let i = 0; i < count; i++) {
       const t = shuffled[i % shuffled.length];
-      const sz = this.laneTop + 35 + ((i * 53) % Math.max(80, this.laneBottom - this.laneTop - 60));
+      const waveBounds = this.getWalkableBounds(wave.lockX + this.viewW * 0.5);
+      const sz = waveBounds.minY + 35 + ((i * 53) % Math.max(80, waveBounds.maxY - waveBounds.minY - 60));
       if (inElevator) {
         // In Stage 3 elevator, enemies drop straight down from the roof hatch
         const sx = 2230 + ((i + 0.5) / Math.max(1, count)) * 640 + (Math.random() - 0.5) * 40;
@@ -4400,7 +4427,8 @@ export class BeatEmUpEngine {
           en.state = 'walk';
           en.x += Math.sign(dxIntro) * 155 * dt;
           if (Math.abs(dzIntro) > 8) en.z += Math.sign(dzIntro) * 75 * dt;
-          en.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, en.z));
+          const introB = this.getWalkableBounds(en.x);
+          en.z = Math.max(introB.minY + 12, Math.min(introB.maxY - 10, en.z));
           const onScreen = en.x <= this.cameraX + this.viewW - 130;
           if (onScreen && Math.abs(dxIntro) <= 220) {
             this.bossIntroPending = false;
@@ -4421,10 +4449,11 @@ export class BeatEmUpEngine {
         if (en.hp > 0) {
           const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
           const eMinX = activeWave ? activeWave.lockX + 35 : this.cameraX + 25;
-          const eMaxX = activeWave ? activeWave.lockX + this.viewW - 35 : WORLD_WIDTH - 40;
+          const eMaxX = activeWave ? activeWave.lockX + this.viewW - 35 : (this.currentStage === 4 ? CHITWAN_WORLD_MAX : WORLD_WIDTH) - 40;
           en.x = Math.max(eMinX, Math.min(eMaxX, en.x));
         }
-        en.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, en.z));
+        const fallB = this.getWalkableBounds(en.x);
+        en.z = Math.max(fallB.minY + 12, Math.min(fallB.maxY - 10, en.z));
         en.stateTimer -= dt;
         if (en.stateTimer <= 0) {
           en.state = 'down';
@@ -4603,7 +4632,8 @@ export class BeatEmUpEngine {
         const rawTargetZ = crossingPlayer
           ? p.z + (en.strafeDir ?? 1) * 44
           : p.z + (waitOffset > 0 ? (en.flankZ ?? 0) : 0);
-        const targetZ = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, rawTargetZ));
+        const enBounds = this.getWalkableBounds(en.x);
+        const targetZ = Math.max(enBounds.minY + 12, Math.min(enBounds.maxY - 10, rawTargetZ));
 
         const diffX = targetX - en.x;
         const diffZ = targetZ - en.z;
@@ -4629,8 +4659,9 @@ export class BeatEmUpEngine {
         if (activeWalkWave) {
           en.x = Math.max(activeWalkWave.lockX + 30, Math.min(activeWalkWave.lockX + this.viewW - 30, en.x));
         }
+        const postBounds = this.getWalkableBounds(en.x);
         en.z += (stepZ * (en.speed * 0.78) + sepZ) * dt;
-        en.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, en.z));
+        en.z = Math.max(postBounds.minY + 12, Math.min(postBounds.maxY - 10, en.z));
         if ((stepX !== 0 || stepZ !== 0) && this.isInChitwanRiver(en.x, en.z) && Math.random() < 0.14) {
           this.spawnRiverSplash(en.x, en.z, 2);
         }
@@ -5043,11 +5074,9 @@ export class BeatEmUpEngine {
 
   private isInChitwanRiver(x: number, z: number): boolean {
     if (this.currentStage !== 4) return false;
-    if (x >= 16200) return true;
-    if (x >= 12600) {
-      const diagZ = this.laneTop + ((16200 - x) / 3600) * (this.viewH - this.laneTop);
-      return z >= diagZ;
-    }
+    const bounds = this.getWalkableBounds(x);
+    if (x >= CHITWAN_SLOPE_END) return z >= bounds.maxY - 48;
+    if (x >= CHITWAN_SLOPE_START) return z >= bounds.maxY - 32;
     return false;
   }
 
@@ -5138,19 +5167,50 @@ export class BeatEmUpEngine {
     }
 
     if (this.currentStage === 4) {
-      renderChitwanStage(ctx, this.cameraX, this.elapsed, this.viewW, this.viewH, this.laneTop, this.laneBottom, {
-        tiger: this.sprites.get('props/tiger.png'),
-        croc: this.sprites.get('props/crocodile.png'),
-        elephant: this.sprites.get('props/elephant.png'),
-      });
+      renderChitwanStage(
+        ctx,
+        this.cameraX,
+        this.elapsed,
+        this.viewW,
+        this.viewH,
+        this.laneTop,
+        this.laneBottom,
+        {
+          tiger: this.sprites.get('props/tiger.png'),
+          croc: this.sprites.get('props/crocodile.png'),
+          elephant: this.sprites.get('props/elephant.png'),
+        },
+        this.cameraY
+      );
+      // Retro 320x180 WebGL GLSL Riverfront Water Shader (Zone 2 slope shoreline -> Zone 3 riverfront)
+      if (this.cameraX + this.viewW > CHITWAN_SLOPE_START) {
+        const x0 = this.cameraX;
+        const x1 = this.cameraX + this.viewW;
+        const shorePxAt = (wx: number) => {
+          const b = this.getWalkableBounds(wx);
+          return wx < CHITWAN_SLOPE_START
+            ? this.viewH + 60
+            : b.maxY - 34 - this.cameraY;
+        };
+        const y0 = shorePxAt(Math.max(x0, CHITWAN_SLOPE_START)) / this.viewH;
+        const y1 = shorePxAt(x1) / this.viewH;
+        const startU = Math.max(0, (CHITWAN_SLOPE_START - x0) / this.viewW);
+        if (this.waterShader.render(this.elapsed, this.cameraX / this.viewW, y0, y1, startU, 1, 1)) {
+          ctx.save();
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(this.waterShader.canvas, 0, 0, this.viewW, this.viewH);
+          ctx.restore();
+        }
+      }
       for (const rp of this.waterRipples) {
         const rpx = rp.x - this.cameraX;
+        const rpy = rp.z - this.cameraY;
         const alpha = Math.max(0, Math.min(0.75, rp.life / rp.maxLife));
         ctx.save();
         ctx.strokeStyle = `rgba(224, 242, 254, ${alpha.toFixed(2)})`;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.ellipse(rpx, rp.z, rp.rx, rp.ry, 0, 0, Math.PI * 2);
+        ctx.ellipse(rpx, rpy, rp.rx, rp.ry, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -5244,6 +5304,15 @@ export class BeatEmUpEngine {
       );
       this.weather.drawBackgroundWeather(ctx);
       this.drawPokharaPuddles();
+      if (this.currentStage === 2) {
+        const shoreY = (this.viewH - 54) / this.viewH;
+        if (this.waterShader.render(this.elapsed, this.cameraX / this.viewW, shoreY, shoreY, 0, 1, 0)) {
+          ctx.save();
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(this.waterShader.canvas, 0, 0, this.viewW, this.viewH);
+          ctx.restore();
+        }
+      }
     }
 
     if (this.currentStage !== 3 && !this.epilogueTimer && this.foliage3d.canvas.width > 0 && this.foliage3d.canvas.height > 0) {
@@ -5265,6 +5334,12 @@ export class BeatEmUpEngine {
       ctx.restore();
       this.drawArcadeHud();
       return;
+    }
+
+    // Apply vertical camera tracking for sloped Stage 4 world entities
+    ctx.save();
+    if (this.cameraY !== 0) {
+      ctx.translate(0, -this.cameraY);
     }
 
     // Resident Evil-style expanding blood pools on the street
@@ -5459,6 +5534,7 @@ export class BeatEmUpEngine {
       ctx.restore();
     }
 
+    ctx.restore();
     this.weather.drawForegroundWeather(ctx);
     this.drawForegroundNewsHelicopter();
     this.drawUfoAbduction();

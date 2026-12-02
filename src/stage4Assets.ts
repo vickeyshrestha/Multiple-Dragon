@@ -22,6 +22,28 @@ export interface ChitwanCroc {
   maxX: number;
 }
 
+export const CHITWAN_SLOPE_START = 11400;
+export const CHITWAN_SLOPE_END = 13200;
+export const CHITWAN_WORLD_MAX = 24600;
+const CHITWAN_SLOPE_TAN = Math.tan((20 * Math.PI) / 180);
+export const CHITWAN_SLOPE_DROP = Math.round((CHITWAN_SLOPE_END - CHITWAN_SLOPE_START) * CHITWAN_SLOPE_TAN);
+
+export function getChitwanWalkableBounds(
+  x: number,
+  laneTop: number,
+  laneBottom: number
+): { minY: number; maxY: number } {
+  if (x <= CHITWAN_SLOPE_START) {
+    return { minY: laneTop, maxY: laneBottom };
+  }
+  if (x >= CHITWAN_SLOPE_END) {
+    return { minY: laneTop + CHITWAN_SLOPE_DROP, maxY: laneBottom + CHITWAN_SLOPE_DROP };
+  }
+  const t = (x - CHITWAN_SLOPE_START) / (CHITWAN_SLOPE_END - CHITWAN_SLOPE_START);
+  const drop = t * CHITWAN_SLOPE_DROP;
+  return { minY: laneTop + drop, maxY: laneBottom + drop };
+}
+
 export function renderChitwanStage(
   ctx: CanvasRenderingContext2D,
   cameraX: number,
@@ -30,22 +52,27 @@ export function renderChitwanStage(
   viewH: number,
   laneTop: number,
   laneBottom: number,
-  animals?: { tiger?: HTMLImageElement; croc?: HTMLImageElement; elephant?: HTMLImageElement }
+  animals?: { tiger?: HTMLImageElement; croc?: HTMLImageElement; elephant?: HTMLImageElement },
+  cameraY = 0
 ): void {
   ctx.save();
+  const topAt = (wx: number) => getChitwanWalkableBounds(wx, laneTop, laneBottom).minY - cameraY;
+  const botAt = (wx: number) => getChitwanWalkableBounds(wx, laneTop, laneBottom).maxY - cameraY;
+  const midTop = topAt(cameraX + viewW * 0.5);
 
   // 1. Sunny Hot Daytime Sky
-  const sky = ctx.createLinearGradient(0, 0, 0, laneTop);
+  const skyEnd = Math.max(laneTop, midTop + 10);
+  const sky = ctx.createLinearGradient(0, 0, 0, skyEnd);
   sky.addColorStop(0, '#0284c7');
   sky.addColorStop(0.55, '#38bdf8');
   sky.addColorStop(0.85, '#fde68a');
   sky.addColorStop(1, '#fb923c');
   ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, viewW, laneTop);
+  ctx.fillRect(0, 0, viewW, viewH);
 
   // Blazing Sun + Heat Halo
   const sunX = viewW * 0.78 - cameraX * 0.04;
-  const sunY = Math.max(46, laneTop * 0.24);
+  const sunY = Math.max(46, laneTop * 0.24 - cameraY * 0.08);
   const haloR = 86 + Math.sin(elapsed * 2.5) * 6;
   const sunGrad = ctx.createRadialGradient(sunX, sunY, 14, sunX, sunY, haloR);
   sunGrad.addColorStop(0, '#ffffff');
@@ -69,7 +96,7 @@ export function renderChitwanStage(
   }
 
   // 2. Distant Churia Hills & Rapti River
-  const hillBase = laneTop - 32;
+  const hillBase = midTop - 32;
   ctx.fillStyle = '#365314';
   ctx.beginPath();
   ctx.moveTo(0, hillBase);
@@ -101,17 +128,18 @@ export function renderChitwanStage(
 
   for (let s = startSeg; s <= endSeg; s++) {
     const sx = s * segW - cameraX;
+    const segLaneTop = topAt(s * segW + segW * 0.5);
 
     // Jungle Sal / Palm tree
     const treeX = sx + 60;
     ctx.fillStyle = '#78350f';
-    ctx.fillRect(treeX - 7, laneTop - 135, 14, 135);
+    ctx.fillRect(treeX - 7, segLaneTop - 135, 14, 135);
     const sway = Math.sin(elapsed * 2.2 + s) * 4;
     ctx.fillStyle = '#15803d';
     for (let f = 0; f < 5; f++) {
       const ang = -Math.PI + (f / 4) * Math.PI + sway * 0.01;
       ctx.beginPath();
-      ctx.ellipse(treeX + Math.cos(ang) * 28, laneTop - 135 + Math.sin(ang) * 14, 34, 10, ang * 0.4, 0, Math.PI * 2);
+      ctx.ellipse(treeX + Math.cos(ang) * 28, segLaneTop - 135 + Math.sin(ang) * 14, 34, 10, ang * 0.4, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -119,7 +147,7 @@ export function renderChitwanStage(
     if (s % 2 === 0) {
       const hx = sx + 145;
       const hw = 180;
-      const hy = laneTop - 92;
+      const hy = segLaneTop - 92;
       // Mud-plaster wall
       ctx.fillStyle = '#fde68a';
       ctx.fillRect(hx, hy + 28, hw, 64);
@@ -315,125 +343,72 @@ export function renderChitwanStage(
     ctx.stroke();
   }
 
-  // Wooden Safari Fence along laneTop
+  // Wooden Safari Fence following sloped road top edge
+  ctx.strokeStyle = '#78350f';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  for (let x = 0; x <= viewW + 24; x += 24) {
+    const fy = topAt(cameraX + x) - 14;
+    if (x === 0) ctx.moveTo(x, fy);
+    else ctx.lineTo(x, fy);
+  }
+  ctx.stroke();
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  for (let x = 0; x <= viewW + 24; x += 24) {
+    const fy = topAt(cameraX + x) - 4;
+    if (x === 0) ctx.moveTo(x, fy);
+    else ctx.lineTo(x, fy);
+  }
+  ctx.stroke();
   ctx.fillStyle = '#78350f';
-  ctx.fillRect(0, laneTop - 16, viewW, 5);
-  ctx.fillRect(0, laneTop - 6, viewW, 4);
   for (let fx = -((cameraX) % 70); fx < viewW; fx += 70) {
-    ctx.fillRect(fx, laneTop - 22, 6, 22);
+    const postY = topAt(cameraX + fx);
+    ctx.fillRect(fx, postY - 22, 6, 22);
   }
 
-  // 4. Sunny Hot Chitwan Safari Road -> Diagonal Riverbank Path (12600..16200) -> Shallow Rapti River (16200..22800)
-  const riverStart = 12600;
-  const riverFull = 16200;
+  // 4. 3-Zone Walkable Safari Street -> 20° Descending Diagonal Bend -> Lower Riverfront (Water rendered by WebGL shader)
+  ctx.beginPath();
+  for (let x = 0; x <= viewW + 24; x += 24) {
+    const ry = topAt(cameraX + x);
+    if (x === 0) ctx.moveTo(x, ry);
+    else ctx.lineTo(x, ry);
+  }
+  for (let x = viewW + 24; x >= 0; x -= 24) {
+    const by = Math.max(viewH, botAt(cameraX + x) + 48);
+    ctx.lineTo(x, by);
+  }
+  ctx.closePath();
+  const roadGrad = ctx.createLinearGradient(0, midTop, 0, viewH);
+  roadGrad.addColorStop(0, '#d97706');
+  roadGrad.addColorStop(0.28, '#92400e');
+  roadGrad.addColorStop(0.7, '#78350f');
+  roadGrad.addColorStop(1, '#451a03');
+  ctx.fillStyle = roadGrad;
+  ctx.fill();
 
-  if (cameraX + viewW < riverStart) {
-    // Pure Safari Road
-    const roadGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
-    roadGrad.addColorStop(0, '#d97706');
-    roadGrad.addColorStop(0.25, '#92400e');
-    roadGrad.addColorStop(0.7, '#78350f');
-    roadGrad.addColorStop(1, '#451a03');
-    ctx.fillStyle = roadGrad;
-    ctx.fillRect(0, laneTop, viewW, viewH - laneTop);
+  ctx.fillStyle = 'rgba(253, 224, 71, 0.14)';
+  for (let px = -((cameraX) % 130); px < viewW; px += 130) {
+    const wx = cameraX + px;
+    ctx.fillRect(px + 20, topAt(wx + 20) + 34, 44, 3);
+    ctx.fillRect(px + 75, botAt(wx + 75) - 26, 36, 3);
+  }
 
-    ctx.fillStyle = 'rgba(253, 224, 71, 0.14)';
-    for (let px = -((cameraX) % 130); px < viewW; px += 130) {
-      ctx.fillRect(px + 20, laneTop + 34, 44, 3);
-      ctx.fillRect(px + 75, laneBottom - 26, 36, 3);
-    }
-  } else if (cameraX >= riverFull) {
-    // Full Shallow Rapti River Arena (3D-shaded water, submerged stones, sunlit caustics, & crocodiles!)
-    const waterGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
-    waterGrad.addColorStop(0, '#0ea5e9');
-    waterGrad.addColorStop(0.22, '#0284c7');
-    waterGrad.addColorStop(0.65, '#0e7490');
-    waterGrad.addColorStop(1, '#164e63');
-    ctx.fillStyle = waterGrad;
-    ctx.fillRect(0, laneTop, viewW, viewH - laneTop);
-
-    // Sandy shoreline & 3D river rocks along laneTop
-    ctx.fillStyle = '#d97706';
-    ctx.fillRect(0, laneTop - 4, viewW, 14);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-    for (let fx = -((cameraX + elapsed * 35) % 95); fx < viewW; fx += 95) {
-      ctx.fillRect(fx, laneTop + 8 + Math.sin(elapsed * 3 + fx) * 2, 52, 3);
-    }
-
-    // Submerged 3D river stones & sunlit caustic ripples
-    for (let rx = -((cameraX) % 180); rx < viewW + 100; rx += 180) {
-      const sy = laneTop + 46 + ((rx * 13) % Math.max(40, viewH - laneTop - 70));
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
-      ctx.beginPath();
-      ctx.ellipse(rx + 40, sy, 22, 9, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
-      ctx.beginPath();
-      ctx.ellipse(rx + 38, sy - 2, 16, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.25)';
+  // Diagonal "RAPTI RIVER ↘" wooden signpost at slope entrance
+  const spX = CHITWAN_SLOPE_START - cameraX;
+  if (spX > -120 && spX < viewW + 120) {
+    const spY = topAt(CHITWAN_SLOPE_START);
+    ctx.fillStyle = '#451a03';
+    ctx.fillRect(spX - 4, spY - 68, 8, 68);
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(spX - 72, spY - 72, 144, 26);
+    ctx.strokeStyle = '#facc15';
     ctx.lineWidth = 2;
-    for (let wx = -((cameraX + elapsed * 45) % 140); wx < viewW; wx += 140) {
-      for (let r = 0; r < 3; r++) {
-        const wy = laneTop + 34 + r * 58 + Math.sin(elapsed * 2.5 + wx * 0.02 + r) * 4;
-        ctx.beginPath();
-        ctx.moveTo(wx, wy);
-        ctx.quadraticCurveTo(wx + 35, wy - 5, wx + 70, wy);
-        ctx.stroke();
-      }
-    }
-
-    // River crocodiles are rendered depth-sorted via drawChitwanCroc in engine.ts
-  } else {
-    // Transition Zone (8400..10800): Diagonal path sloping down from Safari Road into Shallow Rapti River!
-    const roadGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
-    roadGrad.addColorStop(0, '#d97706');
-    roadGrad.addColorStop(0.5, '#92400e');
-    roadGrad.addColorStop(1, '#451a03');
-    ctx.fillStyle = roadGrad;
-    ctx.fillRect(0, laneTop, viewW, viewH - laneTop);
-
-    const xLeft = riverStart - cameraX;
-    const xRight = riverFull - cameraX;
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(xLeft, viewH);
-    ctx.lineTo(xRight, laneTop);
-    ctx.lineTo(viewW + 200, laneTop);
-    ctx.lineTo(viewW + 200, viewH);
-    ctx.closePath();
-    const diagWater = ctx.createLinearGradient(0, laneTop, 0, viewH);
-    diagWater.addColorStop(0, '#0ea5e9');
-    diagWater.addColorStop(0.5, '#0284c7');
-    diagWater.addColorStop(1, '#0e7490');
-    ctx.fillStyle = diagWater;
-    ctx.fill();
-
-    // Diagonal sandy shoreline & wooden boardwalk planks leading down into the river
-    ctx.strokeStyle = '#fde68a';
-    ctx.lineWidth = 10;
-    ctx.beginPath();
-    ctx.moveTo(xLeft, viewH);
-    ctx.lineTo(xRight, laneTop);
-    ctx.stroke();
-
-    // Diagonal "RAPTI RIVER ↘" wooden signpost
-    const spX = (xLeft + xRight) * 0.5 - 60;
-    if (spX > -80 && spX < viewW + 80) {
-      ctx.fillStyle = '#451a03';
-      ctx.fillRect(spX - 4, laneTop - 68, 8, 68);
-      ctx.fillStyle = '#78350f';
-      ctx.fillRect(spX - 72, laneTop - 72, 144, 26);
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(spX - 72, laneTop - 72, 144, 26);
-      ctx.font = 'bold 8px "Press Start 2P", monospace';
-      ctx.fillStyle = '#fef08a';
-      ctx.textAlign = 'center';
-      ctx.fillText('RAPTI RIVER ↘', spX, laneTop - 55);
-    }
-    ctx.restore();
+    ctx.strokeRect(spX - 72, spY - 72, 144, 26);
+    ctx.font = 'bold 8px "Press Start 2P", monospace';
+    ctx.fillStyle = '#fef08a';
+    ctx.textAlign = 'center';
+    ctx.fillText('RAPTI RIVER ↘', spX, spY - 55);
   }
 
   // Heat-shimmer sun glare overlay

@@ -1813,8 +1813,7 @@ function renderPokharaStage(
     ctx.fillRect(dx, dashY, 72, 5);
   }
 
-  // Beach-like Phewa Lake waves washing onto the bottom edge of the street & receding
-  drawPokharaShoreWaves(ctx, cameraX, time, viewW, viewH);
+  // Shore water is rendered by RetroWaterShader (320x180 WebGL) in BeatEmUpEngine
 }
 
 function drawPokharaSky(
@@ -3203,60 +3202,5 @@ function drawStringLights(
     ctx.arc(bx, by + 2.5, 2.4, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.restore();
-}
-
-function drawPokharaShoreWaves(
-  ctx: CanvasRenderingContext2D,
-  cameraX: number,
-  time: number,
-  viewW: number,
-  viewH: number
-): void {
-  // Beach-like water surge rising well onto the bottom edge of the street and pulling back
-  const surge = Math.sin(time * 1.35); // -1 (receded) .. +1 (washed up onto street)
-  const waveDepth = 52 + surge * 26; // 26px .. 78px up from bottom edge
-  const baseWaveY = viewH - waveDepth;
-
-  ctx.save();
-  // Wet pavement sheen where water washes in and out
-  const wetGrad = ctx.createLinearGradient(0, viewH - 96, 0, viewH);
-  wetGrad.addColorStop(0, 'rgba(14, 165, 233, 0)');
-  wetGrad.addColorStop(1, 'rgba(14, 165, 233, 0.26)');
-  ctx.fillStyle = wetGrad;
-  ctx.fillRect(0, viewH - 96, viewW, 96);
-
-  // Translucent turquoise lake wave body
-  const waterGrad = ctx.createLinearGradient(0, baseWaveY, 0, viewH);
-  waterGrad.addColorStop(0, 'rgba(56, 189, 248, 0.58)');
-  waterGrad.addColorStop(0.55, 'rgba(2, 132, 199, 0.72)');
-  waterGrad.addColorStop(1, 'rgba(12, 74, 110, 0.85)');
-  ctx.fillStyle = waterGrad;
-  ctx.beginPath();
-  ctx.moveTo(0, viewH);
-  for (let wx = 0; wx <= viewW + 24; wx += 24) {
-    const wy =
-      baseWaveY +
-      Math.sin((wx + cameraX * 0.9) * 0.025 + time * 2.2) * 4.5 +
-      Math.cos((wx + cameraX * 0.5) * 0.015 - time * 1.4) * 3;
-    ctx.lineTo(wx, wy);
-  }
-  ctx.lineTo(viewW, viewH);
-  ctx.closePath();
-  ctx.fill();
-
-  // Frothy white beach foam crest
-  ctx.strokeStyle = `rgba(240, 249, 255, ${0.55 + Math.max(0, surge) * 0.3})`;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  for (let wx = 0; wx <= viewW + 24; wx += 24) {
-    const wy =
-      baseWaveY +
-      Math.sin((wx + cameraX * 0.9) * 0.025 + time * 2.2) * 4.5 +
-      Math.cos((wx + cameraX * 0.5) * 0.015 - time * 1.4) * 3;
-    if (wx === 0) ctx.moveTo(wx, wy);
-    else ctx.lineTo(wx, wy);
-  }
-  ctx.stroke();
   ctx.restore();
 }
