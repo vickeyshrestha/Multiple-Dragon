@@ -213,12 +213,6 @@ export class SoundEngine {
   }
 
   toggleMute(): boolean {
-    if (this.isMobile) {
-      // Music is always ON on mobile
-      this.muted = false;
-      this.unlockAllAudio();
-      return false;
-    }
     this.muted = !this.muted;
     const active = this.endingMode
       ? this.ensureEndingBgm()
@@ -233,9 +227,12 @@ export class SoundEngine {
     this.ensureStage3Bgm().muted = this.muted;
     this.ensureEndingBgm().muted = this.muted;
     this.ensureBossBgm().muted = this.muted;
-    if (!this.muted && active.paused) {
-      this.intentionallyPaused = false;
-      void active.play().catch(() => {});
+    if (!this.muted) {
+      this.unlockAllAudio();
+      if (active.paused) {
+        this.intentionallyPaused = false;
+        void active.play().catch(() => {});
+      }
     }
     return this.muted;
   }
