@@ -22,20 +22,13 @@ interface Yak3D {
   worldX: number;
   worldZ: number;
   phase: number;
-  stepTimer: number;
 }
 
-interface SnowChunk {
-  startX: number;
-  width: number;
+interface MistRibbon {
   mesh: THREE.Mesh;
-  heightCanvas: HTMLCanvasElement;
-  heightCtx: CanvasRenderingContext2D;
-  colorCanvas: HTMLCanvasElement;
-  colorCtx: CanvasRenderingContext2D;
-  heightTex: THREE.CanvasTexture;
-  colorTex: THREE.CanvasTexture;
-  dirty: boolean;
+  baseX: number;
+  speed: number;
+  phase: number;
 }
 
 interface SnowFlake3D {
@@ -48,10 +41,35 @@ interface SnowFlake3D {
   phase: number;
 }
 
+// Left/right world extent so Police Special Attack left-scroll always has full road & mountains
+const WORLD_LEFT_EXTENT = -6800;
+const WORLD_RIGHT_EXTENT = STAGE5_WORLD_MAX + 1400;
+
+/**
+ * Deterministic multi-octave ridged noise for unique, asymmetric Himalayan silhouettes.
+ */
+function ridgedNoise1D(x: number, seed: number): number {
+  let sum = 0;
+  let amp = 0.55;
+  let freq = 0.0021;
+  let weight = 1.0;
+  for (let o = 0; o < 5; o++) {
+    const n =
+      Math.sin(x * freq + seed * (o + 1) * 1.73) * 0.65 +
+      Math.cos(x * freq * 1.618 - seed * (o + 2) * 0.91) * 0.35;
+    let signal = 1.0 - Math.abs(n);
+    signal = signal * signal * weight;
+    weight = Math.max(0.25, Math.min(1.0, signal * 1.6));
+    sum += signal * amp;
+    freq *= 2.07;
+    amp *= 0.5;
+  }
+  return sum;
+}
+
 /**
  * Real-time Three.js WebGL 2.5D environment for Stage 5 (True Final Stage: Himalayas & Mustang).
- * Renders behind the 2D sprite canvas, syncing its perspective camera 1:1 with (cameraX, cameraY)
- * and maintaining a Red Dead Redemption 2-style deformable 3D snow trail mesh.
+ * Renders behind the 2D sprite canvas, syncing its perspective camera 1:1 with (cameraX, cameraY).
  */
 export class Stage5World3D {
   public readonly canvas: HTMLCanvasElement;
@@ -68,23 +86,23 @@ export class Stage5World3D {
   private built = false;
   private disposed = false;
 
-  private snowChunks: SnowChunk[] = [];
+  private groundTex: THREE.CanvasTexture | null = null;
+  private mistTex: THREE.CanvasTexture | null = null;
   private prayerFlags: PrayerFlag[] = [];
   private villagers: Villager3D[] = [];
   private yaks: Yak3D[] = [];
+  private mistRibbons: MistRibbon[] = [];
   private snowInstanced: THREE.InstancedMesh | null = null;
   private snowParticles: SnowFlake3D[] = [];
   private dummy = new THREE.Object3D();
-  private blizzardFadeAcc = 0;
-  private texUploadAcc = 0;
 
   constructor() {
     this.canvas = document.createElement('canvas');
     this.scene = new THREE.Scene();
-    this.fog = new THREE.FogExp2(0xa5c4e0, 0.00028);
+    this.fog = new THREE.FogExp2(0xa8c6e2, 0.00024);
     this.scene.fog = this.fog;
 
-    this.camera = new THREE.PerspectiveCamera(34, 16 / 9, 25, 5000);
+    this.camera = new THREE.PerspectiveCamera(34, 16 / 9, 25, 5500);
 
     const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x475569, 0.95);
     this.scene.add(hemi);
@@ -139,128 +157,216 @@ export class Stage5World3D {
   /** Map 2D screen/lane Y (`laneTop..laneBottom`) to 3D world (Y, Z) so projection matches 1:1. */
   private laneZToWorldYZ(laneZ: number): { y: number; z: number } {
     const t = Math.max(0, Math.min(1, (laneZ - this.laneTop) / Math.max(1, this.laneBottom - this.laneTop)));
-    // t=0 (back edge laneTop) -> z = -220; t=1 (front edge laneBottom) -> z = 0
     const z3d = -220 * (1 - t);
-    const screenY = laneZ;
-    const y2d = this.viewH * 0.5 - screenY;
-    // Perspective compensation so projected screenY === laneZ at z3d
+    const y2d = this.viewH * 0.5 - laneZ;
     const y3d = y2d * ((this.camDist - z3d) / this.camDist);
     return { y: y3d, z: z3d };
   }
 
   private buildWorld(): void {
     this.built = true;
-    this.buildSnowGroundChunks();
-    this.buildHimalayanPeaks();
+    this.buildCleanSnowGround();
+    this.buildHimalayanRanges();
+    this.buildValleyMistRibbons();
     this.buildZone1PassProps();
     this.buildZone2MustangVillage();
     this.buildSnowParticles();
   }
 
-  private buildSnowGroundChunks(): void {
-    const chunkW = STAGE5_WORLD_MAX / 2; // 6600 each
-    const back = this.laneZToWorldYZ(this.laneTop);
-    const front = this.laneZToWorldYZ(this.laneBottom);
+  /**
+   * Clean, glitch-free snow-covered ground plane with subtle snow-grain texture,
+   * extending far to the left so Police Special Attack always drives on the road.
+   */
+  private buildCleanSnowGround(): void {
+    const totalW = WORLD_RIGHT_EXTENT - WORLD_LEFT_EXTENT;
+    const centerX = (WORLD_LEFT_EXTENT + WORLD_RIGHT_EXTENT) * 0.5;
+    const back = this.laneZToWorldYZ(this.laneTop - 10);
+    const front = this.laneZToWorldYZ(this.laneBottom + 24);
     const dy = front.y - back.y;
     const dz = front.z - back.z;
     const planeDepth = Math.hypot(dy, dz);
-    const tiltAngle = Math.atan2(dy, dz); // tilt plane from back to front
 
-    for (let cIdx = 0; cIdx < 2; cIdx++) {
-      const startX = cIdx * chunkW;
-      const hCanvas = document.createElement('canvas');
-      hCanvas.width = 1024;
-      hCanvas.height = 128;
-      const hCtx = hCanvas.getContext('2d')!;
-      hCtx.fillStyle = '#a0a0a0'; // neutral snow height (160/255)
-      hCtx.fillRect(0, 0, hCanvas.width, hCanvas.height);
+    const gCanvas = document.createElement('canvas');
+    gCanvas.width = 256;
+    gCanvas.height = 256;
+    const gCtx = gCanvas.getContext('2d')!;
+    gCtx.fillStyle = '#eaf2fb';
+    gCtx.fillRect(0, 0, 256, 256);
 
-      const cCanvas = document.createElement('canvas');
-      cCanvas.width = 1024;
-      cCanvas.height = 128;
-      const cCtx = cCanvas.getContext('2d')!;
-      cCtx.fillStyle = cIdx === 0 ? '#eef6ff' : '#e6eef8';
-      cCtx.fillRect(0, 0, cCanvas.width, cCanvas.height);
-      // Subtle wind-swept snow ripples
-      for (let i = 0; i < 180; i++) {
-        const rx = (i * 59) % 1024;
-        const ry = (i * 31) % 128;
-        cCtx.fillStyle = i % 2 === 0 ? 'rgba(203, 213, 225, 0.25)' : 'rgba(255, 255, 255, 0.35)';
-        cCtx.fillRect(rx, ry, 28, 3);
+    // Subtle crisp snow-grain & wind-packed track texture
+    for (let i = 0; i < 1600; i++) {
+      const gx = (i * 73) % 256;
+      const gy = (i * 137) % 256;
+      gCtx.fillStyle = i % 3 === 0 ? 'rgba(255, 255, 255, 0.45)' : 'rgba(186, 206, 228, 0.28)';
+      gCtx.fillRect(gx, gy, i % 5 === 0 ? 12 : 2, 2);
+    }
+    // Subtle alpine trail wheel/boot-worn center tint
+    const trailGrad = gCtx.createLinearGradient(0, 0, 0, 256);
+    trailGrad.addColorStop(0, 'rgba(226, 238, 250, 0.2)');
+    trailGrad.addColorStop(0.5, 'rgba(203, 219, 238, 0.32)');
+    trailGrad.addColorStop(1, 'rgba(236, 244, 252, 0.2)');
+    gCtx.fillStyle = trailGrad;
+    gCtx.fillRect(0, 0, 256, 256);
+
+    this.groundTex = new THREE.CanvasTexture(gCanvas);
+    this.groundTex.wrapS = THREE.RepeatWrapping;
+    this.groundTex.wrapT = THREE.RepeatWrapping;
+    this.groundTex.repeat.set(Math.round(totalW / 280), 2);
+
+    const geo = new THREE.PlaneGeometry(totalW, planeDepth, 1, 1);
+    geo.rotateX(-Math.PI / 2 + Math.atan2(-dy, dz));
+
+    const mat = new THREE.MeshStandardMaterial({
+      map: this.groundTex,
+      roughness: 0.9,
+      metalness: 0.02,
+    });
+
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(centerX, (back.y + front.y) * 0.5 - 2, (back.z + front.z) * 0.5);
+    mesh.receiveShadow = true;
+    this.scene.add(mesh);
+  }
+
+  /**
+   * 4 distinct depth layers of sculpted, multi-octave ridged Himalayan ranges
+   * with slope-and-altitude granite/snow vertex shading and aerial perspective.
+   */
+  private buildHimalayanRanges(): void {
+    const baseY = this.viewH * 0.5 - this.laneTop - 36;
+    const layers = [
+      { z: -1650, segW: 130, rows: 10, depth: 520, maxH: 1060, seed: 11.3, haze: 0.42 },
+      { z: -1120, segW: 105, rows: 10, depth: 420, maxH: 790, seed: 27.9, haze: 0.28 },
+      { z: -700, segW: 85, rows: 9, depth: 320, maxH: 540, seed: 43.7, haze: 0.14 },
+      { z: -390, segW: 70, rows: 8, depth: 220, maxH: 340, seed: 61.1, haze: 0.04 },
+    ];
+
+    const hazeColor = new THREE.Color(0x9fc2e3);
+    const rockDark = new THREE.Color(0x28313e);
+    const rockLight = new THREE.Color(0x526072);
+    const snowSun = new THREE.Color(0xf8fafc);
+    const snowShade = new THREE.Color(0x90b3d8);
+    const tmpColor = new THREE.Color();
+
+    for (const layer of layers) {
+      const cols = Math.ceil((WORLD_RIGHT_EXTENT - WORLD_LEFT_EXTENT) / layer.segW);
+      const rows = layer.rows;
+      const positions: number[] = [];
+      const indices: number[] = [];
+
+      for (let r = 0; r <= rows; r++) {
+        const rv = r / rows; // 0 = front foot, 1 = back ridge/summit
+        // Ridge envelope peaks near rv = 0.65..0.85, drops cleanly at front foot
+        const ridgeProfile = Math.sin(Math.min(1, rv * 1.15) * Math.PI * 0.85);
+        for (let c = 0; c <= cols; c++) {
+          const wx = WORLD_LEFT_EXTENT + c * layer.segW;
+          const wz = layer.z - rv * layer.depth;
+
+          // Asymmetric multi-octave ridge height + sharp glacial bowls
+          const n1 = ridgedNoise1D(wx + rv * 180, layer.seed);
+          const n2 = ridgedNoise1D(wx * 1.37 - rv * 140, layer.seed + 5.2);
+          const asym = Math.sin(wx * 0.00085 + layer.seed) * 0.22 + 0.78;
+          const rawH = (n1 * 0.68 + n2 * 0.32) * asym * layer.maxH * ridgeProfile;
+          const wy = baseY + Math.max(0, rawH);
+
+          positions.push(wx, wy, wz);
+        }
       }
 
-      const heightTex = new THREE.CanvasTexture(hCanvas);
-      heightTex.wrapS = THREE.ClampToEdgeWrapping;
-      heightTex.wrapT = THREE.ClampToEdgeWrapping;
-      const colorTex = new THREE.CanvasTexture(cCanvas);
-      colorTex.wrapS = THREE.ClampToEdgeWrapping;
-      colorTex.wrapT = THREE.ClampToEdgeWrapping;
+      const stride = cols + 1;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const i0 = r * stride + c;
+          const i1 = i0 + 1;
+          const i2 = i0 + stride;
+          const i3 = i2 + 1;
+          indices.push(i0, i1, i2, i1, i3, i2);
+        }
+      }
 
-      const geo = new THREE.PlaneGeometry(chunkW, planeDepth, 200, 22);
-      // Rotate plane so its +Y maps along the tilted ground vector (back -> front)
-      geo.rotateX(-Math.PI / 2 + Math.atan2(-dy, dz));
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+
+      const normals = geo.attributes.normal;
+      const colors = new Float32Array(positions.length);
+      for (let i = 0; i < normals.count; i++) {
+        const ny = normals.getY(i);
+        const nx = normals.getX(i);
+        const py = positions[i * 3 + 1];
+        const altNorm = Math.max(0, Math.min(1, (py - baseY) / layer.maxH));
+        const sunFacing = Math.max(0, Math.min(1, nx * 0.55 + 0.55));
+
+        // Slope & altitude snowline: gentler slopes & high crests hold snow; steep faces show dark granite
+        const snowScore = ny * 0.78 + altNorm * 0.35;
+        if (snowScore > 0.64) {
+          tmpColor.copy(snowShade).lerp(snowSun, sunFacing);
+        } else if (snowScore > 0.52) {
+          const t = (snowScore - 0.52) / 0.12;
+          const rCol = tmpColor.copy(rockDark).lerp(rockLight, sunFacing).clone();
+          const sCol = snowShade.clone().lerp(snowSun, sunFacing);
+          tmpColor.copy(rCol).lerp(sCol, t);
+        } else {
+          tmpColor.copy(rockDark).lerp(rockLight, sunFacing * 0.75);
+        }
+
+        // Aerial perspective haze blend
+        tmpColor.lerp(hazeColor, layer.haze);
+        colors[i * 3] = tmpColor.r;
+        colors[i * 3 + 1] = tmpColor.g;
+        colors[i * 3 + 2] = tmpColor.b;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
       const mat = new THREE.MeshStandardMaterial({
-        map: colorTex,
-        displacementMap: heightTex,
-        displacementScale: 24,
-        displacementBias: -15,
-        bumpMap: heightTex,
-        bumpScale: 3.5,
+        vertexColors: true,
         roughness: 0.88,
-        metalness: 0.04,
+        metalness: 0.03,
+        flatShading: true,
       });
 
       const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(startX + chunkW * 0.5, (back.y + front.y) * 0.5 - 2, (back.z + front.z) * 0.5);
-      mesh.receiveShadow = true;
-      // Unused tiltAngle reference kept explicit for clarity
-      void tiltAngle;
       this.scene.add(mesh);
-
-      this.snowChunks.push({
-        startX,
-        width: chunkW,
-        mesh,
-        heightCanvas: hCanvas,
-        heightCtx: hCtx,
-        colorCanvas: cCanvas,
-        colorCtx: cCtx,
-        heightTex,
-        colorTex,
-        dirty: true,
-      });
     }
   }
 
-  private buildHimalayanPeaks(): void {
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.92, flatShading: true });
-    const snowMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.78, flatShading: true });
+  /**
+   * Slow-drifting translucent valley cloud/mist ribbons between midground and distant peaks.
+   */
+  private buildValleyMistRibbons(): void {
+    const mCanvas = document.createElement('canvas');
+    mCanvas.width = 256;
+    mCanvas.height = 64;
+    const mCtx = mCanvas.getContext('2d')!;
+    const grad = mCtx.createRadialGradient(128, 32, 12, 128, 32, 128);
+    grad.addColorStop(0, 'rgba(241, 248, 255, 0.42)');
+    grad.addColorStop(0.55, 'rgba(219, 234, 254, 0.18)');
+    grad.addColorStop(1, 'rgba(219, 234, 254, 0)');
+    mCtx.fillStyle = grad;
+    mCtx.fillRect(0, 0, 256, 64);
 
-    // Multi-layered jagged 3D Himalayan peaks across the whole stage
-    for (let i = 0; i < 38; i++) {
-      const x = i * 380 - 200;
-      const layer = i % 3;
-      const z = layer === 0 ? -1150 : layer === 1 ? -760 : -460;
-      const h = layer === 0 ? 780 + (i % 4) * 90 : layer === 1 ? 560 + (i % 3) * 80 : 390 + (i % 3) * 65;
-      const r = h * 0.62;
-      const baseY = this.viewH * 0.5 - this.laneTop - 40;
+    this.mistTex = new THREE.CanvasTexture(mCanvas);
+    const mistMat = new THREE.MeshBasicMaterial({
+      map: this.mistTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.65,
+    });
+    const mistGeo = new THREE.PlaneGeometry(780, 120);
+    const baseY = this.viewH * 0.5 - this.laneTop + 55;
 
-      const peakGroup = new THREE.Group();
-      const bodyGeo = new THREE.ConeGeometry(r, h, 6);
-      const body = new THREE.Mesh(bodyGeo, rockMat);
-      body.position.y = h * 0.5;
-      body.rotation.y = (i * 0.7) % Math.PI;
-      peakGroup.add(body);
-
-      const capGeo = new THREE.ConeGeometry(r * 0.48, h * 0.46, 6);
-      const cap = new THREE.Mesh(capGeo, snowMat);
-      cap.position.y = h * 0.77;
-      cap.rotation.y = body.rotation.y;
-      peakGroup.add(cap);
-
-      peakGroup.position.set(x, baseY, z);
-      this.scene.add(peakGroup);
+    for (let x = WORLD_LEFT_EXTENT + 400; x < WORLD_RIGHT_EXTENT; x += 950) {
+      const m = new THREE.Mesh(mistGeo, mistMat);
+      const z = -880 - ((Math.abs(x) / 950) % 2) * 340;
+      m.position.set(x, baseY + (Math.abs(x) % 3) * 35, z);
+      this.scene.add(m);
+      this.mistRibbons.push({
+        mesh: m,
+        baseX: x,
+        speed: 12 + (Math.abs(x) % 4) * 4,
+        phase: x * 0.01,
+      });
     }
   }
 
@@ -269,13 +375,14 @@ export class Stage5World3D {
     const snowDriftMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.85, flatShading: true });
     const backEdge = this.laneZToWorldYZ(this.laneTop - 16);
 
-    // Instanced boulders along the Himalayan pass
+    // Instanced boulders along the pass (including left extension for Special Attack)
     const rockGeo = new THREE.DodecahedronGeometry(26, 0);
-    const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, 48);
+    const rockCount = 78;
+    const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
     rockInst.castShadow = true;
     rockInst.receiveShadow = true;
-    for (let i = 0; i < 48; i++) {
-      const rx = 180 + i * 132 + Math.sin(i * 3.1) * 35;
+    for (let i = 0; i < rockCount; i++) {
+      const rx = WORLD_LEFT_EXTENT + 300 + i * 168 + Math.sin(i * 3.1) * 35;
       this.dummy.position.set(rx, backEdge.y + 8, backEdge.z - 25 - (i % 3) * 28);
       this.dummy.rotation.set(i * 0.4, i * 0.9, i * 0.2);
       const s = 0.7 + (i % 4) * 0.35;
@@ -285,8 +392,8 @@ export class Stage5World3D {
     }
     this.scene.add(rockInst);
 
-    // Snowdrift mounds along back edge
-    for (let x = 120; x < STAGE5_ZONE2_START; x += 360) {
+    // Snowdrift mounds along back edge (including left extension)
+    for (let x = WORLD_LEFT_EXTENT + 200; x < STAGE5_ZONE2_START; x += 380) {
       const drift = new THREE.Mesh(new THREE.SphereGeometry(55, 8, 6), snowDriftMat);
       drift.scale.set(2.1, 0.45, 0.9);
       drift.position.set(x, backEdge.y + 4, backEdge.z - 28);
@@ -300,7 +407,7 @@ export class Stage5World3D {
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
     const flagGeo = new THREE.PlaneGeometry(18, 22);
 
-    for (let sx = 420; sx < STAGE5_ZONE2_START - 400; sx += 950) {
+    for (let sx = -1800; sx < STAGE5_ZONE2_START - 400; sx += 950) {
       const p1 = new THREE.Mesh(new THREE.CylinderGeometry(3, 4, 130, 6), poleMat);
       p1.position.set(sx, backEdge.y + 65, backEdge.z - 14);
       p1.castShadow = true;
@@ -346,18 +453,15 @@ export class Stage5World3D {
       body.receiveShadow = true;
       house.add(body);
 
-      // Flat roof parapet & timber beam overhang
       const roof = new THREE.Mesh(new THREE.BoxGeometry(hw + 18, 14, hd + 18), timberMat);
       roof.position.y = hh + 7;
       roof.castShadow = true;
       house.add(roof);
 
-      // Snow patch resting on roof ledge
       const roofSnow = new THREE.Mesh(new THREE.BoxGeometry(hw * 0.78, 8, hd * 0.72), snowPatchMat);
       roofSnow.position.set(-10, hh + 16, 6);
       house.add(roofSnow);
 
-      // Carved wooden balcony & doorway
       const balcony = new THREE.Mesh(new THREE.BoxGeometry(hw * 0.55, 10, 26), timberMat);
       balcony.position.set(0, hh * 0.56, hd * 0.5 + 12);
       balcony.castShadow = true;
@@ -367,7 +471,6 @@ export class Stage5World3D {
       door.position.set(-hw * 0.2, 34, hd * 0.5 + 1);
       house.add(door);
 
-      // Compound stone wall beside house
       const wall = new THREE.Mesh(new THREE.BoxGeometry(140, 44, 18), stoneMat);
       wall.position.set(hw * 0.5 + 75, 22, hd * 0.35);
       wall.castShadow = true;
@@ -481,7 +584,7 @@ export class Stage5World3D {
       root.position.set(yx, pos.y, pos.z);
       if (i % 2 === 1) root.scale.x = -1;
       this.scene.add(root);
-      this.yaks.push({ root, head: headGroup, tail, worldX: yx, worldZ: yz, phase: i * 1.4, stepTimer: 0 });
+      this.yaks.push({ root, head: headGroup, tail, worldX: yx, worldZ: yz, phase: i * 1.4 });
     }
   }
 
@@ -505,80 +608,11 @@ export class Stage5World3D {
     this.scene.add(this.snowInstanced);
   }
 
-  /**
-   * Stamp a Red Dead Redemption 2-style carved snow trench & outer white rim onto the 3D trail map.
-   */
-  public stampSnowTrail(worldX: number, worldZ: number, radiusPx = 18, depth = 0.72): void {
-    const chunk = this.snowChunks.find((c) => worldX >= c.startX - 40 && worldX <= c.startX + c.width + 40);
-    if (!chunk) return;
-    const u = (worldX - chunk.startX) / chunk.width;
-    const v = (worldZ - this.laneTop) / Math.max(1, this.laneBottom - this.laneTop);
-    if (v < -0.05 || v > 1.05) return;
-
-    const tx = u * chunk.heightCanvas.width;
-    const ty = (1 - Math.max(0, Math.min(1, v))) * chunk.heightCanvas.height;
-    // Scale radius into texel space
-    const rx = Math.max(2.5, (radiusPx / chunk.width) * chunk.heightCanvas.width);
-    const ry = Math.max(2.0, (radiusPx / Math.max(1, this.laneBottom - this.laneTop)) * chunk.heightCanvas.height * 0.65);
-
-    const hCtx = chunk.heightCtx;
-    const cCtx = chunk.colorCtx;
-
-    // 1. Raised bright snow rim around the trench
-    hCtx.save();
-    hCtx.translate(tx, ty);
-    hCtx.scale(1, ry / rx);
-    const rimGrad = hCtx.createRadialGradient(0, 0, rx * 0.55, 0, 0, rx * 1.45);
-    rimGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-    rimGrad.addColorStop(0.5, `rgba(255, 255, 255, ${(0.36 * depth).toFixed(2)})`);
-    rimGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    hCtx.fillStyle = rimGrad;
-    hCtx.beginPath();
-    hCtx.arc(0, 0, rx * 1.45, 0, Math.PI * 2);
-    hCtx.fill();
-
-    // 2. Deep carved inner trench
-    const pitGrad = hCtx.createRadialGradient(0, 0, 0, 0, 0, rx);
-    pitGrad.addColorStop(0, `rgba(12, 12, 12, ${(0.82 * depth).toFixed(2)})`);
-    pitGrad.addColorStop(0.65, `rgba(32, 32, 32, ${(0.48 * depth).toFixed(2)})`);
-    pitGrad.addColorStop(1, 'rgba(32, 32, 32, 0)');
-    hCtx.fillStyle = pitGrad;
-    hCtx.beginPath();
-    hCtx.arc(0, 0, rx, 0, Math.PI * 2);
-    hCtx.fill();
-    hCtx.restore();
-
-    // 3. Cool blue-gray ambient occlusion shadow inside trench + crisp white outer rim on color map
-    cCtx.save();
-    cCtx.translate(tx, ty);
-    cCtx.scale(1, ry / rx);
-    const aoRim = cCtx.createRadialGradient(0, 0, rx * 0.6, 0, 0, rx * 1.4);
-    aoRim.addColorStop(0, 'rgba(255, 255, 255, 0)');
-    aoRim.addColorStop(0.5, `rgba(255, 255, 255, ${(0.28 * depth).toFixed(2)})`);
-    aoRim.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    cCtx.fillStyle = aoRim;
-    cCtx.beginPath();
-    cCtx.arc(0, 0, rx * 1.4, 0, Math.PI * 2);
-    cCtx.fill();
-
-    const aoPit = cCtx.createRadialGradient(0, 0, 0, 0, 0, rx);
-    aoPit.addColorStop(0, `rgba(118, 146, 184, ${(0.62 * depth).toFixed(2)})`);
-    aoPit.addColorStop(0.7, `rgba(148, 174, 206, ${(0.34 * depth).toFixed(2)})`);
-    aoPit.addColorStop(1, 'rgba(148, 174, 206, 0)');
-    cCtx.fillStyle = aoPit;
-    cCtx.beginPath();
-    cCtx.arc(0, 0, rx, 0, Math.PI * 2);
-    cCtx.fill();
-    cCtx.restore();
-
-    chunk.dirty = true;
-  }
-
   public updateAndRender(dt: number, cameraX: number, cameraY: number, elapsed: number): void {
     if (this.disposed || !this.renderer) return;
 
     const inZone1 = cameraX < STAGE5_ZONE2_START;
-    this.fog.density = inZone1 ? 0.00034 : 0.00018;
+    this.fog.density = inZone1 ? 0.00028 : 0.00016;
 
     // Sync 3D camera 1:1 with 2D camera
     const camCenterX = cameraX + this.viewW * 0.5;
@@ -589,6 +623,11 @@ export class Stage5World3D {
     this.dirLight.position.set(camCenterX + 360, 760, 520);
     this.dirLight.target.position.set(camCenterX, -80, -100);
     this.dirLight.target.updateMatrixWorld();
+
+    // Animate drifting valley mist ribbons
+    for (const mr of this.mistRibbons) {
+      mr.mesh.position.x = mr.baseX + Math.sin(elapsed * 0.12 + mr.phase) * 140;
+    }
 
     // Animate 3D prayer flags
     for (const pf of this.prayerFlags) {
@@ -604,43 +643,11 @@ export class Stage5World3D {
       v.head.rotation.y = Math.sin(elapsed * 1.4 + v.phase) * 0.35;
     }
 
-    // Animate 3D Yaks + leave subtle snow impressions beneath hooves
+    // Animate 3D Yaks
     for (const yk of this.yaks) {
       if (Math.abs(yk.worldX - camCenterX) > this.viewW) continue;
       yk.head.rotation.z = -0.2 + Math.sin(elapsed * 1.8 + yk.phase) * 0.18;
       yk.tail.rotation.z = 0.5 + Math.sin(elapsed * 4.2 + yk.phase) * 0.2;
-      yk.stepTimer += dt;
-      if (yk.stepTimer >= 0.85) {
-        yk.stepTimer = 0;
-        this.stampSnowTrail(yk.worldX + (Math.random() - 0.5) * 16, yk.worldZ, 18, 0.48);
-      }
-    }
-
-    // Subtle snow-filling recovery during heavy Zone 1 blizzard
-    this.blizzardFadeAcc += dt;
-    if (inZone1 && this.blizzardFadeAcc >= 0.25) {
-      this.blizzardFadeAcc = 0;
-      const c0 = this.snowChunks[0];
-      if (c0) {
-        c0.heightCtx.fillStyle = 'rgba(160, 160, 160, 0.015)';
-        c0.heightCtx.fillRect(0, 0, c0.heightCanvas.width, c0.heightCanvas.height);
-        c0.colorCtx.fillStyle = 'rgba(238, 246, 255, 0.015)';
-        c0.colorCtx.fillRect(0, 0, c0.colorCanvas.width, c0.colorCanvas.height);
-        c0.dirty = true;
-      }
-    }
-
-    // Throttle texture uploads to ~20Hz max for smooth 60 FPS
-    this.texUploadAcc += dt;
-    if (this.texUploadAcc >= 0.05) {
-      this.texUploadAcc = 0;
-      for (const c of this.snowChunks) {
-        if (c.dirty) {
-          c.heightTex.needsUpdate = true;
-          c.colorTex.needsUpdate = true;
-          c.dirty = false;
-        }
-      }
     }
 
     // Update instanced 3D falling snow
@@ -671,13 +678,8 @@ export class Stage5World3D {
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const c of this.snowChunks) {
-      c.heightTex.dispose();
-      c.colorTex.dispose();
-      c.mesh.geometry.dispose();
-      (c.mesh.material as THREE.Material).dispose();
-    }
-    this.snowChunks = [];
+    this.groundTex?.dispose();
+    this.mistTex?.dispose();
     this.renderer?.dispose();
     this.renderer = null;
   }

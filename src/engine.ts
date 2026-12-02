@@ -2675,18 +2675,11 @@ export class BeatEmUpEngine {
       for (const entry of this.getAllPlayerEntries()) {
         if (entry.p.lives > 0 && entry.p.yOffset === 0 && entry.p.state === 'walk') {
           addFootprint(entry.p.x, entry.p.z, entry.p.facing);
-          this.stage5World3d?.stampSnowTrail(entry.p.x, entry.p.z, 18, 0.72);
         }
       }
       for (const en of this.enemies) {
-        if (en.hp > 0 && en.yOffset === 0) {
-          const isQ = en.type === 'quesadilla1' || en.type === 'quesadilla2';
-          if (en.state === 'walk') {
-            addFootprint(en.x, en.z, en.facing);
-            this.stage5World3d?.stampSnowTrail(en.x, en.z, isQ ? 54 : 18, isQ ? 0.95 : 0.65);
-          } else if (isQ && en.state === 'slam' && en.animTime < 0.15) {
-            this.stage5World3d?.stampSnowTrail(en.x + en.facing * 30, en.z, 125, 1.0);
-          }
+        if (en.hp > 0 && en.yOffset === 0 && en.state === 'walk') {
+          addFootprint(en.x, en.z, en.facing);
         }
       }
       this.stage5World3d?.updateAndRender(dt, this.cameraX, this.cameraY, this.elapsed);
