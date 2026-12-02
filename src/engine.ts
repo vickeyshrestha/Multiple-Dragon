@@ -2747,6 +2747,9 @@ export class BeatEmUpEngine {
         if (activeWave) activeWave.cleared = true;
         if (this.currentStage === 5) {
           this.enemies = [];
+          for (const entry of this.getAllPlayerEntries()) {
+            if (entry.p.state === 'victory') entry.p.state = 'idle';
+          }
           if (activeWave?.bossKind === 'mini') {
             this.goArrowTimer = 3.5;
             this.sound.playGoShout();
@@ -3931,7 +3934,7 @@ export class BeatEmUpEngine {
     p.z = Math.max(pBounds.minY + 12, Math.min(pBounds.maxY - 10, p.z));
 
     const bossVictoryWave = this.waves.find((w) => w.spawned && !w.cleared);
-    if (bossVictoryWave?.isBoss && (this.enemies.find((e) => this.isBossType(e.type))?.hp ?? 1) <= 0) {
+    if (bossVictoryWave?.isBoss && bossVictoryWave.bossKind !== 'mini' && (this.enemies.find((e) => this.isBossType(e.type))?.hp ?? 1) <= 0) {
       if (this.selectedFighter === 'striker' && this.player.yOffset === 0 && ['idle', 'walk'].includes(this.player.state)) {
         this.player.state = 'victory';
       }

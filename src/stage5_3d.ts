@@ -730,31 +730,195 @@ export class Stage5World3D {
       this.scene.add(stupa);
     }
 
-    // 3D Mustang Villagers in traditional winter attire
-    const coatColors = [0x7c2d12, 0x1e3a8a, 0x713f12, 0x581c87];
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xd99b72, roughness: 0.7 });
-    const hatMat = new THREE.MeshStandardMaterial({ color: 0x3f2e21, roughness: 0.9 });
+    // --- 3D Mustang Villagers (High-Poly Anatomy + Woven Fabric Textures) ---
+    const makeFabricTex = (baseHex: string, stripe1: string, stripe2: string) => {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const g = c.getContext('2d')!;
+      g.fillStyle = baseHex;
+      g.fillRect(0, 0, 256, 256);
+      // Horizontal woven pangden / Himalayan stripes
+      for (let y = 0; y < 256; y += 16) {
+        if (y % 64 === 0) {
+          g.fillStyle = stripe1;
+          g.fillRect(0, y, 256, 6);
+          g.fillStyle = stripe2;
+          g.fillRect(0, y + 6, 256, 4);
+        }
+      }
+      // Fine woven thread cross-hatch
+      for (let i = 0; i < 256; i += 4) {
+        g.fillStyle = i % 8 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.08)';
+        g.fillRect(i, 0, 2, 256);
+        g.fillRect(0, i, 256, 2);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    };
+
+    const weaveBumpCanvas = document.createElement('canvas');
+    weaveBumpCanvas.width = 128;
+    weaveBumpCanvas.height = 128;
+    const wbCtx = weaveBumpCanvas.getContext('2d')!;
+    wbCtx.fillStyle = '#808080';
+    wbCtx.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 128; i += 4) {
+      wbCtx.fillStyle = i % 8 === 0 ? '#b8b8b8' : '#585858';
+      wbCtx.fillRect(i, 0, 2, 128);
+      wbCtx.fillRect(0, i, 128, 2);
+    }
+    const weaveBumpTex = new THREE.CanvasTexture(weaveBumpCanvas);
+    weaveBumpTex.wrapS = THREE.RepeatWrapping;
+    weaveBumpTex.wrapT = THREE.RepeatWrapping;
+
+    const skinCanvas = document.createElement('canvas');
+    skinCanvas.width = 128;
+    skinCanvas.height = 128;
+    const skCtx = skinCanvas.getContext('2d')!;
+    skCtx.fillStyle = '#d4946a';
+    skCtx.fillRect(0, 0, 128, 128);
+    skCtx.fillStyle = 'rgba(180, 90, 60, 0.16)';
+    skCtx.beginPath();
+    skCtx.arc(44, 68, 18, 0, Math.PI * 2);
+    skCtx.arc(84, 68, 18, 0, Math.PI * 2);
+    skCtx.fill();
+    const skinTex = new THREE.CanvasTexture(skinCanvas);
+    skinTex.colorSpace = THREE.SRGBColorSpace;
+
+    const coatConfigs = [
+      { base: '#6b1d2f', s1: '#eab308', s2: '#15803d' },
+      { base: '#1e3a6e', s1: '#f97316', s2: '#fef3c7' },
+      { base: '#78502b', s1: '#dc2626', s2: '#fde047' },
+      { base: '#134e4a', s1: '#f59e0b', s2: '#e11d48' },
+    ];
+    const coatMats = coatConfigs.map((cfg) => {
+      const m = new THREE.MeshStandardMaterial({
+        map: makeFabricTex(cfg.base, cfg.s1, cfg.s2),
+        bumpMap: weaveBumpTex,
+        bumpScale: 1.4,
+        roughness: 0.88,
+      });
+      m.needsUpdate = true;
+      return m;
+    });
+    const skinMat = new THREE.MeshStandardMaterial({ map: skinTex, roughness: 0.68 });
+    skinMat.needsUpdate = true;
+    const leatherMat = new THREE.MeshStandardMaterial({ color: 0x2f2118, roughness: 0.85, bumpMap: weaveBumpTex, bumpScale: 0.8 });
+    const furTrimMat = new THREE.MeshStandardMaterial({ color: 0x4b382a, roughness: 0.94 });
+    const sashMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.82 });
+    const eyeMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.3 });
+    const dokoMat = new THREE.MeshStandardMaterial({
+      map: makeFabricTex('#a17a4a', '#78552b', '#c29b61'),
+      bumpMap: weaveBumpTex,
+      bumpScale: 2.2,
+      roughness: 0.92,
+    });
+
+    // Shared smooth geometries for villagers
+    const vTorsoGeo = new THREE.CylinderGeometry(11.5, 14.5, 26, 24);
+    const vSkirtGeo = new THREE.CylinderGeometry(14.5, 20.5, 24, 24);
+    const vCollarGeo = new THREE.TorusGeometry(10.5, 2.6, 12, 24);
+    const vSashGeo = new THREE.TorusGeometry(13.8, 2.4, 12, 24);
+    const vArmGeo = new THREE.CylinderGeometry(3.8, 4.8, 22, 18);
+    const vHandGeo = new THREE.SphereGeometry(3.6, 16, 12);
+    const vBootGeo = new THREE.CylinderGeometry(4.5, 5.2, 16, 18);
+    const vHeadGeo = new THREE.SphereGeometry(9.8, 24, 20);
+    const vNoseGeo = new THREE.ConeGeometry(2.1, 4.5, 14);
+    const vEyeGeo = new THREE.SphereGeometry(1.1, 12, 10);
+    const vHatCrownGeo = new THREE.CylinderGeometry(9.6, 11.2, 10, 24);
+    const vHatBrimGeo = new THREE.TorusGeometry(10.8, 2.8, 12, 24);
+    const vDokoGeo = new THREE.CylinderGeometry(10.5, 5.5, 24, 20);
+
     for (let i = 0; i < 8; i++) {
       const vx = STAGE5_ZONE2_START + 340 + i * 640;
       const root = new THREE.Group();
-      const coatMat = new THREE.MeshStandardMaterial({ color: coatColors[i % coatColors.length], roughness: 0.85 });
+      const cMat = coatMats[i % coatMats.length];
 
-      const torso = new THREE.Mesh(new THREE.CylinderGeometry(12, 18, 44, 8), coatMat);
-      torso.position.y = 32;
+      // Bakhu upper coat, flared lower skirt, collar & sash
+      const torso = new THREE.Mesh(vTorsoGeo, cMat);
+      torso.position.y = 39;
       torso.castShadow = true;
+      torso.receiveShadow = true;
       root.add(torso);
 
-      const legs = new THREE.Mesh(new THREE.BoxGeometry(16, 20, 12), hatMat);
-      legs.position.y = 10;
-      root.add(legs);
+      const skirt = new THREE.Mesh(vSkirtGeo, cMat);
+      skirt.position.y = 18;
+      skirt.castShadow = true;
+      skirt.receiveShadow = true;
+      root.add(skirt);
 
+      const collar = new THREE.Mesh(vCollarGeo, furTrimMat);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.y = 51;
+      root.add(collar);
+
+      const sash = new THREE.Mesh(vSashGeo, sashMat);
+      sash.rotation.x = Math.PI / 2;
+      sash.position.y = 28;
+      root.add(sash);
+
+      // Boots
+      for (const bx of [-5.5, 5.5]) {
+        const boot = new THREE.Mesh(vBootGeo, leatherMat);
+        boot.position.set(bx, 8, 1);
+        boot.castShadow = true;
+        root.add(boot);
+      }
+
+      // Arms (tucked in front against cold on even indices, relaxed on odd)
+      const tucked = i % 2 === 0;
+      for (const side of [-1, 1]) {
+        const arm = new THREE.Mesh(vArmGeo, cMat);
+        arm.position.set(side * (tucked ? 11 : 14.5), 37, tucked ? 5 : 0);
+        arm.rotation.z = side * (tucked ? 0.55 : 0.22);
+        arm.rotation.x = tucked ? -0.65 : -0.1;
+        arm.castShadow = true;
+        root.add(arm);
+
+        const hand = new THREE.Mesh(vHandGeo, skinMat);
+        hand.position.set(side * (tucked ? 5 : 16.5), tucked ? 31 : 26, tucked ? 11 : 2);
+        root.add(hand);
+      }
+
+      // Optional woven bamboo doko basket on back
+      if (i % 3 === 1) {
+        const doko = new THREE.Mesh(vDokoGeo, dokoMat);
+        doko.position.set(0, 38, -14);
+        doko.rotation.x = -0.15;
+        doko.castShadow = true;
+        root.add(doko);
+      }
+
+      // Sculpted head + nose + eyes + fur-trimmed Mustang hat
       const headGroup = new THREE.Group();
-      const head = new THREE.Mesh(new THREE.SphereGeometry(10, 10, 8), skinMat);
+      const head = new THREE.Mesh(vHeadGeo, skinMat);
+      head.castShadow = true;
       headGroup.add(head);
-      const hat = new THREE.Mesh(new THREE.CylinderGeometry(11, 13, 9, 8), hatMat);
-      hat.position.y = 7;
-      headGroup.add(hat);
-      headGroup.position.y = 62;
+
+      const nose = new THREE.Mesh(vNoseGeo, skinMat);
+      nose.rotation.x = Math.PI / 2;
+      nose.position.set(0, -0.5, 9.8);
+      headGroup.add(nose);
+
+      for (const ex of [-3.4, 3.4]) {
+        const eye = new THREE.Mesh(vEyeGeo, eyeMat);
+        eye.position.set(ex, 1.4, 9.0);
+        headGroup.add(eye);
+      }
+
+      const hatCrown = new THREE.Mesh(vHatCrownGeo, leatherMat);
+      hatCrown.position.y = 7.2;
+      headGroup.add(hatCrown);
+      const hatBrim = new THREE.Mesh(vHatBrimGeo, furTrimMat);
+      hatBrim.rotation.x = Math.PI / 2;
+      hatBrim.position.y = 3.5;
+      headGroup.add(hatBrim);
+
+      headGroup.position.y = 60;
       root.add(headGroup);
 
       const pos = this.laneZToWorldYZ(this.laneTop + 8);
@@ -763,56 +927,206 @@ export class Stage5World3D {
       this.villagers.push({ root, head: headGroup, torso, worldX: vx, phase: i * 1.1 });
     }
 
-    // 3D Yaks grazing in Mustang snow
-    const furMat = new THREE.MeshStandardMaterial({ color: 0x2c1e16, roughness: 0.95, flatShading: true });
-    const hornMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.5 });
+    // --- 3D Yaks (High-Poly Sculpted Anatomy + Fur/Horn Textures + Bells/Tassels) ---
+    const makeFurTextures = (piebald: boolean) => {
+      const fc = document.createElement('canvas');
+      fc.width = 256;
+      fc.height = 256;
+      const fCtx = fc.getContext('2d')!;
+      fCtx.fillStyle = '#231812';
+      fCtx.fillRect(0, 0, 256, 256);
+
+      const fb = document.createElement('canvas');
+      fb.width = 256;
+      fb.height = 256;
+      const bCtx = fb.getContext('2d')!;
+      bCtx.fillStyle = '#606060';
+      bCtx.fillRect(0, 0, 256, 256);
+
+      if (piebald) {
+        fCtx.fillStyle = '#e7e2d8';
+        fCtx.beginPath();
+        fCtx.ellipse(90, 120, 56, 42, 0.3, 0, Math.PI * 2);
+        fCtx.ellipse(195, 165, 44, 36, -0.4, 0, Math.PI * 2);
+        fCtx.fill();
+      }
+      for (let i = 0; i < 2400; i++) {
+        const fx = (i * 53) % 256;
+        const fy = (i * 97) % 256;
+        fCtx.fillStyle = i % 3 === 0 ? 'rgba(65, 45, 32, 0.45)' : 'rgba(18, 12, 8, 0.5)';
+        fCtx.fillRect(fx, fy, 2, 12);
+        bCtx.fillStyle = i % 2 === 0 ? '#b8b8b8' : '#353535';
+        bCtx.fillRect(fx, fy, 2, 12);
+      }
+      const cTex = new THREE.CanvasTexture(fc);
+      cTex.colorSpace = THREE.SRGBColorSpace;
+      cTex.wrapS = THREE.RepeatWrapping;
+      cTex.wrapT = THREE.RepeatWrapping;
+      const bTex = new THREE.CanvasTexture(fb);
+      bTex.wrapS = THREE.RepeatWrapping;
+      bTex.wrapT = THREE.RepeatWrapping;
+      return { cTex, bTex };
+    };
+
+    const yakDark = makeFurTextures(false);
+    const yakPiebald = makeFurTextures(true);
+    const yakDarkMat = new THREE.MeshStandardMaterial({
+      map: yakDark.cTex,
+      bumpMap: yakDark.bTex,
+      bumpScale: 2.8,
+      roughness: 0.94,
+    });
+    yakDarkMat.needsUpdate = true;
+
+    const yakPiebaldMat = new THREE.MeshStandardMaterial({
+      map: yakPiebald.cTex,
+      bumpMap: yakPiebald.bTex,
+      bumpScale: 2.8,
+      roughness: 0.94,
+    });
+    yakPiebaldMat.needsUpdate = true;
+
+    const hornCanvas = document.createElement('canvas');
+    hornCanvas.width = 128;
+    hornCanvas.height = 128;
+    const hCtx = hornCanvas.getContext('2d')!;
+    hCtx.fillStyle = '#e5dcc5';
+    hCtx.fillRect(0, 0, 128, 128);
+    for (let y = 0; y < 128; y += 6) {
+      hCtx.fillStyle = y % 12 === 0 ? 'rgba(110, 95, 72, 0.38)' : 'rgba(255, 250, 238, 0.35)';
+      hCtx.fillRect(0, y, 128, 3);
+    }
+    const hornTex = new THREE.CanvasTexture(hornCanvas);
+    hornTex.colorSpace = THREE.SRGBColorSpace;
+    const hornMat = new THREE.MeshStandardMaterial({ map: hornTex, bumpMap: hornTex, bumpScale: 1.5, roughness: 0.52 });
+    hornMat.needsUpdate = true;
+    const hoofMat = new THREE.MeshStandardMaterial({ color: 0x141210, roughness: 0.88 });
+    const tasselMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.85 });
+
+    // Shared smooth 24-28 segment geometries for Yaks
+    const yTorsoGeo = new THREE.SphereGeometry(28, 28, 20);
+    const yHumpGeo = new THREE.SphereGeometry(18.5, 24, 18);
+    const ySkirtGeo = new THREE.CylinderGeometry(20, 23, 18, 28);
+    const yLegGeo = new THREE.CylinderGeometry(6.2, 4.4, 19, 20);
+    const yHoofGeo = new THREE.CylinderGeometry(4.6, 5.4, 5, 20);
+    const yHeadGeo = new THREE.SphereGeometry(13, 24, 18);
+    const ySnoutGeo = new THREE.SphereGeometry(8.2, 20, 16);
+    const yEarGeo = new THREE.ConeGeometry(3.2, 10, 16);
+    const yHornCurveL = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 6, -10),
+      new THREE.Vector3(2, 13, -19),
+      new THREE.Vector3(10, 22, -21),
+      new THREE.Vector3(17, 27, -15),
+    ]);
+    const yHornCurveR = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 6, 10),
+      new THREE.Vector3(2, 13, 19),
+      new THREE.Vector3(10, 22, 21),
+      new THREE.Vector3(17, 27, 15),
+    ]);
+    const yHornGeoL = new THREE.TubeGeometry(yHornCurveL, 24, 2.7, 16, false);
+    const yHornGeoR = new THREE.TubeGeometry(yHornCurveR, 24, 2.7, 16, false);
+    const yTailCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(-8, -8, 0),
+      new THREE.Vector3(-12, -20, 0),
+    ]);
+    const yTailGeo = new THREE.TubeGeometry(yTailCurve, 16, 3.6, 12, false);
+    const yTailTuftGeo = new THREE.SphereGeometry(6.5, 16, 12);
+
     for (let i = 0; i < 5; i++) {
       const yx = STAGE5_ZONE2_START + 680 + i * 980;
       const yz = this.laneTop + 26 + (i % 2) * 14;
       const root = new THREE.Group();
+      const fMat = i === 2 ? yakPiebaldMat : yakDarkMat;
 
-      const body = new THREE.Mesh(new THREE.BoxGeometry(66, 36, 32), furMat);
-      body.position.y = 32;
+      // Muscular torso + pronounced Himalayan shoulder hump + shaggy belly skirt
+      const body = new THREE.Mesh(yTorsoGeo, fMat);
+      body.scale.set(1.36, 0.84, 0.72);
+      body.position.y = 35;
       body.castShadow = true;
+      body.receiveShadow = true;
       root.add(body);
 
-      const hump = new THREE.Mesh(new THREE.SphereGeometry(20, 8, 6), furMat);
-      hump.position.set(16, 46, 0);
+      const hump = new THREE.Mesh(yHumpGeo, fMat);
+      hump.scale.set(1.1, 0.92, 0.78);
+      hump.position.set(16, 49, 0);
+      hump.castShadow = true;
       root.add(hump);
 
-      const legGeo = new THREE.CylinderGeometry(5, 4, 22, 6);
+      const skirt = new THREE.Mesh(ySkirtGeo, fMat);
+      skirt.scale.set(1.52, 1.0, 0.82);
+      skirt.position.set(-2, 22, 0);
+      skirt.castShadow = true;
+      root.add(skirt);
+
+      // Four articulated legs + distinct dark hooves
       for (const lx of [-22, 20]) {
-        for (const lz of [-10, 10]) {
-          const leg = new THREE.Mesh(legGeo, furMat);
-          leg.position.set(lx, 11, lz);
+        for (const lz of [-11, 11]) {
+          const leg = new THREE.Mesh(yLegGeo, fMat);
+          leg.position.set(lx, 12, lz);
           leg.castShadow = true;
           root.add(leg);
+
+          const hoof = new THREE.Mesh(yHoofGeo, hoofMat);
+          hoof.position.set(lx, 2.5, lz);
+          root.add(hoof);
         }
       }
 
+      // Heavy lowered head + sculpted snout + ears + sweeping curved TubeGeometry horns
       const headGroup = new THREE.Group();
-      const head = new THREE.Mesh(new THREE.BoxGeometry(24, 22, 22), furMat);
+      const head = new THREE.Mesh(yHeadGeo, fMat);
+      head.scale.set(1.16, 0.95, 0.88);
+      head.castShadow = true;
       headGroup.add(head);
-      for (const hz of [-11, 11]) {
-        const horn = new THREE.Mesh(new THREE.ConeGeometry(3.5, 18, 6), hornMat);
-        horn.position.set(4, 14, hz);
-        horn.rotation.z = -0.35;
-        horn.rotation.x = hz > 0 ? 0.45 : -0.45;
-        headGroup.add(horn);
+
+      const snout = new THREE.Mesh(ySnoutGeo, fMat);
+      snout.scale.set(1.1, 0.82, 0.85);
+      snout.position.set(12, -4, 0);
+      headGroup.add(snout);
+
+      for (const ez of [-11, 11]) {
+        const ear = new THREE.Mesh(yEarGeo, fMat);
+        ear.position.set(-2, 4, ez);
+        ear.rotation.x = ez > 0 ? 1.1 : -1.1;
+        headGroup.add(ear);
       }
+
+      const hornL = new THREE.Mesh(yHornGeoL, hornMat);
+      hornL.castShadow = true;
+      headGroup.add(hornL);
+      const hornR = new THREE.Mesh(yHornGeoR, hornMat);
+      hornR.castShadow = true;
+      headGroup.add(hornR);
+
+      // Traditional Mustang brass bell & red woven yarn tassels on alternating Yaks
+      if (i % 2 === 0) {
+        const bell = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 4.2, 6, 16), goldMat);
+        bell.position.set(-2, -13, 0);
+        headGroup.add(bell);
+        const tassel = new THREE.Mesh(new THREE.ConeGeometry(2.4, 7, 12), tasselMat);
+        tassel.position.set(-2, 8, -11);
+        headGroup.add(tassel);
+      }
+
       headGroup.position.set(36, 36, 0);
       root.add(headGroup);
 
-      const tail = new THREE.Mesh(new THREE.ConeGeometry(5, 22, 6), furMat);
-      tail.position.set(-36, 28, 0);
-      tail.rotation.z = 0.5;
-      root.add(tail);
+      // Bushy curved tail
+      const tailGroup = new THREE.Mesh(yTailGeo, fMat);
+      const tuft = new THREE.Mesh(yTailTuftGeo, fMat);
+      tuft.scale.set(0.8, 1.35, 0.8);
+      tuft.position.set(-12, -21, 0);
+      tailGroup.add(tuft);
+      tailGroup.position.set(-34, 34, 0);
+      root.add(tailGroup);
 
       const pos = this.laneZToWorldYZ(yz);
       root.position.set(yx, pos.y, pos.z);
       if (i % 2 === 1) root.scale.x = -1;
       this.scene.add(root);
-      this.yaks.push({ root, head: headGroup, tail, worldX: yx, worldZ: yz, phase: i * 1.4 });
+      this.yaks.push({ root, head: headGroup, tail: tailGroup, worldX: yx, worldZ: yz, phase: i * 1.4 });
     }
   }
 
