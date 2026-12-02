@@ -116,6 +116,7 @@ export class BeatEmUpEngine {
     clearedBatches: 0,
     nextWaveDelay: 0,
     rooftopReveal: 0,
+    elevatorAscentProgress: 0,
   };
   public extraPlayers: ExtraPlayerSlot[] = [];
   public get player2(): Player | null {
@@ -1285,6 +1286,7 @@ export class BeatEmUpEngine {
       clearedBatches: 0,
       nextWaveDelay: 0,
       rooftopReveal: 0,
+      elevatorAscentProgress: 0,
     };
 
     if (stage === 2) {
@@ -2496,8 +2498,17 @@ export class BeatEmUpEngine {
 
     const savedCamX = this.cameraX;
     const isStage3Upper = this.currentStage === 3 && (this.stage3Phase === 'elevator' || this.stage3Phase === 'rooftop');
-    const savedCamY = isStage3Upper ? -(this.stage3Phase === 'rooftop' ? this.viewH * 2 : this.viewH) : this.cameraY;
+    let savedCamY = this.cameraY;
     if (isStage3Upper) {
+      const maxVerticalScroll = Math.round(this.viewH * 3.0);
+      if (this.stage3Phase === 'rooftop') {
+        savedCamY = -maxVerticalScroll;
+      } else {
+        const minElevVert = this.viewH * 0.55;
+        const maxElevVert = maxVerticalScroll * 0.88;
+        const prog = Math.max(0, Math.min(1, this.stage3Elevator.elevatorAscentProgress));
+        savedCamY = -Math.round(minElevVert + (maxElevVert - minElevVert) * prog);
+      }
       this.cameraY = savedCamY;
     }
     const isStage4Final = this.currentStage === 4;
@@ -4243,14 +4254,26 @@ export class BeatEmUpEngine {
       }
       if (el.mode === 'riding') {
         el.rideDist += dt * 240;
+        if (!this.policeSpecial) {
+          const batchFrac = doneBatches / 8;
+          const distFrac = Math.min(1, el.rideDist / 4600);
+          el.elevatorAscentProgress = Math.max(
+            el.elevatorAscentProgress,
+            Math.min(0.98, batchFrac * 0.65 + distFrac * 0.35)
+          );
+        }
         if (doneBatches >= 8) {
           el.mode = 'arrived';
           el.timer = 0;
           el.floor = 11;
+          el.elevatorAscentProgress = 1;
           this.sound.playGoChime();
           this.spawnSpark(2550, this.laneTop + 20, 'ROOFTOP ARRIVED!', '#facc15');
         }
       } else if (el.mode === 'arrived') {
+        if (!this.policeSpecial) {
+          el.elevatorAscentProgress = 1;
+        }
         el.timer += dt;
         // Smoothly traverse rooftop backdrop into the elevator window first, then slide open the exit doors
         el.rooftopReveal = Math.min(1, el.timer / 1.3);
@@ -5315,47 +5338,86 @@ export class BeatEmUpEngine {
       const ps = this.policeSpecial;
       if (ps?.isStage3Upper) {
         // Continuous vertical stack during Stage 3 upper-floor Police Special:
-        // Rooftop (-2*viewH) -> Elevator Shaft (-viewH) -> Street (0)
+        // Upper Floor (savedCamY, up to -3*viewH) -> Tiled Building Shaft -> Street (0)
+        const upperBaseY = ps.savedCamY ?? -this.viewH;
         ctx.fillStyle = '#070b14';
         ctx.fillRect(0, 0, this.viewW, this.viewH);
 
-        const rooftopOffsetY = -this.viewH * 2 - this.cameraY;
-        if (rooftopOffsetY < this.viewH && rooftopOffsetY + this.viewH > 0) {
+        // Tile Ciya Cafe building/elevator-shaft exterior seamlessly across the full vertical scroll distance
+        const floorBandH = 180;
+        const shaftTopY = upperBaseY + this.viewH - this.cameraY;
+        const shaftBotY = -this.cameraY;
+        if (shaftBotY > 0 && shaftTopY < this.viewH) {
           ctx.save();
-          ctx.translate(0, rooftopOffsetY);
-          renderStage3Rooftop(
-            ctx,
-            ps.savedStage3Phase === 'rooftop' ? this.cameraX : 3425,
-            this.elapsed,
-            this.viewW,
-            this.viewH,
-            this.laneTop,
-            this.laneBottom,
-            bgNightImg
-          );
+          const bGrad = ctx.createLinearGradient(0, 0, this.viewW, 0);
+          bGrad.addColorStop(0, '#0f172a');
+          bGrad.addColorStop(0.18, '#1e293b');
+          bGrad.addColorStop(0.5, '#292238');
+          bGrad.addColorStop(0.82, '#1e293b');
+          bGrad.addColorStop(1, '#0f172a');
+          ctx.fillStyle = bGrad;
+          const yStart = Math.max(0, shaftTopY);
+          const yEnd = Math.min(this.viewH, shaftBotY);
+          ctx.fillRect(0, yStart, this.viewW, yEnd - yStart);
+
+          // Vertical steel shaft columns
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(this.viewW * 0.22 - 8, yStart, 10, yEnd - yStart);
+          ctx.fillRect(this.viewW * 0.78 - 2, yStart, 10, yEnd - yStart);
+
+          // Repeating building floor bands & warm lit windows
+          const firstWorldY = Math.floor((this.cameraY + yStart) / floorBandH) * floorBandH;
+          for (let wy = firstWorldY; wy <= this.cameraY + yEnd; wy += floorBandH) {
+            if (wy >= 0 || wy < upperBaseY) continue;
+            const sy = wy - this.cameraY;
+            ctx.fillStyle = '#475569';
+            ctx.fillRect(0, sy, this.viewW, 8);
+            ctx.fillStyle = '#ca8a04';
+            ctx.fillRect(this.viewW * 0.22, sy + 2, this.viewW * 0.56, 3);
+            for (let wx = this.viewW * 0.26; wx < this.viewW * 0.72; wx += 96) {
+              ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+              ctx.fillRect(wx, sy + 24, 52, 84);
+              ctx.strokeStyle = '#64748b';
+              ctx.lineWidth = 2;
+              ctx.strokeRect(wx, sy + 24, 52, 84);
+            }
+          }
           ctx.restore();
         }
 
-        const elevOffsetY = -this.viewH - this.cameraY;
-        if (elevOffsetY < this.viewH && elevOffsetY + this.viewH > 0) {
+        const upperOffsetY = upperBaseY - this.cameraY;
+        if (upperOffsetY < this.viewH && upperOffsetY + this.viewH > 0) {
           ctx.save();
-          ctx.translate(0, elevOffsetY);
-          renderStage3Elevator(
-            ctx,
-            this.elapsed,
-            this.viewW,
-            this.viewH,
-            this.laneTop,
-            this.laneBottom,
-            this.stage3Elevator.floor,
-            this.stage3Elevator.rideDist,
-            0,
-            false,
-            bgNightImg,
-            0,
-            false,
-            { rajesh: this.sprites.get('rajesh/rajesh_01.png'), vickey: this.sprites.get('vickey_01.png') }
-          );
+          ctx.translate(0, upperOffsetY);
+          if (ps.savedStage3Phase === 'rooftop') {
+            renderStage3Rooftop(
+              ctx,
+              this.cameraX,
+              this.elapsed,
+              this.viewW,
+              this.viewH,
+              this.laneTop,
+              this.laneBottom,
+              bgNightImg
+            );
+          } else {
+            renderStage3Elevator(
+              ctx,
+              this.elapsed,
+              this.viewW,
+              this.viewH,
+              this.laneTop,
+              this.laneBottom,
+              this.stage3Elevator.floor,
+              this.stage3Elevator.rideDist,
+              0,
+              false,
+              bgNightImg,
+              0,
+              false,
+              { rajesh: this.sprites.get('rajesh/rajesh_01.png'), vickey: this.sprites.get('vickey_01.png') }
+            );
+          }
           ctx.restore();
         }
 
@@ -5507,7 +5569,7 @@ export class BeatEmUpEngine {
     // - Stage 4 tracks sloped world Y via -this.cameraY
     ctx.save();
     if (this.currentStage === 3 && this.policeSpecial?.isStage3Upper) {
-      const upperBaseY = this.policeSpecial.savedStage3Phase === 'rooftop' ? -this.viewH * 2 : -this.viewH;
+      const upperBaseY = this.policeSpecial.savedCamY ?? -this.viewH;
       const upperOffsetY = upperBaseY - this.cameraY;
       if (upperOffsetY !== 0) {
         ctx.translate(0, upperOffsetY);
@@ -6373,7 +6435,7 @@ export class BeatEmUpEngine {
     const tx = ps.truckX - this.cameraX;
     const tz = ps.truckZ;
     const streetOffsetY = -this.cameraY;
-    const upperBaseY = ps.savedStage3Phase === 'rooftop' ? -this.viewH * 2 : -this.viewH;
+    const upperBaseY = ps.savedCamY ?? -this.viewH;
     const toStreetDeltaY = -upperBaseY;
 
     const CAM_SPEED = 1400;
