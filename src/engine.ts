@@ -178,14 +178,6 @@ export class BeatEmUpEngine {
   private pauseNavXHeld = false;
   private pauseAssignMode = false;
   private pauseAssignIdx = 0;
-  private continueOverlay: {
-    phase: 'countdown' | 'hero_select';
-    timer: number;
-    heroIdx: number;
-    navDir: number;
-    navTime: number;
-    lastPlayer: Player;
-  } | null = null;
   private rafId = 0;
   private lastTs = 0;
   private elapsed = 0;
@@ -549,18 +541,6 @@ export class BeatEmUpEngine {
     return this.sarojPortrait;
   }
 
-  private confirmContinueHero(): void {
-    if (!this.continueOverlay) return;
-    const roster: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
-    const chosen = roster[this.continueOverlay.heroIdx % roster.length] ?? 'saroj';
-    this.selectedFighter = chosen;
-    if (chosen === 'striker' && !this.soccerBalls.some((b) => b.owner === 'player' || b.owner === 'p1')) {
-      this.soccerBalls.push(this.createSoccerBall('player', this.player));
-    }
-    this.continueOverlay = null;
-    this.continueInPlace();
-  }
-
   public getWalkableBounds(x: number): { minY: number; maxY: number } {
     if (this.currentStage === 4) {
       return getChitwanWalkableBounds(x, this.laneTop, this.laneBottom);
@@ -713,28 +693,6 @@ export class BeatEmUpEngine {
       }
       if (!this.running) return;
       this.sound.resumeIfNeeded();
-
-      if (this.continueOverlay) {
-        if (this.continueOverlay.phase === 'countdown') {
-          if (['Enter', 'Space', 'KeyZ'].includes(code)) {
-            e.preventDefault();
-            this.continueOverlay.phase = 'hero_select';
-            this.sound.playGoChime();
-          }
-        } else {
-          if (code === 'ArrowLeft' || code === 'ArrowUp') {
-            this.continueOverlay.heroIdx = (this.continueOverlay.heroIdx + 3) % 4;
-            this.sound.playWhoosh();
-          } else if (code === 'ArrowRight' || code === 'ArrowDown') {
-            this.continueOverlay.heroIdx = (this.continueOverlay.heroIdx + 1) % 4;
-            this.sound.playWhoosh();
-          } else if (['Enter', 'Space', 'KeyZ'].includes(code)) {
-            e.preventDefault();
-            this.confirmContinueHero();
-          }
-        }
-        return;
-      }
 
       if (code === 'Escape' || code === 'KeyP') {
         if (this.paused && this.pauseAssignMode) {
@@ -926,46 +884,13 @@ export class BeatEmUpEngine {
       const rect = this.canvas.getBoundingClientRect();
       const px = ((e.clientX - rect.left) / Math.max(1, rect.width)) * this.viewW;
       const py = ((e.clientY - rect.top) / Math.max(1, rect.height)) * this.viewH;
-
-      if (this.continueOverlay) {
-        if (this.continueOverlay.phase === 'countdown') {
-          this.continueOverlay.phase = 'hero_select';
+      const p1Cont = this.player.lives <= 0 ? this.slotContinues.get(this.player) : undefined;
+      if (p1Cont && px >= 12 && px <= 432 && py >= 12 && py <= 86) {
+        if (p1Cont.phase === 'countdown') {
+          p1Cont.phase = 'hero_select';
           this.sound.playGoChime();
-          return;
-        }
-        const compact = this.isMobilePortrait;
-        const cardW = compact ? 230 : 210;
-        const cardH = compact ? 76 : 168;
-        const gap = compact ? 10 : 16;
-        if (compact) {
-          const bx = this.viewW / 2 - cardW / 2;
-          const startY = this.viewH * 0.28;
-          for (let i = 0; i < 4; i++) {
-            const ry = startY + i * (cardH + gap);
-            if (px >= bx && px <= bx + cardW && py >= ry && py <= ry + cardH) {
-              if (this.continueOverlay.heroIdx === i) this.confirmContinueHero();
-              else {
-                this.continueOverlay.heroIdx = i;
-                this.sound.playWhoosh();
-              }
-              return;
-            }
-          }
-        } else {
-          const totalW = cardW * 4 + gap * 3;
-          const startX = this.viewW / 2 - totalW / 2;
-          const cy = this.viewH * 0.42;
-          for (let i = 0; i < 4; i++) {
-            const cx = startX + i * (cardW + gap);
-            if (px >= cx && px <= cx + cardW && py >= cy && py <= cy + cardH) {
-              if (this.continueOverlay.heroIdx === i) this.confirmContinueHero();
-              else {
-                this.continueOverlay.heroIdx = i;
-                this.sound.playWhoosh();
-              }
-              return;
-            }
-          }
+        } else if (p1Cont.phase === 'hero_select') {
+          this.confirmSlotContinue(this.player);
         }
         return;
       }
@@ -1021,22 +946,23 @@ export class BeatEmUpEngine {
       else this.keys.delete(map[action]);
       return;
     }
-    if (pressed && this.running && this.continueOverlay) {
-      if (this.continueOverlay.phase === 'countdown') {
+    const mobileCont = pressed && this.running && this.player.lives <= 0 ? this.slotContinues.get(this.player) : undefined;
+    if (mobileCont && mobileCont.phase !== 'game_over') {
+      if (mobileCont.phase === 'countdown') {
         if (['atk', 'kick', 'jmp', 'spc'].includes(action)) {
-          this.continueOverlay.phase = 'hero_select';
+          mobileCont.phase = 'hero_select';
           this.sound.playGoChime();
         }
         return;
       }
       if (action === 'left' || action === 'up') {
-        this.continueOverlay.heroIdx = (this.continueOverlay.heroIdx + 3) % 4;
+        mobileCont.heroIdx = (mobileCont.heroIdx + 3) % 4;
         this.sound.playWhoosh();
       } else if (action === 'right' || action === 'down') {
-        this.continueOverlay.heroIdx = (this.continueOverlay.heroIdx + 1) % 4;
+        mobileCont.heroIdx = (mobileCont.heroIdx + 1) % 4;
         this.sound.playWhoosh();
       } else if (action === 'atk' || action === 'jmp') {
-        this.confirmContinueHero();
+        this.confirmSlotContinue(this.player);
       }
       return;
     }
@@ -1229,7 +1155,6 @@ export class BeatEmUpEngine {
     for (const pl of gameOverPlayers) {
       this.slotContinues.set(pl, { phase: 'game_over', timer: 0, heroIdx: 0, navDir: 0, navTime: 0 });
     }
-    this.continueOverlay = null;
     this.bossVoiceTimer = 1.2;
     this.bossVoiceBag = [];
     this.lastBossVoice = 0;
@@ -1950,32 +1875,6 @@ export class BeatEmUpEngine {
 
     if (this.latestP1Gp) {
       const g = this.latestP1Gp;
-      if (this.continueOverlay) {
-        if (this.continueOverlay.phase === 'countdown') {
-          if (g.startPressed || g.jumpPressed || g.punchPressed) {
-            this.continueOverlay.phase = 'hero_select';
-            this.sound.playGoChime();
-          }
-        } else {
-          const now = performance.now();
-          const dir = g.mx !== 0 ? g.mx : g.mz;
-          if (dir !== 0) {
-            if (dir !== this.continueOverlay.navDir || now >= this.continueOverlay.navTime) {
-              this.continueOverlay.heroIdx = (this.continueOverlay.heroIdx + (dir > 0 ? 1 : -1) + 4) % 4;
-              this.sound.playWhoosh();
-              this.continueOverlay.navDir = dir;
-              this.continueOverlay.navTime = now + 220;
-            }
-          } else {
-            this.continueOverlay.navDir = 0;
-            this.continueOverlay.navTime = 0;
-          }
-          if (g.startPressed || g.jumpPressed || g.punchPressed) {
-            this.confirmContinueHero();
-          }
-        }
-        return;
-      }
       if (
         this.extraPlayers.length < 3 &&
         this.p1ActiveBrand === 'keyboard' &&
@@ -2338,33 +2237,7 @@ export class BeatEmUpEngine {
     this.lastTs = ts;
 
     try {
-      if (this.continueOverlay) {
-        if (this.continueOverlay.phase === 'countdown') {
-          this.continueOverlay.timer -= dt;
-          if (this.continueOverlay.timer <= 0) {
-            const lp = this.continueOverlay.lastPlayer;
-            this.continueOverlay = null;
-            this.stop();
-            void this.persistence.saveSessionCheckpoint({
-              sessionId: this.sessionId,
-              checkpointX: lp.x,
-              score: lp.score,
-              hp: 0,
-              lives: 0,
-              status: 'game_over',
-            });
-            this.callbacks.onGameOver({
-              score: lp.score,
-              koCount: lp.koCount,
-              timeSeconds: Math.round(this.elapsed),
-              bossDefeated: false,
-            });
-            return;
-          }
-        }
-        this.pollControllers();
-        this.render();
-      } else if (this.onlineRole === 'guest') {
+      if (this.onlineRole === 'guest') {
         this.updateOnlineGuestLoop(dt);
         this.render();
       } else {
@@ -2401,6 +2274,30 @@ export class BeatEmUpEngine {
                 cont.timer = 0;
               }
             }
+          }
+          const anyAliveOrContinuing = this.getAllPlayerEntries().some((e) => {
+            if (e.p.lives > 0) return true;
+            const c = this.slotContinues.get(e.p);
+            return c !== undefined && c.phase !== 'game_over';
+          });
+          if (!anyAliveOrContinuing) {
+            const lp = this.player;
+            this.stop();
+            void this.persistence.saveSessionCheckpoint({
+              sessionId: this.sessionId,
+              checkpointX: lp.x,
+              score: lp.score,
+              hp: 0,
+              lives: 0,
+              status: 'game_over',
+            });
+            this.callbacks.onGameOver({
+              score: lp.score,
+              koCount: lp.koCount,
+              timeSeconds: Math.round(this.elapsed),
+              bossDefeated: false,
+            });
+            return;
           }
           this.update(dt * 1.3);
         }
@@ -5053,33 +4950,19 @@ export class BeatEmUpEngine {
       else this.respawnDropPending = true;
       this.spawnSpark(p.x, p.z - 130, `${p.lives} LIVES LEFT`, '#facc15');
     } else {
-      const otherAlive = this.getAllPlayerEntries().some((e) => e.p !== p && e.p.lives > 0);
       const label = this.getAllPlayerEntries().find((e) => e.p === p)?.label ?? 'P1';
-      if (otherAlive) {
-        p.hp = 0;
-        const roster: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
-        const curFighter = this.getAllPlayerEntries().find((e) => e.p === p)?.fighter ?? this.selectedFighter;
-        this.slotContinues.set(p, {
-          phase: 'countdown',
-          timer: 10.0,
-          heroIdx: Math.max(0, roster.indexOf(curFighter)),
-          navDir: 0,
-          navTime: 0,
-        });
-        this.sound.playGoChime();
-        this.spawnSpark(p.x, p.z - 120, `${label} OUT!`, '#ef4444');
-        return;
-      }
+      p.hp = 0;
       const roster: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
-      this.continueOverlay = {
+      const curFighter = this.getAllPlayerEntries().find((e) => e.p === p)?.fighter ?? this.selectedFighter;
+      this.slotContinues.set(p, {
         phase: 'countdown',
         timer: 10.0,
-        heroIdx: Math.max(0, roster.indexOf(this.selectedFighter)),
+        heroIdx: Math.max(0, roster.indexOf(curFighter)),
         navDir: 0,
         navTime: 0,
-        lastPlayer: p,
-      };
+      });
       this.sound.playGoChime();
+      this.spawnSpark(p.x, p.z - 120, `${label} OUT!`, '#ef4444');
     }
   }
 
@@ -7919,7 +7802,7 @@ export class BeatEmUpEngine {
       // Top-left Player HUD
       const hudW = compact ? w - 24 : 420;
       const p1Cont = p.lives <= 0 ? this.slotContinues.get(p) : undefined;
-      if (p1Cont && !compact) {
+      if (p1Cont) {
         this.drawSlotContinueCard(ctx, 12, 12, hudW, 74, 'P1', '#facc15', this.p1ActiveBrand === 'keyboard', p1Cont);
       } else {
         ctx.fillStyle = 'rgba(12, 9, 20, 0.78)';
@@ -8352,88 +8235,6 @@ export class BeatEmUpEngine {
 
     if (this.bossCutscene) {
       this.renderBossCutscene(ctx, w, h, compact);
-    }
-
-    if (this.continueOverlay) {
-      ctx.save();
-      ctx.fillStyle = 'rgba(4, 3, 10, 0.82)';
-      ctx.fillRect(0, 0, w, h);
-      ctx.textAlign = 'center';
-
-      if (this.continueOverlay.phase === 'countdown') {
-        const sec = Math.max(0, Math.min(9, Math.floor(this.continueOverlay.timer)));
-        ctx.font = compact ? 'bold 26px "Press Start 2P", monospace' : 'bold 42px "Press Start 2P", monospace';
-        ctx.strokeStyle = '#000';
-        ctx.lineWidth = 6;
-        ctx.strokeText('CONTINUE?', w / 2, h * 0.34);
-        ctx.fillStyle = '#facc15';
-        ctx.fillText('CONTINUE?', w / 2, h * 0.34);
-
-        ctx.font = compact ? 'bold 72px "Press Start 2P", monospace' : 'bold 110px "Press Start 2P", monospace';
-        ctx.strokeText(String(sec), w / 2, h * 0.57);
-        ctx.fillStyle = sec <= 3 ? '#ef4444' : '#38bdf8';
-        ctx.fillText(String(sec), w / 2, h * 0.57);
-
-        if (Math.floor(this.elapsed * 2.5) % 2 === 0) {
-          ctx.font = compact ? '10px "Press Start 2P", monospace' : '13px "Press Start 2P", monospace';
-          ctx.fillStyle = '#4ade80';
-          ctx.fillText(compact ? 'TAP TO CONTINUE' : 'PRESS START / ENTER TO CONTINUE', w / 2, h * 0.72);
-        }
-      } else {
-        const roster: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
-        ctx.font = compact ? 'bold 16px "Press Start 2P", monospace' : 'bold 26px "Press Start 2P", monospace';
-        ctx.fillStyle = '#facc15';
-        ctx.fillText('CHOOSE YOUR HERO', w / 2, compact ? h * 0.2 : h * 0.32);
-
-        const cardW = compact ? 230 : 210;
-        const cardH = compact ? 76 : 168;
-        const gap = compact ? 10 : 16;
-
-        roster.forEach((fid, idx) => {
-          const selected = this.continueOverlay!.heroIdx === idx;
-          const cx = compact ? w / 2 - cardW / 2 : w / 2 - (cardW * 4 + gap * 3) / 2 + idx * (cardW + gap);
-          const cy = compact ? h * 0.28 + idx * (cardH + gap) : h * 0.42;
-
-          ctx.fillStyle = selected ? 'rgba(30, 58, 138, 0.95)' : 'rgba(15, 23, 42, 0.88)';
-          this.fillRoundedRect(ctx, cx, cy, cardW, cardH, 8);
-          ctx.strokeStyle = selected ? '#facc15' : '#475569';
-          ctx.lineWidth = selected ? 3 : 1.5;
-          this.strokeRoundedRect(ctx, cx, cy, cardW, cardH, 8);
-
-          const portrait = this.getPortraitForFighter(fid);
-          if (portrait.complete && portrait.naturalWidth > 0) {
-            const pSize = compact ? 52 : 96;
-            const px = compact ? cx + 12 : cx + cardW / 2 - pSize / 2;
-            const py = compact ? cy + 12 : cy + 14;
-            ctx.save();
-            ctx.beginPath();
-            ctx.roundRect(px, py, pSize, pSize, 6);
-            ctx.clip();
-            ctx.drawImage(portrait, px, py, pSize, pSize);
-            ctx.restore();
-            ctx.strokeStyle = selected ? '#facc15' : '#64748b';
-            ctx.lineWidth = 1.5;
-            ctx.strokeRect(px, py, pSize, pSize);
-          }
-
-          const heroName = (CHARACTER_STORIES[fid]?.displayName ?? fid.toUpperCase()).slice(0, 12);
-          ctx.font = compact ? '9px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
-          ctx.fillStyle = selected ? '#fde047' : '#e2e8f0';
-          ctx.textAlign = compact ? 'left' : 'center';
-          ctx.fillText(heroName, compact ? cx + 74 : cx + cardW / 2, compact ? cy + 44 : cy + 134);
-          if (selected) {
-            ctx.font = '8px "Press Start 2P", monospace';
-            ctx.fillStyle = '#4ade80';
-            ctx.fillText('SELECTED', compact ? cx + 74 : cx + cardW / 2, compact ? cy + 62 : cy + 154);
-          }
-          ctx.textAlign = 'center';
-        });
-
-        ctx.font = compact ? '9px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
-        ctx.fillStyle = '#cbd5e1';
-        ctx.fillText(compact ? 'TAP HERO TO CONFIRM' : 'ARROWS TO PICK • ENTER / A / START TO FIGHT', w / 2, compact ? h * 0.9 : h * 0.74);
-      }
-      ctx.restore();
     }
 
     if (this.paused) {
