@@ -48,7 +48,7 @@ export class SpriteBank {
     for (let i = 1; i <= 19; i++) files.push(`saroj_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 30; i++) files.push(`kiran/kiran_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 72; i++) files.push(`striker/striker_${String(i).padStart(2, '0')}.png`);
-    for (let i = 1; i <= 30; i++) files.push(`khukuri/khukuri_${String(i).padStart(2, '0')}.png`);
+    for (let i = 1; i <= 38; i++) files.push(`khukuri/khukuri_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 28; i++) files.push(`punk/punk_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 31; i++) files.push(`kala/kala_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 25; i++) files.push(`kalyani/kalyani_${String(i).padStart(2, '0')}.png`);
@@ -291,8 +291,8 @@ export class SpriteBank {
         return f(seq[Math.floor(animTime * 9) % seq.length]);
       }
       case 'walk': {
-        const seq = [1, 2, 3, 4, 5, 6];
-        return f(seq[Math.floor(animTime * 10) % seq.length]);
+        const seq = [31, 32, 33, 34, 35, 36, 37, 38];
+        return f(seq[Math.floor(animTime * 12) % seq.length]);
       }
       case 'punch1':
       case 'punch2':
