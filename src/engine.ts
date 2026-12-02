@@ -1077,7 +1077,7 @@ export class BeatEmUpEngine {
         this.bossOutroPendingPos = null;
         this.bossBannerTimer = 3.0;
         this.fightBannerTimer = 1.4;
-        this.sound.speakCopLine('Fight!', 0.85, 1.08);
+        this.sound.playFightVoice();
         this.sound.playGoChime();
         this.sound.playSiren();
       } else if (cs.mode === 'outro' && this.currentStage === 4) {

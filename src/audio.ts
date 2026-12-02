@@ -354,6 +354,7 @@ export class SoundEngine {
       '/audio/khukriblood.wav',
       '/audio/itemPick.wav',
       '/audio/StageClear.wav',
+      '/audio/fight.mp3',
     ];
     for (const u of urls) {
       void this.getVoiceBuffer(u);
@@ -472,6 +473,10 @@ export class SoundEngine {
 
   playStageClear(): void {
     this.playSfxBuffer('/audio/StageClear.wav', 1.0, 12);
+  }
+
+  playFightVoice(): void {
+    this.playFilteredVoice('/audio/fight.mp3', 1.9);
   }
 
   playGoChime(): void {
