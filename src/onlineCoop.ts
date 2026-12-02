@@ -144,8 +144,93 @@ export class OnlineCoopManager {
   private activeRoomCode = '';
   private activeHostInfo: OnlineRoomInfo | null = null;
   private onRoomsCb: ((rooms: OnlineRoomInfo[]) => void) | null = null;
+  private rtcPeers = new Map<string, { pc: RTCPeerConnection; dc: RTCDataChannel | null }>();
+  private roomHandlers: {
+    onGuestInput?: (inp: OnlineInputPacket) => void;
+    onHostState?: (snap: OnlineStatePacket) => void;
+  } = {};
   public role: 'none' | 'host' | 'guest' = 'none';
   public rooms: OnlineRoomInfo[] = [];
+
+  private closeAllRtcPeers(): void {
+    for (const [, entry] of this.rtcPeers) {
+      try {
+        entry.dc?.close();
+        entry.pc.close();
+      } catch {
+        // ignore
+      }
+    }
+    this.rtcPeers.clear();
+  }
+
+  private setupRtcPeer(remotePeerId: string, initiator: boolean): RTCPeerConnection {
+    const existing = this.rtcPeers.get(remotePeerId);
+    if (existing) return existing.pc;
+
+    const pc = new RTCPeerConnection({
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+      ],
+    });
+    const entry: { pc: RTCPeerConnection; dc: RTCDataChannel | null } = { pc, dc: null };
+    this.rtcPeers.set(remotePeerId, entry);
+
+    const wireDc = (dc: RTCDataChannel) => {
+      entry.dc = dc;
+      dc.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(String(ev.data)) as { ev: string; payload: unknown };
+          if (msg.ev === 'guest_input') this.roomHandlers.onGuestInput?.(msg.payload as OnlineInputPacket);
+          else if (msg.ev === 'host_state') this.roomHandlers.onHostState?.(msg.payload as OnlineStatePacket);
+        } catch {
+          // ignore malformed packet
+        }
+      };
+      dc.onclose = () => {
+        if (entry.dc === dc) entry.dc = null;
+      };
+    };
+
+    if (initiator) {
+      const dc = pc.createDataChannel('game', { ordered: false, maxRetransmits: 0 });
+      wireDc(dc);
+    } else {
+      pc.ondatachannel = (ev) => wireDc(ev.channel);
+    }
+
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate && this.roomChannel) {
+        void this.roomChannel.send({
+          type: 'broadcast',
+          event: 'rtc_ice',
+          payload: { from: this.peerId, to: remotePeerId, candidate: ev.candidate.toJSON() },
+        });
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        entry.dc = null;
+      }
+    };
+
+    if (initiator) {
+      void pc
+        .createOffer()
+        .then((offer) => pc.setLocalDescription(offer).then(() => offer))
+        .then((offer) => {
+          void this.roomChannel?.send({
+            type: 'broadcast',
+            event: 'rtc_offer',
+            payload: { from: this.peerId, to: remotePeerId, sdp: offer },
+          });
+        })
+        .catch(() => {});
+    }
+    return pc;
+  }
 
   public isAvailable(): boolean {
     return getSupabaseClient() !== null;
@@ -294,6 +379,10 @@ export class OnlineCoopManager {
     this.activePool = pool;
     this.activeRoomCode = roomCode.toUpperCase();
     this.role = role;
+    this.roomHandlers = {
+      onGuestInput: handlers.onGuestInput,
+      onHostState: handlers.onHostState,
+    };
 
     const ch = sb.channel(`cik-room-${pool}-${this.activeRoomCode}`, {
       config: {
@@ -303,7 +392,40 @@ export class OnlineCoopManager {
     });
 
     ch.on('broadcast', { event: 'join_req' }, ({ payload }) => {
-      handlers.onJoinRequest?.(payload as OnlineJoinRequest);
+      const req = payload as OnlineJoinRequest;
+      handlers.onJoinRequest?.(req);
+      if (role === 'host' && req?.peerId) {
+        this.setupRtcPeer(req.peerId, true);
+      }
+    });
+    ch.on('broadcast', { event: 'rtc_offer' }, ({ payload }) => {
+      const msg = payload as { from: string; to: string; sdp: RTCSessionDescriptionInit };
+      if (!msg || msg.to !== this.peerId) return;
+      const pc = this.setupRtcPeer(msg.from, false);
+      void pc
+        .setRemoteDescription(new RTCSessionDescription(msg.sdp))
+        .then(() => pc.createAnswer())
+        .then((ans) => pc.setLocalDescription(ans).then(() => ans))
+        .then((ans) => {
+          void ch.send({ type: 'broadcast', event: 'rtc_answer', payload: { from: this.peerId, to: msg.from, sdp: ans } });
+        })
+        .catch(() => {});
+    });
+    ch.on('broadcast', { event: 'rtc_answer' }, ({ payload }) => {
+      const msg = payload as { from: string; to: string; sdp: RTCSessionDescriptionInit };
+      if (!msg || msg.to !== this.peerId) return;
+      const entry = this.rtcPeers.get(msg.from);
+      if (entry) {
+        void entry.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp)).catch(() => {});
+      }
+    });
+    ch.on('broadcast', { event: 'rtc_ice' }, ({ payload }) => {
+      const msg = payload as { from: string; to: string; candidate: RTCIceCandidateInit };
+      if (!msg || msg.to !== this.peerId || !msg.candidate) return;
+      const entry = this.rtcPeers.get(msg.from);
+      if (entry) {
+        void entry.pc.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(() => {});
+      }
     });
     ch.on('broadcast', { event: 'join_acc' }, ({ payload }) => {
       handlers.onJoinAccept?.(payload as OnlineJoinAccept);
@@ -352,11 +474,42 @@ export class OnlineCoopManager {
   }
 
   public sendGuestInput(inp: OnlineInputPacket): void {
-    void this.roomChannel?.send({ type: 'broadcast', event: 'guest_input', payload: inp });
+    const raw = JSON.stringify({ ev: 'guest_input', payload: inp });
+    let sentP2P = false;
+    for (const [, entry] of this.rtcPeers) {
+      if (entry.dc && entry.dc.readyState === 'open') {
+        try {
+          entry.dc.send(raw);
+          sentP2P = true;
+        } catch {
+          // fallback below
+        }
+      }
+    }
+    if (!sentP2P) {
+      void this.roomChannel?.send({ type: 'broadcast', event: 'guest_input', payload: inp });
+    }
   }
 
   public sendHostState(snap: OnlineStatePacket): void {
-    void this.roomChannel?.send({ type: 'broadcast', event: 'host_state', payload: snap });
+    const raw = JSON.stringify({ ev: 'host_state', payload: snap });
+    let anyOpen = false;
+    let allOpen = this.rtcPeers.size > 0;
+    for (const [, entry] of this.rtcPeers) {
+      if (entry.dc && entry.dc.readyState === 'open') {
+        try {
+          entry.dc.send(raw);
+          anyOpen = true;
+        } catch {
+          allOpen = false;
+        }
+      } else {
+        allOpen = false;
+      }
+    }
+    if (!anyOpen || !allOpen) {
+      void this.roomChannel?.send({ type: 'broadcast', event: 'host_state', payload: snap });
+    }
   }
 
   public sendSfx(ev: OnlineSfxEvent): void {
@@ -364,6 +517,8 @@ export class OnlineCoopManager {
   }
 
   public async leaveRoom(): Promise<void> {
+    this.closeAllRtcPeers();
+    this.roomHandlers = {};
     if (this.roomChannel) {
       const sb = getSupabaseClient();
       try {

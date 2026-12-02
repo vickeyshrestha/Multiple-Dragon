@@ -153,6 +153,8 @@ export class BeatEmUpEngine {
   private onlineTargetPlayers = new Map<string, { x: number; z: number; yOffset: number }>();
   private onlineTargetEnemies = new Map<string, { x: number; z: number; yOffset: number }>();
   private onlineGuestPendingAction = { punch: false, kick: false, jump: false, special: false };
+  private onlineLastSentMx = 0;
+  private onlineLastSentMz = 0;
   private readonly isMacOS = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent);
 
   private keys = new Set<string>();
@@ -1269,13 +1271,25 @@ export class BeatEmUpEngine {
       const idx = rp.slotNum - 2;
       const existing = this.extraPlayers.find((e) => e.id === slotIds[idx]);
       const pObj = existing?.player ?? this.createPlayer(rp.x, rp.hp, rp.lives, rp.score, slotIds[idx]);
+      const isMe = rp.peerId === this.onlineCoop?.peerId;
       this.onlineTargetPlayers.set(slotIds[idx], { x: rp.x, z: rp.z, yOffset: rp.yOffset });
-      if (Math.abs(pObj.x - rp.x) > 220) {
-        pObj.x = rp.x;
-        pObj.z = rp.z;
+      if (!isMe) {
+        if (Math.abs(pObj.x - rp.x) > 220) {
+          pObj.x = rp.x;
+          pObj.z = rp.z;
+        }
+        pObj.facing = rp.facing;
+        pObj.state = rp.state;
+      } else {
+        // Gentle reconciliation for local Guest prediction only if drift > 70px or knocked down/hurt
+        const drift = Math.hypot(pObj.x - rp.x, pObj.z - rp.z);
+        if (drift > 70 || ['hurt', 'falling', 'down', 'recovery'].includes(rp.state)) {
+          pObj.x += (rp.x - pObj.x) * 0.35;
+          pObj.z += (rp.z - pObj.z) * 0.35;
+          pObj.state = rp.state;
+          pObj.facing = rp.facing;
+        }
       }
-      pObj.facing = rp.facing;
-      pObj.state = rp.state;
       pObj.hp = rp.hp;
       pObj.maxHp = rp.maxHp;
       pObj.lives = rp.lives;
@@ -1690,9 +1704,26 @@ export class BeatEmUpEngine {
     const sPressed = Boolean(gp?.specialPressed || this.onlineGuestPendingAction.special);
     this.onlineGuestPendingAction = { punch: false, kick: false, jump: false, special: false };
 
+    // Immediate local prediction for the Guest's own character (zero input lag)
+    const mySlot = this.extraPlayers.find((e) => e.onlinePeerId === this.onlineCoop?.peerId);
+    if (mySlot && mySlot.player.lives > 0 && !['hurt', 'falling', 'down', 'recovery', 'special'].includes(mySlot.player.state)) {
+      const mp = mySlot.player;
+      if (mx !== 0) mp.facing = mx > 0 ? 1 : -1;
+      mp.x = Math.max(this.cameraX + 35, Math.min(this.cameraX + this.viewW - 35, mp.x + mx * 290 * dt));
+      mp.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, mp.z + mz * 185 * dt));
+      if (mp.yOffset === 0 && ['idle', 'walk'].includes(mp.state)) {
+        mp.state = mx !== 0 || mz !== 0 ? 'walk' : 'idle';
+      }
+      if (pPressed) mp.state = 'punch1';
+      else if (kPressed) mp.state = 'kick';
+    }
+
+    const inputChanged = mx !== this.onlineLastSentMx || mz !== this.onlineLastSentMz;
     this.onlineInputTimer -= dt;
-    if (this.onlineInputTimer <= 0 || pPressed || kPressed || jPressed || sPressed) {
-      this.onlineInputTimer = 0.032;
+    if (inputChanged || pPressed || kPressed || jPressed || sPressed || this.onlineInputTimer <= 0) {
+      this.onlineInputTimer = 0.16;
+      this.onlineLastSentMx = mx;
+      this.onlineLastSentMz = mz;
       this.onlineCoop?.sendGuestInput({
         peerId: this.onlineCoop.peerId,
         mx,
@@ -1704,8 +1735,8 @@ export class BeatEmUpEngine {
       });
     }
 
-    // Smooth 60fps interpolation toward Host's latest state snapshot
-    const lerpAmt = Math.min(1, dt * 18);
+    // Smooth 60fps interpolation toward Host's latest state snapshot for remote players & enemies
+    const lerpAmt = Math.min(1, dt * 15);
     this.cameraX += (this.onlineTargetCamX - this.cameraX) * lerpAmt;
 
     const p1T = this.onlineTargetPlayers.get('p1');
@@ -1717,11 +1748,13 @@ export class BeatEmUpEngine {
     this.player.animTime += dt;
 
     for (const ep of this.extraPlayers) {
-      const t = this.onlineTargetPlayers.get(ep.id);
-      if (t) {
-        ep.player.x += (t.x - ep.player.x) * lerpAmt;
-        ep.player.z += (t.z - ep.player.z) * lerpAmt;
-        ep.player.yOffset += (t.yOffset - ep.player.yOffset) * lerpAmt;
+      if (ep !== mySlot) {
+        const t = this.onlineTargetPlayers.get(ep.id);
+        if (t) {
+          ep.player.x += (t.x - ep.player.x) * lerpAmt;
+          ep.player.z += (t.z - ep.player.z) * lerpAmt;
+          ep.player.yOffset += (t.yOffset - ep.player.yOffset) * lerpAmt;
+        }
       }
       ep.player.animTime += dt;
     }
@@ -1774,14 +1807,16 @@ export class BeatEmUpEngine {
           this.update(dt * 1.3);
         }
         if (this.onlineRole === 'host' && this.onlineCoop) {
-          this.onlineStateTimer -= dt;
-          if (this.onlineStateTimer <= 0) {
-            this.onlineStateTimer = 0.045;
-            this.onlineCoop.sendHostState(this.buildOnlineStatePacket());
+          if (this.extraPlayers.length > 0) {
+            this.onlineStateTimer -= dt;
+            if (this.onlineStateTimer <= 0) {
+              this.onlineStateTimer = 0.066;
+              this.onlineCoop.sendHostState(this.buildOnlineStatePacket());
+            }
           }
           this.onlineLobbyTimer -= dt;
           if (this.onlineLobbyTimer <= 0) {
-            this.onlineLobbyTimer = 2.0;
+            this.onlineLobbyTimer = 5.0;
             void this.publishOnlineLobbyState();
           }
         }
