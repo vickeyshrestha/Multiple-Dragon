@@ -525,7 +525,8 @@ export function renderStage5EndingCutscene(
   ctx: CanvasRenderingContext2D,
   timer: number,
   viewW: number,
-  viewH: number
+  viewH: number,
+  kaijuSprite?: HTMLImageElement | null
 ): void {
   ctx.save();
   // Sky-to-sea panoramic backdrop
@@ -568,7 +569,7 @@ export function renderStage5EndingCutscene(
   }
 
   // Kaiju leap & dive arc (0..5.5s dive -> 5.5..6.8s splash -> 6.8..10s swim away)
-  const kaijuImg = getQuesadillaCanvas(true, 'idle');
+  const kaijuImg = kaijuSprite && kaijuSprite.complete && kaijuSprite.naturalWidth > 0 ? kaijuSprite : getQuesadillaCanvas(true, 'idle');
   const impactT = 5.2;
   if (timer < impactT) {
     const p = timer / impactT;

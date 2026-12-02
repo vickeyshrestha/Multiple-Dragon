@@ -5481,7 +5481,7 @@ export class BeatEmUpEngine {
       return;
     }
     if (this.stage5EndingTimer > 0) {
-      renderStage5EndingCutscene(ctx, this.stage5EndingTimer, this.viewW, this.viewH);
+      renderStage5EndingCutscene(ctx, this.stage5EndingTimer, this.viewW, this.viewH, this.sprites.get('quesadilla2/q_01.png'));
       return;
     }
     ctx.save();
@@ -7322,77 +7322,63 @@ export class BeatEmUpEngine {
   private drawEnemy(en: Enemy): void {
     const ds = this.getDepthScale(en.z);
     if (en.type === 'quesadilla1' || en.type === 'quesadilla2') {
-      const isTwoHeaded = en.type === 'quesadilla2';
-      const pose =
+      const folder = en.type === 'quesadilla2' ? 'quesadilla2' : 'quesadilla';
+      const frameFile =
         en.state === 'special'
-          ? 'breath'
+          ? 'q_03.png'
           : en.state === 'kick'
-            ? 'kick'
+            ? 'q_04.png'
             : en.state === 'windup' && en.armor === 1
-              ? 'stomp_telegraph'
-              : en.state === 'slam'
-                ? 'stomp_slam'
-                : en.state === 'hurt'
-                  ? 'hurt'
-                  : en.state === 'falling' || en.state === 'down'
-                    ? 'down'
-                    : en.state === 'walk'
-                      ? Math.floor(en.animTime * 6) % 2 === 0
-                        ? 'walkA'
-                        : 'walkB'
-                      : 'idle';
-      const qCanvas = getQuesadillaCanvas(isTwoHeaded, pose);
-      const scale = 1.65 * ds; // ~2.43x Boss Vickey height
+              ? 'q_05.png'
+              : en.state === 'slam' || en.state === 'hurt' || en.state === 'falling' || en.state === 'down'
+                ? 'q_06.png'
+                : en.state === 'walk'
+                  ? Math.floor(en.animTime * 6) % 2 === 0
+                    ? 'q_01.png'
+                    : 'q_02.png'
+                  : 'q_01.png';
+      const qImg = this.sprites.get(`${folder}/${frameFile}`) ?? getQuesadillaCanvas(en.type === 'quesadilla2', 'idle');
+      const scale = 1.65 * ds; // ~2.5x Boss Vickey height
+      const koRot = en.state === 'down' || en.state === 'falling' ? -Math.PI / 2 : 0;
+      const footPad = koRot === 0 && qImg instanceof HTMLImageElement ? this.sprites.getBottomPad(qImg) * scale : 0;
       const sx = en.x - this.cameraX;
-      const sy = en.z + en.yOffset * ds + 18 * scale;
-      drawSilhouetteShadow(this.ctx, qCanvas, sx, en.z, qCanvas.width * scale, qCanvas.height * scale, {
+      const sy = en.z + en.yOffset * ds + footPad;
+      drawSilhouetteShadow(this.ctx, qImg, sx, en.z, qImg.width * scale, qImg.height * scale, {
         facing: en.facing,
         yOffset: en.yOffset,
         slopeRad: this.getGroundSlopeRad(en.x),
         baseAlpha: 0.45,
         scaleY: -0.26,
         skewX: -0.34,
-        footPadPx: 18 * scale,
+        footPadPx: footPad,
       });
       this.ctx.save();
       this.ctx.translate(sx, sy);
       this.ctx.scale(en.facing, 1);
+      if (koRot !== 0) {
+        this.ctx.rotate(koRot);
+      }
       if (en.hitFlash > 0) {
         this.ctx.filter = 'brightness(2.0)';
       }
-      this.ctx.drawImage(qCanvas, (-qCanvas.width * scale) / 2, -qCanvas.height * scale, qCanvas.width * scale, qCanvas.height * scale);
+      this.ctx.drawImage(qImg, (-qImg.width * scale) / 2, -qImg.height * scale, qImg.width * scale, qImg.height * scale);
       this.ctx.restore();
 
-      // Fire Breath beam + dynamic additive lighting illuminating snow & fighters
+      // Dynamic additive fire-breath bloom illuminating snow & fighters
       if (en.state === 'special') {
-        const ctx = this.ctx;
-        const mouthX = sx + en.facing * 95 * ds;
-        const mouthY = sy - 335 * ds;
-        const beamLen = 285 * ds;
-        ctx.save();
-        const grad = ctx.createLinearGradient(mouthX, mouthY, mouthX + en.facing * beamLen, mouthY + 55 * ds);
-        grad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
-        grad.addColorStop(0.35, 'rgba(253, 224, 71, 0.88)');
-        grad.addColorStop(0.75, 'rgba(249, 115, 22, 0.72)');
-        grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.moveTo(mouthX, mouthY - 10 * ds);
-        ctx.lineTo(mouthX + en.facing * beamLen, mouthY - 42 * ds);
-        ctx.lineTo(mouthX + en.facing * beamLen, mouthY + 86 * ds);
-        ctx.lineTo(mouthX, mouthY + 14 * ds);
-        ctx.closePath();
-        ctx.fill();
-
         const glow = getFireGlowTexture();
         if (glow) {
+          const ctx = this.ctx;
+          const mouthX = sx + en.facing * 115 * ds;
+          const mouthY = sy - 350 * ds;
+          const midX = sx + en.facing * 235 * ds;
+          ctx.save();
           ctx.globalCompositeOperation = 'lighter';
           ctx.globalAlpha = 0.34 + Math.random() * 0.08;
-          ctx.drawImage(glow, mouthX - 70 * ds, mouthY - 70 * ds, 140 * ds, 140 * ds);
-          const midX = mouthX + en.facing * beamLen * 0.55;
-          ctx.drawImage(glow, midX - 120 * ds, en.z - 55 * ds, 240 * ds, 110 * ds);
+          ctx.drawImage(glow, mouthX - 75 * ds, mouthY - 75 * ds, 150 * ds, 150 * ds);
+          ctx.drawImage(glow, midX - 135 * ds, en.z - 60 * ds, 270 * ds, 120 * ds);
+          ctx.restore();
         }
-        ctx.restore();
       }
       return;
     }
@@ -8961,7 +8947,8 @@ export class BeatEmUpEngine {
       cs.mode === 'apology'
         ? this.sprites.get('props/ufo.png')
         : this.currentStage === 5
-          ? getQuesadillaCanvas(activeS5Boss?.bossKind !== 'mini', 'idle')
+          ? this.sprites.get(activeS5Boss?.bossKind === 'mini' ? 'quesadilla/q_01.png' : 'quesadilla2/q_01.png') ??
+            getQuesadillaCanvas(activeS5Boss?.bossKind !== 'mini', 'idle')
           : this.currentStage === 4
             ? this.rajeshPortrait
             : this.vickeyPortrait;

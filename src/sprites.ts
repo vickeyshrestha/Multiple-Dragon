@@ -296,6 +296,18 @@ export class SpriteBank {
       'police/police_rocket_01.png',
       'police/police_rocket_02.png',
       'police/police_smoke.png',
+      'quesadilla/q_01.png',
+      'quesadilla/q_02.png',
+      'quesadilla/q_03.png',
+      'quesadilla/q_04.png',
+      'quesadilla/q_05.png',
+      'quesadilla/q_06.png',
+      'quesadilla2/q_01.png',
+      'quesadilla2/q_02.png',
+      'quesadilla2/q_03.png',
+      'quesadilla2/q_04.png',
+      'quesadilla2/q_05.png',
+      'quesadilla2/q_06.png',
     ];
     files.push(...propFiles);
 
