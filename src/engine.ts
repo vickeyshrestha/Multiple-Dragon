@@ -2,7 +2,7 @@ import { SoundEngine } from './audio';
 import { CHARACTER_STORIES } from './characterStories';
 import { Foliage3DEngine } from './foliage3d';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, pollGamepad, vibrateGamepad } from './gamepad';
-import { drawSilhouetteShadow, SpriteBank } from './sprites';
+import { drawSilhouetteShadow, getFireGlowTexture, SpriteBank } from './sprites';
 import { drawNepalAirlinesPlane, renderForegroundStreetLamps, renderKathmanduStage, WORLD_WIDTH } from './stageRenderer';
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
 import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
@@ -6258,6 +6258,9 @@ export class BeatEmUpEngine {
           skewX: -0.32,
         });
         ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh, dw, dh);
+        if (truckFile === 'police/cop4.png') {
+          this.drawBazookaFireBloomAndLight(tx + xAlign, tz, dw, dh);
+        }
 
         if (t >= 5.6 && t < 10.05) {
           ctx.save();
@@ -6332,6 +6335,9 @@ export class BeatEmUpEngine {
           skewX: -0.32,
         });
         ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh, dw, dh);
+        if (truckFile === 'police/cop4.png') {
+          this.drawBazookaFireBloomAndLight(tx + xAlign, tz, dw, dh);
+        }
 
         // Cop text dialogue "Good luck sir! Here comes your support" while on police truck screen (5.6s..10.05s)
         if (t >= 5.6 && t < 10.05) {
@@ -6388,6 +6394,7 @@ export class BeatEmUpEngine {
           ctx.save();
           ctx.translate(rx + rw / 2, ry + rh / 2);
           ctx.rotate(diveAngle);
+          this.drawRocketExhaustBloom(-rw * 0.24, 0, rw * 0.45);
           ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
           ctx.globalCompositeOperation = 'lighter';
           ctx.globalAlpha = 0.35;
@@ -6497,6 +6504,9 @@ export class BeatEmUpEngine {
           skewX: -0.32,
         });
         ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh, dw, dh);
+        if (truckFile === 'police/cop4.png') {
+          this.drawBazookaFireBloomAndLight(tx + xAlign, tz, dw, dh);
+        }
 
         if (t >= tFire + 0.4 && t < tReturnStart) {
           ctx.save();
@@ -6560,6 +6570,7 @@ export class BeatEmUpEngine {
           ctx.save();
           ctx.translate(rx, ry);
           ctx.rotate(launchAngle);
+          this.drawRocketExhaustBloom(-rw * 0.24, 0, rw * 0.45);
           ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
           ctx.globalCompositeOperation = 'lighter';
           ctx.globalAlpha = 0.35;
@@ -6591,6 +6602,7 @@ export class BeatEmUpEngine {
           ctx.save();
           ctx.translate(curX, curY);
           ctx.rotate(diveAngle);
+          this.drawRocketExhaustBloom(-rw * 0.24, 0, rw * 0.45);
           ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
           ctx.globalCompositeOperation = 'lighter';
           ctx.globalAlpha = 0.35;
@@ -6601,6 +6613,53 @@ export class BeatEmUpEngine {
     }
 
     this.drawPoliceExplosions();
+  }
+
+  private drawBazookaFireBloomAndLight(tx: number, tz: number, dw: number, dh: number): void {
+    const glow = getFireGlowTexture();
+    if (!glow) return;
+    const ctx = this.ctx;
+    const flickerScale = 1 + (Math.random() - 0.5) * 0.16; // +/- 8%
+    const bloomAlpha = 0.35 + Math.random() * 0.2; // 0.35 .. 0.55
+    const ambientAlpha = 0.16 + Math.random() * 0.08; // 0.16 .. 0.24
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    // 1. Bazooka backblast flame bloom centered on rear nozzle fire
+    const bx = tx - dw * 0.24;
+    const by = tz - dh * 0.66;
+    const br = dw * 0.32 * flickerScale;
+    ctx.globalAlpha = bloomAlpha;
+    ctx.drawImage(glow, bx - br, by - br, br * 2, br * 2);
+
+    // 2. Dynamic surrounding warm orange light on truck body, policeman, road asphalt & background
+    ctx.globalAlpha = ambientAlpha;
+    const bodyR = dw * 0.54;
+    ctx.drawImage(glow, tx - dw * 0.06 - bodyR, tz - dh * 0.52 - bodyR, bodyR * 2, bodyR * 2);
+    const roadR = dw * 0.46;
+    ctx.drawImage(glow, tx - dw * 0.16 - roadR, tz + 6 - roadR * 0.55, roadR * 2, roadR * 1.1);
+    const bgR = dw * 0.64;
+    ctx.drawImage(glow, bx - bgR, by - bgR, bgR * 2, bgR * 2);
+
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+  private drawRocketExhaustBloom(lx: number, ly: number, baseR: number): void {
+    const glow = getFireGlowTexture();
+    if (!glow) return;
+    const ctx = this.ctx;
+    const flickerScale = 1 + (Math.random() - 0.5) * 0.16;
+    const r = baseR * flickerScale;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.35 + Math.random() * 0.2;
+    ctx.drawImage(glow, lx - r, ly - r, r * 2, r * 2);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.restore();
   }
 
   private getDepthScale(z: number): number {

@@ -3,6 +3,29 @@ import { EnemyState, EnemyType, FighterId, PlayerState } from './types';
 export const STANDARD_HUMAN_HEIGHT = 184;
 
 const silhouetteCache = new Map<string, HTMLCanvasElement>();
+let fireGlowCanvas: HTMLCanvasElement | null = null;
+
+/** Pre-render a single reusable 128x128 soft radial fire glow texture once for zero-lag additive bloom. */
+export function getFireGlowTexture(): HTMLCanvasElement | null {
+  if (fireGlowCanvas) return fireGlowCanvas;
+  try {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const gctx = c.getContext('2d');
+    if (!gctx) return null;
+    const grad = gctx.createRadialGradient(64, 64, 2, 64, 64, 64);
+    grad.addColorStop(0, '#FFF3B0');
+    grad.addColorStop(0.38, '#FF7B00');
+    grad.addColorStop(1, 'rgba(255, 80, 0, 0)');
+    gctx.fillStyle = grad;
+    gctx.fillRect(0, 0, 128, 128);
+    fireGlowCanvas = c;
+    return fireGlowCanvas;
+  } catch {
+    return null;
+  }
+}
 
 /** Return a cached solid-black offscreen silhouette canvas for the given sprite image. */
 export function getBlackSilhouette(img: HTMLImageElement): HTMLCanvasElement | null {
