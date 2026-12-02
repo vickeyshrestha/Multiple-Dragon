@@ -3135,7 +3135,7 @@ export class BeatEmUpEngine {
       const p = this.player;
       for (const en of this.enemies) {
         if (en.hp <= 0) continue;
-        const isBoss = en.type === 'vickey' || en.type === 'rajesh';
+        const isBoss = this.isBossType(en.type);
         if (isBoss && en.state === 'down') continue;
         this.spawnGore(en.x, en.z - 80, en.z, isBoss ? 18 : 14);
         this.spawnBlood(en.x, en.z - 90, en.z, 1, 32);
@@ -3159,7 +3159,12 @@ export class BeatEmUpEngine {
           });
           this.spawnSpark(en.x, en.z - 120, 'OBLITERATED!', '#facc15');
         } else {
-          const bossDmg = en.type === 'rajesh' ? Math.round(en.maxHp * 0.15) : 380;
+          const bossDmg =
+            en.type === 'rajesh'
+              ? Math.round(en.maxHp * 0.15)
+              : en.type === 'quesadilla1' || en.type === 'quesadilla2'
+                ? Math.round(en.maxHp * 0.18)
+                : 380;
           en.hp = Math.max(0, en.hp - bossDmg);
           en.hitFlash = 0.45;
           en.armor = 0;
@@ -3365,7 +3370,7 @@ export class BeatEmUpEngine {
       }
       for (const en of this.enemies) {
         if (en.hp <= 0 || en.state === 'down') continue;
-        const dmg = en.type === 'vickey' ? Math.round(en.maxHp * 0.35) : en.maxHp;
+        const dmg = this.isBossType(en.type) ? Math.round(en.maxHp * 0.25) : en.maxHp;
         en.hp = Math.max(0, en.hp - dmg);
         en.hitFlash = 0.28;
         en.armor = 0;
@@ -3908,7 +3913,7 @@ export class BeatEmUpEngine {
     p.z = Math.max(pBounds.minY + 12, Math.min(pBounds.maxY - 10, p.z));
 
     const bossVictoryWave = this.waves.find((w) => w.spawned && !w.cleared);
-    if (bossVictoryWave?.isBoss && (this.enemies.find((e) => e.type === 'vickey' || e.type === 'rajesh')?.hp ?? 1) <= 0) {
+    if (bossVictoryWave?.isBoss && (this.enemies.find((e) => this.isBossType(e.type))?.hp ?? 1) <= 0) {
       if (this.selectedFighter === 'striker' && this.player.yOffset === 0 && ['idle', 'walk'].includes(this.player.state)) {
         this.player.state = 'victory';
       }
@@ -4140,7 +4145,7 @@ export class BeatEmUpEngine {
         name: en.name,
         hp: Math.max(0, en.hp),
         maxHp: en.maxHp,
-        isBoss: en.type === 'vickey',
+        isBoss: this.isBossType(en.type),
         timer: en.hp <= 0 ? 1.4 : 4.2,
       };
       if (isP2) this.p2TargetEnemy = targetSnapshot;
@@ -4543,8 +4548,8 @@ export class BeatEmUpEngine {
       kalyani: { name: 'KALYANI', hp: 108, dmg: 13, spd: 162, score: 355 },
       vickey: { name: 'VICKEY SHRESTHA', hp: 1240, dmg: 44, spd: 175, score: 5000 },
       rajesh: { name: 'RAJESH HAMAL', hp: 2400, dmg: 54, spd: 205, score: 8000 },
-      quesadilla1: { name: 'QUESADILLA', hp: 4800, dmg: 60, spd: 175, score: 10000 },
-      quesadilla2: { name: 'TWO-HEADED QUESADILLA', hp: 4800, dmg: 70, spd: 190, score: 15000 },
+      quesadilla1: { name: 'QUESADILLA', hp: 2600, dmg: 60, spd: 175, score: 10000 },
+      quesadilla2: { name: 'TWO-HEADED QUESADILLA', hp: 3000, dmg: 70, spd: 190, score: 15000 },
     };
     const c = configs[type];
     const isAgileLady = type === 'kala' || type === 'rekha' || type === 'kalyani';
@@ -7817,7 +7822,7 @@ export class BeatEmUpEngine {
 
     const extraCount = this.extraPlayers.length;
     const isMulti3Plus = !compact && extraCount >= 2;
-    const boss = this.enemies.find((e) => e.type === 'vickey' || e.type === 'rajesh');
+    const boss = this.enemies.find((e) => this.isBossType(e.type));
 
     if (isMulti3Plus) {
       const allEntries = this.getAllPlayerEntries();
