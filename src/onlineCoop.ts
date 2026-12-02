@@ -15,6 +15,7 @@ export interface OnlineRoomInfo {
   inGame: boolean;
   platform: OnlinePlatform;
   takenFighters: FighterId[];
+  version?: string;
   updatedAt: number;
 }
 
@@ -103,6 +104,7 @@ export interface OnlineJoinRequest {
   name: string;
   preferredFighter: FighterId;
   platform: OnlinePlatform;
+  version?: string;
 }
 
 export interface OnlineJoinAccept {

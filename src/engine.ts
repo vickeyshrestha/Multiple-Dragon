@@ -3497,11 +3497,17 @@ export class BeatEmUpEngine {
           ? Math.max(0, 1920 - this.viewW)
           : Math.max(3400, 4520 - this.viewW)
         : stageWorldMax - this.viewW;
+    const minPlayerX =
+      alivePlayers.length > 0 ? Math.min(...alivePlayers.map((pl) => pl.x)) : this.player.x;
     const allowBacktrackStage3Street =
       this.currentStage === 3 &&
       this.stage3Phase === 'street' &&
       Boolean(this.waves[0]?.cleared && this.waves[1]?.cleared);
-    const desiredCam = Math.max(minCam, Math.min(maxCam, leadX - this.viewW * 0.36));
+    const maxCamForTrailing =
+      alivePlayers.length > 1 && !allowBacktrackStage3Street
+        ? Math.max(minCam, minPlayerX - 48)
+        : maxCam;
+    const desiredCam = Math.max(minCam, Math.min(maxCam, maxCamForTrailing, leadX - this.viewW * 0.36));
     const targetCam = allowBacktrackStage3Street ? desiredCam : Math.max(this.cameraX, desiredCam);
     this.cameraX += (targetCam - this.cameraX) * 0.14;
 

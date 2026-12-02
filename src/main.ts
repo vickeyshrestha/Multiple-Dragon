@@ -35,7 +35,7 @@ declare global {
 type GraphicsFilter = 'none' | 'scanlines' | 'trinitron';
 const GFX_STORAGE_KEY = 'clash_graphics_filter';
 let availableUpdateVersion: string | null = null;
-const CURRENT_APP_VERSION = '1.1.1';
+const CURRENT_APP_VERSION = '1.1.2';
 
 function isNewerVersion(latestRaw: string, currentRaw: string): boolean {
   const clean = (v: string) => v.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -423,6 +423,42 @@ function renderMainMenuScreen(): void {
 
 async function renderOnlineMultiplayerScreen(): Promise<void> {
   clearPressEnterListener();
+  await checkLatestReleaseOnLaunch();
+  const curVersion = window.desktopApp?.version || CURRENT_APP_VERSION;
+  if (availableUpdateVersion && isNewerVersion(availableUpdateVersion, curVersion)) {
+    overlay.innerHTML = `
+      <div class="press-start-bg">
+        <div class="panel" style="background:rgba(10,6,16,0.94);border-color:#ef4444;max-width:540px;">
+          <div class="arcade-title" style="color:#facc15;">UPDATE REQUIRED</div>
+          <div class="subtitle" style="color:#fca5a5;">ONLINE MULTIPLAYER REQUIRES THE LATEST VERSION</div>
+          <p style="font-family:'Rajdhani',sans-serif;font-size:15px;line-height:1.45;color:#e2e8f0;margin:12px 0 18px;font-weight:600;">
+            Your version: <b>v${escapeHtml(curVersion)}</b><br/>
+            Latest version: <b style="color:#4ade80;">v${escapeHtml(availableUpdateVersion)}</b><br/><br/>
+            To keep all players in sync, please update to the latest version before hosting or joining Online Multiplayer.
+          </p>
+          <div class="btn-row" style="justify-content:center;">
+            ${
+              window.desktopApp?.isDesktop
+                ? `<button id="btn-online-do-update" class="arcade-btn">UPDATE TO v${escapeHtml(availableUpdateVersion)}</button>`
+                : `<button id="btn-online-reload" class="arcade-btn">REFRESH TO LATEST VERSION</button>`
+            }
+            <button id="btn-online-back" class="arcade-btn secondary">BACK TO MENU</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.getElementById('btn-online-do-update')?.addEventListener('click', () => {
+      void window.desktopApp?.downloadAndInstallUpdate();
+    });
+    document.getElementById('btn-online-reload')?.addEventListener('click', () => {
+      window.location.reload();
+    });
+    document.getElementById('btn-online-back')?.addEventListener('click', () => {
+      renderMainMenuScreen();
+    });
+    return;
+  }
+
   const isPc = isPcDevice();
   const pool: OnlinePool = isPc ? 'desktop' : 'mobile';
   const platform = detectOnlinePlatform(isPc);
@@ -593,6 +629,7 @@ async function renderOnlineMultiplayerScreen(): Promise<void> {
         name: cleanName,
         preferredFighter: hero,
         platform,
+        version: curVersion,
       });
       setTimeout(() => {
         if (!joined && document.getElementById('online-status-msg')) {
