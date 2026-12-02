@@ -431,6 +431,18 @@ export class BeatEmUpEngine {
     return out;
   }
 
+  private getStageHudLabel(): string {
+    if (this.currentStage === 5) {
+      return this.cameraX >= STAGE5_ZONE2_START - 120
+        ? 'TRUE FINAL STAGE: MUSTANG'
+        : 'TRUE FINAL STAGE: SOMEWHERE IN HIMALAYAS';
+    }
+    if (this.currentStage === 4) return 'FINAL STAGE: CHITWAN';
+    if (this.currentStage === 3) return 'STAGE 3: CIYA CAFE';
+    if (this.currentStage === 2) return 'STAGE 2: POKHARA';
+    return 'STAGE 1: KATHMANDU';
+  }
+
   private getActivePlayerCount(): number {
     return 1 + this.extraPlayers.length;
   }
@@ -7887,14 +7899,7 @@ export class BeatEmUpEngine {
       ctx.textAlign = 'center';
       ctx.font = '10px "Press Start 2P", monospace';
       ctx.fillStyle = '#fde68a';
-      const stageLabel =
-        this.currentStage === 4
-          ? 'FINAL STAGE: CHITWAN'
-          : this.currentStage === 3
-            ? 'STAGE 3: CIYA CAFE'
-            : this.currentStage === 2
-              ? 'STAGE 2: POKHARA'
-              : 'STAGE 1: KATHMANDU';
+      const stageLabel = this.getStageHudLabel();
       ctx.fillText(`${stageLabel}  ${mins}:${secs}`, w / 2, 98);
       ctx.textAlign = 'left';
     } else {
@@ -7970,14 +7975,7 @@ export class BeatEmUpEngine {
       ctx.textAlign = 'center';
       ctx.font = compact ? '10px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
       ctx.fillStyle = '#fde68a';
-      const stageLabel =
-        this.currentStage === 4
-          ? 'FINAL STAGE: CHITWAN'
-          : this.currentStage === 3
-            ? 'STAGE 3: CIYA CAFE'
-            : this.currentStage === 2
-              ? 'STAGE 2: POKHARA'
-              : 'STAGE 1: KATHMANDU';
+      const stageLabel = this.getStageHudLabel();
       ctx.fillText(`${stageLabel}  ${mins}:${secs}`, w / 2, compact ? 106 : 32);
       ctx.textAlign = 'left';
 
