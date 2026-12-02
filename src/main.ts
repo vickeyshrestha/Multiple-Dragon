@@ -35,7 +35,7 @@ declare global {
 type GraphicsFilter = 'none' | 'scanlines' | 'trinitron';
 const GFX_STORAGE_KEY = 'clash_graphics_filter';
 let availableUpdateVersion: string | null = null;
-const CURRENT_APP_VERSION = '1.2.3';
+const CURRENT_APP_VERSION = '1.2.4';
 
 function isNewerVersion(latestRaw: string, currentRaw: string): boolean {
   const clean = (v: string) => v.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -139,50 +139,32 @@ const onlineCoop = new OnlineCoopManager();
 let activeSession: SavedSession | null = null;
 let topScores: HighScoreRow[] = [];
 let pressEnterListener: ((e: KeyboardEvent) => void) | null = null;
-const DEVICE_STORAGE_KEY = 'cik_device_assignments';
-const loadSavedDevices = (): [DeviceChoice, DeviceChoice, DeviceChoice, DeviceChoice] => {
-  const valid: DeviceChoice[] = ['keyboard', 'gamepad0', 'gamepad1', 'gamepad2', 'gamepad3'];
-  const defaults: [DeviceChoice, DeviceChoice, DeviceChoice, DeviceChoice] = ['keyboard', 'gamepad0', 'gamepad1', 'gamepad2'];
-  try {
-    const raw = localStorage.getItem(DEVICE_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as DeviceChoice[];
-      if (Array.isArray(parsed) && parsed.length === 4) {
-        const used = new Set<DeviceChoice>();
-        const out: DeviceChoice[] = [];
-        for (let i = 0; i < 4; i++) {
-          const cand = parsed[i];
-          if (valid.includes(cand) && !used.has(cand)) {
-            out.push(cand);
-            used.add(cand);
-          } else {
-            const fallback = valid.find((v) => !used.has(v)) ?? defaults[i];
-            out.push(fallback);
-            used.add(fallback);
-          }
-        }
-        return [out[0], out[1], out[2], out[3]];
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return defaults;
-};
-const [initD1, initD2, initD3, initD4] = loadSavedDevices();
 let local2PEnabled = false;
 let multiplayerCount: 1 | 2 | 3 | 4 = 1;
-let p1DeviceChoice: DeviceChoice = initD1 === 'any' ? 'keyboard' : initD1;
-let p2DeviceChoice: DeviceChoice = initD2;
-let p3DeviceChoice: DeviceChoice = initD3;
-let p4DeviceChoice: DeviceChoice = initD4;
-const saveDeviceAssignments = (): void => {
-  try {
-    localStorage.setItem(DEVICE_STORAGE_KEY, JSON.stringify([p1DeviceChoice, p2DeviceChoice, p3DeviceChoice, p4DeviceChoice]));
-  } catch {
-    // ignore
+let userCustomizedDevices = false;
+
+const detectStartupDevices = (): [DeviceChoice, DeviceChoice, DeviceChoice, DeviceChoice] => {
+  const allPads: DeviceChoice[] = ['gamepad0', 'gamepad1', 'gamepad2', 'gamepad3'];
+  const connected = getConnectedGamepads();
+  if (connected.length > 0) {
+    const p1Pad = (`gamepad${connected[0].index}`) as DeviceChoice;
+    const remainingPads = allPads.filter((p) => p !== p1Pad);
+    return [p1Pad, 'keyboard', remainingPads[0] ?? 'gamepad1', remainingPads[1] ?? 'gamepad2'];
   }
+  return ['keyboard', 'gamepad0', 'gamepad1', 'gamepad2'];
 };
+
+let [p1DeviceChoice, p2DeviceChoice, p3DeviceChoice, p4DeviceChoice] = detectStartupDevices();
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('gamepadconnected', () => {
+    if (userCustomizedDevices) return;
+    // Only auto-assign on startup/menus before a run has started
+    if (document.getElementById('overlay')?.style.display !== 'none') {
+      [p1DeviceChoice, p2DeviceChoice, p3DeviceChoice, p4DeviceChoice] = detectStartupDevices();
+    }
+  });
+}
 let p2SelectedFighter: FighterId = 'kiran';
 let p3SelectedFighter: FighterId = 'striker';
 let p4SelectedFighter: FighterId = 'khukuri';
@@ -217,11 +199,11 @@ const engine = new BeatEmUpEngine(canvas, sprites, sound, persistence, {
     applyGraphicsFilter(filter);
   },
   onDevicesChanged: ([d1, d2, d3, d4]) => {
+    userCustomizedDevices = true;
     p1DeviceChoice = d1;
     p2DeviceChoice = d2;
     p3DeviceChoice = d3;
     p4DeviceChoice = d4;
-    saveDeviceAssignments();
   },
   onToggleFullscreen: () => {
     void toggleFullscreen();
@@ -872,7 +854,7 @@ function renderOptionsScreen(_from2PMenu = false): void {
     }
     arr[slotIdx - 1] = nextDev;
     [p1DeviceChoice, p2DeviceChoice, p3DeviceChoice, p4DeviceChoice] = arr;
-    saveDeviceAssignments();
+    userCustomizedDevices = true;
     renderOptionsScreen(false);
   };
 
