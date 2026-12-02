@@ -273,6 +273,7 @@ export class BeatEmUpEngine {
     bombardSpawnAcc: number;
     explosions: Array<{ x: number; y: number; r: number; life: number; maxLife: number }>;
     isStage3Upper?: boolean;
+    isStage4Final?: boolean;
     savedCamY?: number;
     savedStage3Phase?: 'street' | 'elevator' | 'rooftop';
     savedFloor?: number;
@@ -2493,17 +2494,20 @@ export class BeatEmUpEngine {
 
     const savedCamX = this.cameraX;
     const savedCamY = this.cameraY;
-    const isStage3Upper =
-      (this.currentStage === 3 && (this.stage3Phase === 'elevator' || this.stage3Phase === 'rooftop')) ||
-      this.currentStage === 4;
-    const leftCamX = isStage3Upper ? 0 : savedCamX - 5600;
+    const isStage3Upper = this.currentStage === 3 && (this.stage3Phase === 'elevator' || this.stage3Phase === 'rooftop');
+    const isStage4Final = this.currentStage === 4;
+    const leftCamX = isStage3Upper || isStage4Final ? 0 : savedCamX - 5600;
+    const z1Bounds = isStage4Final ? this.getWalkableBounds(200) : null;
+    const truckZ = z1Bounds
+      ? (z1Bounds.minY + z1Bounds.maxY) * 0.5
+      : this.laneTop + (this.laneBottom - this.laneTop) * 0.62;
     this.policeSpecial = {
       timer: 0,
       savedCamX,
       savedCamY,
       leftCamX,
       truckX: leftCamX - 380,
-      truckZ: this.laneTop + (this.laneBottom - this.laneTop) * 0.62,
+      truckZ,
       enginePlayed: false,
       brakePlayed: false,
       voicePlayed: false,
@@ -2512,6 +2516,7 @@ export class BeatEmUpEngine {
       bombardSpawnAcc: 0,
       explosions: [],
       isStage3Upper,
+      isStage4Final,
       savedStage3Phase: this.stage3Phase,
       savedFloor: this.stage3Elevator.floor,
       savedRideDist: this.stage3Elevator.rideDist,
@@ -2902,6 +2907,9 @@ export class BeatEmUpEngine {
       const k = Math.min(1, t / 4.0);
       const ease = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       this.cameraX = ps.savedCamX + (ps.leftCamX - ps.savedCamX) * ease;
+      if (ps.isStage4Final) {
+        this.cameraY = this.getWalkableBounds(this.cameraX).minY - this.laneTop;
+      }
       return;
     }
 
@@ -2909,6 +2917,7 @@ export class BeatEmUpEngine {
     const centerTruckX = ps.leftCamX + this.viewW / 2;
     if (t < 5.2) {
       this.cameraX = ps.leftCamX;
+      if (ps.isStage4Final) this.cameraY = 0;
       if (!ps.enginePlayed) {
         ps.enginePlayed = true;
         this.sound.playPoliceEngine(1.0);
@@ -2928,6 +2937,7 @@ export class BeatEmUpEngine {
     // Phase 3 (5.2s .. 10.05s): carStop -> cop1 -> cop2 -> cop3 -> cop4 (3s hold!) -> cop7 -> cop6
     if (t < 10.05) {
       this.cameraX = ps.leftCamX;
+      if (ps.isStage4Final) this.cameraY = 0;
       if (t >= 6.45 && t - dt < 6.45) {
         this.sound.playSlam();
         this.screenShake = 12;
@@ -2946,17 +2956,26 @@ export class BeatEmUpEngine {
     const rocketEndX = ps.savedCamX + this.viewW * 0.55;
     const rocketWorldX = rocketStartX + (rocketEndX - rocketStartX) * kBack;
     this.cameraX = Math.max(ps.leftCamX, Math.min(ps.savedCamX, rocketWorldX - this.viewW * 0.45));
+    if (ps.isStage4Final) {
+      this.cameraY = this.getWalkableBounds(this.cameraX).minY - this.laneTop;
+    }
 
     // Phase 5 (14.05s .. 17.05s): 3 full seconds of continuous ground bombardment + flying meat & blood!
     if (t >= 14.05) {
+      if (ps.isStage4Final) {
+        this.cameraX = ps.savedCamX;
+        this.cameraY = this.getWalkableBounds(ps.savedCamX).minY - this.laneTop;
+      }
       ps.bombardSpawnAcc += dt;
       if (ps.bombardSpawnAcc >= 0.14 && t < 16.9) {
         ps.bombardSpawnAcc = 0;
         this.screenShake = 14;
         this.sound.playSlam();
+        const ex = ps.savedCamX + 55 + Math.random() * Math.max(200, this.viewW - 110);
+        const eb = ps.isStage4Final ? this.getWalkableBounds(ex) : { minY: this.laneTop, maxY: this.laneBottom };
         ps.explosions.push({
-          x: ps.savedCamX + 55 + Math.random() * Math.max(200, this.viewW - 110),
-          y: this.laneTop + 18 + Math.random() * Math.max(80, this.laneBottom - this.laneTop - 30),
+          x: ex,
+          y: eb.minY + 18 + Math.random() * Math.max(80, eb.maxY - eb.minY - 30),
           r: 62 + Math.random() * 34,
           life: 0.72,
           maxLife: 0.72,
@@ -2972,9 +2991,11 @@ export class BeatEmUpEngine {
 
       // Initial salvo of ground fireballs
       for (let i = 0; i < 12; i++) {
+        const ex = ps.savedCamX + 60 + ((i * 97) % Math.max(200, this.viewW - 100));
+        const eb = ps.isStage4Final ? this.getWalkableBounds(ex) : { minY: this.laneTop, maxY: this.laneBottom };
         ps.explosions.push({
-          x: ps.savedCamX + 60 + ((i * 97) % Math.max(200, this.viewW - 100)),
-          y: this.laneTop + 20 + ((i * 61) % Math.max(80, this.laneBottom - this.laneTop - 30)),
+          x: ex,
+          y: eb.minY + 20 + ((i * 61) % Math.max(80, eb.maxY - eb.minY - 30)),
           r: 58 + (i % 3) * 26,
           life: 0.8 + (i % 4) * 0.15,
           maxLife: 1.25,
@@ -5486,6 +5507,13 @@ export class BeatEmUpEngine {
       });
     }
 
+    if (this.policeSpecial?.isStage4Final) {
+      drawables.push({
+        z: this.policeSpecial.truckZ,
+        draw: () => this.drawPoliceTruckSprite(),
+      });
+    }
+
     drawables.sort((a, b) => a.z - b.z);
     drawables.forEach((d) => d.draw());
 
@@ -5494,7 +5522,7 @@ export class BeatEmUpEngine {
     }
 
     if (this.policeSpecial) {
-      this.drawPoliceSpecial();
+      this.drawPoliceSpecial(this.policeSpecial.isStage4Final);
     }
 
     // Water splash droplets in Chitwan River
@@ -6033,7 +6061,61 @@ export class BeatEmUpEngine {
     ctx.restore();
   }
 
-  private drawPoliceSpecial(): void {
+  private drawPoliceTruckSprite(): void {
+    const ps = this.policeSpecial;
+    if (!ps) return;
+    const ctx = this.ctx;
+    const t = ps.timer;
+    const tx = ps.truckX - this.cameraX;
+    const tz = ps.truckZ;
+    if (t >= 4.0) {
+      let truckFile = 'police/carmove.png';
+      if (t < 5.2) truckFile = 'police/carmove.png';
+      else if (t < 5.55) truckFile = 'police/carStop.png';
+      else if (t < 5.85) truckFile = 'police/cop1.png';
+      else if (t < 6.15) truckFile = 'police/cop2.png';
+      else if (t < 6.45) truckFile = 'police/cop3.png';
+      else truckFile = 'police/cop4.png';
+
+      const truckImg = this.sprites.get(truckFile);
+      if (truckImg && tx + 900 > -450 && tx - 450 < this.viewW + 450) {
+        const uniformScale = this.isMobilePortrait ? 1.38 : 2.35;
+        const dw = truckImg.width * uniformScale;
+        const dh = truckImg.height * uniformScale;
+        const xAlign =
+          (truckFile === 'police/cop4.png' ? -52 : truckFile === 'police/carmove.png' ? -24 : 0) *
+          (uniformScale / 2.35);
+        ctx.fillStyle = 'rgba(0,0,0,0.5)';
+        ctx.beginPath();
+        ctx.ellipse(tx, tz + 10, this.isMobilePortrait ? 190 : 320, this.isMobilePortrait ? 14 : 24, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh, dw, dh);
+
+        if (t >= 5.6 && t < 10.05) {
+          ctx.save();
+          const bx = tx + (this.isMobilePortrait ? 0 : 20);
+          const by = tz - dh - 28;
+          const bw = this.isMobilePortrait ? 245 : 310;
+          ctx.fillStyle = '#ffffff';
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.roundRect(bx - bw / 2, by - 36, bw, 46, 10);
+          ctx.fill();
+          ctx.stroke();
+          ctx.font = this.isMobilePortrait ? 'bold 8px "Press Start 2P", monospace' : 'bold 9.5px "Press Start 2P", monospace';
+          ctx.fillStyle = '#1e3a8a';
+          ctx.textAlign = 'center';
+          ctx.fillText('GOOD LUCK SIR!', bx, by - 17);
+          ctx.fillStyle = '#dc2626';
+          ctx.fillText('HERE COMES YOUR SUPPORT!', bx, by - 1);
+          ctx.restore();
+        }
+      }
+    }
+  }
+
+  private drawPoliceSpecial(skipTruck = false): void {
     const ps = this.policeSpecial;
     if (!ps) return;
     const ctx = this.ctx;
@@ -6044,10 +6126,10 @@ export class BeatEmUpEngine {
       return;
     }
 
-    // 1. Draw carmove -> carStop -> cop1 -> cop2 -> cop3 -> cop4 -> cop5 -> cop6 (after 4s left scroll finishes)
+    // 1. Draw carmove -> carStop -> cop1 -> cop2 -> cop3 -> cop4 (unless already Z-sorted in drawables for Stage 4)
     const tx = ps.truckX - this.cameraX;
     const tz = ps.truckZ;
-    if (t >= 4.0) {
+    if (!skipTruck && t >= 4.0) {
       let truckFile = 'police/carmove.png';
       if (t < 5.2) {
         truckFile = 'police/carmove.png';
@@ -6127,7 +6209,8 @@ export class BeatEmUpEngine {
         for (let r = 0; r < 3; r++) {
           const rx = (leadRocketWorldX - r * (this.isMobilePortrait ? 70 : 115)) - this.cameraX - rw / 2;
           const baseY = tz - (this.isMobilePortrait ? 145 : 245) + (r - 1) * (this.isMobilePortrait ? 30 : 48);
-          const groundTargetY = this.laneTop + 80 + r * 45;
+          const rBounds = ps.isStage4Final ? this.getWalkableBounds(leadRocketWorldX) : { minY: this.laneTop, maxY: this.laneBottom };
+          const groundTargetY = rBounds.minY + 80 + r * 45;
           const ry = baseY + (groundTargetY - baseY) * (diveT * diveT);
           ctx.save();
           ctx.translate(rx + rw / 2, ry + rh / 2);
