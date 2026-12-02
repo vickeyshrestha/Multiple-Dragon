@@ -6304,6 +6304,9 @@ export class BeatEmUpEngine {
           ctx.translate(rx + rw / 2, ry + rh / 2);
           ctx.rotate(diveAngle);
           ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.35;
+          ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
           ctx.restore();
         }
       }
@@ -6324,6 +6327,7 @@ export class BeatEmUpEngine {
       const alpha = Math.max(0, Math.min(1, ex.life / ex.maxLife));
       const radius = ex.r * (1.35 - alpha * 0.45);
       ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = alpha;
       const grad = ctx.createRadialGradient(exX, ex.y - 24, 4, exX, ex.y - 24, radius);
       grad.addColorStop(0, '#ffffff');
@@ -6335,6 +6339,7 @@ export class BeatEmUpEngine {
       ctx.beginPath();
       ctx.arc(exX, ex.y - 24, radius, 0, Math.PI * 2);
       ctx.fill();
+      ctx.globalCompositeOperation = 'source-over';
       if (smokeImg) {
         ctx.globalAlpha = alpha * 0.65;
         ctx.drawImage(smokeImg, exX - radius * 0.7, ex.y - radius * 1.1, radius * 1.4, radius * 1.4);
@@ -6452,6 +6457,11 @@ export class BeatEmUpEngine {
           const rx = (leadRocketWorldX - r * (this.isMobilePortrait ? 70 : 115)) - this.cameraX - rw / 2;
           const ry = tz - (this.isMobilePortrait ? 145 : 245) + (r - 1) * (this.isMobilePortrait ? 30 : 48);
           ctx.drawImage(rImg, rx, ry, rw, rh);
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.35;
+          ctx.drawImage(rImg, rx, ry, rw, rh);
+          ctx.restore();
         }
         ctx.restore();
       } else {
@@ -6464,6 +6474,9 @@ export class BeatEmUpEngine {
           ctx.save();
           ctx.translate(rx + rw / 2, ry + rh / 2);
           ctx.rotate(diveAngle);
+          ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.35;
           ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
           ctx.restore();
         }
