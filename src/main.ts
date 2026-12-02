@@ -444,6 +444,7 @@ function renderMainMenuScreen(): void {
   clearPressEnterListener();
   const stageSave = loadLocalStageSave();
   const canContinue = stageSave.unlockedStage >= 2;
+  const appVer = window.desktopApp?.version || CURRENT_APP_VERSION;
   overlay.innerHTML = `
     <div class="press-start-bg">
       <div class="panel" style="background:rgba(10,6,16,0.78);backdrop-filter:blur(4px);">
@@ -477,6 +478,7 @@ function renderMainMenuScreen(): void {
           <button id="menu-exit" class="arcade-btn secondary" style="border-color:#ef4444;color:#fca5a5;">EXIT GAME</button>
         </div>
       </div>
+      <div id="menu-version-badge" style="position:fixed;left:12px;bottom:10px;z-index:20;font-family:'Press Start 2P',monospace;font-size:10px;color:#cbd5e1;background:rgba(10,6,16,0.72);padding:5px 9px;border-radius:6px;border:1px solid rgba(148,163,184,0.35);pointer-events:none;letter-spacing:0.5px;">v${escapeHtml(appVer)}</div>
     </div>
   `;
 
