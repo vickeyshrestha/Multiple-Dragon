@@ -172,8 +172,8 @@ let devModeUnlocked = false;
 
 const STAGE_SAVE_KEY = 'cik_stage_save_v1';
 interface LocalStageSave {
-  unlockedStage: 1 | 2 | 3 | 4;
-  lastStage: 1 | 2 | 3 | 4;
+  unlockedStage: 1 | 2 | 3 | 4 | 5;
+  lastStage: 1 | 2 | 3 | 4 | 5;
 }
 
 function loadLocalStageSave(): LocalStageSave {
@@ -183,8 +183,8 @@ function loadLocalStageSave(): LocalStageSave {
       const parsed = JSON.parse(raw) as Partial<LocalStageSave>;
       const u = Number(parsed.unlockedStage);
       const l = Number(parsed.lastStage);
-      const unlockedStage = (u >= 1 && u <= 4 ? u : 1) as 1 | 2 | 3 | 4;
-      const lastStage = (l >= 1 && l <= unlockedStage ? l : unlockedStage) as 1 | 2 | 3 | 4;
+      const unlockedStage = (u >= 1 && u <= 5 ? u : 1) as 1 | 2 | 3 | 4 | 5;
+      const lastStage = (l >= 1 && l <= unlockedStage ? l : unlockedStage) as 1 | 2 | 3 | 4 | 5;
       return { unlockedStage, lastStage };
     }
   } catch {
@@ -193,10 +193,10 @@ function loadLocalStageSave(): LocalStageSave {
   return { unlockedStage: 1, lastStage: 1 };
 }
 
-function saveLocalStageProgress(stage: 1 | 2 | 3 | 4): void {
+function saveLocalStageProgress(stage: 1 | 2 | 3 | 4 | 5): void {
   const cur = loadLocalStageSave();
   const next: LocalStageSave = {
-    unlockedStage: Math.max(cur.unlockedStage, stage) as 1 | 2 | 3 | 4,
+    unlockedStage: Math.max(cur.unlockedStage, stage) as 1 | 2 | 3 | 4 | 5,
     lastStage: stage,
   };
   try {
@@ -784,11 +784,12 @@ async function renderOnlineMultiplayerScreen(): Promise<void> {
 function renderContinueStageScreen(): void {
   clearPressEnterListener();
   const save = loadLocalStageSave();
-  const stages: Array<{ id: 1 | 2 | 3 | 4; label: string }> = [
+  const stages: Array<{ id: 1 | 2 | 3 | 4 | 5; label: string }> = [
     { id: 1, label: 'STAGE 1: KATHMANDU' },
     { id: 2, label: 'STAGE 2: POKHARA (THUNDERSTORM)' },
     { id: 3, label: 'STAGE 3: POKHARA, CIYA CAFE' },
     { id: 4, label: 'FINAL STAGE: CHITWAN' },
+    { id: 5, label: 'TRUE FINAL STAGE: HIMALAYAS & MUSTANG' },
   ];
 
   overlay.innerHTML = `
@@ -829,7 +830,7 @@ function renderContinueStageScreen(): void {
     selectedFighter = (e.target as HTMLSelectElement).value as FighterId;
   });
 
-  const launchStage = async (stage: 1 | 2 | 3 | 4) => {
+  const launchStage = async (stage: 1 | 2 | 3 | 4 | 5) => {
     overlay.innerHTML = '';
     sound.unlockAllAudio();
     engine.updateViewportMode();
@@ -879,6 +880,7 @@ function renderDevModeScreen(): void {
           <button id="dev-stage-2" class="arcade-btn">STAGE 2: POKHARA (THUNDERSTORM)</button>
           <button id="dev-stage-3" class="arcade-btn">STAGE 3: POKHARA, CIYA CAFE</button>
           <button id="dev-stage-4" class="arcade-btn">FINAL STAGE: CHITWAN</button>
+          <button id="dev-stage-5" class="arcade-btn" style="border-color:#38bdf8;color:#38bdf8;">TRUE FINAL STAGE: HIMALAYAS & MUSTANG</button>
           <button id="btn-dev-back" class="arcade-btn secondary">BACK TO MENU</button>
         </div>
       </div>
@@ -890,7 +892,7 @@ function renderDevModeScreen(): void {
     selectedFighter = (e.target as HTMLSelectElement).value as FighterId;
   });
 
-  const launchStage = async (stage: 1 | 2 | 3 | 4) => {
+  const launchStage = async (stage: 1 | 2 | 3 | 4 | 5) => {
     overlay.innerHTML = '';
     sound.unlockAllAudio();
     engine.updateViewportMode();
@@ -913,6 +915,7 @@ function renderDevModeScreen(): void {
   document.getElementById('dev-stage-2')?.addEventListener('click', () => { void launchStage(2); });
   document.getElementById('dev-stage-3')?.addEventListener('click', () => { void launchStage(3); });
   document.getElementById('dev-stage-4')?.addEventListener('click', () => { void launchStage(4); });
+  document.getElementById('dev-stage-5')?.addEventListener('click', () => { void launchStage(5); });
   document.getElementById('btn-dev-back')?.addEventListener('click', () => renderMainMenuScreen());
 }
 

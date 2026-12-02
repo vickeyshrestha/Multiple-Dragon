@@ -14,7 +14,7 @@ export class SoundEngine {
   public bossMode = false;
   public introMode = false;
   public endingMode = false;
-  public currentStage: 1 | 2 | 3 | 4 = 1;
+  public currentStage: 1 | 2 | 3 | 4 | 5 = 1;
   /** Mobile/touch devices: music + SFX are always ON (no mute toggle). */
   public readonly isMobile: boolean =
     typeof window !== 'undefined' &&
@@ -121,7 +121,7 @@ export class SoundEngine {
   }
 
   private ensureStageBgm(): HTMLAudioElement {
-    if (this.currentStage === 3) return this.ensureStage3Bgm();
+    if (this.currentStage === 3 || this.currentStage === 5) return this.ensureStage3Bgm();
     if (this.currentStage === 2 || this.currentStage === 4) return this.ensureStage2Bgm();
     return this.ensureBgm();
   }
@@ -266,7 +266,7 @@ export class SoundEngine {
     }
   }
 
-  startMusic(stage: 1 | 2 | 3 | 4 = this.currentStage): void {
+  startMusic(stage: 1 | 2 | 3 | 4 | 5 = this.currentStage): void {
     this.stopIntroMusic();
     this.stopEndingMusic();
     this.currentStage = stage;
@@ -284,7 +284,7 @@ export class SoundEngine {
       this.stage2Bgm.pause();
       this.stage2Bgm.currentTime = 0;
     }
-    if (this.stage3Bgm && stage !== 3) {
+    if (this.stage3Bgm && stage !== 3 && stage !== 5) {
       this.stage3Bgm.pause();
       this.stage3Bgm.currentTime = 0;
     }

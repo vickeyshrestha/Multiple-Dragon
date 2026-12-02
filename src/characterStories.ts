@@ -28,6 +28,8 @@ export interface CharacterStory {
   stage4BossIntroDialogue: CharacterDialogueLine[];
   stage4BossOutroDialogue: CharacterDialogueLine[];
   alienApologyDialogue: CharacterDialogueLine[];
+  stage5MiniBossDialogue: CharacterDialogueLine[];
+  stage5BossDialogue: CharacterDialogueLine[];
 }
 
 export const CHARACTER_STORIES: Record<string, CharacterStory> = {
@@ -99,8 +101,10 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Then show me your Dragon spirit, Saroj! Guard up!' },
     ],
     stage4BossOutroDialogue: [
-      { speaker: 'player', name: 'SAROJ', text: 'Whew! Fighting Rajesh Dai in 40-degree Chitwan sun is no joke!' },
-      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Well fought, bhai! Look up in the sky—those visitors owe you the real truth!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: '*Brushes dust off* Forgive me, Saroj bhai... I owe you an apology.' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'That battle was only a test of your skills! A true, far greater threat is waiting in the Himalayan town of MUSTANG!' },
+      { speaker: 'player', name: 'SAROJ', text: 'A bigger threat in Mustang?! Whew—after fighting Rajesh Dai in 40-degree sun, I am ready!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'First, look up in the sky—those visitors owe you the real truth before you fly to Lukla!' },
     ],
     alienApologyDialogue: [
       { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'Please forgive us, brave earthling! No more clones—we are leaving Nepal for good!' },
@@ -108,6 +112,16 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'player', name: 'SAROJ', text: 'WAIT... SHE GOT MARRIED?! Honestly... more buff momos for me and my jacket fits great! Deal!' },
       { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'And the lost Vickey Dai? He is safe and training hard somewhere in the world to join the Dragons’ fight soon!' },
       { speaker: 'player', name: 'SAROJ', text: 'Vickey Dai is training to join us?! Tell him we will save him a hot plate of momos!' },
+    ],
+    stage5MiniBossDialogue: [
+      { speaker: 'player', name: 'SAROJ', text: 'GODZILLAAA!! WHAT IS GODZILLA DOING ON A HIMALAYAN TRAIL?!' },
+      { speaker: 'player', name: 'SAROJ', text: 'I ONLY CAME FOR MUSTANG APPLES AND MY BOMBER JACKET, NOT A KAIJU!' },
+      { speaker: 'boss', name: 'QUESADILLA', text: 'SILENCE, MORTAL! My name is QUESADILLA—NOT Godzilla!' },
+      { speaker: 'boss', name: 'QUESADILLA', text: 'I am the REAL King of Monsters! I live in the harsh Himalayas, far away from Japan!' },
+    ],
+    stage5BossDialogue: [
+      { speaker: 'player', name: 'SAROJ', text: 'WAIT A SECOND—WHY DOES QUESADILLA HAVE TWO HEADS NOW?!' },
+      { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: 'Mustang belongs to QUESADILLA! Twice the heads, twice the fire—prepare to freeze!' },
     ],
   },
   kiran: {
@@ -166,8 +180,10 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'boss', name: 'RAJESH HAMAL', text: 'A true Muay Thai fighter must test his eight limbs against a legend! Show me your flying knee, bhai!' },
     ],
     stage4BossOutroDialogue: [
-      { speaker: 'player', name: 'KIRAN', text: 'What a battle! Respect to the Maha Nayak of Nepal!' },
-      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Respect, Kiran! Look up—those space travelers have a message for you!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: '*Brushes himself off* Forgive me, Kiran... I apologize for blocking your path.' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'That duel was only a test of your skills! A true, far greater threat awaits in the Himalayan town of MUSTANG!' },
+      { speaker: 'player', name: 'KIRAN', text: 'A greater threat in Mustang?! Respect, Maha Nayak—my knees and elbows are ready!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'First, look up—those space travelers have a message for you before you depart!' },
     ],
     alienApologyDialogue: [
       { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'Forgive us, Muay Thai champion! No more clones in Kathmandu, Pokhara, or Chitwan!' },
@@ -175,6 +191,15 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'player', name: 'KIRAN', text: 'FREE CHIYA FOR LIFE?! Space bros, you are officially forgiven!' },
       { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'And about the lost Vickey Dai—he is training hard somewhere in the world to join the Dragons’ fight soon!' },
       { speaker: 'player', name: 'KIRAN', text: 'Vickey Dai is training to join the Dragons?! We will be ready for the next chapter!' },
+    ],
+    stage5MiniBossDialogue: [
+      { speaker: 'player', name: 'KIRAN', text: 'GODZILLAAA!! ARE YOU KIDDING ME?! EVEN MY BANGKOK COACH NEVER TRAINED ME FOR THIS!' },
+      { speaker: 'boss', name: 'QUESADILLA', text: 'ROAAAR! Foolish fighter—my name is QUESADILLA!' },
+      { speaker: 'boss', name: 'QUESADILLA', text: 'I am the REAL King of Monsters! I rule the harsh Himalayas, far away from Japan!' },
+    ],
+    stage5BossDialogue: [
+      { speaker: 'player', name: 'KIRAN', text: 'Two heads?! Twice the targets for my Muay Thai knees!' },
+      { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: 'NO ONE PASSES MUSTANG ALIVE! FEEL THE WRATH OF QUESADILLA!' },
     ],
   },
   striker: {
@@ -231,8 +256,10 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Ha! A true Maha Nayak respects Liverpool red, Manoj! Now let us see if your bicycle kick beats mine!' },
     ],
     stage4BossOutroDialogue: [
-      { speaker: 'player', name: 'MANOJ', text: 'What a cup final! Anfield atmosphere right in the Rapti River! Wait—whose saucer is that?!' },
-      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Look up, Manoj! Even the aliens came down to apologize to you and your brother!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: '*Brushes himself off* Forgive me, Manoj bhai. I owe you an apology.' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'This match was only a test of your skills! A true, far greater threat is waiting in the Himalayan town of MUSTANG!' },
+      { speaker: 'player', name: 'MANOJ', text: 'An away tie in Mustang?! Bring it on! Wait—whose saucer is that?!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Look up, Manoj! Even the aliens came down to apologize before you head to the mountains!' },
     ],
     alienApologyDialogue: [
       { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'Forgive us, Manoj! We cloned your brother Vickey—and accidentally programmed the clones to cheer for Chelsea!' },
@@ -241,6 +268,15 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'player', name: 'MANOJ', text: 'Anfield tickets AND free momos?! Alright, you’ll never walk alone, space bros! Where is real Vickey?' },
       { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'Your brother Vickey Dai is training hard somewhere in the world—ready to join the Dragons in red soon!' },
       { speaker: 'player', name: 'MANOJ', text: 'Vickey Dai in Liverpool red?! Best comeback since Istanbul!' },
+    ],
+    stage5MiniBossDialogue: [
+      { speaker: 'player', name: 'MANOJ', text: 'GODZILLAAA!! BRO, THIS IS WAY BIGGER THAN A SOCCER MATCH!' },
+      { speaker: 'boss', name: 'QUESADILLA', text: 'SILENCE! My name is QUESADILLA—the REAL King of Monsters!' },
+      { speaker: 'boss', name: 'QUESADILLA', text: 'I train in the harsh Himalayas, far away from Japan—and your football cannot dent my scales!' },
+    ],
+    stage5BossDialogue: [
+      { speaker: 'player', name: 'MANOJ', text: 'TWO-HEADED QUESADILLA?! Still a better matchup than playing Chelsea!' },
+      { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: 'MUSTANG WILL BE YOUR FINAL WHISTLE, LITTLE STRIKER!' },
     ],
   },
   khukuri: {
@@ -298,8 +334,10 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Haha! Your Bullet is parked safely behind the jungle lodge, Abhas bhai—but first test your Khukuri against the Maha Nayak!' },
     ],
     stage4BossOutroDialogue: [
-      { speaker: 'player', name: 'ABHAS', text: 'What a duel, Rajesh Dai! Wait—what is that saucer doing hovering over my Bullet?!' },
-      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'They tried to abduct your Royal Enfield too! Look—they are coming down to apologize!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: '*Brushes himself off* Forgive me, Abhas bhai—I apologize for standing in your way.' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'That duel was only a test of your skills! A true, far greater threat is waiting in the Himalayan town of MUSTANG!' },
+      { speaker: 'player', name: 'ABHAS', text: 'A bigger threat in Mustang?! My Khukuri is ready! Wait—what is that saucer doing over my Bullet?!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'They tried to abduct your Royal Enfield too! Look—they are coming down to apologize first!' },
     ],
     alienApologyDialogue: [
       { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'Forgive us, Abhas Dhaubanjar! Your Royal Enfield Bullet 350cc had the smoothest engine thump in the galaxy!' },
@@ -308,6 +346,15 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'player', name: 'ABHAS', text: 'Full tank, shiny chrome, AND free momos?! Safe flight back to the Moon, space bros!' },
       { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'And the lost Vickey Dai—he is training somewhere in the world to join the Dragons’ fight soon!' },
       { speaker: 'player', name: 'ABHAS', text: 'Tell Vickey Dai we will save him a pillion seat on the Bullet!' },
+    ],
+    stage5MiniBossDialogue: [
+      { speaker: 'player', name: 'ABHAS', text: 'GODZILLAAA!! HOW AM I SUPPOSED TO SLICE A GIANT MONSTER WITH A KHUKURI?!' },
+      { speaker: 'boss', name: 'QUESADILLA', text: 'INSOLENT HUMAN! My name is QUESADILLA—the REAL King of Monsters!' },
+      { speaker: 'boss', name: 'QUESADILLA', text: 'I dwell in the harsh Himalayas, far away from Japan! Taste my mountain flame!' },
+    ],
+    stage5BossDialogue: [
+      { speaker: 'player', name: 'ABHAS', text: 'Two heads?! Good thing my Khukuri cuts double!' },
+      { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: 'ROAAAR! NO BLADE CAN PIERCE THE KING OF MUSTANG!' },
     ],
   },
 };

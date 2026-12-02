@@ -67,22 +67,35 @@ export function stampAdditiveGlow(
 }
 
 /** Return a cached solid-black offscreen silhouette canvas for the given sprite image. */
-export function getBlackSilhouette(img: HTMLImageElement): HTMLCanvasElement | null {
-  if (!img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) return null;
-  const key = img.src;
-  const cached = silhouetteCache.get(key);
-  if (cached) return cached;
+const canvasSilhouetteCache = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+
+export function getBlackSilhouette(img: HTMLImageElement | HTMLCanvasElement): HTMLCanvasElement | null {
+  const isImg = img instanceof HTMLImageElement;
+  const w = isImg ? img.naturalWidth : img.width;
+  const h = isImg ? img.naturalHeight : img.height;
+  if ((isImg && !img.complete) || w === 0 || h === 0) return null;
+  if (isImg) {
+    const cached = silhouetteCache.get(img.src);
+    if (cached) return cached;
+  } else {
+    const cached = canvasSilhouetteCache.get(img);
+    if (cached) return cached;
+  }
   try {
     const c = document.createElement('canvas');
-    c.width = img.naturalWidth;
-    c.height = img.naturalHeight;
+    c.width = w;
+    c.height = h;
     const sctx = c.getContext('2d');
     if (!sctx) return null;
     sctx.drawImage(img, 0, 0);
     sctx.globalCompositeOperation = 'source-in';
     sctx.fillStyle = '#000000';
     sctx.fillRect(0, 0, c.width, c.height);
-    silhouetteCache.set(key, c);
+    if (isImg) {
+      silhouetteCache.set(img.src, c);
+    } else {
+      canvasSilhouetteCache.set(img, c);
+    }
     return c;
   } catch {
     return null;
@@ -105,7 +118,7 @@ export interface SilhouetteShadowOptions {
  */
 export function drawSilhouetteShadow(
   ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement,
+  img: HTMLImageElement | HTMLCanvasElement,
   groundX: number,
   groundY: number,
   drawW: number,

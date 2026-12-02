@@ -19,7 +19,18 @@ export type PlayerState =
   | 'down'
   | 'recovery';
 
-export type EnemyType = 'thug1' | 'thug2' | 'thug3' | 'punk' | 'kala' | 'rekha' | 'kalyani' | 'vickey' | 'rajesh';
+export type EnemyType =
+  | 'thug1'
+  | 'thug2'
+  | 'thug3'
+  | 'punk'
+  | 'kala'
+  | 'rekha'
+  | 'kalyani'
+  | 'vickey'
+  | 'rajesh'
+  | 'quesadilla1'
+  | 'quesadilla2';
 
 export type EnemyState =
   | 'idle'
@@ -32,6 +43,7 @@ export type EnemyState =
   | 'flying'
   | 'slam'
   | 'charge'
+  | 'special'
   | 'hurt'
   | 'falling'
   | 'down';

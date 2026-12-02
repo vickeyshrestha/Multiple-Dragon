@@ -6,6 +6,7 @@ import { drawSilhouetteShadow, getFireGlowTexture, SpriteBank } from './sprites'
 import { drawNepalAirlinesPlane, renderForegroundStreetLamps, renderKathmanduStage, WORLD_WIDTH } from './stageRenderer';
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
 import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
+import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START, getQuesadillaCanvas, getStage5WalkableBounds, renderStage5EndingCutscene, renderStage5HimalayasMustang } from './stage5Assets';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoreChunk, GroundItem, HitSpark, ItemType, Player, SoccerBall } from './types';
 import { OnlineCoopManager, OnlinePlatform, OnlineStatePacket } from './onlineCoop';
@@ -57,6 +58,7 @@ interface WaveZone {
   spawned: boolean;
   cleared: boolean;
   isBoss?: boolean;
+  bossKind?: 'mini' | 'final';
 }
 
 export interface GameCallbacks {
@@ -66,7 +68,7 @@ export interface GameCallbacks {
   onGraphicsFilterChange?: (filter: 'none' | 'scanlines' | 'trinitron') => void;
   onDevicesChanged?: (devices: [DeviceChoice, DeviceChoice, DeviceChoice, DeviceChoice]) => void;
   onToggleFullscreen?: () => void;
-  onStageReached?: (stage: 1 | 2 | 3 | 4) => void;
+  onStageReached?: (stage: 1 | 2 | 3 | 4 | 5) => void;
 }
 
 const MAX_ACTIVE_ENEMIES = 6;
@@ -104,7 +106,7 @@ export class BeatEmUpEngine {
   public laneTop = 435;
   public laneBottom = 685;
   public isMobilePortrait = false;
-  public currentStage: 1 | 2 | 3 | 4 = 1;
+  public currentStage: 1 | 2 | 3 | 4 | 5 = 1;
   public selectedFighter: FighterId = 'saroj';
   private stage3Phase: 'street' | 'elevator' | 'rooftop' = 'street';
   private stage3Elevator = {
@@ -221,6 +223,8 @@ export class BeatEmUpEngine {
     popTime: number;
   } | null = null;
   private epilogueTimer = 0;
+  private stage5EndingTimer = 0;
+  private snowFootprints: Array<{ x: number; z: number; facing: 1 | -1; life: number; maxLife: number }> = [];
   private rhinos: ChitwanRhino[] = [];
   private riverCrocs: ChitwanCroc[] = [];
   private waterRipples: Array<{ x: number; z: number; rx: number; ry: number; life: number; maxLife: number }> = [];
@@ -231,7 +235,7 @@ export class BeatEmUpEngine {
   private bossOutroPendingPos: { x: number; z: number; facing: 1 | -1 } | null = null;
   private bossTransform: { x: number; z: number; facing: 1 | -1; timer: number; duration: number; sparkAcc: number } | null = null;
   private bossDeadAlienPos: { x: number; z: number; facing: 1 | -1; lingerTimer: number } | null = null;
-  private stageIntroCutscene: { stage: 1 | 2 | 3 | 4; timer: number; duration: number } | null = null;
+  private stageIntroCutscene: { stage: 1 | 2 | 3 | 4 | 5; timer: number; duration: number } | null = null;
   private newsHeliSpeech = { lineIdx: 0, showTimer: 3.4, hideTimer: 0 };
   private newsChannel: { name: string; color: string } = { name: 'KANTIPUR TV', color: '#dc2626' };
   private respawnDropPending = false;
@@ -545,6 +549,9 @@ export class BeatEmUpEngine {
   public getWalkableBounds(x: number): { minY: number; maxY: number } {
     if (this.currentStage === 4) {
       return getChitwanWalkableBounds(x, this.laneTop, this.laneBottom);
+    }
+    if (this.currentStage === 5) {
+      return getStage5WalkableBounds(x, this.laneTop, this.laneBottom);
     }
     return { minY: this.laneTop, maxY: this.laneBottom };
   }
@@ -1045,10 +1052,18 @@ export class BeatEmUpEngine {
     }
   }
 
+  private isBossType(t: EnemyType): boolean {
+    return t === 'vickey' || t === 'rajesh' || t === 'quesadilla1' || t === 'quesadilla2';
+  }
+
   private getBossDialogueLines(mode: 'intro' | 'outro' | 'apology') {
     const story = CHARACTER_STORIES[this.selectedFighter] ?? CHARACTER_STORIES.saroj;
     if (mode === 'apology') {
       return story.alienApologyDialogue;
+    }
+    if (this.currentStage === 5) {
+      const activeWave = this.waves.find((w) => w.spawned && !w.cleared && w.isBoss);
+      return activeWave?.bossKind === 'mini' ? story.stage5MiniBossDialogue : story.stage5BossDialogue;
     }
     if (this.currentStage === 4) {
       return mode === 'intro' ? story.stage4BossIntroDialogue : story.stage4BossOutroDialogue;
@@ -1106,7 +1121,7 @@ export class BeatEmUpEngine {
     lives = 7,
     score = 0,
     existingSessionId: string | null = null,
-    stage: 1 | 2 | 3 | 4 = 1,
+    stage: 1 | 2 | 3 | 4 | 5 = 1,
     fighter: FighterId = this.selectedFighter,
     options?: {
       twoPlayer?: boolean;
@@ -1229,6 +1244,8 @@ export class BeatEmUpEngine {
     this.heroSurprisedTimer = 0;
     this.fightBannerTimer = 0;
     this.epilogueTimer = 0;
+    this.stage5EndingTimer = 0;
+    this.snowFootprints = [];
     this.rhinos = [];
     this.riverCrocs = [];
     this.waterRipples = [];
@@ -1291,6 +1308,8 @@ export class BeatEmUpEngine {
 
     if (stage === 2) {
       this.weather.setPreset('rain');
+    } else if (stage === 5) {
+      this.weather.setPreset('snow');
     } else {
       this.weather.resetForStage(true);
     }
@@ -1343,6 +1362,37 @@ export class BeatEmUpEngine {
         { triggerX: 19200, lockX: 19100, count: 5, spawned: false, cleared: false },
         { triggerX: 20800, lockX: 20700, count: 5, spawned: false, cleared: false },
         { triggerX: 22400, lockX: 22300, count: 3, spawned: false, cleared: false, isBoss: true },
+      ];
+    } else if (stage === 5) {
+      const midZ = (x: number, off = 0) => {
+        const b = this.getWalkableBounds(x);
+        return (b.minY + b.maxY) * 0.5 + off;
+      };
+      this.items = [
+        { id: 'item_s5_1', type: 'tea', x: 2100, z: midZ(2100, 10), bobPhase: 0, ttl: 999 },
+        { id: 'item_s5_2', type: 'momo_plate', x: 4700, z: midZ(4700, 15), bobPhase: 1, ttl: 999 },
+        { id: 'item_s5_3', type: 'tandoori', x: 6900, z: midZ(6900, 10), bobPhase: 2, ttl: 999 },
+        { id: 'item_s5_4', type: 'momo_plate', x: 9600, z: midZ(9600, 15), bobPhase: 3, ttl: 999 },
+        { id: 'item_s5_5', type: 'tea', x: 11200, z: midZ(11200, 10), bobPhase: 1, ttl: 999 },
+      ];
+      this.breakables = [
+        { id: 's5_brk_1', type: 'crate', x: 1200, z: this.getWalkableBounds(1200).minY + 70, hp: 2, hitFlash: 0, dropType: 'momo' },
+        { id: 's5_brk_2', type: 'crate', x: 3400, z: this.getWalkableBounds(3400).minY + 155, hp: 2, hitFlash: 0, dropType: 'tea' },
+        { id: 's5_brk_3', type: 'crate', x: 7500, z: this.getWalkableBounds(7500).minY + 80, hp: 2, hitFlash: 0, dropType: 'momo_plate' },
+        { id: 's5_brk_4', type: 'crate', x: 10300, z: this.getWalkableBounds(10300).minY + 160, hp: 2, hitFlash: 0, dropType: 'tandoori' },
+      ];
+      // True Final Stage (13200px): Zone 1 Himalayan Pass -> Mini-Boss Quesadilla -> Zone 2 Mustang Village -> Two-Headed Quesadilla
+      this.waves = [
+        { triggerX: 320, lockX: 250, count: 4, spawned: false, cleared: false },
+        { triggerX: 1500, lockX: 1400, count: 4, spawned: false, cleared: false },
+        { triggerX: 2800, lockX: 2700, count: 5, spawned: false, cleared: false },
+        { triggerX: 4100, lockX: 4000, count: 5, spawned: false, cleared: false },
+        { triggerX: 5400, lockX: 5300, count: 1, spawned: false, cleared: false, isBoss: true, bossKind: 'mini' },
+        { triggerX: 7000, lockX: 6900, count: 4, spawned: false, cleared: false },
+        { triggerX: 8300, lockX: 8200, count: 5, spawned: false, cleared: false },
+        { triggerX: 9600, lockX: 9500, count: 5, spawned: false, cleared: false },
+        { triggerX: 10800, lockX: 10700, count: 5, spawned: false, cleared: false },
+        { triggerX: 12000, lockX: 11850, count: 1, spawned: false, cleared: false, isBoss: true, bossKind: 'final' },
       ];
     } else if (stage === 3) {
       this.items = [
@@ -1431,7 +1481,7 @@ export class BeatEmUpEngine {
     slotNum: 2 | 3 | 4,
     fighter: FighterId,
     hostFighter: FighterId,
-    stage: 1 | 2 | 3 | 4,
+    stage: 1 | 2 | 3 | 4 | 5,
     platform: OnlinePlatform
   ): void {
     this.onlineCoop = coop;
@@ -1573,6 +1623,7 @@ export class BeatEmUpEngine {
       this.currentStage = snap.stage;
       this.stageIntroCutscene = null;
       if (snap.stage === 2) this.weather.setPreset('rain');
+      else if (snap.stage === 5) this.weather.setPreset('snow');
       else this.weather.resetForStage(true);
       this.sound.startMusic(snap.stage);
       this.foliage3d.configureStage(snap.stage);
@@ -2577,6 +2628,32 @@ export class BeatEmUpEngine {
   private update(dt: number): void {
     this.elapsed += dt;
     this.weather.update(dt * 60);
+
+    if (this.currentStage === 5) {
+      for (let fi = this.snowFootprints.length - 1; fi >= 0; fi--) {
+        this.snowFootprints[fi].life -= dt;
+        if (this.snowFootprints[fi].life <= 0) {
+          this.snowFootprints.splice(fi, 1);
+        }
+      }
+      const addFootprint = (fx: number, fz: number, fFacing: 1 | -1) => {
+        if (this.snowFootprints.length >= 90) return;
+        const last = this.snowFootprints[this.snowFootprints.length - 1];
+        if (!last || Math.hypot(last.x - fx, last.z - fz) > 26) {
+          this.snowFootprints.push({ x: fx, z: fz, facing: fFacing, life: 4.5, maxLife: 4.5 });
+        }
+      };
+      for (const entry of this.getAllPlayerEntries()) {
+        if (entry.p.lives > 0 && entry.p.yOffset === 0 && entry.p.state === 'walk') {
+          addFootprint(entry.p.x, entry.p.z, entry.p.facing);
+        }
+      }
+      for (const en of this.enemies) {
+        if (en.hp > 0 && en.yOffset === 0 && en.state === 'walk') {
+          addFootprint(en.x, en.z, en.facing);
+        }
+      }
+    }
     if (this.groundShakeTimer > 0) {
       this.groundShakeTimer = Math.max(0, this.groundShakeTimer - dt);
       this.screenShake = 11;
@@ -2593,6 +2670,18 @@ export class BeatEmUpEngine {
       this.epilogueTimer += dt / 1.3; // 15 real-time seconds epilogue
       if (this.epilogueTimer >= 15.0) {
         this.epilogueTimer = 0;
+        const carryHp = Math.max(45, this.player.hp);
+        const carryLives = Math.max(1, this.player.lives);
+        const carryScore = this.player.score + 1500;
+        this.startNewGame(140, carryHp, carryLives, carryScore, this.sessionId, 5, this.selectedFighter);
+      }
+      return;
+    }
+
+    if (this.stage5EndingTimer > 0) {
+      this.stage5EndingTimer += dt;
+      if (this.stage5EndingTimer >= 10.5) {
+        this.stage5EndingTimer = 0;
         this.winStage();
       }
       return;
@@ -2626,6 +2715,18 @@ export class BeatEmUpEngine {
       if (this.bossOutroDelayTimer === 0) {
         const activeWave = this.waves.find((w) => w.spawned && !w.cleared && w.isBoss);
         if (activeWave) activeWave.cleared = true;
+        if (this.currentStage === 5) {
+          this.enemies = [];
+          if (activeWave?.bossKind === 'mini') {
+            this.goArrowTimer = 3.5;
+            this.sound.playGoShout();
+            this.sound.startMusic(5);
+          } else {
+            this.stage5EndingTimer = 0.001;
+            this.sound.playEndingMusic();
+          }
+          return;
+        }
         this.bossOutroPos =
           this.bossOutroPendingPos ?? { x: this.cameraX + this.viewW * 0.68, z: this.laneTop + 125, facing: -1 };
         this.bossOutroPos.x = this.clampCutsceneX(this.bossOutroPos.x);
@@ -3089,15 +3190,23 @@ export class BeatEmUpEngine {
         if (en.hp > 0) {
           const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
           const eMinX = activeWave ? activeWave.lockX + 35 : this.cameraX + 25;
-          const eMaxX = activeWave ? activeWave.lockX + this.viewW - 35 : (this.currentStage === 4 ? CHITWAN_WORLD_MAX : WORLD_WIDTH) - 40;
+          const eMaxX = activeWave ? activeWave.lockX + this.viewW - 35 : (this.currentStage === 5 ? STAGE5_WORLD_MAX : this.currentStage === 4 ? CHITWAN_WORLD_MAX : WORLD_WIDTH) - 40;
           en.x = Math.max(eMinX, Math.min(eMaxX, en.x));
         }
         const fallB = this.getWalkableBounds(en.x);
         en.z = Math.max(fallB.minY + 12, Math.min(fallB.maxY - 10, en.z));
         en.stateTimer -= dt;
         if (en.stateTimer <= 0) {
-          en.state = 'down';
-          en.stateTimer = 1.6;
+          if (en.type === 'rajesh' && en.hp <= 0) {
+            // Rajesh Hamal is never killed — he gets back up and brushes himself off
+            en.state = 'idle';
+            en.yOffset = 0;
+            en.vy = 0;
+            en.vx = 0;
+          } else {
+            en.state = 'down';
+            en.stateTimer = 1.6;
+          }
         }
       }
     }
@@ -3271,8 +3380,16 @@ export class BeatEmUpEngine {
         en.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, en.z));
         en.stateTimer -= dt;
         if (en.stateTimer <= 0) {
-          en.state = 'down';
-          en.stateTimer = 1.6;
+          if (en.type === 'rajesh' && en.hp <= 0) {
+            // Rajesh Hamal is never killed — he gets back up and brushes himself off
+            en.state = 'idle';
+            en.yOffset = 0;
+            en.vy = 0;
+            en.vx = 0;
+          } else {
+            en.state = 'down';
+            en.stateTimer = 1.6;
+          }
         }
       }
     }
@@ -3755,7 +3872,7 @@ export class BeatEmUpEngine {
     }
 
     // Clamp to active screen bounds, blocking car, Stage 3 zone, & dynamic walkable lane depth
-    const stageWorldMax = this.currentStage === 4 ? CHITWAN_WORLD_MAX : WORLD_WIDTH;
+    const stageWorldMax = this.currentStage === 5 ? STAGE5_WORLD_MAX : this.currentStage === 4 ? CHITWAN_WORLD_MAX : WORLD_WIDTH;
     const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
     let minX = activeWave ? activeWave.lockX + 35 : this.cameraX + 35;
     let zoneMaxX = stageWorldMax - 40;
@@ -4050,17 +4167,19 @@ export class BeatEmUpEngine {
         p.koCount++;
         p.score += en.scoreValue;
         this.sound.playKO();
-        // Resident Evil-style expanding blood pool on death
-        this.bloodPools.push({
-          x: en.x + (dx >= 0 ? 45 : -45),
-          z: en.z + 2,
-          rx: 6,
-          ry: 3,
-          maxRx: en.type === 'vickey' ? 68 : 46,
-          maxRy: en.type === 'vickey' ? 24 : 16,
-          life: 8.0,
-          maxLife: 8.0,
-        });
+        if (en.type !== 'rajesh') {
+          // Resident Evil-style expanding blood pool on death
+          this.bloodPools.push({
+            x: en.x + (dx >= 0 ? 45 : -45),
+            z: en.z + 2,
+            rx: 6,
+            ry: 3,
+            maxRx: en.type === 'vickey' ? 68 : 46,
+            maxRy: en.type === 'vickey' ? 24 : 16,
+            life: 8.0,
+            maxLife: 8.0,
+          });
+        }
         if (Math.random() < 0.03 && en.type !== 'vickey') {
           this.items.push({
             id: `drop_${Date.now()}_${Math.random()}`,
@@ -4088,11 +4207,11 @@ export class BeatEmUpEngine {
       this.cameraX += (activeWave.lockX - this.cameraX) * 0.1;
 
       if (activeWave.isBoss) {
-        const boss = this.enemies.find((e) => e.type === 'vickey' || e.type === 'rajesh');
+        const boss = this.enemies.find((e) => this.isBossType(e.type));
         // If boss dies (or is already dead), immediately KO all remaining non-boss enemies on screen
         if (!boss || boss.hp <= 0) {
           for (const other of this.enemies) {
-            if (other.type !== 'vickey' && other.type !== 'rajesh' && other.hp > 0) {
+            if (!this.isBossType(other.type) && other.hp > 0) {
               other.hp = 0;
               other.state = 'falling';
               other.stateTimer = 0.35;
@@ -4103,7 +4222,7 @@ export class BeatEmUpEngine {
               this.spawnSpark(other.x, other.z - 110, 'KO!', '#facc15');
             }
           }
-          if ((!boss || boss.state === 'down') && this.bossOutroDelayTimer <= 0 && !this.bossCutscene) {
+          if ((!boss || boss.state === 'down' || (boss.type === 'rajesh' && boss.hp <= 0)) && this.bossOutroDelayTimer <= 0 && !this.bossCutscene) {
             this.saveCheckpoint(activeWave.lockX + 120);
             this.bossOutroPendingPos = boss
               ? { x: this.clampCutsceneX(boss.x), z: boss.z, facing: boss.facing }
@@ -4142,7 +4261,7 @@ export class BeatEmUpEngine {
     }
 
     const minCam = this.currentStage === 3 && this.stage3Phase === 'rooftop' ? 3400 : 0;
-    const stageWorldMax = this.currentStage === 4 ? CHITWAN_WORLD_MAX : WORLD_WIDTH;
+    const stageWorldMax = this.currentStage === 5 ? STAGE5_WORLD_MAX : this.currentStage === 4 ? CHITWAN_WORLD_MAX : WORLD_WIDTH;
     const maxCam =
       this.currentStage === 3
         ? this.stage3Phase === 'street'
@@ -4323,7 +4442,14 @@ export class BeatEmUpEngine {
       this.sound.playSiren();
       this.bossBannerTimer = 0;
       this.bossIntroPending = true;
-      const bossType: EnemyType = this.currentStage === 4 ? 'rajesh' : 'vickey';
+      const bossType: EnemyType =
+        this.currentStage === 5
+          ? wave.bossKind === 'mini'
+            ? 'quesadilla1'
+            : 'quesadilla2'
+          : this.currentStage === 4
+            ? 'rajesh'
+            : 'vickey';
       const bossSpawnX = wave.lockX + this.viewW + 40;
       this.enemies.push(this.createEnemy(bossType, bossSpawnX, this.getWalkableBounds(bossSpawnX).minY + 125));
       // Always spawn 2 of Kala, Kalyani, or Rekha during the boss fight
@@ -4405,10 +4531,12 @@ export class BeatEmUpEngine {
       kalyani: { name: 'KALYANI', hp: 108, dmg: 13, spd: 162, score: 355 },
       vickey: { name: 'VICKEY SHRESTHA', hp: 1240, dmg: 44, spd: 175, score: 5000 },
       rajesh: { name: 'RAJESH HAMAL', hp: 2400, dmg: 54, spd: 205, score: 8000 },
+      quesadilla1: { name: 'QUESADILLA', hp: 4800, dmg: 60, spd: 175, score: 10000 },
+      quesadilla2: { name: 'TWO-HEADED QUESADILLA', hp: 4800, dmg: 70, spd: 190, score: 15000 },
     };
     const c = configs[type];
     const isAgileLady = type === 'kala' || type === 'rekha' || type === 'kalyani';
-    const isBoss = type === 'vickey' || type === 'rajesh';
+    const isBoss = this.isBossType(type);
     const nPlayers = this.getActivePlayerCount();
     const bossHpMult = isBoss && nPlayers > 1 ? (nPlayers - 1) * 2 : 1;
     const bossDiffMult = isBoss && nPlayers > 1 ? 1 + (nPlayers - 1) * 0.5 : 1;
@@ -4532,7 +4660,7 @@ export class BeatEmUpEngine {
       }
 
       if (this.bossIntroPending) {
-        if (en.type === 'vickey' || en.type === 'rajesh') {
+        if (this.isBossType(en.type)) {
           const dxIntro = p.x - en.x;
           const dzIntro = p.z - en.z;
           en.facing = dxIntro >= 0 ? 1 : -1;
@@ -4561,21 +4689,29 @@ export class BeatEmUpEngine {
         if (en.hp > 0) {
           const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
           const eMinX = activeWave ? activeWave.lockX + 35 : this.cameraX + 25;
-          const eMaxX = activeWave ? activeWave.lockX + this.viewW - 35 : (this.currentStage === 4 ? CHITWAN_WORLD_MAX : WORLD_WIDTH) - 40;
+          const eMaxX = activeWave ? activeWave.lockX + this.viewW - 35 : (this.currentStage === 5 ? STAGE5_WORLD_MAX : this.currentStage === 4 ? CHITWAN_WORLD_MAX : WORLD_WIDTH) - 40;
           en.x = Math.max(eMinX, Math.min(eMaxX, en.x));
         }
         const fallB = this.getWalkableBounds(en.x);
         en.z = Math.max(fallB.minY + 12, Math.min(fallB.maxY - 10, en.z));
         en.stateTimer -= dt;
         if (en.stateTimer <= 0) {
-          en.state = 'down';
-          en.stateTimer = 1.6;
+          if (en.type === 'rajesh' && en.hp <= 0) {
+            // Rajesh Hamal is never killed — he gets back up and brushes himself off
+            en.state = 'idle';
+            en.yOffset = 0;
+            en.vy = 0;
+            en.vx = 0;
+          } else {
+            en.state = 'down';
+            en.stateTimer = 1.6;
+          }
         }
         continue;
       }
 
       if (en.state === 'down') {
-        if ((en.type === 'vickey' || en.type === 'rajesh') && en.hp <= 0 && this.bossOutroDelayTimer > 0) {
+        if (this.isBossType(en.type) && en.hp <= 0 && this.bossOutroDelayTimer > 0) {
           continue;
         }
         en.stateTimer -= dt;
@@ -4602,7 +4738,25 @@ export class BeatEmUpEngine {
       if (en.state === 'windup') {
         en.stateTimer -= dt;
         if (en.stateTimer <= 0) {
-          if ((en.type === 'vickey' || en.type === 'rajesh') && Math.random() < 0.48) {
+          if (en.type === 'quesadilla1' || en.type === 'quesadilla2') {
+            if (en.armor === 1) {
+              // Finishing 1.0s telegraphed foot raise -> Ground Stomp Slam!
+              en.state = 'slam';
+              en.stateTimer = 0.55;
+            } else {
+              const r = Math.random();
+              if (Math.abs(dx) > 145 || r < 0.38) {
+                en.state = 'special'; // Fire Breath
+                en.stateTimer = 1.05;
+                en.armor = 1;
+                this.sound.playWhoosh();
+              } else {
+                en.state = 'kick'; // Heavy Kick
+                en.stateTimer = 0.52;
+                en.armor = 1;
+              }
+            }
+          } else if ((en.type === 'vickey' || en.type === 'rajesh') && Math.random() < 0.48) {
             en.state = Math.abs(dx) > 170 ? 'charge' : en.type === 'rajesh' ? 'kick' : 'slam';
             en.stateTimer = en.state === 'charge' ? 0.65 : 0.48;
           } else if (en.type === 'rajesh') {
@@ -4647,7 +4801,8 @@ export class BeatEmUpEngine {
         continue;
       }
 
-      if (['punch', 'kick', 'baton', 'sweep', 'flying', 'slam', 'charge'].includes(en.state)) {
+      if (['punch', 'kick', 'baton', 'sweep', 'flying', 'slam', 'charge', 'special'].includes(en.state)) {
+        const isQuesadilla = en.type === 'quesadilla1' || en.type === 'quesadilla2';
         en.stateTimer -= dt;
         if (en.state === 'charge') {
           en.x += en.facing * 420 * dt;
@@ -4656,27 +4811,42 @@ export class BeatEmUpEngine {
           en.x += en.facing * 245 * dt;
           const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
           const eMinX = activeWave ? activeWave.lockX + 35 : this.cameraX + 25;
-          const eMaxX = activeWave ? activeWave.lockX + this.viewW - 35 : WORLD_WIDTH - 40;
+          const eMaxX = activeWave ? activeWave.lockX + this.viewW - 35 : (this.currentStage === 5 ? STAGE5_WORLD_MAX : this.currentStage === 4 ? CHITWAN_WORLD_MAX : WORLD_WIDTH) - 40;
           en.x = Math.max(eMinX, Math.min(eMaxX, en.x));
         } else if (en.state === 'slam') {
           en.armor = 1;
-          if (en.animTime >= 0.25 && en.animTime <= 0.33 && !en.attackHitPlayer) {
-            this.screenShake = 10;
+          const triggerT = isQuesadilla ? 0.05 : 0.25;
+          if (en.animTime >= triggerT && en.animTime <= triggerT + 0.12 && !en.attackHitPlayer) {
+            this.screenShake = isQuesadilla ? 18 : 10;
             this.sound.playSlam();
-            this.vibratePlayerPad(false, 0.45, 0.6, 130);
-            if (this.player2) this.vibratePlayerPad(true, 0.45, 0.6, 130);
-            this.spawnSpark(en.x + en.facing * 40, en.z - 20, 'GROUND SLAM!', '#ef4444');
+            this.vibratePlayerPad(false, 0.55, 0.7, 150);
+            if (this.player2) this.vibratePlayerPad(true, 0.55, 0.7, 150);
+            this.spawnSpark(en.x + en.facing * 40, en.z - 20, isQuesadilla ? 'EARTHQUAKE STOMP!' : 'GROUND SLAM!', '#ef4444');
           }
         }
 
         // Hit check against player
-        const isBoss = en.type === 'vickey' || en.type === 'rajesh';
-        const reach = en.state === 'slam' ? 145 : en.state === 'baton' || en.state === 'flying' ? 96 : isBoss ? 105 : 78;
+        const isBoss = this.isBossType(en.type);
+        const reach =
+          en.state === 'special' && isQuesadilla
+            ? 300
+            : en.state === 'slam'
+              ? isQuesadilla
+                ? 250
+                : 145
+              : en.state === 'kick' && isQuesadilla
+                ? 155
+                : en.state === 'baton' || en.state === 'flying'
+                  ? 96
+                  : isBoss
+                    ? 105
+                    : 78;
+        const zTol = isQuesadilla && (en.state === 'slam' || en.state === 'special') ? 80 : Z_HIT_TOLERANCE;
         if (
           !en.attackHitPlayer &&
           p.invulnTimer <= 0 &&
           !['down', 'falling'].includes(p.state) &&
-          Math.abs(dz) <= Z_HIT_TOLERANCE &&
+          Math.abs(dz) <= zTol &&
           Math.abs(dx) <= reach &&
           (en.state === 'slam' || dx * en.facing >= -15)
         ) {
@@ -4684,7 +4854,7 @@ export class BeatEmUpEngine {
           this.damagePlayer(
             en.damage,
             en.facing,
-            en.state === 'slam' || en.state === 'charge' || en.state === 'flying' || en.state === 'sweep',
+            en.state === 'slam' || en.state === 'charge' || en.state === 'flying' || en.state === 'sweep' || (isQuesadilla && (en.state === 'kick' || en.state === 'special')),
             p
           );
         }
@@ -4694,7 +4864,7 @@ export class BeatEmUpEngine {
           en.armor = 0;
           en.yOffset = 0;
           en.vy = 0;
-          en.aiCooldown = en.type === 'rajesh' ? 0.24 : en.type === 'vickey' ? 0.35 : isAgileLady ? 0.85 + Math.random() * 0.35 : 0.55;
+          en.aiCooldown = isQuesadilla ? 0.35 : en.type === 'rajesh' ? 0.24 : en.type === 'vickey' ? 0.35 : isAgileLady ? 0.85 + Math.random() * 0.35 : 0.55;
         }
         continue;
       }
@@ -4703,8 +4873,9 @@ export class BeatEmUpEngine {
       if (Math.abs(dx) > 26) {
         en.facing = dx > 0 ? 1 : -1;
       }
-      const isBossApproach = en.type === 'vickey' || en.type === 'rajesh';
-      const desiredDist = isBossApproach ? 92 : en.type === 'kalyani' ? 84 : isAgileLady ? 76 : 68;
+      const isBossApproach = this.isBossType(en.type);
+      const isQuesadillaApproach = en.type === 'quesadilla1' || en.type === 'quesadilla2';
+      const desiredDist = isQuesadillaApproach ? 140 : isBossApproach ? 92 : en.type === 'kalyani' ? 84 : isAgileLady ? 76 : 68;
       const flankSide = en.flankSide ?? (en.x < p.x ? -1 : 1);
       // Attack Slot System: max 2 enemies hold active attack slots per player (left & right flanks);
       // additional enemies enter a circling/taunting state at a safe distance until a slot opens.
@@ -4719,8 +4890,14 @@ export class BeatEmUpEngine {
       ).length;
       const playerSwinging = ['punch1', 'punch2', 'punch3', 'kick', 'special'].includes(p.state);
 
-      // Agile ladies & Final Boss Rajesh Hamal can leap into flying attacks from mid-range
-      if ((isAgileLady || en.type === 'rajesh') && hasAttackSlot && Math.abs(dx) > desiredDist && Math.abs(dx) <= 220 && Math.abs(dz) <= 32 && en.aiCooldown <= 0 && Math.random() < (en.type === 'rajesh' ? 0.032 : 0.011)) {
+      // Quesadilla can also telegraph Fire Breath from mid-range
+      if (isQuesadillaApproach && Math.abs(dx) > desiredDist && Math.abs(dx) <= 270 && Math.abs(dz) <= 44 && en.aiCooldown <= 0 && Math.random() < 0.028) {
+        en.facing = dx >= 0 ? 1 : -1;
+        en.state = 'windup';
+        en.stateTimer = 0.25;
+        en.armor = 0; // 0 = fire breath / kick; 1 = 1.0s telegraphed stomp
+        en.animTime = 0;
+      } else if ((isAgileLady || en.type === 'rajesh') && hasAttackSlot && Math.abs(dx) > desiredDist && Math.abs(dx) <= 220 && Math.abs(dz) <= 32 && en.aiCooldown <= 0 && Math.random() < (en.type === 'rajesh' ? 0.032 : 0.011)) {
         en.facing = dx >= 0 ? 1 : -1;
         en.state = 'flying';
         en.stateTimer = 0.56;
@@ -4737,8 +4914,15 @@ export class BeatEmUpEngine {
       } else if (hasAttackSlot && Math.abs(dx) <= desiredDist && Math.abs(dz) <= 24 && en.aiCooldown <= 0 && (isBossApproach || activeAttackers < 2)) {
         en.facing = dx >= 0 ? 1 : -1;
         en.state = 'windup';
-        en.stateTimer = 0.2 + Math.random() * 0.15;
-        en.armor = isBossApproach ? 1 : 0;
+        if (isQuesadillaApproach && Math.random() < 0.36) {
+          // 1.0 full second foot-raise telegraph before Ground Stomp
+          en.stateTimer = 1.0;
+          en.armor = 1;
+          this.spawnSpark(en.x, en.z - 220, 'STOMP!', '#facc15');
+        } else {
+          en.stateTimer = 0.2 + Math.random() * 0.15;
+          en.armor = isQuesadillaApproach ? 0 : isBossApproach ? 1 : 0;
+        }
         en.animTime = 0;
       } else {
         en.state = 'walk';
@@ -5284,12 +5468,32 @@ export class BeatEmUpEngine {
       renderChitwanEpilogue(ctx, this.epilogueTimer, this.viewW, this.viewH, this.sprites.get('props/ufo.png'));
       return;
     }
+    if (this.stage5EndingTimer > 0) {
+      renderStage5EndingCutscene(ctx, this.stage5EndingTimer, this.viewW, this.viewH);
+      return;
+    }
     ctx.save();
     if (this.screenShake > 0) {
       ctx.translate((Math.random() - 0.5) * this.screenShake, (Math.random() - 0.5) * this.screenShake);
     }
 
-    if (this.currentStage === 4) {
+    if (this.currentStage === 5) {
+      renderStage5HimalayasMustang(ctx, this.cameraX, this.elapsed, this.viewW, this.viewH, this.laneTop);
+      // Persistent fading snow footprints
+      for (const fp of this.snowFootprints) {
+        const fx = fp.x - this.cameraX;
+        const fy = fp.z - this.cameraY;
+        if (fx < -20 || fx > this.viewW + 20) continue;
+        const alpha = Math.max(0, Math.min(0.42, (fp.life / fp.maxLife) * 0.42));
+        ctx.save();
+        ctx.fillStyle = `rgba(100, 116, 139, ${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.ellipse(fx - 5, fy - 2, 6, 2.5, 0, 0, Math.PI * 2);
+        ctx.ellipse(fx + 5, fy + 2, 6, 2.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    } else if (this.currentStage === 4) {
       renderChitwanStage(
         ctx,
         this.cameraX,
@@ -5792,6 +5996,21 @@ export class BeatEmUpEngine {
     }
 
     ctx.restore();
+    if (this.currentStage === 5 && this.cameraX < STAGE5_ZONE2_START) {
+      // Zone 1 Himalayan Blizzard wind streaks
+      ctx.save();
+      ctx.strokeStyle = 'rgba(241, 245, 249, 0.36)';
+      ctx.lineWidth = 2;
+      for (let bi = 0; bi < 26; bi++) {
+        const bx = ((bi * 97 - this.elapsed * 520) % (this.viewW + 120) + (this.viewW + 120)) % (this.viewW + 120) - 60;
+        const by = ((bi * 61 + this.elapsed * 210) % this.viewH);
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx - 24, by + 12);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     this.weather.drawForegroundWeather(ctx);
     this.drawForegroundNewsHelicopter();
     this.drawUfoAbduction();
@@ -7089,11 +7308,86 @@ export class BeatEmUpEngine {
   }
 
   private drawEnemy(en: Enemy): void {
+    const ds = this.getDepthScale(en.z);
+    if (en.type === 'quesadilla1' || en.type === 'quesadilla2') {
+      const isTwoHeaded = en.type === 'quesadilla2';
+      const pose =
+        en.state === 'special'
+          ? 'breath'
+          : en.state === 'kick'
+            ? 'kick'
+            : en.state === 'windup' && en.armor === 1
+              ? 'stomp_telegraph'
+              : en.state === 'slam'
+                ? 'stomp_slam'
+                : en.state === 'hurt'
+                  ? 'hurt'
+                  : en.state === 'falling' || en.state === 'down'
+                    ? 'down'
+                    : en.state === 'walk'
+                      ? Math.floor(en.animTime * 6) % 2 === 0
+                        ? 'walkA'
+                        : 'walkB'
+                      : 'idle';
+      const qCanvas = getQuesadillaCanvas(isTwoHeaded, pose);
+      const scale = 1.65 * ds; // ~2.43x Boss Vickey height
+      const sx = en.x - this.cameraX;
+      const sy = en.z + en.yOffset * ds + 18 * scale;
+      drawSilhouetteShadow(this.ctx, qCanvas, sx, en.z, qCanvas.width * scale, qCanvas.height * scale, {
+        facing: en.facing,
+        yOffset: en.yOffset,
+        slopeRad: this.getGroundSlopeRad(en.x),
+        baseAlpha: 0.45,
+        scaleY: -0.26,
+        skewX: -0.34,
+        footPadPx: 18 * scale,
+      });
+      this.ctx.save();
+      this.ctx.translate(sx, sy);
+      this.ctx.scale(en.facing, 1);
+      if (en.hitFlash > 0) {
+        this.ctx.filter = 'brightness(2.0)';
+      }
+      this.ctx.drawImage(qCanvas, (-qCanvas.width * scale) / 2, -qCanvas.height * scale, qCanvas.width * scale, qCanvas.height * scale);
+      this.ctx.restore();
+
+      // Fire Breath beam + dynamic additive lighting illuminating snow & fighters
+      if (en.state === 'special') {
+        const ctx = this.ctx;
+        const mouthX = sx + en.facing * 95 * ds;
+        const mouthY = sy - 335 * ds;
+        const beamLen = 285 * ds;
+        ctx.save();
+        const grad = ctx.createLinearGradient(mouthX, mouthY, mouthX + en.facing * beamLen, mouthY + 55 * ds);
+        grad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+        grad.addColorStop(0.35, 'rgba(253, 224, 71, 0.88)');
+        grad.addColorStop(0.75, 'rgba(249, 115, 22, 0.72)');
+        grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(mouthX, mouthY - 10 * ds);
+        ctx.lineTo(mouthX + en.facing * beamLen, mouthY - 42 * ds);
+        ctx.lineTo(mouthX + en.facing * beamLen, mouthY + 86 * ds);
+        ctx.lineTo(mouthX, mouthY + 14 * ds);
+        ctx.closePath();
+        ctx.fill();
+
+        const glow = getFireGlowTexture();
+        if (glow) {
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.34 + Math.random() * 0.08;
+          ctx.drawImage(glow, mouthX - 70 * ds, mouthY - 70 * ds, 140 * ds, 140 * ds);
+          const midX = mouthX + en.facing * beamLen * 0.55;
+          ctx.drawImage(glow, midX - 120 * ds, en.z - 55 * ds, 240 * ds, 110 * ds);
+        }
+        ctx.restore();
+      }
+      return;
+    }
+
     const fname = this.sprites.getEnemyFrame(en.type, en.state, en.animTime);
     const img = this.sprites.get(fname);
     if (!img) return;
-
-    const ds = this.getDepthScale(en.z);
     const isBoss = en.type === 'vickey' || en.type === 'rajesh';
     let baseScale: number;
     if (isBoss) {
@@ -7818,13 +8112,17 @@ export class BeatEmUpEngine {
       ctx.fillStyle = '#fca5a5';
       ctx.textAlign = 'right';
       const bossHudTitle =
-        this.currentStage === 4
-          ? 'RAJESH HAMAL - CHITWAN'
-          : this.currentStage === 3
-            ? 'VICKEY CLONE #3 - ROOFTOP'
-            : this.currentStage === 2
-              ? 'VICKEY TWIN - POKHARA'
-              : 'VICKEY - PALACE WARDEN';
+        this.currentStage === 5
+          ? boss.type === 'quesadilla1'
+            ? 'QUESADILLA - HIMALAYAS'
+            : 'TWO-HEADED QUESADILLA - MUSTANG'
+          : this.currentStage === 4
+            ? 'RAJESH HAMAL - CHITWAN'
+            : this.currentStage === 3
+              ? 'VICKEY CLONE #3 - ROOFTOP'
+              : this.currentStage === 2
+                ? 'VICKEY TWIN - POKHARA'
+                : 'VICKEY - PALACE WARDEN';
       ctx.fillText(bossHudTitle, bHudX + bHudW - 14, bHudY + 22);
       ctx.textAlign = 'left';
 
@@ -8660,22 +8958,29 @@ export class BeatEmUpEngine {
       }
     }
 
+    const activeS5Boss = this.currentStage === 5 ? this.waves.find((w) => w.spawned && !w.cleared && w.isBoss) : undefined;
     const rightPortrait =
       cs.mode === 'apology'
         ? this.sprites.get('props/ufo.png')
-        : this.currentStage === 4
-          ? this.rajeshPortrait
-          : this.vickeyPortrait;
+        : this.currentStage === 5
+          ? getQuesadillaCanvas(activeS5Boss?.bossKind !== 'mini', 'idle')
+          : this.currentStage === 4
+            ? this.rajeshPortrait
+            : this.vickeyPortrait;
     const rightTitle =
       cs.mode === 'apology'
         ? 'ALIEN CAPTAIN'
-        : this.currentStage === 4
-          ? 'RAJESH HAMAL'
-          : this.currentStage === 3
-            ? 'VICKEY CLONE #3'
-            : this.currentStage === 2
-              ? 'VICKEY TWIN'
-              : 'VICKEY CLONE';
+        : this.currentStage === 5
+          ? activeS5Boss?.bossKind === 'mini'
+            ? 'QUESADILLA'
+            : 'TWO-HEADED QUESADILLA'
+          : this.currentStage === 4
+            ? 'RAJESH HAMAL'
+            : this.currentStage === 3
+              ? 'VICKEY CLONE #3'
+              : this.currentStage === 2
+                ? 'VICKEY TWIN'
+                : 'VICKEY CLONE';
 
     this.drawComicPortrait(
       ctx,
@@ -8811,28 +9116,37 @@ export class BeatEmUpEngine {
     const t = sc.timer;
     const isPokhara = sc.stage === 2 || sc.stage === 3;
     const isChitwan = sc.stage === 4;
+    const isMustang = sc.stage === 5;
     const story = CHARACTER_STORIES[this.selectedFighter] ?? CHARACTER_STORIES.saroj;
     const title =
-      sc.stage === 4
-        ? story.stage4ArrivalTitle
-        : sc.stage === 3
-          ? story.stage3ArrivalTitle
-          : sc.stage === 2
-            ? story.stage2ArrivalTitle
-            : story.stage1ArrivalTitle;
+      sc.stage === 5
+        ? 'TRUE FINAL STAGE: HIMALAYAS & MUSTANG'
+        : sc.stage === 4
+          ? story.stage4ArrivalTitle
+          : sc.stage === 3
+            ? story.stage3ArrivalTitle
+            : sc.stage === 2
+              ? story.stage2ArrivalTitle
+              : story.stage1ArrivalTitle;
     const body =
-      sc.stage === 4
-        ? story.stage4ArrivalText
-        : sc.stage === 3
-          ? story.stage3ArrivalText
-          : sc.stage === 2
-            ? story.stage2ArrivalText
-            : story.stage1ArrivalText;
+      sc.stage === 5
+        ? `${story.displayName} boards a Twin Otter into the clouds of Lukla—heading straight for the ancient threat in Mustang!`
+        : sc.stage === 4
+          ? story.stage4ArrivalText
+          : sc.stage === 3
+            ? story.stage3ArrivalText
+            : sc.stage === 2
+              ? story.stage2ArrivalText
+              : story.stage1ArrivalText;
 
     ctx.save();
     // Dramatic sky backdrop
     const sky = ctx.createLinearGradient(0, 0, 0, h);
-    if (isPokhara) {
+    if (isMustang) {
+      sky.addColorStop(0, '#091830');
+      sky.addColorStop(0.55, '#1d4d78');
+      sky.addColorStop(1, '#93c5fd');
+    } else if (isPokhara) {
       sky.addColorStop(0, '#0c1938');
       sky.addColorStop(0.5, '#1e4068');
       sky.addColorStop(1, '#e07a5f');
@@ -8901,7 +9215,7 @@ export class BeatEmUpEngine {
     ctx.font = compact ? '9px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
     ctx.textAlign = 'center';
     ctx.fillText(
-      isChitwan ? 'CHITWAN SAFARI' : isPokhara ? 'POKHARA AIRPORT' : 'KATHMANDU TIA',
+      isMustang ? 'LUKLA AIRPORT' : isChitwan ? 'CHITWAN SAFARI' : isPokhara ? 'POKHARA AIRPORT' : 'KATHMANDU TIA',
       w - (compact ? 105 : 140),
       horizonY - 25
     );
@@ -9006,7 +9320,7 @@ export class BeatEmUpEngine {
 
   private drawComicPortrait(
     ctx: CanvasRenderingContext2D,
-    img: HTMLImageElement,
+    img: HTMLImageElement | HTMLCanvasElement,
     cx: number,
     cy: number,
     cardW: number,
@@ -9052,8 +9366,11 @@ export class BeatEmUpEngine {
     ctx.fillStyle = bgColor;
     ctx.fillRect(ix, iy, iw, ih);
 
-    if (img.complete && img.naturalWidth > 0) {
-      const imgAspect = img.naturalWidth / img.naturalHeight;
+    const isImg = img instanceof HTMLImageElement;
+    const nw = isImg ? img.naturalWidth : img.width;
+    const nh = isImg ? img.naturalHeight : img.height;
+    if ((!isImg || img.complete) && nw > 0 && nh > 0) {
+      const imgAspect = nw / nh;
       const boxAspect = iw / ih;
       let dw = iw;
       let dh = ih;

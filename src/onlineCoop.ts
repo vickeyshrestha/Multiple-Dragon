@@ -9,7 +9,7 @@ export interface OnlineRoomInfo {
   roomCode: string;
   hostName: string;
   hostFighter: FighterId;
-  stage: 1 | 2 | 3 | 4;
+  stage: 1 | 2 | 3 | 4 | 5;
   playerCount: number;
   maxPlayers: 4;
   inGame: boolean;
@@ -70,7 +70,7 @@ export interface OnlineEnemySnap {
 
 export interface OnlineStatePacket {
   t: number;
-  stage: 1 | 2 | 3 | 4;
+  stage: 1 | 2 | 3 | 4 | 5;
   stage3Phase: 'street' | 'elevator' | 'rooftop';
   cameraX: number;
   elapsed: number;
@@ -89,7 +89,7 @@ export interface OnlineStatePacket {
     text: string;
     isOutro: boolean;
   } | null;
-  stageIntro: { stage: 1 | 2 | 3 | 4; timer: number; duration: number } | null;
+  stageIntro: { stage: 1 | 2 | 3 | 4 | 5; timer: number; duration: number } | null;
 }
 
 export type OnlineSfxType = 'punch' | 'kick' | 'heavy' | 'ko' | 'pickup' | 'whoosh' | 'police' | 'boss_voice';
@@ -113,7 +113,7 @@ export interface OnlineJoinAccept {
   slotNum?: 2 | 3 | 4;
   fighter?: FighterId;
   hostFighter?: FighterId;
-  stage?: 1 | 2 | 3 | 4;
+  stage?: 1 | 2 | 3 | 4 | 5;
   reason?: string;
 }
 

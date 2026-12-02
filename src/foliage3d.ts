@@ -60,7 +60,7 @@ export class Foliage3DEngine {
   private streaks: WindWakerStreak[] = [];
   private leafSpawnTimer = 0;
   private streakSpawnTimer = 0;
-  private activeStage: 1 | 2 | 3 | 4 = 1;
+  private activeStage: 1 | 2 | 3 | 4 | 5 = 1;
   private viewW = 1280;
   private viewH = 720;
   private laneTop = 435;
@@ -147,12 +147,12 @@ export class Foliage3DEngine {
     if (this.renderer) {
       this.renderer.setSize(viewW, viewH, false);
     }
-    if (changed && this.activeStage !== 3) {
+    if (changed && this.activeStage !== 3 && this.activeStage !== 5) {
       this.buildStageFoliage(this.activeStage);
     }
   }
 
-  public configureStage(stage: 1 | 2 | 3 | 4): void {
+  public configureStage(stage: 1 | 2 | 3 | 4 | 5): void {
     this.activeStage = stage;
     this.buildStageFoliage(stage);
   }
@@ -175,9 +175,9 @@ export class Foliage3DEngine {
     return this.viewH / 2 - screenY;
   }
 
-  private buildStageFoliage(stage: 1 | 2 | 3 | 4): void {
+  private buildStageFoliage(stage: 1 | 2 | 3 | 4 | 5): void {
     this.clearAll();
-    if (stage === 3) return; // Stage 3 has no 3D trees/flowers
+    if (stage === 3 || stage === 5) return; // Stage 3 & Stage 5 have no 3D trees/flowers
 
     // Lighting matched per stage atmosphere
     if (stage === 2) {
