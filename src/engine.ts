@@ -7362,7 +7362,7 @@ export class BeatEmUpEngine {
                     : 'q_02.png'
                   : 'q_01.png';
       const qImg = this.sprites.get(`${folder}/${frameFile}`) ?? getQuesadillaCanvas(en.type === 'quesadilla2', 'idle');
-      const scale = 1.65 * ds; // ~2.5x Boss Vickey height
+      const scale = 1.28 * ds; // ~2x Rajesh Hamal height (~405px)
       const koRot = en.state === 'down' || en.state === 'falling' ? -Math.PI / 2 : 0;
       const footPad = koRot === 0 && qImg instanceof HTMLImageElement ? this.sprites.getBottomPad(qImg) * scale : 0;
       const sx = en.x - this.cameraX;
