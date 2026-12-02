@@ -95,6 +95,12 @@ export interface Enemy extends Fighter {
   scoreValue: number;
   damage: number;
   speed: number;
+  targetPlayerId?: string;
+  targetTimer?: number;
+  flankSide?: 1 | -1;
+  flankZ?: number;
+  tacticTimer?: number;
+  strafeDir?: 1 | -1;
 }
 
 export type ItemType = 'momo' | 'momo_plate' | 'tea' | 'tandoori' | 'rupee' | 'gold';

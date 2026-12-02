@@ -4308,18 +4308,68 @@ export class BeatEmUpEngine {
       .map((e) => e.p)
       .filter((pl) => pl.lives > 0);
     const bossWave = this.waves.find((w) => w.spawned && !w.cleared && w.isBoss);
+    const targetCounts = new Map<string, number>();
+    for (const other of this.enemies) {
+      if (other.hp > 0 && other.targetPlayerId) {
+        targetCounts.set(other.targetPlayerId, (targetCounts.get(other.targetPlayerId) ?? 0) + 1);
+      }
+    }
+
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const en = this.enemies[i];
+      const isBoss = en.type === 'vickey' || en.type === 'rajesh';
       // Keep bosses fully inside the (narrow) mobile screen so the KO + UFO cutscene never goes off-screen
-      if (bossWave && (en.type === 'vickey' || en.type === 'rajesh')) {
+      if (bossWave && isBoss) {
         const m = this.isMobilePortrait ? 80 : 45;
         en.x = Math.max(bossWave.lockX + m, Math.min(bossWave.lockX + this.viewW - m, en.x));
       }
+
+      en.targetTimer = (en.targetTimer ?? 0) - dt;
+      en.tacticTimer = (en.tacticTimer ?? 0) - dt;
+
       let p = this.player;
       if (aliveList.length > 0) {
-        p = aliveList.reduce((best, cur) =>
-          Math.abs(cur.x - en.x) < Math.abs(best.x - en.x) ? cur : best
-        );
+        const currentTarget = en.targetPlayerId ? aliveList.find((pl) => pl.id === en.targetPlayerId) : undefined;
+        if (!currentTarget || (aliveList.length > 1 && en.targetTimer <= 0)) {
+          if (currentTarget) {
+            targetCounts.set(currentTarget.id, Math.max(0, (targetCounts.get(currentTarget.id) ?? 1) - 1));
+          }
+          let bestPl = aliveList[0];
+          let bestScore = Infinity;
+          for (const cand of aliveList) {
+            const count = targetCounts.get(cand.id) ?? 0;
+            const dist = Math.hypot(cand.x - en.x, (cand.z - en.z) * 1.4);
+            const score = count * 240 + dist * 0.35 + Math.random() * 280;
+            if (score < bestScore) {
+              bestScore = score;
+              bestPl = cand;
+            }
+          }
+          p = bestPl;
+          en.targetPlayerId = p.id;
+          targetCounts.set(p.id, (targetCounts.get(p.id) ?? 0) + 1);
+          en.targetTimer = isBoss ? 2.0 + Math.random() * 1.6 : 1.8 + Math.random() * 1.8;
+        } else {
+          p = currentTarget;
+        }
+      }
+
+      if (!en.flankSide || en.tacticTimer <= 0) {
+        let leftCount = 0;
+        let rightCount = 0;
+        for (const other of this.enemies) {
+          if (other === en || other.hp <= 0 || other.state === 'down' || other.state === 'falling') continue;
+          if (other.targetPlayerId === p.id) {
+            if (other.x < p.x) leftCount++;
+            else rightCount++;
+          }
+        }
+        if (leftCount < rightCount) en.flankSide = -1;
+        else if (rightCount < leftCount) en.flankSide = 1;
+        else en.flankSide = Math.random() < 0.5 ? -1 : 1;
+        en.flankZ = ((i % 5) - 2) * 11 + (Math.random() - 0.5) * 10;
+        en.strafeDir = Math.random() < 0.5 ? 1 : -1;
+        en.tacticTimer = 1.4 + Math.random() * 1.4;
       }
       const isAgileLady = en.type === 'kala' || en.type === 'rekha' || en.type === 'kalyani';
       en.animTime += dt;
@@ -4514,6 +4564,16 @@ export class BeatEmUpEngine {
       }
       const isBossApproach = en.type === 'vickey' || en.type === 'rajesh';
       const desiredDist = isBossApproach ? 92 : en.type === 'kalyani' ? 84 : isAgileLady ? 76 : 68;
+      const flankSide = en.flankSide ?? (en.x < p.x ? -1 : 1);
+      const activeAttackers = this.enemies.filter(
+        (other) =>
+          other !== en &&
+          other.hp > 0 &&
+          other.targetPlayerId === p.id &&
+          ['windup', 'punch', 'kick', 'baton', 'sweep', 'flying', 'slam', 'charge'].includes(other.state)
+      ).length;
+      const playerSwinging = ['punch1', 'punch2', 'punch3', 'kick', 'special'].includes(p.state);
+
       // Agile ladies & Final Boss Rajesh Hamal can leap into flying attacks from mid-range
       if ((isAgileLady || en.type === 'rajesh') && Math.abs(dx) > desiredDist && Math.abs(dx) <= 220 && Math.abs(dz) <= 32 && en.aiCooldown <= 0 && Math.random() < (en.type === 'rajesh' ? 0.032 : 0.011)) {
         en.facing = dx >= 0 ? 1 : -1;
@@ -4524,7 +4584,12 @@ export class BeatEmUpEngine {
         en.armor = en.type === 'rajesh' ? 1 : 0;
         en.animTime = 0;
         en.attackHitPlayer = false;
-      } else if (Math.abs(dx) <= desiredDist && Math.abs(dz) <= 24 && en.aiCooldown <= 0) {
+      } else if (!isBossApproach && playerSwinging && Math.abs(dx) < 88 && Math.abs(dz) < 28 && en.aiCooldown <= 0 && Math.random() < (isAgileLady ? 0.08 : 0.035)) {
+        // Smart defensive backstep / sidestep when player swings right in front of them
+        en.aiCooldown = 0.48;
+        en.strafeDir = en.z >= p.z ? 1 : -1;
+        en.state = 'walk';
+      } else if (Math.abs(dx) <= desiredDist && Math.abs(dz) <= 24 && en.aiCooldown <= 0 && (isBossApproach || activeAttackers < 2)) {
         en.facing = dx >= 0 ? 1 : -1;
         en.state = 'windup';
         en.stateTimer = en.type === 'rajesh' ? 0.26 : en.type === 'vickey' ? 0.34 : isAgileLady ? 0.46 : 0.38;
@@ -4532,12 +4597,39 @@ export class BeatEmUpEngine {
         en.animTime = 0;
       } else {
         en.state = 'walk';
-        const targetX = p.x - en.facing * (desiredDist - 6);
+        const waitOffset = !isBossApproach && (en.aiCooldown > 0 || activeAttackers >= 2) ? 48 : 0;
+        const targetX = p.x + flankSide * (desiredDist - 6 + waitOffset);
+        const crossingPlayer = (en.x - p.x) * flankSide < -12 && Math.abs(dx) < 110;
+        const rawTargetZ = crossingPlayer
+          ? p.z + (en.strafeDir ?? 1) * 44
+          : p.z + (waitOffset > 0 ? (en.flankZ ?? 0) : 0);
+        const targetZ = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, rawTargetZ));
+
         const diffX = targetX - en.x;
+        const diffZ = targetZ - en.z;
         const stepX = Math.abs(diffX) > 6 ? Math.sign(diffX) : 0;
-        const stepZ = Math.abs(dz) > 10 ? Math.sign(dz) : 0;
-        en.x += stepX * en.speed * dt;
-        en.z += stepZ * (en.speed * 0.72) * dt;
+        const stepZ = Math.abs(diffZ) > 8 ? Math.sign(diffZ) : 0;
+
+        // Soft separation from nearby enemies so mobs disperse around players
+        let sepX = 0;
+        let sepZ = 0;
+        for (const other of this.enemies) {
+          if (other === en || other.hp <= 0 || other.state === 'down' || other.state === 'falling') continue;
+          const odx = en.x - other.x;
+          const odz = en.z - other.z;
+          if (Math.abs(odx) < 44 && Math.abs(odz) < 22) {
+            sepX += (odx >= 0 ? 1 : -1) * 58;
+            sepZ += (odz >= 0 ? 1 : -1) * 42;
+          }
+        }
+
+        const speedMult = Math.abs(dx) > 190 && (isAgileLady || isBossApproach || en.type === 'punk') ? 1.16 : 1;
+        en.x += (stepX * en.speed * speedMult + sepX) * dt;
+        const activeWalkWave = this.waves.find((w) => w.spawned && !w.cleared);
+        if (activeWalkWave) {
+          en.x = Math.max(activeWalkWave.lockX + 30, Math.min(activeWalkWave.lockX + this.viewW - 30, en.x));
+        }
+        en.z += (stepZ * (en.speed * 0.78) + sepZ) * dt;
         en.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, en.z));
         if ((stepX !== 0 || stepZ !== 0) && this.isInChitwanRiver(en.x, en.z) && Math.random() < 0.14) {
           this.spawnRiverSplash(en.x, en.z, 2);
