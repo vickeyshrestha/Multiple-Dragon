@@ -2496,7 +2496,7 @@ export class BeatEmUpEngine {
     const savedCamY = this.cameraY;
     const isStage3Upper = this.currentStage === 3 && (this.stage3Phase === 'elevator' || this.stage3Phase === 'rooftop');
     const isStage4Final = this.currentStage === 4;
-    const leftCamX = isStage3Upper || isStage4Final ? 0 : savedCamX - 5600;
+    const leftCamX = isStage3Upper ? 0 : savedCamX - 5600;
     const z1Bounds = isStage4Final ? this.getWalkableBounds(200) : null;
     const truckZ = z1Bounds
       ? (z1Bounds.minY + z1Bounds.maxY) * 0.5
