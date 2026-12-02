@@ -64,6 +64,7 @@ export interface GameCallbacks {
   onExitToMenu?: () => void;
   onGraphicsFilterChange?: (filter: 'none' | 'scanlines' | 'trinitron') => void;
   onDevicesChanged?: (devices: [DeviceChoice, DeviceChoice, DeviceChoice, DeviceChoice]) => void;
+  onToggleFullscreen?: () => void;
 }
 
 const MAX_ACTIVE_ENEMIES = 6;
@@ -503,6 +504,65 @@ export class BeatEmUpEngine {
     this.startJoinHeroSelect(dev, brand);
   }
 
+  private isDesktopApp(): boolean {
+    return Boolean((window as unknown as { desktopApp?: { isDesktop?: boolean } }).desktopApp?.isDesktop);
+  }
+
+  private getPauseOptionsRows(): Array<{ id: string; label: string }> {
+    const audioLbl = `AUDIO: ${this.sound.muted ? 'OFF' : 'ON'}`;
+    const gfxLbl = `FILTER: ${this.getCurrentGraphicsFilter().toUpperCase()}`;
+    if (this.isMobilePortrait) {
+      return [
+        { id: 'audio', label: audioLbl },
+        { id: 'filter', label: gfxLbl },
+        { id: 'back', label: 'BACK' },
+      ];
+    }
+    const isFs = this.isDesktopApp() || Boolean(document.fullscreenElement);
+    const screenLbl = this.isDesktopApp() ? 'SCREEN: FULLSCREEN' : `SCREEN: ${isFs ? 'FULLSCREEN' : 'WINDOWED'}`;
+    const devs: DeviceChoice[] = [
+      this.p1Device === 'any' ? 'keyboard' : this.p1Device,
+      this.slotDevices[0] ?? 'gamepad0',
+      this.slotDevices[1] ?? 'gamepad1',
+      this.slotDevices[2] ?? 'gamepad2',
+    ];
+    return [
+      { id: 'audio', label: audioLbl },
+      { id: 'filter', label: gfxLbl },
+      { id: 'screen', label: screenLbl },
+      { id: 'p1', label: `P1: ${this.formatDeviceLabel(devs[0])}` },
+      { id: 'p2', label: `P2: ${this.formatDeviceLabel(devs[1])}` },
+      { id: 'p3', label: `P3: ${this.formatDeviceLabel(devs[2])}` },
+      { id: 'p4', label: `P4: ${this.formatDeviceLabel(devs[3])}` },
+      { id: 'back', label: 'BACK TO PAUSE MENU' },
+    ];
+  }
+
+  private activatePauseOptionRow(id: string, dir: 1 | -1 = 1): void {
+    if (id === 'audio') {
+      this.sound.toggleMute();
+      this.sound.playWhoosh();
+    } else if (id === 'filter') {
+      this.cycleGraphicsFilter(dir);
+    } else if (id === 'screen') {
+      if (!this.isDesktopApp()) {
+        this.callbacks.onToggleFullscreen?.();
+      }
+      this.sound.playWhoosh();
+    } else if (id === 'p1') {
+      this.cyclePlayerDevice(1, dir);
+    } else if (id === 'p2') {
+      this.cyclePlayerDevice(2, dir);
+    } else if (id === 'p3') {
+      this.cyclePlayerDevice(3, dir);
+    } else if (id === 'p4') {
+      this.cyclePlayerDevice(4, dir);
+    } else if (id === 'back') {
+      this.pauseAssignMode = false;
+      this.sound.playWhoosh();
+    }
+  }
+
   private formatDeviceLabel(dev: DeviceChoice): string {
     if (dev === 'keyboard') return 'KEYBOARD';
     if (dev === 'gamepad0') return 'CONTROLLER 1';
@@ -601,36 +661,32 @@ export class BeatEmUpEngine {
       }
       if (this.paused) {
         if (this.pauseAssignMode) {
+          const rows = this.getPauseOptionsRows();
           if (code === 'ArrowUp' || code === 'ArrowDown') {
-            this.pauseAssignIdx = (this.pauseAssignIdx + (code === 'ArrowDown' ? 1 : -1) + 5) % 5;
+            this.pauseAssignIdx = (this.pauseAssignIdx + (code === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
             this.sound.playWhoosh();
-          } else if ((code === 'ArrowLeft' || code === 'ArrowRight') && this.pauseAssignIdx < 4) {
-            this.cyclePlayerDevice((this.pauseAssignIdx + 1) as 1 | 2 | 3 | 4, code === 'ArrowRight' ? 1 : -1);
+          } else if (code === 'ArrowLeft' || code === 'ArrowRight') {
+            const curRow = rows[this.pauseAssignIdx];
+            if (curRow && curRow.id !== 'back') {
+              this.activatePauseOptionRow(curRow.id, code === 'ArrowRight' ? 1 : -1);
+            }
           } else if (code === 'Enter' || code === 'Space') {
             e.preventDefault();
-            if (this.pauseAssignIdx < 4) {
-              this.cyclePlayerDevice((this.pauseAssignIdx + 1) as 1 | 2 | 3 | 4, 1);
-            } else {
-              this.pauseAssignMode = false;
-            }
+            const curRow = rows[this.pauseAssignIdx];
+            if (curRow) this.activatePauseOptionRow(curRow.id, 1);
           }
           return;
         }
 
-        const optCount = this.isMobilePortrait ? 3 : 4;
         if (code === 'ArrowUp' || code === 'ArrowDown') {
           const dir = code === 'ArrowDown' ? 1 : -1;
-          this.pauseMenuIdx = (this.pauseMenuIdx + dir + optCount) % optCount;
+          this.pauseMenuIdx = (this.pauseMenuIdx + dir + 3) % 3;
           this.sound.playWhoosh();
-        } else if ((code === 'ArrowLeft' || code === 'ArrowRight') && this.pauseMenuIdx === 1) {
-          this.cycleGraphicsFilter(code === 'ArrowRight' ? 1 : -1);
         } else if (code === 'Enter' || code === 'Space') {
           e.preventDefault();
           if (this.pauseMenuIdx === 0) {
             this.paused = false;
           } else if (this.pauseMenuIdx === 1) {
-            this.cycleGraphicsFilter(1);
-          } else if (!this.isMobilePortrait && this.pauseMenuIdx === 2) {
             this.pauseAssignMode = true;
             this.pauseAssignIdx = 0;
             this.sound.playWhoosh();
@@ -750,41 +806,36 @@ export class BeatEmUpEngine {
       const rect = this.canvas.getBoundingClientRect();
       const px = ((e.clientX - rect.left) / Math.max(1, rect.width)) * this.viewW;
       const py = ((e.clientY - rect.top) / Math.max(1, rect.height)) * this.viewH;
-      const btnW = this.isMobilePortrait ? 256 : 330;
-      const btnH = 42;
+      const btnW = this.isMobilePortrait ? 260 : 340;
+      const btnH = 44;
       const bx = this.viewW / 2 - btnW / 2;
-      if (this.pauseAssignMode && !this.isMobilePortrait) {
-        const startY = this.viewH * 0.36;
-        for (let i = 0; i < 5; i++) {
-          const ry = startY + i * 48;
-          if (px >= bx && px <= bx + btnW && py >= ry && py <= ry + 40) {
-            if (i < 4) this.cyclePlayerDevice((i + 1) as 1 | 2 | 3 | 4, 1);
-            else this.pauseAssignMode = false;
+      if (this.pauseAssignMode) {
+        const rows = this.getPauseOptionsRows();
+        const rowH = this.isMobilePortrait ? 42 : 36;
+        const rowGap = this.isMobilePortrait ? 50 : 42;
+        const startY = this.isMobilePortrait ? this.viewH * 0.4 : this.viewH * 0.28;
+        for (let i = 0; i < rows.length; i++) {
+          const ry = startY + i * rowGap;
+          if (px >= bx && px <= bx + btnW && py >= ry && py <= ry + rowH) {
+            this.activatePauseOptionRow(rows[i].id, 1);
             break;
           }
         }
         return;
       }
-      const startY = this.isMobilePortrait ? this.viewH * 0.44 : this.viewH * 0.4;
-      const ys = this.isMobilePortrait
-        ? [startY, startY + 52, startY + 104]
-        : [startY, startY + 50, startY + 100, startY + 150];
+      const startY = this.viewH * 0.44;
+      const ys = [startY, startY + 56, startY + 112];
       if (px >= bx && px <= bx + btnW) {
         if (py >= ys[0] && py <= ys[0] + btnH) {
           this.paused = false;
         } else if (py >= ys[1] && py <= ys[1] + btnH) {
-          this.cycleGraphicsFilter(1);
-        } else if (!this.isMobilePortrait && py >= ys[2] && py <= ys[2] + btnH) {
           this.pauseAssignMode = true;
           this.pauseAssignIdx = 0;
           this.sound.playWhoosh();
-        } else {
-          const menuY = this.isMobilePortrait ? ys[2] : ys[3];
-          if (py >= menuY && py <= menuY + btnH) {
-            this.paused = false;
-            this.stop();
-            this.callbacks.onExitToMenu?.();
-          }
+        } else if (py >= ys[2] && py <= ys[2] + btnH) {
+          this.paused = false;
+          this.stop();
+          this.callbacks.onExitToMenu?.();
         }
       }
     });
@@ -1660,17 +1711,21 @@ export class BeatEmUpEngine {
       }
       if (this.paused) {
         if (this.pauseAssignMode) {
+          const rows = this.getPauseOptionsRows();
           if (g.mz !== 0) {
             if (g.mz !== this.pauseNavDir) {
-              this.pauseAssignIdx = (this.pauseAssignIdx + (g.mz > 0 ? 1 : -1) + 5) % 5;
+              this.pauseAssignIdx = (this.pauseAssignIdx + (g.mz > 0 ? 1 : -1) + rows.length) % rows.length;
               this.sound.playWhoosh();
             }
             this.pauseNavDir = g.mz;
           } else {
             this.pauseNavDir = 0;
           }
-          if (g.mx !== 0 && this.pauseAssignIdx < 4 && !this.pauseNavXHeld) {
-            this.cyclePlayerDevice((this.pauseAssignIdx + 1) as 1 | 2 | 3 | 4, g.mx > 0 ? 1 : -1);
+          if (g.mx !== 0 && !this.pauseNavXHeld) {
+            const curRow = rows[this.pauseAssignIdx];
+            if (curRow && curRow.id !== 'back') {
+              this.activatePauseOptionRow(curRow.id, g.mx > 0 ? 1 : -1);
+            }
             this.pauseNavXHeld = true;
           } else if (g.mx === 0) {
             this.pauseNavXHeld = false;
@@ -1680,31 +1735,21 @@ export class BeatEmUpEngine {
             return;
           }
           if (g.jumpPressed) {
-            if (this.pauseAssignIdx < 4) {
-              this.cyclePlayerDevice((this.pauseAssignIdx + 1) as 1 | 2 | 3 | 4, 1);
-            } else {
-              this.pauseAssignMode = false;
-            }
+            const curRow = rows[this.pauseAssignIdx];
+            if (curRow) this.activatePauseOptionRow(curRow.id, 1);
             return;
           }
           return;
         }
 
-        const optCount = this.isMobilePortrait ? 3 : 4;
         if (g.mz !== 0) {
           if (g.mz !== this.pauseNavDir) {
-            this.pauseMenuIdx = (this.pauseMenuIdx + (g.mz > 0 ? 1 : -1) + optCount) % optCount;
+            this.pauseMenuIdx = (this.pauseMenuIdx + (g.mz > 0 ? 1 : -1) + 3) % 3;
             this.sound.playWhoosh();
           }
           this.pauseNavDir = g.mz;
         } else {
           this.pauseNavDir = 0;
-        }
-        if (g.mx !== 0 && this.pauseMenuIdx === 1 && !this.pauseNavXHeld) {
-          this.cycleGraphicsFilter(g.mx > 0 ? 1 : -1);
-          this.pauseNavXHeld = true;
-        } else if (g.mx === 0) {
-          this.pauseNavXHeld = false;
         }
         if (g.specialPressed) {
           this.paused = false;
@@ -1714,8 +1759,6 @@ export class BeatEmUpEngine {
           if (this.pauseMenuIdx === 0) {
             this.paused = false;
           } else if (this.pauseMenuIdx === 1) {
-            this.cycleGraphicsFilter(1);
-          } else if (!this.isMobilePortrait && this.pauseMenuIdx === 2) {
             this.pauseAssignMode = true;
             this.pauseAssignIdx = 0;
             this.sound.playWhoosh();
@@ -6698,63 +6741,45 @@ export class BeatEmUpEngine {
       ctx.font = compact ? 'bold 22px "Press Start 2P", monospace' : 'bold 34px "Press Start 2P", monospace';
       ctx.strokeStyle = '#000000';
       ctx.lineWidth = 6;
-      const titleText = this.pauseAssignMode && !compact ? 'ASSIGN CONTROLLERS' : 'PAUSED';
-      const titleY = this.pauseAssignMode && !compact ? h * 0.28 : h * 0.32;
+      const titleText = this.pauseAssignMode ? 'OPTIONS' : 'PAUSED';
+      const titleY = this.pauseAssignMode ? (compact ? h * 0.3 : h * 0.2) : h * 0.35;
       ctx.strokeText(titleText, w / 2, titleY);
       ctx.fillStyle = '#facc15';
       ctx.fillText(titleText, w / 2, titleY);
 
-      const btnW = compact ? 256 : 330;
-      const btnH = 42;
+      const btnW = compact ? 260 : 340;
+      const btnH = 44;
       const bx = w / 2 - btnW / 2;
 
-      if (this.pauseAssignMode && !compact) {
-        const devs: DeviceChoice[] = [
-          this.p1Device === 'any' ? 'keyboard' : this.p1Device,
-          this.slotDevices[0] ?? 'gamepad0',
-          this.slotDevices[1] ?? 'gamepad1',
-          this.slotDevices[2] ?? 'gamepad2',
-        ];
-        const rows = [
-          `P1: ${this.formatDeviceLabel(devs[0])}`,
-          `P2: ${this.formatDeviceLabel(devs[1])}`,
-          `P3: ${this.formatDeviceLabel(devs[2])}`,
-          `P4: ${this.formatDeviceLabel(devs[3])}`,
-          'BACK TO PAUSE MENU',
-        ];
-        const startY = h * 0.36;
-        rows.forEach((label, idx) => {
-          const ry = startY + idx * 48;
+      if (this.pauseAssignMode) {
+        const rows = this.getPauseOptionsRows();
+        const rowH = compact ? 42 : 36;
+        const rowGap = compact ? 50 : 42;
+        const startY = compact ? h * 0.4 : h * 0.28;
+        rows.forEach((row, idx) => {
+          const ry = startY + idx * rowGap;
           const selected = this.pauseAssignIdx === idx;
           ctx.fillStyle = selected ? '#0284c7' : '#1e293b';
           ctx.strokeStyle = selected ? '#fde047' : '#64748b';
           ctx.lineWidth = selected ? 3 : 2;
           ctx.beginPath();
-          ctx.roundRect(bx, ry, btnW, 40, 8);
+          ctx.roundRect(bx, ry, btnW, rowH, 8);
           ctx.fill();
           ctx.stroke();
-          ctx.font = '11px "Press Start 2P", monospace';
+          ctx.font = compact ? '10px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
           ctx.fillStyle = selected ? '#fef08a' : '#e2e8f0';
-          ctx.fillText((selected ? '▶ ' : '') + label, w / 2, ry + 26);
+          ctx.fillText((selected ? '▶ ' : '') + row.label, w / 2, ry + (compact ? 26 : 23));
         });
-        ctx.font = '9px "Press Start 2P", monospace';
+        ctx.font = compact ? '8px "Press Start 2P", monospace' : '9px "Press Start 2P", monospace';
         ctx.fillStyle = '#94a3b8';
-        ctx.fillText('LEFT/RIGHT OR CLICK TO CHANGE • ESC / B: BACK', w / 2, startY + 262);
+        ctx.fillText('LEFT/RIGHT OR CLICK TO CHANGE • ESC / B: BACK', w / 2, startY + rows.length * rowGap + 18);
       } else {
-        const curGfx = this.getCurrentGraphicsFilter().toUpperCase();
-        const startY = compact ? h * 0.44 : h * 0.4;
-        const opts = compact
-          ? [
-              { label: 'RESUME GAME', y: startY },
-              { label: `FILTER: ${curGfx}`, y: startY + 52 },
-              { label: 'MAIN MENU', y: startY + 104 },
-            ]
-          : [
-              { label: 'RESUME GAME', y: startY },
-              { label: `FILTER: ${curGfx}`, y: startY + 50 },
-              { label: 'ASSIGN CONTROLLERS', y: startY + 100 },
-              { label: 'MAIN MENU', y: startY + 150 },
-            ];
+        const startY = h * 0.44;
+        const opts = [
+          { label: 'RESUME GAME', y: startY },
+          { label: 'OPTIONS', y: startY + 56 },
+          { label: 'MAIN MENU', y: startY + 112 },
+        ];
         opts.forEach((opt, idx) => {
           const selected = this.pauseMenuIdx === idx;
           ctx.fillStyle = selected ? '#dc2626' : '#1e293b';
@@ -6767,12 +6792,12 @@ export class BeatEmUpEngine {
 
           ctx.font = compact ? '10px "Press Start 2P", monospace' : '12px "Press Start 2P", monospace';
           ctx.fillStyle = selected ? '#fef08a' : '#e2e8f0';
-          ctx.fillText((selected ? '▶ ' : '') + opt.label, w / 2, opt.y + 27);
+          ctx.fillText((selected ? '▶ ' : '') + opt.label, w / 2, opt.y + 28);
         });
 
         ctx.font = compact ? '8px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
         ctx.fillStyle = '#94a3b8';
-        ctx.fillText('UP/DOWN TO SELECT • START / ESC TO RESUME', w / 2, startY + (compact ? 174 : 216));
+        ctx.fillText('UP/DOWN TO SELECT • START / ESC TO RESUME', w / 2, startY + 184);
       }
       ctx.restore();
     }

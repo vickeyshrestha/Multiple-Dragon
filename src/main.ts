@@ -35,7 +35,7 @@ declare global {
 type GraphicsFilter = 'none' | 'scanlines' | 'trinitron';
 const GFX_STORAGE_KEY = 'clash_graphics_filter';
 let availableUpdateVersion: string | null = null;
-const CURRENT_APP_VERSION = '1.1.6';
+const CURRENT_APP_VERSION = '1.1.7';
 
 function isNewerVersion(latestRaw: string, currentRaw: string): boolean {
   const clean = (v: string) => v.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -208,6 +208,9 @@ const engine = new BeatEmUpEngine(canvas, sprites, sound, persistence, {
     p4DeviceChoice = d4;
     saveDeviceAssignments();
   },
+  onToggleFullscreen: () => {
+    void toggleFullscreen();
+  },
 });
 
 async function handleRunEnd(
@@ -369,7 +372,6 @@ function renderMobileDesktopNoticeScreen(): void {
 
 function renderMainMenuScreen(): void {
   clearPressEnterListener();
-  const isPc = isPcDevice();
   overlay.innerHTML = `
     <div class="press-start-bg">
       <div class="panel" style="background:rgba(10,6,16,0.78);backdrop-filter:blur(4px);">
@@ -383,9 +385,7 @@ function renderMainMenuScreen(): void {
         <div class="menu-stack">
           <button id="menu-story" class="arcade-btn">PLAY GAME</button>
           ${devModeUnlocked ? '<button id="menu-dev" class="arcade-btn" style="background:linear-gradient(180deg,#7c3aed 0%,#4c1d95 100%);border-color:#c084fc;">DEV MODE (STAGE SELECT)</button>' : ''}
-          <button id="menu-options" class="arcade-btn secondary">OPTIONS &amp; CONTROLLERS</button>
-          <button id="menu-graphics" class="arcade-btn secondary">GRAPHICS (${currentGraphicsFilter.toUpperCase()})</button>
-          ${isPc && !window.desktopApp?.isDesktop ? `<button id="menu-fullscreen" class="arcade-btn secondary">${isFullscreenActive() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}</button>` : ''}
+          <button id="menu-options" class="arcade-btn secondary">OPTIONS</button>
           <button id="menu-update" class="arcade-btn ${availableUpdateVersion ? '' : 'secondary'}" style="${availableUpdateVersion ? 'border-color:#38bdf8;' : ''}">${
             availableUpdateVersion
               ? `UPDATE TO v${escapeHtml(availableUpdateVersion)}!`
@@ -413,12 +413,6 @@ function renderMainMenuScreen(): void {
   });
   document.getElementById('menu-options')?.addEventListener('click', () => {
     renderOptionsScreen(false);
-  });
-  document.getElementById('menu-graphics')?.addEventListener('click', () => {
-    renderGraphicsScreen();
-  });
-  document.getElementById('menu-fullscreen')?.addEventListener('click', () => {
-    void toggleFullscreen();
   });
   document.getElementById('menu-update')?.addEventListener('click', () => {
     if (window.desktopApp?.isDesktop) {
@@ -703,46 +697,6 @@ async function renderOnlineMultiplayerScreen(): Promise<void> {
   }
 }
 
-function renderGraphicsScreen(): void {
-  clearPressEnterListener();
-  const filters: Array<{ id: GraphicsFilter; label: string; desc: string }> = [
-    { id: 'none', label: 'NONE (DEFAULT)', desc: 'Clean native HD rendering with no CRT overlay.' },
-    { id: 'scanlines', label: 'SCANLINES', desc: 'Classic 90s arcade cabinet horizontal scanline pattern.' },
-    { id: 'trinitron', label: 'TRINITRON', desc: 'Sony Trinitron aperture grille RGB phosphor triads & CRT glass depth.' },
-  ];
-
-  overlay.innerHTML = `
-    <div class="press-start-bg">
-      <div class="panel" style="background:rgba(10,6,16,0.88);backdrop-filter:blur(6px);max-width:560px;">
-        <div class="arcade-title">GRAPHICS</div>
-        <div class="subtitle">DISPLAY FILTER • CURRENT: ${currentGraphicsFilter.toUpperCase()}</div>
-        <div class="menu-stack" style="gap:10px;">
-          ${filters
-            .map(
-              (f) => `
-            <button id="gfx-${f.id}" class="arcade-btn ${currentGraphicsFilter === f.id ? '' : 'secondary'}" style="text-align:left;padding:12px 14px;${currentGraphicsFilter === f.id ? 'border-color:#facc15;' : ''}">
-              <div style="font-size:12px;">${f.label} ${currentGraphicsFilter === f.id ? '✓' : ''}</div>
-              <div style="font-family:'Rajdhani',sans-serif;font-size:12px;color:#cbd5e1;margin-top:3px;font-weight:600;">${f.desc}</div>
-            </button>`
-            )
-            .join('')}
-          <button id="btn-gfx-back" class="arcade-btn secondary">BACK TO MENU</button>
-        </div>
-      </div>
-    </div>
-  `;
-
-  for (const f of filters) {
-    document.getElementById(`gfx-${f.id}`)?.addEventListener('click', () => {
-      applyGraphicsFilter(f.id);
-      renderGraphicsScreen();
-    });
-  }
-  document.getElementById('btn-gfx-back')?.addEventListener('click', () => {
-    renderMainMenuScreen();
-  });
-}
-
 function renderDevModeScreen(): void {
   clearPressEnterListener();
   overlay.innerHTML = `
@@ -825,11 +779,38 @@ function renderOptionsScreen(_from2PMenu = false): void {
 
   overlay.innerHTML = `
     <div class="press-start-bg">
-      <div class="panel" style="background:rgba(10,6,16,0.88);backdrop-filter:blur(6px);max-width:680px;">
+      <div class="panel" style="background:rgba(10,6,16,0.88);backdrop-filter:blur(6px);max-width:680px;max-height:92vh;overflow-y:auto;">
         <div class="arcade-title">OPTIONS</div>
-        <div class="subtitle">DEDICATED PLAYER &amp; CONTROLLER ASSIGNMENT</div>
+        <div class="subtitle">AUDIO • GRAPHICS • SCREEN • CONTROLLERS</div>
 
-        <div style="background:rgba(15,23,42,0.8);border:1px solid #334155;border-radius:8px;padding:12px;margin-bottom:12px;text-align:left;font-size:11px;line-height:1.6;">
+        <div style="background:rgba(15,23,42,0.86);border:1px solid #facc15;border-radius:8px;padding:12px;margin-bottom:10px;text-align:left;font-size:11px;display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <span style="color:#facc15;font-weight:700;">AUDIO (MUSIC &amp; SFX):</span>
+            <button id="opt-audio" class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;">${sound.muted ? 'OFF' : 'ON'}</button>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #1e293b;padding-top:6px;">
+            <span style="color:#facc15;font-weight:700;">GRAPHICS FILTER:</span>
+            <select id="opt-filter" style="background:#0f172a;color:#fff;border:1px solid #475569;padding:5px 8px;border-radius:4px;">
+              <option value="trinitron" ${currentGraphicsFilter === 'trinitron' ? 'selected' : ''}>TRINITRON (SONY CRT)</option>
+              <option value="scanlines" ${currentGraphicsFilter === 'scanlines' ? 'selected' : ''}>SCANLINES</option>
+              <option value="none" ${currentGraphicsFilter === 'none' ? 'selected' : ''}>NONE (DEFAULT)</option>
+            </select>
+          </div>
+          ${
+            isPc
+              ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #1e293b;padding-top:6px;">
+            <span style="color:#facc15;font-weight:700;">SCREEN MODE:</span>
+            ${
+              window.desktopApp?.isDesktop
+                ? '<span style="color:#4ade80;font-weight:700;">FULLSCREEN (ALWAYS ON)</span>'
+                : `<button id="opt-fullscreen" class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;">${isFullscreenActive() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}</button>`
+            }
+          </div>`
+              : ''
+          }
+        </div>
+
+        <div style="background:rgba(15,23,42,0.8);border:1px solid #334155;border-radius:8px;padding:10px 12px;margin-bottom:10px;text-align:left;font-size:11px;line-height:1.5;">
           <div style="color:#facc15;font-weight:700;margin-bottom:4px;">CONTROLLERS DETECTED:</div>
           <div>${padSummary}</div>
         </div>
@@ -879,6 +860,17 @@ function renderOptionsScreen(_from2PMenu = false): void {
     saveDeviceAssignments();
     renderOptionsScreen(false);
   };
+
+  document.getElementById('opt-audio')?.addEventListener('click', (e) => {
+    const muted = sound.toggleMute();
+    (e.target as HTMLButtonElement).textContent = muted ? 'OFF' : 'ON';
+  });
+  document.getElementById('opt-filter')?.addEventListener('change', (e) => {
+    applyGraphicsFilter((e.target as HTMLSelectElement).value as GraphicsFilter);
+  });
+  document.getElementById('opt-fullscreen')?.addEventListener('click', () => {
+    void toggleFullscreen();
+  });
 
   document.getElementById('opt-p1-dev')?.addEventListener('change', (e) => assignSlot(1, (e.target as HTMLSelectElement).value as DeviceChoice));
   document.getElementById('opt-p2-dev')?.addEventListener('change', (e) => assignSlot(2, (e.target as HTMLSelectElement).value as DeviceChoice));

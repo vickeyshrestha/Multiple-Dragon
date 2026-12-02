@@ -161,6 +161,7 @@ async function createWindow() {
     minWidth: 960,
     minHeight: 540,
     fullscreen: true,
+    simpleFullscreen: process.platform === 'darwin',
     autoHideMenuBar: true,
     backgroundColor: '#050408',
     show: false,
@@ -174,8 +175,13 @@ async function createWindow() {
   });
 
   mainWindow.once('ready-to-show', () => {
-    mainWindow.setFullScreen(true);
     mainWindow.show();
+    mainWindow.setFullScreen(true);
+    setTimeout(() => {
+      if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFullScreen()) {
+        mainWindow.setFullScreen(true);
+      }
+    }, 150);
     if (app.isPackaged) {
       setTimeout(() => {
         autoUpdater.checkForUpdates().catch(() => {});
