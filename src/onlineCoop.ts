@@ -140,6 +140,8 @@ export class OnlineCoopManager {
   private roomChannel: RealtimeChannel | null = null;
   private activePool: OnlinePool = 'desktop';
   private activeRoomCode = '';
+  private activeHostInfo: OnlineRoomInfo | null = null;
+  private onRoomsCb: ((rooms: OnlineRoomInfo[]) => void) | null = null;
   public role: 'none' | 'host' | 'guest' = 'none';
   public rooms: OnlineRoomInfo[] = [];
 
@@ -147,14 +149,33 @@ export class OnlineCoopManager {
     return getSupabaseClient() !== null;
   }
 
+  private mergeRoom(info: OnlineRoomInfo): void {
+    if (!info || !info.roomCode) return;
+    const now = Date.now();
+    const filtered = this.rooms.filter((r) => r.roomCode !== info.roomCode && now - r.updatedAt < 15000);
+    filtered.push({ ...info, updatedAt: now });
+    filtered.sort((a, b) => b.updatedAt - a.updatedAt);
+    this.rooms = filtered;
+    this.onRoomsCb?.(this.rooms);
+  }
+
   public async openLobby(pool: OnlinePool, onRooms: (rooms: OnlineRoomInfo[]) => void): Promise<void> {
     const sb = getSupabaseClient();
     if (!sb) return;
+    this.onRoomsCb = onRooms;
+    if (this.lobbyChannel && this.activePool === pool) {
+      void this.lobbyChannel.send({ type: 'broadcast', event: 'room_query', payload: { from: this.peerId } });
+      return;
+    }
     await this.closeLobby();
     this.activePool = pool;
+    this.onRoomsCb = onRooms;
 
     const ch = sb.channel(`cik-lobby-${pool}`, {
-      config: { presence: { key: this.peerId } },
+      config: {
+        broadcast: { self: false, ack: false },
+        presence: { key: this.peerId },
+      },
     });
 
     ch.on('presence', { event: 'sync' }, () => {
@@ -167,9 +188,32 @@ export class OnlineCoopManager {
           if (r && r.roomCode) list.push(r);
         }
       }
+      for (const existing of this.rooms) {
+        if (Date.now() - existing.updatedAt < 8000 && !list.some((r) => r.roomCode === existing.roomCode)) {
+          list.push(existing);
+        }
+      }
       list.sort((a, b) => b.updatedAt - a.updatedAt);
       this.rooms = list;
-      onRooms(list);
+      this.onRoomsCb?.(list);
+    });
+
+    ch.on('broadcast', { event: 'room_announce' }, ({ payload }) => {
+      this.mergeRoom(payload as OnlineRoomInfo);
+    });
+
+    ch.on('broadcast', { event: 'room_close' }, ({ payload }) => {
+      const p = payload as { roomCode?: string };
+      if (p?.roomCode) {
+        this.rooms = this.rooms.filter((r) => r.roomCode !== p.roomCode);
+        this.onRoomsCb?.(this.rooms);
+      }
+    });
+
+    ch.on('broadcast', { event: 'room_query' }, () => {
+      if (this.role === 'host' && this.activeHostInfo) {
+        void ch.send({ type: 'broadcast', event: 'room_announce', payload: { ...this.activeHostInfo, updatedAt: Date.now() } });
+      }
     });
 
     await new Promise<void>((resolve) => {
@@ -180,6 +224,11 @@ export class OnlineCoopManager {
       });
     });
     this.lobbyChannel = ch;
+    if (this.activeHostInfo && this.role === 'host') {
+      await this.publishHostRoom(this.activeHostInfo);
+    } else {
+      void ch.send({ type: 'broadcast', event: 'room_query', payload: { from: this.peerId } });
+    }
   }
 
   public async closeLobby(): Promise<void> {
@@ -196,17 +245,27 @@ export class OnlineCoopManager {
   }
 
   public async publishHostRoom(info: OnlineRoomInfo): Promise<void> {
+    this.activeHostInfo = info;
+    if (!this.lobbyChannel) {
+      await this.openLobby(this.activePool, () => {});
+    }
     if (!this.lobbyChannel) return;
     try {
       await this.lobbyChannel.track(info);
+      await this.lobbyChannel.send({ type: 'broadcast', event: 'room_announce', payload: info });
     } catch {
       // ignore
     }
   }
 
   public async unpublishHostRoom(): Promise<void> {
+    const closingCode = this.activeHostInfo?.roomCode;
+    this.activeHostInfo = null;
     if (!this.lobbyChannel) return;
     try {
+      if (closingCode) {
+        await this.lobbyChannel.send({ type: 'broadcast', event: 'room_close', payload: { roomCode: closingCode } });
+      }
       await this.lobbyChannel.untrack();
     } catch {
       // ignore

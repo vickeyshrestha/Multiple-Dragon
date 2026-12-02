@@ -35,7 +35,7 @@ declare global {
 type GraphicsFilter = 'none' | 'scanlines' | 'trinitron';
 const GFX_STORAGE_KEY = 'clash_graphics_filter';
 let availableUpdateVersion: string | null = null;
-const CURRENT_APP_VERSION = '1.1.0';
+const CURRENT_APP_VERSION = '1.1.1';
 
 function isNewerVersion(latestRaw: string, currentRaw: string): boolean {
   const clean = (v: string) => v.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -493,20 +493,16 @@ async function renderOnlineMultiplayerScreen(): Promise<void> {
         </div>
 
         <div class="btn-row" style="margin-bottom:10px;">
-          <button id="btn-online-host" class="arcade-btn">HOST GAME</button>
+          <button id="btn-online-host" class="arcade-btn">HOST OPEN MATCH</button>
           <button id="btn-online-quick" class="arcade-btn" style="background:linear-gradient(180deg,#059669 0%,#064e3b 100%);border-color:#34d399;">QUICK MATCH</button>
-        </div>
-
-        <div style="display:flex;gap:6px;justify-content:center;align-items:center;margin-bottom:10px;flex-wrap:wrap;">
-          <input id="online-join-code" type="text" maxlength="6" placeholder="ROOM CODE" style="background:#0f172a;color:#fde047;border:1px solid #38bdf8;padding:7px 10px;border-radius:6px;width:130px;text-transform:uppercase;font-family:'Press Start 2P',monospace;font-size:10px;" />
-          <button id="btn-online-join-code" class="arcade-btn secondary">JOIN CODE</button>
+          <button id="btn-online-refresh" class="arcade-btn secondary">REFRESH LIST</button>
         </div>
 
         <div id="online-status-msg" style="font-family:'Press Start 2P',monospace;font-size:9px;color:#38bdf8;margin-bottom:8px;">${escapeHtml(statusMsg)}</div>
 
-        <div style="background:rgba(15,23,42,0.75);border:1px solid #1e293b;border-radius:8px;padding:10px;margin-bottom:10px;max-height:175px;overflow-y:auto;">
-          <div style="font-size:10px;color:#fde047;font-weight:700;margin-bottom:6px;">OPEN ${pool.toUpperCase()} ROOMS:</div>
-          <div id="online-rooms-list"><div style="color:#94a3b8;font-size:11px;">CONNECTING TO LOBBY...</div></div>
+        <div style="background:rgba(15,23,42,0.75);border:1px solid #1e293b;border-radius:8px;padding:10px;margin-bottom:10px;max-height:210px;overflow-y:auto;">
+          <div style="font-size:10px;color:#fde047;font-weight:700;margin-bottom:6px;">OPEN ${pool.toUpperCase()} MATCHES (NO CODE NEEDED):</div>
+          <div id="online-rooms-list"><div style="color:#94a3b8;font-size:11px;">SEARCHING FOR OPEN MATCHES...</div></div>
         </div>
 
         <div class="btn-row">
@@ -533,8 +529,9 @@ async function renderOnlineMultiplayerScreen(): Promise<void> {
     }
     const { cleanName, hero } = getOnlineNameAndHero();
     const roomCode = generateRoomCode();
-    setStatus(`CREATING ROOM ${roomCode}...`);
+    setStatus('CREATING OPEN MATCH...');
     try {
+      await onlineCoop.openLobby(pool, () => {});
       await onlineCoop.joinRoom(pool, roomCode, 'host', {
         onJoinRequest: (req) => {
           engine.handleOnlineJoinRequest(req.peerId, req.name, req.preferredFighter);
@@ -618,9 +615,8 @@ async function renderOnlineMultiplayerScreen(): Promise<void> {
       void hostOnlineGame();
     }
   });
-  document.getElementById('btn-online-join-code')?.addEventListener('click', () => {
-    const inp = document.getElementById('online-join-code') as HTMLInputElement | null;
-    void joinOnlineRoomByCode(inp?.value || '');
+  document.getElementById('btn-online-refresh')?.addEventListener('click', () => {
+    void onlineCoop.openLobby(pool, (rooms) => renderRoomsList(rooms));
   });
   document.getElementById('btn-online-back')?.addEventListener('click', () => {
     void onlineCoop.closeLobby();
