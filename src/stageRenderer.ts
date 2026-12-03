@@ -17,7 +17,8 @@ export function renderKathmanduStage(
   colonelShout = false,
   palaceImg?: HTMLImageElement,
   dharaharaImg?: HTMLImageElement,
-  weatherLevel: 0 | 1 | 2 = 0
+  weatherLevel: 0 | 1 | 2 = 0,
+  mountains3dCanvas?: HTMLCanvasElement | null
 ): void {
   if (stage === 2) {
     renderPokharaStage(
@@ -31,7 +32,8 @@ export function renderKathmanduStage(
       tankFacing,
       tankSmoke,
       colonelShout,
-      weatherLevel
+      weatherLevel,
+      mountains3dCanvas
     );
     return;
   }
@@ -57,8 +59,12 @@ export function renderKathmanduStage(
   // Moving Clouds & Sky Traffic behind Himalayas
   drawSkyTrafficAndClouds(ctx, cameraX, time, viewW, laneTop, 'back');
 
-  // 2. Far Parallax: Himalayan Peaks (0.08x)
-  drawHimalayas(ctx, cameraX * 0.08, viewW, laneTop);
+  // 2. Far Parallax: 3D Moonlit Himalayan Peaks (or 2D fallback)
+  if (mountains3dCanvas && mountains3dCanvas.width > 0 && mountains3dCanvas.height > 0) {
+    ctx.drawImage(mountains3dCanvas, 0, 0, viewW, viewH);
+  } else {
+    drawHimalayas(ctx, cameraX * 0.08, viewW, laneTop);
+  }
 
   // Foreground Sky Traffic passing in front of Himalayas
   drawSkyTrafficAndClouds(ctx, cameraX, time, viewW, laneTop, 'front');
@@ -1802,7 +1808,8 @@ function renderPokharaStage(
   tankFacing: 1 | -1,
   tankSmoke: number,
   colonelShout: boolean,
-  weatherLevel: 0 | 1 | 2 = 2
+  weatherLevel: 0 | 1 | 2 = 2,
+  mountains3dCanvas?: HTMLCanvasElement | null
 ): void {
   // 1. Pokhara Golden-Teal Himalayan Sky
   const skyGrad = ctx.createLinearGradient(0, 0, 0, laneTop);
@@ -1826,8 +1833,12 @@ function renderPokharaStage(
   // Airplanes, Helicopters, Balloons & Paragliders behind mountains
   drawPokharaSky(ctx, cameraX, time, viewW, laneTop, 'back');
 
-  // 2. Far Parallax: Machhapuchhre (Fishtail Peak) & Annapurna Range
-  drawPokharaHimalayas(ctx, cameraX * 0.08, viewW, laneTop);
+  // 2. Far Parallax: 3D Moonlit Machhapuchhre & Annapurna Peaks (or 2D fallback)
+  if (mountains3dCanvas && mountains3dCanvas.width > 0 && mountains3dCanvas.height > 0) {
+    ctx.drawImage(mountains3dCanvas, 0, 0, viewW, viewH);
+  } else {
+    drawPokharaHimalayas(ctx, cameraX * 0.08, viewW, laneTop);
+  }
 
   // Foreground Planes, Helicopters, Balloons & Paragliders in front of mountains
   drawPokharaSky(ctx, cameraX, time, viewW, laneTop, 'front');

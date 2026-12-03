@@ -8,6 +8,7 @@ import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop }
 import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
 import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START, getQuesadillaCanvas, getStage5WalkableBounds, renderStage5EndingCutscene, renderStage5HimalayasMustang } from './stage5Assets';
 import { Stage5World3D } from './stage5_3d';
+import { Stage123Mountains3D } from './mountains123_3d';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoreChunk, GroundItem, HitSpark, ItemType, Player, SoccerBall } from './types';
 import { OnlineCoopManager, OnlinePlatform, OnlineStatePacket } from './onlineCoop';
@@ -218,6 +219,7 @@ export class BeatEmUpEngine {
   private epilogueTimer = 0;
   private stage5EndingTimer = 0;
   private stage5World3d: Stage5World3D | null = null;
+  private mountains123: Stage123Mountains3D | null = null;
   private flyCameraMode = false;
   private snowFootprints: Array<{ x: number; z: number; facing: 1 | -1; life: number; maxLife: number }> = [];
   private rhinos: ChitwanRhino[] = [];
@@ -350,6 +352,7 @@ export class BeatEmUpEngine {
     }
     this.foliage3d.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     this.stage5World3d?.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
+    this.mountains123?.resize(this.viewW, this.viewH, this.laneTop);
     if (this.player) {
       this.player.z = Math.max(this.laneTop + 14, Math.min(this.laneBottom - 10, this.player.z));
     }
@@ -1236,6 +1239,7 @@ export class BeatEmUpEngine {
     this.weather.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     this.foliage3d.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     this.stage5World3d?.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
+    this.mountains123?.resize(this.viewW, this.viewH, this.laneTop);
     this.foliage3d.configureStage(stage);
     this.stage3Phase = 'street';
     this.stage3Elevator = {
@@ -1265,6 +1269,16 @@ export class BeatEmUpEngine {
     } else if (this.stage5World3d) {
       this.stage5World3d.dispose();
       this.stage5World3d = null;
+    }
+    if (stage === 1 || stage === 2 || stage === 3) {
+      if (!this.mountains123) {
+        this.mountains123 = new Stage123Mountains3D();
+      }
+      this.mountains123.resize(this.viewW, this.viewH, this.laneTop);
+      this.mountains123.configureStage(stage);
+    } else if (this.mountains123) {
+      this.mountains123.dispose();
+      this.mountains123 = null;
     }
 
     if (stage === 4) {
@@ -1406,6 +1420,10 @@ export class BeatEmUpEngine {
     if (this.stage5World3d) {
       this.stage5World3d.dispose();
       this.stage5World3d = null;
+    }
+    if (this.mountains123) {
+      this.mountains123.dispose();
+      this.mountains123 = null;
     }
     if (this.onlineCoop && this.onlineRole !== 'none') {
       void this.onlineCoop.leaveRoom();
@@ -2578,12 +2596,15 @@ export class BeatEmUpEngine {
       if (this.currentStage === 5) {
         this.stage5World3d?.updateAndRender(dt, this.cameraX, this.cameraY, this.elapsed);
       } else if (this.currentStage !== 3) {
+        this.mountains123?.updateAndRender(this.cameraX, this.cameraY);
         this.foliage3d.updateAndRender(
           dt,
           this.cameraX,
           this.weather.preset === 'rain',
           this.weather.isLightningActive()
         );
+      } else {
+        this.mountains123?.updateAndRender(this.cameraX, this.cameraY);
       }
       return;
     }
@@ -2885,6 +2906,9 @@ export class BeatEmUpEngine {
         this.weather.preset === 'rain',
         this.weather.isLightningActive()
       );
+    }
+    if (this.currentStage === 1 || this.currentStage === 2 || this.currentStage === 3) {
+      this.mountains123?.updateAndRender(this.cameraX, this.cameraY);
     }
 
     if (this.enemies.some((e) => e.type === 'vickey')) {
@@ -5617,7 +5641,8 @@ export class BeatEmUpEngine {
             false,
             this.sprites.get('props/narayanhiti_palace.png'),
             this.sprites.get('props/dharahara.png'),
-            1
+            1,
+            this.mountains123?.canvas
           );
           renderStage3StreetBuilding(
             ctx,
@@ -5652,7 +5677,8 @@ export class BeatEmUpEngine {
             false,
             this.sprites.get('props/narayanhiti_palace.png'),
             this.sprites.get('props/dharahara.png'),
-            1
+            1,
+            this.mountains123?.canvas
           );
           renderStage3StreetBuilding(
             ctx,
@@ -5717,7 +5743,8 @@ export class BeatEmUpEngine {
         colonelShout,
         this.sprites.get('props/narayanhiti_palace.png'),
         this.sprites.get('props/dharahara.png'),
-        this.currentStage === 2 ? 2 : 0
+        this.currentStage === 2 ? 2 : 0,
+        this.mountains123?.canvas
       );
       this.weather.drawBackgroundWeather(ctx);
       this.drawPokharaPuddles();
@@ -6901,8 +6928,20 @@ export class BeatEmUpEngine {
     return 0;
   }
 
+  /** Project world X onto screen X, matching Stage 5's 3D snow ground perspective so items/crates never slide. */
+  private projectGroundX(worldX: number, worldZ: number): number {
+    if (this.currentStage !== 5) {
+      return worldX - this.cameraX;
+    }
+    const t = Math.max(0, Math.min(1, (worldZ - this.laneTop) / Math.max(1, this.laneBottom - this.laneTop)));
+    const z3d = -220 * (1 - t);
+    const camDist = (this.viewH * 0.5) / Math.tan((34 * Math.PI) / 360);
+    const camCenterX = this.cameraX + this.viewW * 0.5;
+    return this.viewW * 0.5 + (worldX - camCenterX) * (camDist / (camDist - z3d));
+  }
+
   private drawBreakable(brk: BreakableProp): void {
-    const sx = brk.x - this.cameraX;
+    const sx = this.projectGroundX(brk.x, brk.z);
     const ctx = this.ctx;
     const ds = this.getDepthScale(brk.z);
 
@@ -7124,7 +7163,7 @@ export class BeatEmUpEngine {
       worldZ = item.startZ + (item.z - item.startZ) * jp;
       arcY = -Math.sin(jp * Math.PI) * 90;
     }
-    const sx = worldX - this.cameraX;
+    const sx = this.projectGroundX(worldX, worldZ);
     const sy = worldZ + arcY;
     const ctx = this.ctx;
     const ds = this.getDepthScale(worldZ);
