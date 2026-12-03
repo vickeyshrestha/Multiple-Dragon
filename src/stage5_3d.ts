@@ -83,7 +83,9 @@ export class Stage5World3D {
   private built = false;
   private disposed = false;
 
-  private groundTex: THREE.CanvasTexture | null = null;
+  private groundTex: THREE.Texture | null = null;
+  private groundNormalTex: THREE.Texture | null = null;
+  private groundRoughTex: THREE.Texture | null = null;
   private mistTex: THREE.CanvasTexture | null = null;
   private shadowTex: THREE.CanvasTexture | null = null;
   private mountainColorTex: THREE.Texture | null = null;
@@ -188,41 +190,88 @@ export class Stage5World3D {
     const dz = front.z - back.z;
     const planeDepth = Math.hypot(dy, dz);
 
-    const gCanvas = document.createElement('canvas');
-    gCanvas.width = 256;
-    gCanvas.height = 256;
-    const gCtx = gCanvas.getContext('2d')!;
-    gCtx.fillStyle = '#eaf2fb';
-    gCtx.fillRect(0, 0, 256, 256);
+    const loader = new THREE.TextureLoader();
+    const repeatX = Math.max(16, Math.round(totalW / 240));
+    const setupSnowTex = (url: string, isSRGB: boolean) => {
+      const tex = loader.load(url);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatX, 1);
+      tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.needsUpdate = true;
+      return tex;
+    };
 
-    // Subtle crisp snow-grain & wind-packed track texture
-    for (let i = 0; i < 1600; i++) {
-      const gx = (i * 73) % 256;
-      const gy = (i * 137) % 256;
-      gCtx.fillStyle = i % 3 === 0 ? 'rgba(255, 255, 255, 0.45)' : 'rgba(186, 206, 228, 0.28)';
-      gCtx.fillRect(gx, gy, i % 5 === 0 ? 12 : 2, 2);
-    }
-    // Subtle alpine trail wheel/boot-worn center tint
-    const trailGrad = gCtx.createLinearGradient(0, 0, 0, 256);
-    trailGrad.addColorStop(0, 'rgba(226, 238, 250, 0.2)');
-    trailGrad.addColorStop(0.5, 'rgba(203, 219, 238, 0.32)');
-    trailGrad.addColorStop(1, 'rgba(236, 244, 252, 0.2)');
-    gCtx.fillStyle = trailGrad;
-    gCtx.fillRect(0, 0, 256, 256);
-
-    this.groundTex = new THREE.CanvasTexture(gCanvas);
-    this.groundTex.wrapS = THREE.RepeatWrapping;
-    this.groundTex.wrapT = THREE.RepeatWrapping;
-    this.groundTex.repeat.set(Math.round(totalW / 280), 2);
+    this.groundTex = setupSnowTex('/textures/himalayan_snow_albedo.png', true);
+    this.groundNormalTex = setupSnowTex('/textures/himalayan_snow_normal.png', false);
+    this.groundRoughTex = setupSnowTex('/textures/himalayan_snow_roughness.png', false);
 
     const geo = new THREE.PlaneGeometry(totalW, planeDepth, 1, 1);
     geo.rotateX(-Math.PI / 2 + Math.atan2(-dy, dz));
 
     const mat = new THREE.MeshStandardMaterial({
       map: this.groundTex,
+      normalMap: this.groundNormalTex,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughnessMap: this.groundRoughTex,
       roughness: 0.9,
-      metalness: 0.02,
+      metalness: 0.0,
     });
+
+    mat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           varying vec3 vSnowWorldPos;`
+        )
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+           vSnowWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+        );
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           varying vec3 vSnowWorldPos;
+           float snowHash(vec2 p) {
+             p = fract(p * vec2(123.34, 456.21));
+             p += dot(p, p + 45.32);
+             return fract(p.x * p.y);
+           }`
+        )
+        .replace(
+          '#include <dithering_fragment>',
+          `// 1. Subsurface Scattering (SSS): icy blue-scatter & subtle warm forward scatter in snow shadows
+           float snowLum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
+           float shadowBand = clamp(1.0 - snowLum * 1.12, 0.0, 1.0);
+           vec3 sssBlue = vec3(0.16, 0.40, 0.74);
+           vec3 sssWarm = vec3(0.96, 0.78, 0.56);
+           gl_FragColor.rgb += sssBlue * (shadowBand * 0.24) + sssWarm * (snowLum * 0.035);
+
+           // 2. Camera-dependent ice-crystal micro-glints (#FFFFFF)
+           vec3 viewDir = normalize(cameraPosition - vSnowWorldPos);
+           vec3 sunDir = normalize(vec3(0.42, 0.82, 0.55));
+           vec3 halfVec = normalize(viewDir + sunDir);
+           vec2 cell = floor(vSnowWorldPos.xz * 0.65);
+           float h1 = snowHash(cell);
+           float h2 = snowHash(cell + vec2(19.7, 37.3));
+           float h3 = snowHash(cell + vec2(71.1, 13.9));
+           if (h1 > 0.84) {
+             vec3 microN = normalize(vec3((h2 - 0.5) * 1.4, 0.75 + h3 * 0.4, (h3 - 0.5) * 1.4));
+             float spec = pow(max(dot(microN, halfVec), 0.0), 64.0);
+             float glint = smoothstep(0.86, 0.99, spec);
+             gl_FragColor.rgb += vec3(1.0) * glint * 1.15;
+           }
+           #include <dithering_fragment>`
+        );
+    };
+    mat.needsUpdate = true;
 
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(centerX, (back.y + front.y) * 0.5 - 2, (back.z + front.z) * 0.5);
@@ -942,6 +991,8 @@ export class Stage5World3D {
     if (this.disposed) return;
     this.disposed = true;
     this.groundTex?.dispose();
+    this.groundNormalTex?.dispose();
+    this.groundRoughTex?.dispose();
     this.mistTex?.dispose();
     this.shadowTex?.dispose();
     this.mountainColorTex?.dispose();
