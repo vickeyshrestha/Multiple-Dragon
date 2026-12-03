@@ -943,13 +943,13 @@ export class Stage5World3D {
     }
 
     this.scene.background = new THREE.Color('#071324');
-    this.fog = new THREE.FogExp2('#071324', 0.00068);
+    this.fog = new THREE.FogExp2('#071324', 0.00028);
     this.scene.fog = this.fog;
-    this.hemiLight.color.set('#0D1F38');
-    this.hemiLight.groundColor.set('#071324');
-    this.hemiLight.intensity = 0.75;
+    this.hemiLight.color.set('#38bdf8');
+    this.hemiLight.groundColor.set('#0d1f38');
+    this.hemiLight.intensity = 1.25;
     this.dirLight.color.set('#8FD3FF');
-    this.dirLight.intensity = 1.65;
+    this.dirLight.intensity = 2.1;
 
     if (!this.caveGroup) {
       this.buildIcyCave(arenaCenterX);
@@ -1241,19 +1241,19 @@ export class Stage5World3D {
     altarGlowSprite.scale.set(240, 240, 1);
     group.add(altarGlowSprite);
 
-    // 6. Cavern Lighting: dark midnight-blue ambient fill + cyan/gold PointLights
-    const caveAmbient = new THREE.AmbientLight('#0D1F38', 1.15);
+    // 6. Cavern Lighting: midnight-blue ambient fill + cyan/gold PointLights (decay=0 for pixel-scale world)
+    const caveAmbient = new THREE.AmbientLight('#1e3a5f', 1.4);
     group.add(caveAmbient);
 
-    this.caveAltarLight = new THREE.PointLight(0x38bdf8, 4.4, 1200);
+    this.caveAltarLight = new THREE.PointLight(0x38bdf8, 3.2, 1500, 0);
     this.caveAltarLight.position.set(arenaCenterX, back.y + 150, -140);
     group.add(this.caveAltarLight);
 
-    this.caveGoldLight = new THREE.PointLight(0xfbbf24, 2.4, 780);
+    this.caveGoldLight = new THREE.PointLight(0xfbbf24, 1.8, 950, 0);
     this.caveGoldLight.position.set(arenaCenterX, back.y + 125, -165);
     group.add(this.caveGoldLight);
 
-    const sideCrystalLight = new THREE.PointLight(0x38bdf8, 2.0, 900);
+    const sideCrystalLight = new THREE.PointLight(0x38bdf8, 1.8, 1100, 0);
     sideCrystalLight.position.set(arenaCenterX - 380, back.y + 130, -170);
     group.add(sideCrystalLight);
 

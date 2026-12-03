@@ -1008,7 +1008,7 @@ export class BeatEmUpEngine {
 
   private getBroccoliBossScale(): number {
     const rajeshImg = this.sprites.get('rajesh/rajesh_01.png');
-    const targetBossH = (rajeshImg ? this.sprites.getVisibleBounds(rajeshImg).visibleHeight : 175) * 1.42;
+    const targetBossH = (rajeshImg ? this.sprites.getVisibleBounds(rajeshImg).visibleHeight : 175) * 1.42 * 2.0;
     const bRefImg = this.sprites.get('broccoli/walk_01.png');
     const bVisH = bRefImg ? this.sprites.getVisibleBounds(bRefImg).visibleHeight : 280;
     return targetBossH / Math.max(1, bVisH);
@@ -1339,6 +1339,7 @@ export class BeatEmUpEngine {
         }
         this.stage5CavePhase = 'cave_fight';
         this.stage5World3d.enterIcyCave(caveCamX + this.viewW * 0.5);
+        this.stage5World3d.updateAndRender(0, this.cameraX, this.cameraY, 0);
         const broccoli = this.createEnemy('broccoli', caveCamX + this.viewW * 0.72, this.laneTop + 115);
         broccoli.facing = -1;
         this.enemies.push(broccoli);
@@ -5025,18 +5026,20 @@ export class BeatEmUpEngine {
               ? isQuesadilla
                 ? 250
                 : en.type === 'broccoli'
-                  ? 165
+                  ? 230
                   : 145
               : en.state === 'kick' && isQuesadilla
                 ? 155
                 : en.state === 'baton' || en.state === 'flying'
                   ? en.type === 'broccoli'
-                    ? 130
+                    ? 195
                     : 96
-                  : isBoss
-                    ? 122
-                    : 78;
-        const zTol = isQuesadilla && (en.state === 'slam' || en.state === 'special') ? 80 : en.type === 'broccoli' ? Z_HIT_TOLERANCE + 10 : Z_HIT_TOLERANCE;
+                  : en.type === 'broccoli'
+                    ? 185
+                    : isBoss
+                      ? 122
+                      : 78;
+        const zTol = isQuesadilla && (en.state === 'slam' || en.state === 'special') ? 80 : en.type === 'broccoli' ? Z_HIT_TOLERANCE + 22 : Z_HIT_TOLERANCE;
         if (
           !en.attackHitPlayer &&
           p.invulnTimer <= 0 &&
