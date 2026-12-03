@@ -17,12 +17,13 @@ export interface ChitwanCroc {
   x: number;
   z: number;
   facing: 1 | -1;
-  state: 'swimming' | 'snapping';
+  state: 'swimming' | 'coil' | 'lunging' | 'snapping';
   timer: number;
   cooldown: number;
   patrolDir: 1 | -1;
   minX: number;
   maxX: number;
+  didHit?: boolean;
 }
 
 export const CHITWAN_SLOPE_START = 11400;
@@ -546,15 +547,15 @@ export function drawChitwanRhino(
       ? Math.atan(CHITWAN_SLOPE_DROP / (CHITWAN_SLOPE_END - CHITWAN_SLOPE_START))
       : 0;
   if (activeImg) {
-    const rw = 215 * ds;
-    const rh = (activeImg.height / activeImg.width) * rw;
+    const rw = 322 * ds;
+    const rh = 179 * ds;
     drawSilhouetteShadow(ctx, activeImg, 0, 2, rw, rh, {
       facing: rhino.facing,
       slopeRad,
       baseAlpha: 0.42,
       scaleY: -0.28,
       skewX: -0.35,
-      footPadPx: 6 * ds,
+      footPadPx: 9 * ds,
     });
   }
 
@@ -565,19 +566,19 @@ export function drawChitwanRhino(
     ctx.fillStyle = 'rgba(253, 224, 71, 0.5)';
     for (let d = 0; d < 4; d++) {
       ctx.beginPath();
-      ctx.arc(-84 - d * 18 - ((elapsed * 110) % 20), -8 - d * 6, 9 + d * 3, 0, Math.PI * 2);
+      ctx.arc(-120 - d * 24 - ((elapsed * 110) % 24), -10 - d * 8, 12 + d * 4, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 
   if (activeImg) {
-    const rw = 215;
-    const rh = (activeImg.height / activeImg.width) * rw;
-    ctx.drawImage(activeImg, -rw / 2, -rh + 6, rw, rh);
+    const rw = 322;
+    const rh = 179;
+    ctx.drawImage(activeImg, -rw / 2, -rh + 8, rw, rh);
   } else {
     ctx.fillStyle = '#475569';
     ctx.beginPath();
-    ctx.ellipse(0, -38, 60, 30, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, -56, 90, 45, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -591,8 +592,8 @@ export function drawChitwanRhino(
     ctx.lineWidth = 3;
     ctx.textAlign = 'center';
     const label = rhino.state === 'telegraph' ? '! RHINO AIMING !' : '! RHINO CHARGE !';
-    ctx.strokeText(label, rx, ry - 125 * ds);
-    ctx.fillText(label, rx, ry - 125 * ds);
+    ctx.strokeText(label, rx, ry - 182 * ds);
+    ctx.fillText(label, rx, ry - 182 * ds);
     ctx.restore();
   }
 }
@@ -603,69 +604,144 @@ export function drawChitwanCroc(
   cameraX: number,
   elapsed: number,
   ds: number,
-  crocImg?: HTMLImageElement
+  crocImg?: HTMLImageElement,
+  crocFrames?: HTMLImageElement[]
 ): void {
   const cx = croc.x - cameraX;
   const cy = croc.z;
-  const cw = 280;
-  const ch = crocImg ? (crocImg.height / crocImg.width) * cw : 68;
-  const lunge = croc.state === 'snapping' ? 14 : 0;
-  const bob = Math.sin(elapsed * 4 + croc.x * 0.01) * 2;
+  // 1.5x fixed uniform world bounding box (420 x 116) across all frames & instances
+  const cw = 420;
+  const ch = 116;
+
+  let activeImg = crocImg;
+  if (crocFrames && crocFrames.length >= 8) {
+    if (croc.state === 'swimming') {
+      const fIdx = Math.floor(elapsed * 5.5 + Math.abs(croc.minX) * 0.01) % 4;
+      activeImg = crocFrames[fIdx];
+    } else if (croc.state === 'coil') {
+      activeImg = crocFrames[4];
+    } else if (croc.state === 'lunging') {
+      const fIdx = Math.floor(elapsed * 10) % 2 === 0 ? 5 : 6;
+      activeImg = crocFrames[fIdx];
+    } else {
+      activeImg = crocFrames[7];
+    }
+  }
+
+  const isLunging = croc.state === 'lunging';
+  const isAttacking = croc.state !== 'swimming';
+  const lungeX = isLunging ? 18 : croc.state === 'snapping' ? 10 : 0;
+  const liftY = isLunging ? -14 : croc.state === 'coil' ? -4 : 0;
+  const bob = Math.sin(elapsed * 3.6 + croc.x * 0.01) * 2;
+  // ~11 deg upward waterline pitch when swimming so eyes/nostrils/upper snout emerge cleanly
+  const pitchRad = isLunging ? -0.26 : croc.state === 'coil' ? -0.21 : -0.19;
 
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(croc.facing * ds, ds);
 
-  // Real-time silhouette shadow in water + bright expanding water ripples around croc
-  if (crocImg) {
-    drawSilhouetteShadow(ctx, crocImg, lunge, 4, cw, ch, {
-      facing: 1,
-      baseAlpha: 0.36,
-      scaleY: -0.26,
-      skewX: -0.28,
-      footPadPx: ch * 0.42,
-    });
-  }
-
-  ctx.strokeStyle = croc.state === 'snapping' ? 'rgba(255, 255, 255, 0.95)' : 'rgba(224, 242, 254, 0.8)';
-  ctx.lineWidth = croc.state === 'snapping' ? 3.5 : 2.5;
+  // Expanding water ripples & V-wake foam around breaking surface
+  ctx.strokeStyle = isAttacking ? 'rgba(255, 255, 255, 0.92)' : 'rgba(224, 242, 254, 0.72)';
+  ctx.lineWidth = isAttacking ? 3.5 : 2.2;
   ctx.beginPath();
-  ctx.ellipse(0, 3, cw * 0.52 + Math.sin(elapsed * 4) * 8, 12, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 4, cw * 0.48 + Math.sin(elapsed * 4) * 10, 14, 0, 0, Math.PI * 2);
   ctx.stroke();
 
-  if (crocImg) {
-    // Lower submerged body clearly visible through shallow river water
-    ctx.save();
-    ctx.globalAlpha = 0.62;
-    ctx.drawImage(crocImg, -cw / 2 + lunge, -ch * 0.58 + bob, cw, ch);
-    ctx.restore();
+  // Subtle V-wake foam behind emerging snout
+  ctx.strokeStyle = 'rgba(240, 249, 255, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cw * 0.34, -2);
+  ctx.lineTo(-cw * 0.25, -14);
+  ctx.moveTo(cw * 0.34, 4);
+  ctx.lineTo(-cw * 0.25, 16);
+  ctx.stroke();
 
-    // Clip to water surface: upper body, armored back, snout, eyes & jaws clearly above water!
+  const drawCroppedWithTailWave = (alpha: number, clipMode: 'submerged' | 'emerged') => {
+    if (!activeImg) return;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(-cw / 2 - 12, -ch - 24, cw + 24, ch * 0.68 + 24);
-    ctx.clip();
-    if (croc.state === 'snapping') {
-      ctx.rotate(-0.1);
+    if (clipMode === 'submerged') {
+      ctx.rect(-cw * 0.7, 0, cw * 1.4, ch * 1.2);
+    } else {
+      ctx.rect(-cw * 0.7, -ch * 1.4, cw * 1.4, ch * 1.4);
     }
-    ctx.drawImage(crocImg, -cw / 2 + lunge, -ch * 0.58 + bob, cw, ch);
+    ctx.clip();
+
+    ctx.globalAlpha = alpha;
+    ctx.translate(lungeX, liftY + bob);
+    ctx.rotate(pitchRad);
+
+    const drawX = -cw / 2;
+    const drawY = -ch * 0.52;
+    const iw = activeImg.width;
+    const ih = activeImg.height;
+
+    if (croc.state === 'swimming') {
+      // Rear 45% tail/body in 4 strips with smooth sinusoidal wave; front 55% solid
+      const tailFrac = 0.45;
+      const strips = 4;
+      const stripSrcW = (iw * tailFrac) / strips;
+      const stripDstW = (cw * tailFrac) / strips;
+      for (let s = 0; s < strips; s++) {
+        const waveDy = Math.sin(elapsed * 5.2 - (strips - s) * 0.85 + croc.minX * 0.01) * 3.6;
+        ctx.drawImage(
+          activeImg,
+          s * stripSrcW,
+          0,
+          stripSrcW + 1,
+          ih,
+          drawX + s * stripDstW,
+          drawY + waveDy,
+          stripDstW + 0.8,
+          ch
+        );
+      }
+      ctx.drawImage(
+        activeImg,
+        iw * tailFrac,
+        0,
+        iw * (1 - tailFrac),
+        ih,
+        drawX + cw * tailFrac,
+        drawY,
+        cw * (1 - tailFrac),
+        ch
+      );
+    } else {
+      ctx.drawImage(activeImg, drawX, drawY, cw, ch);
+    }
     ctx.restore();
+  };
+
+  if (activeImg) {
+    // 1. Submerged body & tail beneath the waterline (translucent + river-water tint)
+    drawCroppedWithTailWave(0.62, 'submerged');
+    ctx.save();
+    ctx.fillStyle = 'rgba(22, 95, 115, 0.48)';
+    ctx.beginPath();
+    ctx.ellipse(0, 14, cw * 0.48, 28, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Emerged upper snout, eyes, nostrils & dorsal ridges cleanly above the waterline
+    drawCroppedWithTailWave(1.0, 'emerged');
   }
 
-  // Bright frothy waterline foam strip across croc's flanks
-  ctx.fillStyle = 'rgba(240, 249, 255, 0.72)';
-  ctx.fillRect(-cw * 0.46, 0, cw * 0.92, 4);
+  // Crisp whitewater foam line where body breaks the river surface
+  ctx.fillStyle = 'rgba(240, 249, 255, 0.78)';
+  ctx.fillRect(-cw * 0.36, -1, cw * 0.72, 3.5);
   ctx.restore();
 
-  if (croc.state === 'snapping') {
+  if (isLunging || croc.state === 'snapping') {
     ctx.save();
     ctx.font = 'bold 10px "Press Start 2P", monospace';
     ctx.fillStyle = '#fde047';
     ctx.strokeStyle = '#09090b';
     ctx.lineWidth = 3;
     ctx.textAlign = 'center';
-    ctx.strokeText('SNAP!', cx, cy - 36 * ds);
-    ctx.fillText('SNAP!', cx, cy - 36 * ds);
+    ctx.strokeText('CHOMP!', cx, cy - 52 * ds);
+    ctx.fillText('CHOMP!', cx, cy - 52 * ds);
     ctx.restore();
   }
 }

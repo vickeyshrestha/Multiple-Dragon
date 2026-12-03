@@ -5486,9 +5486,9 @@ export class BeatEmUpEngine {
         if (r.x < 700) r.patrolDir = 1;
         if (r.x > 4800) r.patrolDir = -1;
 
-        // Trigger bowed-head horn attack when ANY hero or villain walks within close proximity (<= 165px)
+        // Trigger bowed-head horn attack when ANY hero or villain walks within 1.5x proximity (<= 248px)
         let targetX: number | null = null;
-        let bestDist = 165;
+        let bestDist = 248;
         for (const p of players) {
           if (p.lives <= 0) continue;
           const d = Math.hypot(p.x - r.x, (p.z - r.z) * 1.4);
@@ -5524,22 +5524,22 @@ export class BeatEmUpEngine {
         let hitAny = false;
         for (const p of players) {
           if (p.lives > 0 && p.invulnTimer <= 0 && !['down', 'falling'].includes(p.state)) {
-            if (Math.abs(p.x - r.x) <= 64 && Math.abs(p.z - r.z) <= 36) {
+            if (Math.abs(p.x - r.x) <= 96 && Math.abs(p.z - r.z) <= 54) {
               this.damagePlayer(22, r.facing, true, p);
-              this.spawnSpark(r.x, r.z - 80, 'RHINO GORE!', '#ef4444');
+              this.spawnSpark(r.x, r.z - 110, 'RHINO GORE!', '#ef4444');
               hitAny = true;
             }
           }
         }
         for (const en of this.enemies) {
           if (en.hp > 0 && en.state !== 'down' && en.state !== 'falling') {
-            if (Math.abs(en.x - r.x) <= 64 && Math.abs(en.z - r.z) <= 36) {
+            if (Math.abs(en.x - r.x) <= 96 && Math.abs(en.z - r.z) <= 54) {
               en.hp = Math.max(0, en.hp - 45);
               en.hitFlash = 0.22;
               en.state = 'falling';
               en.stateTimer = 0.42;
               en.vx = r.facing * 260;
-              this.spawnSpark(en.x, en.z - 90, 'RHINO GORE!', '#facc15');
+              this.spawnSpark(en.x, en.z - 110, 'RHINO GORE!', '#facc15');
               hitAny = true;
             }
           }
@@ -5569,56 +5569,99 @@ export class BeatEmUpEngine {
       .filter((pl) => pl.lives > 0);
     for (const c of this.riverCrocs) {
       if (c.cooldown > 0) c.cooldown = Math.max(0, c.cooldown - dt);
-      if (c.state === 'snapping') {
+
+      if (c.state === 'coil') {
         c.timer -= dt;
         if (c.timer <= 0) {
-          c.state = 'swimming';
+          c.state = 'lunging';
+          c.timer = 0.38;
+          c.didHit = false;
+          this.spawnRiverSplash(c.x, c.z, 14);
         }
         continue;
       }
 
-      c.x += c.patrolDir * 14 * dt;
+      if (c.state === 'lunging') {
+        c.x = Math.max(c.minX, Math.min(c.maxX, c.x + c.facing * 240 * dt));
+        c.timer -= dt;
+        if (!c.didHit) {
+          for (const p of players) {
+            if (p.lives > 0 && p.invulnTimer <= 0 && p.yOffset > -28 && !['down', 'falling'].includes(p.state)) {
+              if (Math.abs(p.x - c.x) <= 145 && Math.abs(p.z - c.z) <= 52) {
+                this.damagePlayer(18, c.facing, true, p);
+                this.spawnSpark(c.x, c.z - 75, 'CROC BITE!', '#ef4444');
+                c.didHit = true;
+                break;
+              }
+            }
+          }
+        }
+        if (!c.didHit) {
+          for (const en of this.enemies) {
+            if (en.hp > 0 && en.yOffset > -28 && !['down', 'falling'].includes(en.state)) {
+              if (Math.abs(en.x - c.x) <= 145 && Math.abs(en.z - c.z) <= 52) {
+                en.hp = Math.max(0, en.hp - 36);
+                en.hitFlash = 0.22;
+                en.state = 'falling';
+                en.stateTimer = 0.38;
+                en.vx = c.facing * 240;
+                this.spawnSpark(en.x, en.z - 85, 'CROC BITE!', '#facc15');
+                c.didHit = true;
+                break;
+              }
+            }
+          }
+        }
+        if (c.timer <= 0 || c.didHit) {
+          c.state = 'snapping';
+          c.timer = 0.22;
+          this.sound.playSlam();
+          this.spawnRiverSplash(c.x, c.z, 10);
+        }
+        continue;
+      }
+
+      if (c.state === 'snapping') {
+        c.timer -= dt;
+        if (c.timer <= 0) {
+          c.state = 'swimming';
+          c.cooldown = 2.5;
+        }
+        continue;
+      }
+
+      c.x += c.patrolDir * 16 * dt;
       c.facing = c.patrolDir;
       if (c.x <= c.minX) c.patrolDir = 1;
       if (c.x >= c.maxX) c.patrolDir = -1;
 
       if (c.cooldown > 0) continue;
 
-      let bitSomething = false;
+      // Trigger open-jaw lunge when any Hero or Villain wades into river proximity (<= 175px)
+      let targetX: number | null = null;
       for (const p of players) {
-        if (p.lives > 0 && p.invulnTimer <= 0 && p.yOffset > -24 && !['down', 'falling'].includes(p.state)) {
-          if (Math.abs(p.x - c.x) <= 95 && Math.abs(p.z - c.z) <= 34) {
-            c.facing = p.x >= c.x ? 1 : -1;
-            this.damagePlayer(14, c.facing, false, p);
-            this.spawnSpark(c.x, c.z - 60, 'CROC BITE!', '#ef4444');
-            bitSomething = true;
+        if (p.lives > 0 && p.yOffset > -28 && !['down', 'falling'].includes(p.state)) {
+          if (Math.abs(p.x - c.x) <= 175 && Math.abs(p.z - c.z) <= 56) {
+            targetX = p.x;
             break;
           }
         }
       }
-      if (!bitSomething) {
+      if (targetX === null) {
         for (const en of this.enemies) {
-          if (en.hp > 0 && en.yOffset > -24 && !['down', 'falling'].includes(en.state)) {
-            if (Math.abs(en.x - c.x) <= 95 && Math.abs(en.z - c.z) <= 34) {
-              c.facing = en.x >= c.x ? 1 : -1;
-              en.hp = Math.max(0, en.hp - 28);
-              en.hitFlash = 0.22;
-              en.state = 'falling';
-              en.stateTimer = 0.35;
-              en.vx = c.facing * 200;
-              this.spawnSpark(en.x, en.z - 75, 'CROC BITE!', '#facc15');
-              bitSomething = true;
+          if (en.hp > 0 && en.yOffset > -28 && !['down', 'falling'].includes(en.state)) {
+            if (Math.abs(en.x - c.x) <= 175 && Math.abs(en.z - c.z) <= 56) {
+              targetX = en.x;
               break;
             }
           }
         }
       }
-      if (bitSomething) {
-        c.state = 'snapping';
-        c.timer = 0.45;
-        c.cooldown = 1.65;
-        this.sound.playSlam();
-        this.spawnRiverSplash(c.x, c.z, 12);
+      if (targetX !== null) {
+        c.facing = targetX >= c.x ? 1 : -1;
+        c.state = 'coil';
+        c.timer = 0.2;
+        c.didHit = false;
       }
     }
   }
@@ -6331,11 +6374,22 @@ export class BeatEmUpEngine {
           ),
       });
     }
+    const crocFrames = [1, 2, 3, 4, 5, 6, 7, 8]
+      .map((n) => this.sprites.get(`chitwan/croc_0${n}.png`))
+      .filter((im): im is HTMLImageElement => Boolean(im));
     for (const c of this.riverCrocs) {
       drawables.push({
         z: c.z,
         draw: () =>
-          drawChitwanCroc(ctx, c, this.cameraX, this.elapsed, this.getDepthScale(c.z), this.sprites.get('props/crocodile.png')),
+          drawChitwanCroc(
+            ctx,
+            c,
+            this.cameraX,
+            this.elapsed,
+            this.getDepthScale(c.z),
+            this.sprites.get('props/crocodile.png'),
+            crocFrames
+          ),
       });
     }
 
