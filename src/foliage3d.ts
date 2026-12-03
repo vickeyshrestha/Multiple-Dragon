@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getGraphicsSettings } from './graphicsSettings';
 
 interface TreeNode {
   root: THREE.Group;
@@ -92,7 +93,7 @@ export class Foliage3DEngine {
         powerPreference: 'high-performance',
       });
       this.renderer.setClearColor(0x000000, 0);
-      this.renderer.setPixelRatio(1);
+      this.renderer.setPixelRatio(getGraphicsSettings().resolutionScale === 'PERFORMANCE' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     } catch {
       this.renderer = null;
     }
@@ -129,6 +130,12 @@ export class Foliage3DEngine {
     }
     const curve = new THREE.CatmullRomCurve3(pts);
     return new THREE.TubeGeometry(curve, 32, 2.2, 5, false);
+  }
+
+  public applyGraphicsSettings(): void {
+    if (!this.renderer) return;
+    this.renderer.setPixelRatio(getGraphicsSettings().resolutionScale === 'PERFORMANCE' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setSize(this.viewW, this.viewH, false);
   }
 
   public resize(viewW: number, viewH: number, laneTop: number, laneBottom: number): void {

@@ -1,4 +1,5 @@
 // Procedural 2D Canvas WeatherSystem with 3D z-depth parallax (from BloodyRoarSudeshans)
+import { getGraphicsSettings } from './graphicsSettings';
 
 export type WeatherPreset = 'sunny' | 'cloudy' | 'rain' | 'snow';
 
@@ -449,9 +450,10 @@ export class WeatherSystem {
 
   private _drawRainLayer(ctx: CanvasRenderingContext2D, foreground: boolean): void {
     const windSway = Math.sin(this.time * 0.015) * 0.9;
+    const step = getGraphicsSettings().weatherAndShaders === 'LOW' ? 3 : 1;
     ctx.save();
     ctx.lineCap = 'round';
-    for (let i = 0; i < this.drops.length; i++) {
+    for (let i = 0; i < this.drops.length; i += step) {
       const d = this.drops[i];
       const isFg = d.z >= 0.55;
       if (isFg !== foreground) continue;
@@ -471,8 +473,9 @@ export class WeatherSystem {
   }
 
   private _drawSnowLayer(ctx: CanvasRenderingContext2D, foreground: boolean): void {
+    const step = getGraphicsSettings().weatherAndShaders === 'LOW' ? 3 : 1;
     ctx.save();
-    for (let i = 0; i < this.flakes.length; i++) {
+    for (let i = 0; i < this.flakes.length; i += step) {
       const f = this.flakes[i];
       const isFg = f.z >= 0.55;
       if (isFg !== foreground) continue;
@@ -520,7 +523,7 @@ export class WeatherSystem {
       ctx.save();
       ctx.fillStyle = 'rgba(18, 28, 46, 0.16)';
       ctx.fillRect(0, 0, this.width, this.height);
-      if (this.lightningAlpha > 0.01) {
+      if (this.lightningAlpha > 0.01 && getGraphicsSettings().weatherAndShaders === 'HIGH') {
         ctx.fillStyle = `rgba(219, 234, 254, ${this.lightningAlpha * 0.22})`;
         ctx.fillRect(0, 0, this.width, this.height);
 

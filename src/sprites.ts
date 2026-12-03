@@ -1,4 +1,5 @@
 import { EnemyState, EnemyType, FighterId, PlayerState } from './types';
+import { getGraphicsSettings } from './graphicsSettings';
 
 export const STANDARD_HUMAN_HEIGHT = 184;
 
@@ -54,6 +55,7 @@ export function stampAdditiveGlow(
   ry: number,
   alpha: number
 ): void {
+  if (!getGraphicsSettings().bloomAndLighting) return;
   if (alpha <= 0.005) return;
   const glow = getColoredGlowTexture(key);
   if (!glow) return;
@@ -125,17 +127,25 @@ export function drawSilhouetteShadow(
   drawH: number,
   opts: SilhouetteShadowOptions = {}
 ): void {
+  const yOffset = opts.yOffset ?? 0;
+  const jumpFactor = Math.max(0.45, Math.min(1, 1 + yOffset / 280));
+  if (getGraphicsSettings().shadowQuality === 'SIMPLE') {
+    ctx.save();
+    ctx.fillStyle = `rgba(0, 0, 0, ${(0.35 * jumpFactor).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.ellipse(groundX, groundY + 2, Math.max(16, drawW * 0.34) * jumpFactor, Math.max(6, drawW * 0.09) * jumpFactor, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
   const sil = getBlackSilhouette(img);
   if (!sil) return;
   const facing = opts.facing ?? 1;
-  const yOffset = opts.yOffset ?? 0;
   const slopeRad = opts.slopeRad ?? 0;
   const baseAlpha = opts.baseAlpha ?? 0.4;
   const scaleY = opts.scaleY ?? -0.28;
   const skewX = opts.skewX ?? -0.36;
   const footPadPx = opts.footPadPx ?? 0;
-
-  const jumpFactor = Math.max(0.45, Math.min(1, 1 + yOffset / 280));
   ctx.save();
   ctx.translate(groundX, groundY);
   if (slopeRad !== 0) {

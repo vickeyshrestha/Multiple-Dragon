@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START } from './stage5Assets';
+import { getGraphicsSettings } from './graphicsSettings';
 
 interface PrayerFlag {
   mesh: THREE.Mesh;
@@ -111,6 +112,7 @@ export class Stage5World3D {
   private outdoorBg: THREE.Color | THREE.Texture | null = null;
   private chasmMesh: THREE.Mesh | null = null;
   private chasmTex: THREE.Texture | null = null;
+  private snowSparkleUniform = { value: 1.0 };
   private dummy = new THREE.Object3D();
 
   constructor() {
@@ -146,8 +148,9 @@ export class Stage5World3D {
         powerPreference: 'high-performance',
       });
       this.renderer.setClearColor(0x000000, 0);
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-      this.renderer.shadowMap.enabled = true;
+      const gfx = getGraphicsSettings();
+      this.renderer.setPixelRatio(gfx.resolutionScale === 'PERFORMANCE' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+      this.renderer.shadowMap.enabled = gfx.shadowQuality === 'REALISTIC';
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     } catch {
       this.renderer = null;
@@ -164,11 +167,23 @@ export class Stage5World3D {
     this.camera.aspect = this.viewW / this.viewH;
     this.camera.updateProjectionMatrix();
     if (this.renderer) {
+      const gfx = getGraphicsSettings();
+      this.renderer.setPixelRatio(gfx.resolutionScale === 'PERFORMANCE' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+      this.renderer.shadowMap.enabled = gfx.shadowQuality === 'REALISTIC';
       this.renderer.setSize(this.viewW, this.viewH, false);
     }
     if (!this.built) {
       this.buildWorld();
     }
+  }
+
+  public applyGraphicsSettings(): void {
+    if (!this.renderer) return;
+    const gfx = getGraphicsSettings();
+    this.renderer.setPixelRatio(gfx.resolutionScale === 'PERFORMANCE' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.shadowMap.enabled = gfx.shadowQuality === 'REALISTIC';
+    this.renderer.setSize(this.viewW, this.viewH, false);
+    this.snowSparkleUniform.value = gfx.weatherAndShaders === 'HIGH' ? 1.0 : 0.0;
   }
 
   /** Map 2D screen/lane Y (`laneTop..laneBottom`) to 3D world (Y, Z) so projection matches 1:1. */
@@ -235,6 +250,7 @@ export class Stage5World3D {
     });
 
     mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uSparkleEnable = this.snowSparkleUniform;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
@@ -251,6 +267,7 @@ export class Stage5World3D {
         .replace(
           '#include <common>',
           `#include <common>
+           uniform float uSparkleEnable;
            varying vec3 vSnowWorldPos;
            float snowHash(vec2 p) {
              p = fract(p * vec2(123.34, 456.21));
@@ -260,26 +277,28 @@ export class Stage5World3D {
         )
         .replace(
           '#include <dithering_fragment>',
-          `// 1. Subsurface Scattering (SSS): icy blue-scatter & subtle warm forward scatter in snow shadows
-           float snowLum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-           float shadowBand = clamp(1.0 - snowLum * 1.12, 0.0, 1.0);
-           vec3 sssBlue = vec3(0.16, 0.40, 0.74);
-           vec3 sssWarm = vec3(0.96, 0.78, 0.56);
-           gl_FragColor.rgb += sssBlue * (shadowBand * 0.24) + sssWarm * (snowLum * 0.035);
+          `if (uSparkleEnable > 0.5) {
+             // 1. Subsurface Scattering (SSS): icy blue-scatter & subtle warm forward scatter in snow shadows
+             float snowLum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
+             float shadowBand = clamp(1.0 - snowLum * 1.12, 0.0, 1.0);
+             vec3 sssBlue = vec3(0.16, 0.40, 0.74);
+             vec3 sssWarm = vec3(0.96, 0.78, 0.56);
+             gl_FragColor.rgb += sssBlue * (shadowBand * 0.24) + sssWarm * (snowLum * 0.035);
 
-           // 2. Camera-dependent ice-crystal micro-glints (#FFFFFF)
-           vec3 viewDir = normalize(cameraPosition - vSnowWorldPos);
-           vec3 sunDir = normalize(vec3(0.42, 0.82, 0.55));
-           vec3 halfVec = normalize(viewDir + sunDir);
-           vec2 cell = floor(vSnowWorldPos.xz * 0.65);
-           float h1 = snowHash(cell);
-           float h2 = snowHash(cell + vec2(19.7, 37.3));
-           float h3 = snowHash(cell + vec2(71.1, 13.9));
-           if (h1 > 0.84) {
-             vec3 microN = normalize(vec3((h2 - 0.5) * 1.4, 0.75 + h3 * 0.4, (h3 - 0.5) * 1.4));
-             float spec = pow(max(dot(microN, halfVec), 0.0), 64.0);
-             float glint = smoothstep(0.86, 0.99, spec);
-             gl_FragColor.rgb += vec3(1.0) * glint * 1.15;
+             // 2. Camera-dependent ice-crystal micro-glints (#FFFFFF)
+             vec3 viewDir = normalize(cameraPosition - vSnowWorldPos);
+             vec3 sunDir = normalize(vec3(0.42, 0.82, 0.55));
+             vec3 halfVec = normalize(viewDir + sunDir);
+             vec2 cell = floor(vSnowWorldPos.xz * 0.65);
+             float h1 = snowHash(cell);
+             float h2 = snowHash(cell + vec2(19.7, 37.3));
+             float h3 = snowHash(cell + vec2(71.1, 13.9));
+             if (h1 > 0.84) {
+               vec3 microN = normalize(vec3((h2 - 0.5) * 1.4, 0.75 + h3 * 0.4, (h3 - 0.5) * 1.4));
+               float spec = pow(max(dot(microN, halfVec), 0.0), 64.0);
+               float glint = smoothstep(0.86, 0.99, spec);
+               gl_FragColor.rgb += vec3(1.0) * glint * 1.15;
+             }
            }
            #include <dithering_fragment>`
         );
@@ -1350,11 +1369,16 @@ export class Stage5World3D {
       mr.mesh.position.x = mr.baseX + Math.sin(elapsed * 0.12 + mr.phase) * 140;
     }
 
-    // Animate 3D prayer flags
-    for (const pf of this.prayerFlags) {
-      if (Math.abs(pf.baseX - camCenterX) > this.viewW) continue;
-      pf.mesh.rotation.x = Math.sin(elapsed * 7.5 + pf.phase) * 0.45;
-      pf.mesh.rotation.y = Math.cos(elapsed * 5.2 + pf.phase) * 0.25;
+    const lowWeather = getGraphicsSettings().weatherAndShaders === 'LOW';
+    this.snowSparkleUniform.value = lowWeather ? 0.0 : 1.0;
+
+    // Animate 3D prayer flags (static when Weather & Shaders = LOW)
+    if (!lowWeather) {
+      for (const pf of this.prayerFlags) {
+        if (Math.abs(pf.baseX - camCenterX) > this.viewW) continue;
+        pf.mesh.rotation.x = Math.sin(elapsed * 7.5 + pf.phase) * 0.45;
+        pf.mesh.rotation.y = Math.cos(elapsed * 5.2 + pf.phase) * 0.25;
+      }
     }
 
     // Animate 2.5D Mustang villager billboards (gentle vertical breathing & subtle sway)
@@ -1373,7 +1397,8 @@ export class Stage5World3D {
 
     // Update instanced 3D falling snow
     if (this.snowInstanced) {
-      const activeCount = inZone1 ? this.snowParticles.length : 140;
+      const baseCount = inZone1 ? this.snowParticles.length : 140;
+      const activeCount = lowWeather ? Math.max(20, Math.round(baseCount * 0.3)) : baseCount;
       this.snowInstanced.count = activeCount;
       const windMult = inZone1 ? 1.0 : 0.28;
       for (let i = 0; i < activeCount; i++) {

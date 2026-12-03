@@ -1,4 +1,5 @@
 import { SoundEngine } from './audio';
+import { getGraphicsSettings } from './graphicsSettings';
 import { CHARACTER_STORIES, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue } from './characterStories';
 import { Foliage3DEngine } from './foliage3d';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, pollGamepad, vibrateGamepad } from './gamepad';
@@ -362,6 +363,13 @@ export class BeatEmUpEngine {
     if (this.player) {
       this.player.z = Math.max(this.laneTop + 14, Math.min(this.laneBottom - 10, this.player.z));
     }
+  }
+
+  public applyGraphicsSettings(): void {
+    this.updateViewportMode();
+    this.stage5World3d?.applyGraphicsSettings();
+    this.foliage3d.applyGraphicsSettings();
+    this.mountains123?.applyGraphicsSettings();
   }
 
   private createPlayer(x: number, hp: number, lives: number, score: number, id = 'player'): Player {
@@ -5767,7 +5775,7 @@ export class BeatEmUpEngine {
       if (this.stage5ChasmDropTimer > 0 && this.stage5ChasmDropTimer < 1.95) {
         const cx = this.viewW * 0.5;
         const cy = this.laneTop + 118;
-        const glow = getFireGlowTexture();
+        const glow = getGraphicsSettings().bloomAndLighting ? getFireGlowTexture() : null;
         if (glow && this.stage5ChasmDropTimer >= 0.4) {
           const openP = Math.min(1, (this.stage5ChasmDropTimer - 0.4) / 0.6);
           const pulse = 0.72 + Math.sin(this.elapsed * 7.5) * 0.18;
@@ -6954,7 +6962,7 @@ export class BeatEmUpEngine {
     const ctx = this.ctx;
     const t = ps.timer;
     const smokeImg = this.sprites.get('police/police_smoke.png');
-    const glow = getFireGlowTexture();
+    const glow = getGraphicsSettings().bloomAndLighting ? getFireGlowTexture() : null;
     for (const ex of ps.explosions) {
       const exX = ex.x - this.cameraX;
       const alpha = Math.max(0, Math.min(1, ex.life / ex.maxLife));
@@ -6962,13 +6970,14 @@ export class BeatEmUpEngine {
       if (glow) {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        // Balanced ambient ground & center bloom fading smoothly with explosion
-        ctx.globalAlpha = alpha * 0.17;
+        // Toned-down ambient ground & center bloom fading smoothly with explosion
+        const exFlicker = 1 + (Math.random() - 0.5) * 0.10; // +/- 5%
+        ctx.globalAlpha = alpha * (0.08 + Math.random() * 0.06); // 0.08 .. 0.14
         const gx = radius * 1.5;
         const gy = radius * 0.44;
         ctx.drawImage(glow, exX - gx, ex.y + 6 - gy, gx * 2, gy * 2);
-        ctx.globalAlpha = alpha * 0.34;
-        const br = radius * 1.4;
+        ctx.globalAlpha = alpha * (0.18 + Math.random() * 0.10); // 0.18 .. 0.28
+        const br = radius * 1.4 * exFlicker;
         ctx.drawImage(glow, exX - br, ex.y - 24 - br, br * 2, br * 2);
         ctx.globalCompositeOperation = 'source-over';
         ctx.globalAlpha = 1;
@@ -7175,12 +7184,13 @@ export class BeatEmUpEngine {
   }
 
   private drawBazookaFireBloomAndLight(tx: number, tz: number, dw: number, dh: number): void {
+    if (!getGraphicsSettings().bloomAndLighting) return;
     const glow = getFireGlowTexture();
     if (!glow) return;
     const ctx = this.ctx;
-    const flickerScale = 1 + (Math.random() - 0.5) * 0.12; // +/- 6%
-    const bloomAlpha = 0.26 + Math.random() * 0.14; // 0.26 .. 0.40
-    const ambientAlpha = 0.11 + Math.random() * 0.08; // 0.11 .. 0.19
+    const flickerScale = 1 + (Math.random() - 0.5) * 0.10; // +/- 5%
+    const bloomAlpha = 0.18 + Math.random() * 0.10; // 0.18 .. 0.28
+    const ambientAlpha = 0.08 + Math.random() * 0.06; // 0.08 .. 0.14
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -7207,14 +7217,15 @@ export class BeatEmUpEngine {
   }
 
   private drawRocketExhaustBloom(lx: number, ly: number, baseR: number): void {
+    if (!getGraphicsSettings().bloomAndLighting) return;
     const glow = getFireGlowTexture();
     if (!glow) return;
     const ctx = this.ctx;
-    const flickerScale = 1 + (Math.random() - 0.5) * 0.12; // +/- 6%
+    const flickerScale = 1 + (Math.random() - 0.5) * 0.10; // +/- 5%
     const r = baseR * flickerScale;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = 0.26 + Math.random() * 0.14; // 0.26 .. 0.40
+    ctx.globalAlpha = 0.18 + Math.random() * 0.10; // 0.18 .. 0.28
     ctx.drawImage(glow, lx - r, ly - r, r * 2, r * 2);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
@@ -7222,6 +7233,7 @@ export class BeatEmUpEngine {
   }
 
   private drawRocketGroundLight(screenX: number, worldX: number, rocketScreenY: number): void {
+    if (!getGraphicsSettings().bloomAndLighting) return;
     const glow = getFireGlowTexture();
     if (!glow) return;
     const ctx = this.ctx;
@@ -7229,7 +7241,7 @@ export class BeatEmUpEngine {
     const groundY = (wb.minY + wb.maxY) * 0.5;
     const heightAboveGround = Math.max(0, groundY - rocketScreenY);
     const heightNorm = Math.min(1, heightAboveGround / 480);
-    const alpha = 0.19 * (1 - heightNorm * 0.42); // 0.11 .. 0.19
+    const alpha = 0.14 * (1 - heightNorm * 0.428); // 0.08 .. 0.14
     const rx = (this.isMobilePortrait ? 65 : 105) * (1 + heightNorm * 0.65);
     const ry = rx * 0.26;
 
@@ -7687,7 +7699,7 @@ export class BeatEmUpEngine {
 
       // Dynamic additive fire-breath bloom illuminating snow & fighters
       if (en.state === 'special') {
-        const glow = getFireGlowTexture();
+        const glow = getGraphicsSettings().bloomAndLighting ? getFireGlowTexture() : null;
         if (glow) {
           const ctx = this.ctx;
           const mouthX = sx + en.facing * 115 * ds;

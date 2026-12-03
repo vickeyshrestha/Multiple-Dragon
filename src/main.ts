@@ -1,5 +1,6 @@
 import './style.css';
 import { SoundEngine } from './audio';
+import { applyGraphicsPreset, getGraphicsSettings, updateGraphicsSettings } from './graphicsSettings';
 import { CHARACTER_STORIES, CharacterStory } from './characterStories';
 import pkg from '../package.json';
 import { BeatEmUpEngine } from './engine';
@@ -941,6 +942,7 @@ function renderDevModeScreen(): void {
 
 function renderOptionsScreen(_from2PMenu = false): void {
   clearPressEnterListener();
+  const gfx = getGraphicsSettings();
   const isPc = isPcDevice();
   const pads = getConnectedGamepads();
   const padSummary =
@@ -992,6 +994,30 @@ function renderOptionsScreen(_from2PMenu = false): void {
           </div>`
               : ''
           }
+        </div>
+
+        <div style="background:rgba(15,23,42,0.88);border:1px solid #38bdf8;border-radius:8px;padding:12px;margin-bottom:10px;text-align:left;font-size:11px;display:flex;flex-direction:column;gap:8px;">
+          <div style="color:#38bdf8;font-weight:700;margin-bottom:2px;">GRAPHICS (FPS &amp; QUALITY):</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <span style="color:#facc15;font-weight:700;">GRAPHICS PRESET:</span>
+            <button id="opt-gfx-preset" class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;border-color:${gfx.preset === 'HIGH' ? '#4ade80' : '#facc15'};color:${gfx.preset === 'HIGH' ? '#4ade80' : '#facc15'};">${gfx.preset === 'HIGH' ? 'HIGH (DEFAULT)' : 'LOW (PERFORMANCE BOOST)'}</button>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #1e293b;padding-top:6px;">
+            <span style="color:#e2e8f0;font-weight:700;">BLOOM &amp; DYNAMIC LIGHTS:</span>
+            <button id="opt-gfx-bloom" class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;border-color:${gfx.bloomAndLighting ? '#4ade80' : '#94a3b8'};color:${gfx.bloomAndLighting ? '#4ade80' : '#cbd5e1'};">${gfx.bloomAndLighting ? 'ON' : 'OFF'}</button>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #1e293b;padding-top:6px;">
+            <span style="color:#e2e8f0;font-weight:700;">SHADOWS:</span>
+            <button id="opt-gfx-shadow" class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;border-color:${gfx.shadowQuality === 'REALISTIC' ? '#4ade80' : '#94a3b8'};color:${gfx.shadowQuality === 'REALISTIC' ? '#4ade80' : '#cbd5e1'};">${gfx.shadowQuality}</button>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #1e293b;padding-top:6px;">
+            <span style="color:#e2e8f0;font-weight:700;">WEATHER &amp; SHADERS:</span>
+            <button id="opt-gfx-weather" class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;border-color:${gfx.weatherAndShaders === 'HIGH' ? '#4ade80' : '#94a3b8'};color:${gfx.weatherAndShaders === 'HIGH' ? '#4ade80' : '#cbd5e1'};">${gfx.weatherAndShaders}</button>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #1e293b;padding-top:6px;">
+            <span style="color:#e2e8f0;font-weight:700;">RESOLUTION SCALE:</span>
+            <button id="opt-gfx-res" class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;border-color:${gfx.resolutionScale === 'NATIVE' ? '#4ade80' : '#94a3b8'};color:${gfx.resolutionScale === 'NATIVE' ? '#4ade80' : '#cbd5e1'};">${gfx.resolutionScale === 'NATIVE' ? 'NATIVE' : '1X (FAST)'}</button>
+          </div>
         </div>
 
         <div style="background:rgba(15,23,42,0.8);border:1px solid #334155;border-radius:8px;padding:10px 12px;margin-bottom:10px;text-align:left;font-size:11px;line-height:1.5;">
@@ -1054,6 +1080,32 @@ function renderOptionsScreen(_from2PMenu = false): void {
   });
   document.getElementById('opt-fullscreen')?.addEventListener('click', () => {
     void toggleFullscreen();
+  });
+
+  document.getElementById('opt-gfx-preset')?.addEventListener('click', () => {
+    applyGraphicsPreset(getGraphicsSettings().preset === 'HIGH' ? 'LOW' : 'HIGH');
+    engine.applyGraphicsSettings();
+    renderOptionsScreen(false);
+  });
+  document.getElementById('opt-gfx-bloom')?.addEventListener('click', () => {
+    updateGraphicsSettings({ bloomAndLighting: !getGraphicsSettings().bloomAndLighting });
+    engine.applyGraphicsSettings();
+    renderOptionsScreen(false);
+  });
+  document.getElementById('opt-gfx-shadow')?.addEventListener('click', () => {
+    updateGraphicsSettings({ shadowQuality: getGraphicsSettings().shadowQuality === 'REALISTIC' ? 'SIMPLE' : 'REALISTIC' });
+    engine.applyGraphicsSettings();
+    renderOptionsScreen(false);
+  });
+  document.getElementById('opt-gfx-weather')?.addEventListener('click', () => {
+    updateGraphicsSettings({ weatherAndShaders: getGraphicsSettings().weatherAndShaders === 'HIGH' ? 'LOW' : 'HIGH' });
+    engine.applyGraphicsSettings();
+    renderOptionsScreen(false);
+  });
+  document.getElementById('opt-gfx-res')?.addEventListener('click', () => {
+    updateGraphicsSettings({ resolutionScale: getGraphicsSettings().resolutionScale === 'NATIVE' ? 'PERFORMANCE' : 'NATIVE' });
+    engine.applyGraphicsSettings();
+    renderOptionsScreen(false);
   });
 
   document.getElementById('opt-p1-dev')?.addEventListener('change', (e) => assignSlot(1, (e.target as HTMLSelectElement).value as DeviceChoice));
