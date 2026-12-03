@@ -109,19 +109,24 @@ export class ChitwanWorld3D {
     this.roadDirLight.position.set(500, 620, 480);
     this.roadScene.add(this.roadDirLight);
 
-    const setupRoadTex = (url: string, isSRGB: boolean) => {
-      const tex = loader.load(url);
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.RepeatWrapping;
+    const setupRoadTex = (url: string, isSRGB: boolean, onLoadImg?: (img: HTMLImageElement) => void) => {
+      const tex = loader.load(url, (loaded) => {
+        if (onLoadImg && loaded.image) onLoadImg(loaded.image as HTMLImageElement);
+      });
+      tex.wrapS = THREE.MirroredRepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.rotation = 0;
       tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       tex.generateMipmaps = true;
       tex.minFilter = THREE.LinearMipmapLinearFilter;
       tex.magFilter = THREE.LinearFilter;
       return tex;
     };
-    this.roadAlbedoTex = setupRoadTex('/textures/chitwan_road_albedo.png', true);
+    this.puddleMaskTex = this.createEmptyMaskTexture();
+    this.roadAlbedoTex = setupRoadTex('/textures/chitwan_road_albedo.png', true, (img) => {
+      this.generatePuddleMaskFromAlbedo(img);
+    });
     this.roadBumpTex = setupRoadTex('/textures/chitwan_road_bump.png', false);
-    this.puddleMaskTex = setupRoadTex('/textures/chitwan_road_puddle_mask.png', false);
     this.staticReflectionTex = this.buildStaticReflectionTexture();
 
     try {
@@ -140,47 +145,141 @@ export class ChitwanWorld3D {
     }
   }
 
+  private createEmptyMaskTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 4;
+    c.height = 4;
+    const mctx = c.getContext('2d')!;
+    mctx.fillStyle = '#000000';
+    mctx.fillRect(0, 0, 4, 4);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.MirroredRepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    return tex;
+  }
+
+  /**
+   * Auto-generates a 1:1 alpha puddle mask from chitwan_road_albedo.png at stage load
+   * by detecting smooth sky-tinted puddle pixels (B >= R - 10 & low local RGB contrast).
+   */
+  private generatePuddleMaskFromAlbedo(img: HTMLImageElement): void {
+    if (!this.puddleMaskTex || this.disposed) return;
+    const mw = 512;
+    const mh = Math.max(128, Math.round((img.height / Math.max(1, img.width)) * mw));
+    const c = document.createElement('canvas');
+    c.width = mw;
+    c.height = mh;
+    const mctx = c.getContext('2d');
+    if (!mctx) return;
+    mctx.drawImage(img, 0, 0, mw, mh);
+    const id = mctx.getImageData(0, 0, mw, mh);
+    const d = id.data;
+    const raw = new Uint8Array(mw * mh);
+
+    for (let y = 1; y < mh - 1; y++) {
+      for (let x = 1; x < mw - 1; x++) {
+        const i = (y * mw + x) * 4;
+        const r = d[i];
+        const g = d[i + 1];
+        const b = d[i + 2];
+        // Local RGB contrast against immediate 4-neighbors
+        const iL = i - 4;
+        const iR = i + 4;
+        const iU = i - mw * 4;
+        const iD = i + mw * 4;
+        const contrast =
+          (Math.abs(r - d[iL]) +
+            Math.abs(r - d[iR]) +
+            Math.abs(r - d[iU]) +
+            Math.abs(r - d[iD]) +
+            Math.abs(g - d[iL + 1]) +
+            Math.abs(g - d[iR + 1]) +
+            Math.abs(b - d[iL + 2]) +
+            Math.abs(b - d[iR + 2])) *
+          0.125;
+
+        // Smooth sky-tinted puddle water (avoiding dark mud or bright dry gravel)
+        const lum = r * 0.299 + g * 0.587 + b * 0.114;
+        if (b >= r - 10 && contrast < 6.5 && lum > 105 && lum < 235) {
+          raw[y * mw + x] = 255;
+        }
+      }
+    }
+
+    // 1-pass box blur to smooth puddle mask edges
+    const out = new Uint8ClampedArray(d.length);
+    for (let y = 1; y < mh - 1; y++) {
+      for (let x = 1; x < mw - 1; x++) {
+        let sum = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            sum += raw[(y + dy) * mw + (x + dx)];
+          }
+        }
+        const v = Math.min(255, Math.round(sum / 9));
+        const i = (y * mw + x) * 4;
+        out[i] = v;
+        out[i + 1] = v;
+        out[i + 2] = v;
+        out[i + 3] = 255;
+      }
+    }
+    mctx.putImageData(new ImageData(out, mw, mh), 0, 0);
+    this.puddleMaskTex.image = c;
+    this.puddleMaskTex.wrapS = THREE.MirroredRepeatWrapping;
+    this.puddleMaskTex.wrapT = THREE.ClampToEdgeWrapping;
+    this.puddleMaskTex.needsUpdate = true;
+  }
+
   private buildStaticReflectionTexture(): THREE.CanvasTexture {
     const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 128;
+    c.width = 512;
+    c.height = 256;
     const rctx = c.getContext('2d')!;
-    // Flipped vertical snapshot: bottom-to-top sky -> hills -> tree line (so puddles reflect sky & trees)
-    const grad = rctx.createLinearGradient(0, c.height, 0, 0);
-    grad.addColorStop(0, '#0284c7');
-    grad.addColorStop(0.55, '#38bdf8');
-    grad.addColorStop(0.82, '#fde68a');
-    grad.addColorStop(1, '#14532d');
-    rctx.fillStyle = grad;
-    rctx.fillRect(0, 0, c.width, c.height);
+    const drawBase = () => {
+      // Bright blue sky gradient (#3B9EFF -> #87CEFA)
+      const grad = rctx.createLinearGradient(0, c.height, 0, 0);
+      grad.addColorStop(0, '#3B9EFF');
+      grad.addColorStop(0.65, '#87CEFA');
+      grad.addColorStop(1, '#bae6fd');
+      rctx.fillStyle = grad;
+      rctx.fillRect(0, 0, c.width, c.height);
 
-    // Golden sun glint reflected in water
-    const sunG = rctx.createRadialGradient(192, 92, 4, 192, 92, 54);
-    sunG.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
-    sunG.addColorStop(0.35, 'rgba(254, 240, 138, 0.72)');
-    sunG.addColorStop(1, 'rgba(251, 191, 36, 0)');
-    rctx.fillStyle = sunG;
-    rctx.beginPath();
-    rctx.arc(192, 92, 54, 0, Math.PI * 2);
-    rctx.fill();
-
-    // Flipped distant rolling hills & dark green tree line silhouette near top of reflection
-    rctx.fillStyle = 'rgba(22, 101, 52, 0.55)';
-    rctx.beginPath();
-    rctx.moveTo(0, 0);
-    for (let x = 0; x <= c.width; x += 16) {
-      const h = 18 + Math.sin(x * 0.04) * 9 + Math.cos(x * 0.09) * 5;
-      rctx.lineTo(x, h);
-    }
-    rctx.lineTo(c.width, 0);
-    rctx.closePath();
-    rctx.fill();
+      // Soft golden sun glint
+      const sunG = rctx.createRadialGradient(380, 175, 6, 380, 175, 86);
+      sunG.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+      sunG.addColorStop(0.35, 'rgba(254, 240, 138, 0.65)');
+      sunG.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      rctx.fillStyle = sunG;
+      rctx.beginPath();
+      rctx.arc(380, 175, 86, 0, Math.PI * 2);
+      rctx.fill();
+    };
+    drawBase();
 
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
+
+    // Sample vertically flipped white cumulus clouds from chitwan_cloud_01 & 02 once loaded
+    const loadCloud = (src: string, dx: number, dy: number, dw: number, dh: number) => {
+      const im = new Image();
+      im.onload = () => {
+        if (this.disposed) return;
+        rctx.save();
+        rctx.translate(dx + dw * 0.5, dy + dh * 0.5);
+        rctx.scale(1, -1);
+        rctx.globalAlpha = 0.88;
+        rctx.drawImage(im, -dw * 0.5, -dh * 0.5, dw, dh);
+        rctx.restore();
+        tex.needsUpdate = true;
+      };
+      im.src = src;
+    };
+    loadCloud('/textures/chitwan_cloud_01.png', 36, 34, 220, 134);
+    loadCloud('/textures/chitwan_cloud_02.png', 240, 72, 245, 84);
     return tex;
   }
 
@@ -396,21 +495,27 @@ export class ChitwanWorld3D {
     for (let x = CHITWAN_SLOPE_END + 240; x <= roadMaxX; x += 240) sampleXs.push(x);
     if (sampleXs[sampleXs.length - 1] !== roadMaxX) sampleXs.push(roadMaxX);
 
-    const tileSize = 270;
+    const tileWidth = 580; // ~2.2 repeats across 1280px viewport with MirroredRepeatWrapping
     const pos: number[] = [];
     const uv: number[] = [];
+    const cols: number[] = [];
     const idx: number[] = [];
-    const extraBottom = 64;
+    const extraBottom = 48;
 
     for (let i = 0; i < sampleXs.length; i++) {
       const wx = sampleXs[i];
       const b = getChitwanWalkableBounds(wx, this.laneTop, this.laneBottom);
       const topY3D = this.viewH * 0.5 - b.minY;
       const botY3D = this.viewH * 0.5 - Math.max(this.viewH, b.maxY + extraBottom);
-      const u = wx / tileSize;
-      const spanV = Math.max(1, (b.maxY + extraBottom - b.minY) / tileSize);
+      const u = wx / tileWidth;
       pos.push(wx, topY3D, 0, wx, botY3D, 0);
-      uv.push(u, 0, u, spanV);
+      // v=1 at fence edge (top grassy border), v=0 at viewport bottom (bottom grassy border)
+      uv.push(u, 1, u, 0);
+
+      // Subtle low-frequency world-space earth variation so long stretches never look repetitive
+      const shade = 0.94 + Math.sin(wx * 0.0017) * 0.05 + Math.cos(wx * 0.0039) * 0.03;
+      cols.push(shade, shade * 0.99, shade * 0.97, shade * 0.96, shade * 0.95, shade * 0.94);
+
       if (i > 0) {
         const a = (i - 1) * 2;
         const c = i * 2;
@@ -421,6 +526,7 @@ export class ChitwanWorld3D {
     const roadGeo = new THREE.BufferGeometry();
     roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    roadGeo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
     roadGeo.setIndex(idx);
     roadGeo.computeVertexNormals();
 
@@ -430,18 +536,19 @@ export class ChitwanWorld3D {
       bumpScale: 0.25,
       roughness: 0.9,
       metalness: 0.04,
+      vertexColors: true,
     });
     const roadMesh = new THREE.Mesh(roadGeo, roadMat);
     this.roadScene.add(roadMesh);
     this.roadMeshes.push(roadMesh);
 
-    // Puddle Reflection Overlay strictly masked to muddy puddle zones
+    // Puddle Reflection Overlay strictly masked to road puddle zones with static blue sky & white clouds
     const puddleGeo = roadGeo.clone();
     const puddleMat = new THREE.MeshStandardMaterial({
       map: this.staticReflectionTex,
       alphaMap: this.puddleMaskTex,
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.72,
       roughness: 0.08,
       metalness: 0.15,
       depthWrite: false,
