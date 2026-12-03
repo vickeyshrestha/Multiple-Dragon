@@ -109,6 +109,8 @@ export class Stage5World3D {
   private caveGoldLight: THREE.PointLight | null = null;
   private caveCeilingCenter: THREE.Mesh | null = null;
   private outdoorBg: THREE.Color | THREE.Texture | null = null;
+  private chasmMesh: THREE.Mesh | null = null;
+  private chasmTex: THREE.Texture | null = null;
   private dummy = new THREE.Object3D();
 
   constructor() {
@@ -931,6 +933,46 @@ export class Stage5World3D {
     this.scene.add(this.snowInstanced);
   }
 
+  public showChasmOpening(worldX: number, laneZ: number, scale: number): void {
+    if (this.disposed || this.caveMode) return;
+    if (!this.chasmMesh) {
+      const loader = new THREE.TextureLoader();
+      this.chasmTex = loader.load('/textures/ice_chasm_opening.png');
+      this.chasmTex.colorSpace = THREE.SRGBColorSpace;
+      this.chasmTex.needsUpdate = true;
+
+      const back = this.laneZToWorldYZ(this.laneTop - 10);
+      const front = this.laneZToWorldYZ(this.laneBottom + 24);
+      const dy = front.y - back.y;
+      const dz = front.z - back.z;
+
+      const geo = new THREE.PlaneGeometry(460, 256, 1, 1);
+      geo.rotateX(-Math.PI / 2 + Math.atan2(-dy, dz));
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.chasmTex,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      this.chasmMesh = new THREE.Mesh(geo, mat);
+      this.chasmMesh.renderOrder = 2;
+      this.scene.add(this.chasmMesh);
+    }
+    const pos = this.laneZToWorldYZ(laneZ);
+    this.chasmMesh.visible = true;
+    this.chasmMesh.position.set(worldX, pos.y + 1.5, pos.z);
+    const s = Math.max(0.05, scale);
+    this.chasmMesh.scale.set(s, s, 1);
+  }
+
+  public hideChasmOpening(): void {
+    if (this.chasmMesh) {
+      this.chasmMesh.visible = false;
+    }
+  }
+
   public enterIcyCave(arenaCenterX: number): void {
     if (this.disposed || this.caveMode) return;
     this.caveMode = true;
@@ -1365,6 +1407,7 @@ export class Stage5World3D {
     this.mountainColorTex?.dispose();
     this.mountainNormalTex?.dispose();
     this.mountainRoughAoTex?.dispose();
+    this.chasmTex?.dispose();
     for (const t of this.billboardTextures) t.dispose();
     this.billboardTextures = [];
     this.renderer?.dispose();

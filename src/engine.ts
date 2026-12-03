@@ -220,6 +220,7 @@ export class BeatEmUpEngine {
   private stage5EndingTimer = 0;
   private stage5CavePhase: 'outdoor' | 'chasm_drop' | 'cave_fight' = 'outdoor';
   private stage5ChasmDropTimer = 0;
+  private chasmParticles: Array<{ x: number; y: number; vx: number; vy: number; size: number; isMist: boolean; life: number; maxLife: number }> = [];
   private broccoliEpilogueTimer = 0;
   private noBackupBannerTimer = 0;
   private stage5World3d: Stage5World3D | null = null;
@@ -1245,6 +1246,7 @@ export class BeatEmUpEngine {
     this.stage5EndingTimer = 0;
     this.stage5CavePhase = 'outdoor';
     this.stage5ChasmDropTimer = 0;
+    this.chasmParticles = [];
     this.broccoliEpilogueTimer = 0;
     this.noBackupBannerTimer = 0;
     this.stage5World3d?.exitIcyCave();
@@ -2772,8 +2774,85 @@ export class BeatEmUpEngine {
       this.stage5ChasmDropTimer += dt;
       const t = this.stage5ChasmDropTimer;
       const arenaCenterX = this.cameraX + this.viewW * 0.5;
-      if (prevT < 1.35 && t >= 1.35) {
+      const chasmZ = this.laneTop + 118;
+
+      if (t < 1.95) {
+        // Phase 1 (0.0s - 0.4s): Rumble & Crack
+        let chasmScale = 0.05;
+        if (t < 0.4) {
+          this.screenShake = 10 + Math.sin(t * 45) * 3;
+        } else if (t < 1.0) {
+          // Phase 2 (0.4s - 1.0s): Ease-out chasm expansion + snow/ice debris burst
+          const expP = (t - 0.4) / 0.6;
+          chasmScale = 0.05 + 0.95 * (1 - Math.pow(1 - expP, 3));
+        } else {
+          chasmScale = 1.0;
+        }
+
+        if (prevT < 0.4 && t >= 0.4) {
+          this.screenShake = 16;
+          this.sound.playSlam();
+          this.chasmParticles = [];
+          for (let i = 0; i < 22; i++) {
+            const ang = (i / 22) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+            const spd = 95 + Math.random() * 195;
+            this.chasmParticles.push({
+              x: this.viewW * 0.5 + Math.cos(ang) * (24 + Math.random() * 65),
+              y: chasmZ + Math.sin(ang) * 14,
+              vx: Math.cos(ang) * spd,
+              vy: -230 - Math.random() * 260,
+              size: 5 + Math.random() * 8,
+              isMist: false,
+              life: 0,
+              maxLife: 1.15,
+            });
+          }
+          for (let m = 0; m < 8; m++) {
+            this.chasmParticles.push({
+              x: this.viewW * 0.5 + (Math.random() - 0.5) * 150,
+              y: chasmZ + (Math.random() - 0.5) * 26,
+              vx: (Math.random() - 0.5) * 24,
+              vy: -42 - Math.random() * 38,
+              size: 28 + Math.random() * 26,
+              isMist: true,
+              life: 0,
+              maxLife: 1.55,
+            });
+          }
+        }
+
+        for (let i = this.chasmParticles.length - 1; i >= 0; i--) {
+          const pt = this.chasmParticles[i];
+          pt.life += dt;
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          if (!pt.isMist) pt.vy += 880 * dt;
+          if (pt.life >= pt.maxLife) this.chasmParticles.splice(i, 1);
+        }
+
+        this.stage5World3d?.showChasmOpening(arenaCenterX, chasmZ, chasmScale);
+
+        // Phase 3 (1.0s - 1.95s): Players leap & arc directly into the dark center of the chasm
+        if (t >= 1.0) {
+          const jumpP = Math.min(1, (t - 1.0) / 0.95);
+          for (const entry of this.getAllPlayerEntries()) {
+            entry.p.x += (arenaCenterX - entry.p.x) * Math.min(1, dt * 5.2);
+            entry.p.z += (chasmZ - 4 - entry.p.z) * Math.min(1, dt * 5.2);
+            entry.p.state = 'idle';
+            if (jumpP < 0.45) {
+              entry.p.yOffset = -Math.sin((jumpP / 0.45) * Math.PI) * 115;
+            } else {
+              const fallP = (jumpP - 0.45) / 0.55;
+              entry.p.yOffset = fallP * 185;
+            }
+          }
+        }
+      }
+
+      if (prevT < 1.95 && t >= 1.95) {
+        this.stage5World3d?.hideChasmOpening();
         this.stage5World3d?.enterIcyCave(arenaCenterX);
+        this.chasmParticles = [];
         this.sound.startMusic(5);
         const bx = this.cameraX + this.viewW * 0.72;
         const bz = this.laneTop + 115;
@@ -2783,22 +2862,18 @@ export class BeatEmUpEngine {
         this.screenShake = 10;
         this.sound.playGoChime();
       }
-      for (const entry of this.getAllPlayerEntries()) {
-        if (t < 1.35) {
-          const pNorm = t / 1.35;
-          entry.p.x += (arenaCenterX - entry.p.x) * Math.min(1, dt * 3.5);
-          entry.p.z += (this.laneTop + 110 - entry.p.z) * Math.min(1, dt * 3.5);
-          entry.p.state = 'idle';
-          entry.p.yOffset = pNorm < 0.45 ? -Math.sin((pNorm / 0.45) * Math.PI) * 95 : (pNorm - 0.45) * 420;
-        } else {
-          const dropNorm = Math.min(1, (t - 1.35) / 1.35);
+
+      if (t >= 1.95) {
+        const dropNorm = Math.min(1, (t - 1.95) / 0.8);
+        for (const entry of this.getAllPlayerEntries()) {
           entry.p.x += (this.cameraX + this.viewW * 0.28 - entry.p.x) * Math.min(1, dt * 4.5);
           entry.p.state = 'idle';
           entry.p.yOffset = -320 * (1 - dropNorm * dropNorm);
         }
       }
+
       this.stage5World3d?.updateAndRender(dt, this.cameraX, this.cameraY, this.elapsed);
-      if (t >= 2.7) {
+      if (t >= 2.75) {
         this.stage5ChasmDropTimer = 0;
         this.stage5CavePhase = 'cave_fight';
         for (const entry of this.getAllPlayerEntries()) {
@@ -5689,27 +5764,42 @@ export class BeatEmUpEngine {
       } else {
         renderStage5HimalayasMustang(ctx, this.cameraX, this.elapsed, this.viewW, this.viewH, this.laneTop);
       }
-      if (this.stage5ChasmDropTimer > 0 && this.stage5ChasmDropTimer < 1.35) {
-        const openP = Math.min(1, this.stage5ChasmDropTimer / 0.55);
+      if (this.stage5ChasmDropTimer > 0 && this.stage5ChasmDropTimer < 1.95) {
         const cx = this.viewW * 0.5;
-        const cy = this.laneTop + 115;
-        ctx.save();
-        const chasmGlow = ctx.createRadialGradient(cx, cy, 10, cx, cy, 145 * openP);
-        chasmGlow.addColorStop(0, 'rgba(34, 211, 238, 0.92)');
-        chasmGlow.addColorStop(0.45, 'rgba(2, 132, 199, 0.65)');
-        chasmGlow.addColorStop(1, 'rgba(2, 6, 23, 0)');
-        ctx.fillStyle = chasmGlow;
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, 155 * openP, 48 * openP, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#020817';
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, 108 * openP, 30 * openP, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#67e8f9';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-        ctx.restore();
+        const cy = this.laneTop + 118;
+        const glow = getFireGlowTexture();
+        if (glow && this.stage5ChasmDropTimer >= 0.4) {
+          const openP = Math.min(1, (this.stage5ChasmDropTimer - 0.4) / 0.6);
+          const pulse = 0.72 + Math.sin(this.elapsed * 7.5) * 0.18;
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.42 * openP * pulse;
+          const gw = 260 * openP;
+          const gh = 135 * openP;
+          ctx.drawImage(glow, cx - gw * 0.5, cy - gh * 0.65, gw, gh);
+          ctx.fillStyle = `rgba(77, 243, 255, ${(0.18 * openP * pulse).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy - 10, 95 * openP, 38 * openP, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        for (const pt of this.chasmParticles) {
+          const alpha = Math.max(0, 1 - pt.life / pt.maxLife);
+          ctx.save();
+          ctx.globalAlpha = pt.isMist ? alpha * 0.38 : alpha;
+          if (pt.isMist) {
+            ctx.fillStyle = '#a5f3fc';
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            ctx.fillStyle = pt.size > 9 ? '#bae6fd' : '#f8fafc';
+            ctx.translate(pt.x, pt.y);
+            ctx.rotate(pt.life * 6);
+            ctx.fillRect(-pt.size * 0.5, -pt.size * 0.5, pt.size, pt.size * 0.75);
+          }
+          ctx.restore();
+        }
       }
     } else if (this.currentStage === 4) {
       renderChitwanStage(
@@ -7466,11 +7556,21 @@ export class BeatEmUpEngine {
       footPadPx: footPad,
     });
 
-    if (p.invulnTimer > 0 && Math.floor(p.invulnTimer * 16) % 2 === 0) {
+    const chasmClipping = this.stage5ChasmDropTimer >= 1.0 && this.stage5ChasmDropTimer < 1.95 && p.yOffset > 0;
+    if (chasmClipping) {
+      this.ctx.save();
+      this.ctx.beginPath();
+      this.ctx.rect(0, 0, this.viewW, this.laneTop + 132);
+      this.ctx.clip();
+      this.ctx.globalAlpha = Math.max(0, 1 - (p.yOffset - 15) / 145);
+    } else if (p.invulnTimer > 0 && Math.floor(p.invulnTimer * 16) % 2 === 0) {
       this.ctx.globalAlpha = 0.45;
     }
 
     this.drawSprite(img, sx, sy, scale, p.facing, p.hitFlash > 0, koRot);
+    if (chasmClipping) {
+      this.ctx.restore();
+    }
     if (p.yOffset >= -6 && this.isInChitwanRiver(p.x, p.z)) {
       this.ctx.save();
       this.ctx.fillStyle = 'rgba(14, 165, 233, 0.34)';
