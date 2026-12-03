@@ -171,6 +171,7 @@ let p3SelectedFighter: FighterId = 'striker';
 let p4SelectedFighter: FighterId = 'khukuri';
 let devModeUnlocked = false;
 let devFlyCameraEnabled = false;
+let devOneHitKillEnabled = false;
 
 const STAGE_SAVE_KEY = 'cik_stage_save_v1';
 interface LocalStageSave {
@@ -849,6 +850,7 @@ function renderContinueStageScreen(): void {
       slotDevices: [p2DeviceChoice, p3DeviceChoice, p4DeviceChoice],
       extraConfigs: useMulti ? buildExtraConfigs() : [],
       flyCamera: devFlyCameraEnabled,
+      oneHitKill: devOneHitKillEnabled,
     });
   };
 
@@ -878,6 +880,7 @@ function renderDevModeScreen(): void {
             <option value="khukuri" ${selectedFighter === 'khukuri' ? 'selected' : ''}>ABHAS DHAUBANJAR (KHUKURI)</option>
           </select>
           <button id="btn-dev-flycam" class="arcade-btn secondary" style="padding:6px 12px;font-size:10px;border-color:${devFlyCameraEnabled ? '#38bdf8' : '#64748b'};color:${devFlyCameraEnabled ? '#38bdf8' : '#cbd5e1'};">FLY CAMERA: ${devFlyCameraEnabled ? 'ON' : 'OFF'}</button>
+          <button id="btn-dev-onehit" class="arcade-btn secondary" style="padding:6px 12px;font-size:10px;border-color:${devOneHitKillEnabled ? '#facc15' : '#64748b'};color:${devOneHitKillEnabled ? '#facc15' : '#cbd5e1'};">1 HIT KILL: ${devOneHitKillEnabled ? 'ON' : 'OFF'}</button>
         </div>
         <div class="menu-stack">
           <button id="dev-stage-1" class="arcade-btn">STAGE 1: KATHMANDU</button>
@@ -899,6 +902,10 @@ function renderDevModeScreen(): void {
     devFlyCameraEnabled = !devFlyCameraEnabled;
     renderDevModeScreen();
   });
+  document.getElementById('btn-dev-onehit')?.addEventListener('click', () => {
+    devOneHitKillEnabled = !devOneHitKillEnabled;
+    renderDevModeScreen();
+  });
 
   const launchStage = async (stage: 1 | 2 | 3 | 4 | 5) => {
     overlay.innerHTML = '';
@@ -917,6 +924,7 @@ function renderDevModeScreen(): void {
       slotDevices: [p2DeviceChoice, p3DeviceChoice, p4DeviceChoice],
       extraConfigs: useMulti ? buildExtraConfigs() : [],
       flyCamera: devFlyCameraEnabled,
+      oneHitKill: devOneHitKillEnabled,
     });
   };
 

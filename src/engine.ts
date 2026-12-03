@@ -225,6 +225,7 @@ export class BeatEmUpEngine {
   private stage5World3d: Stage5World3D | null = null;
   private mountains123: Stage123Mountains3D | null = null;
   private flyCameraMode = false;
+  private oneHitKillMode = false;
   private snowFootprints: Array<{ x: number; z: number; facing: 1 | -1; life: number; maxLife: number }> = [];
   private rhinos: ChitwanRhino[] = [];
   private riverCrocs: ChitwanCroc[] = [];
@@ -1115,9 +1116,13 @@ export class BeatEmUpEngine {
       slotDevices?: DeviceChoice[];
       extraConfigs?: Array<{ fighter: FighterId; device: DeviceChoice }>;
       flyCamera?: boolean;
+      oneHitKill?: boolean;
     }
   ): void {
     this.flyCameraMode = Boolean(options?.flyCamera);
+    if (options !== undefined) {
+      this.oneHitKillMode = Boolean(options.oneHitKill);
+    }
     const prevP1GameOver = stage >= 2 && !options && this.player.lives <= 0;
     const prevExtras = stage >= 2 && !options ? [...this.extraPlayers] : [];
     const gameOverPlayers: Player[] = [];
@@ -3775,7 +3780,7 @@ export class BeatEmUpEngine {
       p.soccerHitCombo = Math.min(3, p.soccerHitCombo + 1);
     }
 
-    en.hp = Math.max(0, en.hp - ball.power);
+    en.hp = this.oneHitKillMode ? 0 : Math.max(0, en.hp - ball.power);
     en.hitFlash = 0.2;
     this.sound.playSoccerHit();
     this.screenShake = Math.max(this.screenShake, isKnockdown ? 10 : 5);
@@ -4226,7 +4231,7 @@ export class BeatEmUpEngine {
 
       p.attackHitIds.add(en.id);
 
-      en.hp -= baseDmg;
+      en.hp = this.oneHitKillMode ? 0 : en.hp - baseDmg;
       en.hitFlash = 0.14;
       p.score += en.type === 'vickey' ? 60 : 40;
       p.specialCharge = Math.min(100, p.specialCharge + 8);
@@ -5126,6 +5131,7 @@ export class BeatEmUpEngine {
   }
 
   private damagePlayer(amount: number, dir: 1 | -1, knockdown: boolean, p: Player = this.player): void {
+    if (this.oneHitKillMode) return;
     if (p.state === 'block') {
       const chip = Math.max(2, Math.floor(amount * 0.25));
       p.hp = Math.max(1, p.hp - chip);
@@ -8487,6 +8493,15 @@ export class BeatEmUpEngine {
             : 'HERE COMES THE BOSS - VICKEY SHRESTHA';
       ctx.fillText(bannerTitle, w / 2, h * 0.28 + 50);
       ctx.textAlign = 'left';
+    }
+
+    if (this.oneHitKillMode) {
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = compact ? '9px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
+      ctx.fillStyle = '#facc15';
+      ctx.fillText('DEV: 1-HIT KILL + INVINCIBLE', w / 2, compact ? 122 : 50);
+      ctx.restore();
     }
 
     if (this.noBackupBannerTimer > 0) {
