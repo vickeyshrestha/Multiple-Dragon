@@ -308,6 +308,25 @@ export class SpriteBank {
       'quesadilla2/q_04.png',
       'quesadilla2/q_05.png',
       'quesadilla2/q_06.png',
+      'broccoli/walk_01.png',
+      'broccoli/walk_02.png',
+      'broccoli/walk_03.png',
+      'broccoli/walk_04.png',
+      'broccoli/walk_05.png',
+      'broccoli/walk_06.png',
+      'broccoli/walk_07.png',
+      'broccoli/punch_01.png',
+      'broccoli/punch_02.png',
+      'broccoli/punch_03.png',
+      'broccoli/punch_04.png',
+      'broccoli/jump_01.png',
+      'broccoli/jump_02.png',
+      'broccoli/jump_03.png',
+      'broccoli/jump_04.png',
+      'broccoli/kd_01.png',
+      'broccoli/kd_02.png',
+      'broccoli/kd_03.png',
+      'broccoli/kd_04.png',
     ];
     files.push(...propFiles);
 
@@ -588,6 +607,49 @@ export class SpriteBank {
   }
 
   getEnemyFrame(type: EnemyType, state: EnemyState, animTime: number): string {
+    if (type === 'broccoli') {
+      switch (state) {
+        case 'idle':
+          return 'broccoli/walk_01.png';
+        case 'walk': {
+          const seq = [
+            'broccoli/walk_01.png',
+            'broccoli/walk_02.png',
+            'broccoli/walk_03.png',
+            'broccoli/walk_04.png',
+            'broccoli/walk_05.png',
+            'broccoli/walk_06.png',
+            'broccoli/walk_07.png',
+          ];
+          return seq[Math.floor(animTime * 8) % seq.length];
+        }
+        case 'windup':
+          return animTime < 0.14 ? 'broccoli/punch_01.png' : 'broccoli/punch_02.png';
+        case 'punch':
+          if (animTime < 0.08) return 'broccoli/punch_02.png';
+          if (animTime < 0.28) return 'broccoli/punch_03.png';
+          return 'broccoli/punch_04.png';
+        case 'flying':
+        case 'charge':
+          if (animTime < 0.12) return 'broccoli/jump_01.png';
+          if (animTime < 0.30) return 'broccoli/jump_02.png';
+          if (animTime < 0.52) return 'broccoli/jump_03.png';
+          return 'broccoli/jump_04.png';
+        case 'slam':
+          return animTime < 0.16 ? 'broccoli/jump_04.png' : 'broccoli/punch_03.png';
+        case 'hurt':
+          return 'broccoli/kd_01.png';
+        case 'falling':
+          if (animTime < 0.15) return 'broccoli/kd_01.png';
+          if (animTime < 0.34) return 'broccoli/kd_02.png';
+          return 'broccoli/kd_03.png';
+        case 'down':
+          return animTime < 0.18 ? 'broccoli/kd_03.png' : 'broccoli/kd_04.png';
+        default:
+          return 'broccoli/walk_01.png';
+      }
+    }
+
     if (type === 'vickey') {
       switch (state) {
         case 'idle':

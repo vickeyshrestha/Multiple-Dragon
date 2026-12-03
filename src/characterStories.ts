@@ -358,3 +358,29 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
     ],
   },
 };
+
+export function getQuesadillaConfessionDialogue(heroName: string): CharacterDialogueLine[] {
+  return [
+    { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: 'GAAAH... STOP! YOU WIN, MORTAL! MY TWO HEADS CANNOT TAKE ANOTHER HIT!' },
+    { speaker: 'player', name: heroName, text: 'Wait—you can talk normally?! Why were you guarding Mustang?!' },
+    { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: 'I AM NOT THE REAL MASTERMIND! BENEATH THIS MOUNTAIN LIES A HIDDEN ICY UNDERGROUND CAVE!' },
+    { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: 'INSIDE IS "BROCCOLI"—THE EX-PRIME MINISTER OF NEPAL WHO FLED WHEN CITIZENS PROTESTED AGAINST HIM!' },
+    { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: 'HE HAS BEEN HARNESSING AN ANCIENT HIMALAYAN POWER IN THAT CAVE TO RULE THE WORLD! I AM OUTTA HERE!' },
+  ];
+}
+
+export function getBroccoliIntroDialogue(heroName: string): CharacterDialogueLine[] {
+  return [
+    { speaker: 'player', name: heroName, text: 'Wait a minute... YOU are "Broccoli"?! The fugitive ex-Prime Minister?!' },
+    { speaker: 'boss', name: 'BROCCOLI', text: 'HMPH! Those noisy street protests could never touch me up here in the Himalayas!' },
+    { speaker: 'boss', name: 'BROCCOLI', text: 'With this ANCIENT HIMALAYAN POWER pulsing in my veins, I will return and RULE THE ENTIRE WORLD!' },
+    { speaker: 'player', name: heroName, text: 'Not on our watch! Time to answer for everything, Broccoli!' },
+  ];
+}
+
+export function getBroccoliOutroDialogue(heroName: string): CharacterDialogueLine[] {
+  return [
+    { speaker: 'boss', name: 'BROCCOLI', text: 'NOOO... MY ANCIENT POWER... MY GLASSES... HOW COULD I LOSE DOWN HERE?!' },
+    { speaker: 'player', name: heroName, text: 'Game over, Broccoli. Wait—why is the cave ceiling shaking?!' },
+  ];
+}

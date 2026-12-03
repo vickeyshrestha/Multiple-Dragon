@@ -98,6 +98,16 @@ export class Stage5World3D {
   private mistRibbons: MistRibbon[] = [];
   private snowInstanced: THREE.InstancedMesh | null = null;
   private snowParticles: SnowFlake3D[] = [];
+
+  // Secret Underground Icy Cave Boss Sub-Zone
+  public caveMode = false;
+  private caveGroup: THREE.Group | null = null;
+  private caveAltarCrystal: THREE.Mesh | null = null;
+  private caveAltarRing: THREE.Mesh | null = null;
+  private caveAltarLight: THREE.PointLight | null = null;
+  private caveGoldLight: THREE.PointLight | null = null;
+  private caveCeilingCenter: THREE.Mesh | null = null;
+  private outdoorBg: THREE.Color | THREE.Texture | null = null;
   private dummy = new THREE.Object3D();
 
   constructor() {
@@ -920,8 +930,243 @@ export class Stage5World3D {
     this.scene.add(this.snowInstanced);
   }
 
+  public enterIcyCave(arenaCenterX: number): void {
+    if (this.disposed || this.caveMode) return;
+    this.caveMode = true;
+    this.outdoorBg = this.scene.background;
+
+    for (const ch of this.scene.children) {
+      if (!(ch as THREE.Light).isLight && ch !== this.caveGroup) {
+        ch.visible = false;
+      }
+    }
+
+    this.scene.background = new THREE.Color(0x040b18);
+    this.fog = new THREE.FogExp2(0x06162b, 0.00055);
+    this.scene.fog = this.fog;
+
+    if (!this.caveGroup) {
+      this.buildIcyCave(arenaCenterX);
+    }
+    if (this.caveGroup) {
+      this.caveGroup.visible = true;
+    }
+  }
+
+  public openCaveCeiling(): void {
+    if (this.caveCeilingCenter) {
+      this.caveCeilingCenter.visible = false;
+    }
+  }
+
+  public exitIcyCave(): void {
+    if (!this.caveMode) return;
+    this.caveMode = false;
+    if (this.caveGroup) this.caveGroup.visible = false;
+    for (const ch of this.scene.children) {
+      if (ch !== this.caveGroup) ch.visible = true;
+    }
+    if (this.outdoorBg) this.scene.background = this.outdoorBg;
+    this.fog = new THREE.FogExp2(0xd8e8f8, 0.00022);
+    this.scene.fog = this.fog;
+  }
+
+  private buildIcyCave(arenaCenterX: number): void {
+    const group = new THREE.Group();
+    this.caveGroup = group;
+
+    // 1. Frozen reflective rock-ice floor matching 2D laneTop..laneBottom 1:1
+    const back = this.laneZToWorldYZ(this.laneTop - 16);
+    const front = this.laneZToWorldYZ(this.laneBottom + 32);
+    const dy = front.y - back.y;
+    const dz = front.z - back.z;
+    const planeDepth = Math.hypot(dy, dz);
+
+    const floorCanvas = document.createElement('canvas');
+    floorCanvas.width = 512;
+    floorCanvas.height = 512;
+    const fCtx = floorCanvas.getContext('2d')!;
+    fCtx.fillStyle = '#0f273f';
+    fCtx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 65; i++) {
+      fCtx.strokeStyle = i % 3 === 0 ? 'rgba(130, 235, 255, 0.28)' : 'rgba(55, 130, 190, 0.22)';
+      fCtx.lineWidth = 1 + (i % 2);
+      fCtx.beginPath();
+      let sx = (i * 73) % 512;
+      let sy = (i * 137) % 512;
+      fCtx.moveTo(sx, sy);
+      for (let s = 0; s < 4; s++) {
+        sx += Math.sin(i * 1.9 + s) * 65;
+        sy += Math.cos(i * 2.3 + s) * 55;
+        fCtx.lineTo(sx, sy);
+      }
+      fCtx.stroke();
+    }
+    const floorTex = new THREE.CanvasTexture(floorCanvas);
+    floorTex.colorSpace = THREE.SRGBColorSpace;
+    floorTex.wrapS = THREE.RepeatWrapping;
+    floorTex.wrapT = THREE.RepeatWrapping;
+    floorTex.repeat.set(8, 2);
+    this.billboardTextures.push(floorTex);
+
+    const floorGeo = new THREE.PlaneGeometry(3600, planeDepth, 1, 1);
+    floorGeo.rotateX(-Math.PI / 2 + Math.atan2(-dy, dz));
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: floorTex,
+      color: 0x5cc8ff,
+      roughness: 0.18,
+      metalness: 0.22,
+    });
+    const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+    floorMesh.position.set(arenaCenterX, (back.y + front.y) * 0.5, (back.z + front.z) * 0.5);
+    floorMesh.receiveShadow = true;
+    group.add(floorMesh);
+
+    // 2. Jagged translucent blue-white glacial ice walls & crystal formations
+    const iceWallMat = new THREE.MeshStandardMaterial({
+      color: 0x72dcff,
+      emissive: 0x0a304d,
+      roughness: 0.16,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 0.8,
+      flatShading: true,
+    });
+    const darkRockMat = new THREE.MeshStandardMaterial({
+      color: 0x101c2e,
+      roughness: 0.92,
+      metalness: 0.04,
+      flatShading: true,
+    });
+
+    // Back cavern rock + ice crystal wall
+    for (let i = -9; i <= 9; i++) {
+      const x = arenaCenterX + i * 118;
+      const h = 420 + (Math.abs(i * 53) % 180);
+      const r = 74 + (Math.abs(i * 29) % 38);
+      const rockCol = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), darkRockMat);
+      rockCol.scale.set(1.3, h / (r * 1.6), 1.1);
+      rockCol.position.set(x, 120, -340 - (Math.abs(i) % 3) * 35);
+      rockCol.rotation.y = i * 0.6;
+      group.add(rockCol);
+
+      const crystalH = 190 + (Math.abs(i * 41) % 150);
+      const crystal = new THREE.Mesh(new THREE.ConeGeometry(34 + (Math.abs(i) % 3) * 12, crystalH, 5), iceWallMat);
+      crystal.position.set(x + (i % 2) * 26, back.y + crystalH * 0.42, -265 - (Math.abs(i) % 2) * 24);
+      crystal.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.12;
+      group.add(crystal);
+    }
+
+    // Side glacial spires framing the chamber
+    for (const side of [-1, 1]) {
+      for (let j = 0; j < 4; j++) {
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(55 + j * 8, 360 + j * 45, 5), iceWallMat);
+        spire.position.set(arenaCenterX + side * (660 + j * 70), back.y + 150, -190 + j * 55);
+        spire.rotation.z = -side * 0.18;
+        group.add(spire);
+      }
+    }
+
+    // 3. Cave ceiling + hanging icicles / stalactites
+    const ceilingMat = new THREE.MeshStandardMaterial({
+      color: 0x0b1628,
+      roughness: 0.9,
+      flatShading: true,
+    });
+    const ceilingSideGeo = new THREE.BoxGeometry(900, 90, 520);
+    const leftCeil = new THREE.Mesh(ceilingSideGeo, ceilingMat);
+    leftCeil.position.set(arenaCenterX - 640, 325, -180);
+    group.add(leftCeil);
+    const rightCeil = new THREE.Mesh(ceilingSideGeo, ceilingMat);
+    rightCeil.position.set(arenaCenterX + 640, 325, -180);
+    group.add(rightCeil);
+
+    this.caveCeilingCenter = new THREE.Mesh(new THREE.BoxGeometry(420, 90, 520), ceilingMat);
+    this.caveCeilingCenter.position.set(arenaCenterX, 325, -180);
+    group.add(this.caveCeilingCenter);
+
+    for (let i = -8; i <= 8; i++) {
+      const icicleLen = 85 + (Math.abs(i * 37) % 95);
+      const icicle = new THREE.Mesh(new THREE.ConeGeometry(16 + (Math.abs(i) % 3) * 6, icicleLen, 5), iceWallMat);
+      icicle.rotation.x = Math.PI;
+      icicle.position.set(arenaCenterX + i * 95, 290 - icicleLen * 0.45, -160 - (Math.abs(i) % 3) * 45);
+      group.add(icicle);
+    }
+
+    // 4. Glowing Ancient Himalayan Power Altar & Crystal
+    const altarBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(58, 76, 48, 8),
+      new THREE.MeshStandardMaterial({ color: 0x1e2d42, roughness: 0.75, flatShading: true })
+    );
+    altarBase.position.set(arenaCenterX, back.y + 24, -210);
+    group.add(altarBase);
+
+    this.caveAltarCrystal = new THREE.Mesh(
+      new THREE.OctahedronGeometry(42, 0),
+      new THREE.MeshStandardMaterial({
+        color: 0x9af6ff,
+        emissive: 0x1ee8ff,
+        emissiveIntensity: 1.5,
+        roughness: 0.12,
+        transparent: true,
+        opacity: 0.9,
+      })
+    );
+    this.caveAltarCrystal.position.set(arenaCenterX, back.y + 115, -210);
+    group.add(this.caveAltarCrystal);
+
+    this.caveAltarRing = new THREE.Mesh(
+      new THREE.TorusGeometry(62, 4.5, 8, 28),
+      new THREE.MeshStandardMaterial({
+        color: 0xffdf78,
+        emissive: 0xffb300,
+        emissiveIntensity: 1.35,
+        roughness: 0.2,
+      })
+    );
+    this.caveAltarRing.position.set(arenaCenterX, back.y + 115, -210);
+    group.add(this.caveAltarRing);
+
+    this.caveAltarLight = new THREE.PointLight(0x38f2ff, 4.2, 1100);
+    this.caveAltarLight.position.set(arenaCenterX, back.y + 140, -140);
+    group.add(this.caveAltarLight);
+
+    this.caveGoldLight = new THREE.PointLight(0xffcb52, 2.2, 750);
+    this.caveGoldLight.position.set(arenaCenterX, back.y + 120, -160);
+    group.add(this.caveGoldLight);
+
+    this.scene.add(group);
+  }
+
   public updateAndRender(dt: number, cameraX: number, cameraY: number, elapsed: number): void {
     if (this.disposed || !this.renderer) return;
+
+    if (this.caveMode) {
+      const camCenterX = cameraX + this.viewW * 0.5;
+      this.camera.position.set(camCenterX, -cameraY, this.camDist);
+      this.camera.lookAt(camCenterX, -cameraY, 0);
+
+      this.dirLight.position.set(camCenterX + 140, 520, 440);
+      this.dirLight.target.position.set(camCenterX, -60, -120);
+      this.dirLight.target.updateMatrixWorld();
+
+      if (this.caveAltarCrystal) {
+        this.caveAltarCrystal.rotation.y = elapsed * 1.4;
+        this.caveAltarCrystal.position.y = this.laneZToWorldYZ(this.laneTop - 16).y + 115 + Math.sin(elapsed * 2.6) * 10;
+      }
+      if (this.caveAltarRing) {
+        this.caveAltarRing.rotation.x = Math.PI * 0.35 + Math.sin(elapsed * 1.2) * 0.25;
+        this.caveAltarRing.rotation.y = -elapsed * 1.8;
+      }
+      if (this.caveAltarLight) {
+        this.caveAltarLight.intensity = 3.6 + Math.sin(elapsed * 4.2) * 0.9;
+      }
+      if (this.caveGoldLight) {
+        this.caveGoldLight.intensity = 1.9 + Math.cos(elapsed * 3.1) * 0.6;
+      }
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
 
     const inZone1 = cameraX < STAGE5_ZONE2_START;
     this.fog.density = inZone1 ? 0.00028 : 0.00016;

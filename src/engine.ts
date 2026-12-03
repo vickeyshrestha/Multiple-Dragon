@@ -1,5 +1,5 @@
 import { SoundEngine } from './audio';
-import { CHARACTER_STORIES } from './characterStories';
+import { CHARACTER_STORIES, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue } from './characterStories';
 import { Foliage3DEngine } from './foliage3d';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, pollGamepad, vibrateGamepad } from './gamepad';
 import { drawSilhouetteShadow, getFireGlowTexture, SpriteBank } from './sprites';
@@ -218,6 +218,10 @@ export class BeatEmUpEngine {
   } | null = null;
   private epilogueTimer = 0;
   private stage5EndingTimer = 0;
+  private stage5CavePhase: 'outdoor' | 'chasm_drop' | 'cave_fight' = 'outdoor';
+  private stage5ChasmDropTimer = 0;
+  private broccoliEpilogueTimer = 0;
+  private noBackupBannerTimer = 0;
   private stage5World3d: Stage5World3D | null = null;
   private mountains123: Stage123Mountains3D | null = null;
   private flyCameraMode = false;
@@ -998,15 +1002,22 @@ export class BeatEmUpEngine {
   }
 
   private isBossType(t: EnemyType): boolean {
-    return t === 'vickey' || t === 'rajesh' || t === 'quesadilla1' || t === 'quesadilla2';
+    return t === 'vickey' || t === 'rajesh' || t === 'quesadilla1' || t === 'quesadilla2' || t === 'broccoli';
   }
 
   private getBossDialogueLines(mode: 'intro' | 'outro' | 'apology') {
     const story = CHARACTER_STORIES[this.selectedFighter] ?? CHARACTER_STORIES.saroj;
+    const heroName = story.displayName;
     if (mode === 'apology') {
       return story.alienApologyDialogue;
     }
     if (this.currentStage === 5) {
+      if (this.stage5CavePhase === 'cave_fight') {
+        return mode === 'intro' ? getBroccoliIntroDialogue(heroName) : getBroccoliOutroDialogue(heroName);
+      }
+      if (mode === 'outro') {
+        return getQuesadillaConfessionDialogue(heroName);
+      }
       const activeWave = this.waves.find((w) => w.spawned && !w.cleared && w.isBoss);
       return activeWave?.bossKind === 'mini' ? story.stage5MiniBossDialogue : story.stage5BossDialogue;
     }
@@ -1040,6 +1051,33 @@ export class BeatEmUpEngine {
         this.sound.playFightVoice();
         this.sound.playGoChime();
         this.sound.playSiren();
+      } else if (cs.mode === 'outro' && this.currentStage === 5) {
+        this.bossCutscene = null;
+        this.bossIntroPending = false;
+        this.bossOutroDelayTimer = 0;
+        this.bossOutroPendingPos = null;
+        if (this.stage5CavePhase === 'outdoor') {
+          this.bossOutroPos = null;
+          this.stage5EndingTimer = 0.001;
+          this.sound.playEndingMusic();
+          this.sound.playGoChime();
+        } else {
+          const pos = this.bossOutroPos ?? { x: this.cameraX + this.viewW * 0.68, z: this.laneTop + 125, facing: -1 as const };
+          this.bossOutroPos = null;
+          this.stage5World3d?.openCaveCeiling();
+          this.screenShake = 14;
+          this.sound.playSiren();
+          this.ufoAbduction = {
+            x: this.clampCutsceneX(pos.x),
+            z: pos.z,
+            facing: pos.facing,
+            timer: 0,
+            heliX: 0,
+            heliY: 0,
+            bumpTriggered: false,
+            blastTriggered: false,
+          };
+        }
       } else if (cs.mode === 'outro' && this.currentStage === 4) {
         this.bossCutscene = { mode: 'apology', step: 0, animTime: 0, popTime: 0 };
         this.sound.playGoChime();
@@ -1191,6 +1229,11 @@ export class BeatEmUpEngine {
     this.fightBannerTimer = 0;
     this.epilogueTimer = 0;
     this.stage5EndingTimer = 0;
+    this.stage5CavePhase = 'outdoor';
+    this.stage5ChasmDropTimer = 0;
+    this.broccoliEpilogueTimer = 0;
+    this.noBackupBannerTimer = 0;
+    this.stage5World3d?.exitIcyCave();
     this.snowFootprints = [];
     this.rhinos = [];
     this.riverCrocs = [];
@@ -2487,6 +2530,11 @@ export class BeatEmUpEngine {
   }
 
   private handleSpecialPress(p: Player = this.player): void {
+    if (this.currentStage === 5 && (this.stage5CavePhase === 'cave_fight' || this.enemies.some((e) => e.type === 'broccoli'))) {
+      this.noBackupBannerTimer = 2.4;
+      this.sound.playWhoosh();
+      return;
+    }
     if (this.policeSpecial || p.specialUses <= 0) return;
     if (['hurt', 'falling', 'down', 'recovery'].includes(p.state)) return;
 
@@ -2646,6 +2694,16 @@ export class BeatEmUpEngine {
     if (this.fightBannerTimer > 0) this.fightBannerTimer = Math.max(0, this.fightBannerTimer - dt);
     if (this.heroThankTimer > 0) this.heroThankTimer = Math.max(0, this.heroThankTimer - dt);
     if (this.heroSurprisedTimer > 0) this.heroSurprisedTimer = Math.max(0, this.heroSurprisedTimer - dt);
+    if (this.noBackupBannerTimer > 0) this.noBackupBannerTimer = Math.max(0, this.noBackupBannerTimer - dt);
+
+    if (this.broccoliEpilogueTimer > 0) {
+      this.broccoliEpilogueTimer += dt / 1.3;
+      if (this.broccoliEpilogueTimer >= 15.0) {
+        this.broccoliEpilogueTimer = 0;
+        this.winStage();
+      }
+      return;
+    }
 
     if (this.epilogueTimer > 0) {
       this.epilogueTimer += dt / 1.3; // 15 real-time seconds epilogue
@@ -2663,7 +2721,55 @@ export class BeatEmUpEngine {
       this.stage5EndingTimer += dt;
       if (this.stage5EndingTimer >= 10.5) {
         this.stage5EndingTimer = 0;
-        this.winStage();
+        this.stage5CavePhase = 'chasm_drop';
+        this.stage5ChasmDropTimer = 0.001;
+        this.screenShake = 14;
+        this.sound.playSlam();
+      }
+      return;
+    }
+
+    if (this.stage5ChasmDropTimer > 0) {
+      const prevT = this.stage5ChasmDropTimer;
+      this.stage5ChasmDropTimer += dt;
+      const t = this.stage5ChasmDropTimer;
+      const arenaCenterX = this.cameraX + this.viewW * 0.5;
+      if (prevT < 1.35 && t >= 1.35) {
+        this.stage5World3d?.enterIcyCave(arenaCenterX);
+        this.sound.startMusic(5);
+        const bx = this.cameraX + this.viewW * 0.72;
+        const bz = this.laneTop + 115;
+        const broccoli = this.createEnemy('broccoli', bx, bz);
+        broccoli.facing = -1;
+        this.enemies.push(broccoli);
+        this.screenShake = 10;
+        this.sound.playGoChime();
+      }
+      for (const entry of this.getAllPlayerEntries()) {
+        if (t < 1.35) {
+          const pNorm = t / 1.35;
+          entry.p.x += (arenaCenterX - entry.p.x) * Math.min(1, dt * 3.5);
+          entry.p.z += (this.laneTop + 110 - entry.p.z) * Math.min(1, dt * 3.5);
+          entry.p.state = 'idle';
+          entry.p.yOffset = pNorm < 0.45 ? -Math.sin((pNorm / 0.45) * Math.PI) * 95 : (pNorm - 0.45) * 420;
+        } else {
+          const dropNorm = Math.min(1, (t - 1.35) / 1.35);
+          entry.p.x += (this.cameraX + this.viewW * 0.28 - entry.p.x) * Math.min(1, dt * 4.5);
+          entry.p.state = 'idle';
+          entry.p.yOffset = -320 * (1 - dropNorm * dropNorm);
+        }
+      }
+      this.stage5World3d?.updateAndRender(dt, this.cameraX, this.cameraY, this.elapsed);
+      if (t >= 2.7) {
+        this.stage5ChasmDropTimer = 0;
+        this.stage5CavePhase = 'cave_fight';
+        for (const entry of this.getAllPlayerEntries()) {
+          entry.p.yOffset = 0;
+          entry.p.vy = 0;
+          entry.p.state = 'idle';
+          entry.p.facing = 1;
+        }
+        this.bossCutscene = { mode: 'intro', step: 0, animTime: 0, popTime: 0 };
       }
       return;
     }
@@ -2697,17 +2803,21 @@ export class BeatEmUpEngine {
         const activeWave = this.waves.find((w) => w.spawned && !w.cleared && w.isBoss);
         if (activeWave) activeWave.cleared = true;
         if (this.currentStage === 5) {
-          this.enemies = [];
           for (const entry of this.getAllPlayerEntries()) {
             if (entry.p.state === 'victory') entry.p.state = 'idle';
           }
           if (activeWave?.bossKind === 'mini') {
+            this.enemies = [];
             this.goArrowTimer = 3.5;
             this.sound.playGoShout();
             this.sound.startMusic(5);
           } else {
-            this.stage5EndingTimer = 0.001;
-            this.sound.playEndingMusic();
+            this.bossOutroPos =
+              this.bossOutroPendingPos ?? { x: this.cameraX + this.viewW * 0.68, z: this.laneTop + 125, facing: -1 };
+            this.bossOutroPos.x = this.clampCutsceneX(this.bossOutroPos.x);
+            this.bossOutroPendingPos = null;
+            this.enemies = [];
+            this.bossCutscene = { mode: 'outro', step: 0, animTime: 0, popTime: 0 };
           }
           return;
         }
@@ -2774,6 +2884,20 @@ export class BeatEmUpEngine {
           this.heroSurprisedTimer = 0;
           this.fightBannerTimer = 0;
           this.stageTransitionTimer = 1.2;
+        }
+      } else if (this.currentStage === 5) {
+        this.stage5World3d?.updateAndRender(dt, this.cameraX, this.cameraY, this.elapsed);
+        if (prevT < 4.5 && ua.timer >= 4.5) {
+          this.heroSurprisedTimer = 4.0;
+          this.spawnSpark(this.player.x, this.player.z - 150, 'WHOA!!', '#38bdf8');
+          this.sound.playGoChime();
+        }
+        if (ua.timer >= 6.4) {
+          this.ufoAbduction = null;
+          this.heroSurprisedTimer = 0;
+          this.fightBannerTimer = 0;
+          this.broccoliEpilogueTimer = 0.001;
+          this.sound.playEndingMusic();
         }
       } else {
         if (prevT < 5.0 && ua.timer >= 5.0) {
@@ -4235,6 +4359,14 @@ export class BeatEmUpEngine {
       return;
     }
 
+    if (this.currentStage === 5 && this.stage5CavePhase === 'cave_fight') {
+      const broccoli = this.enemies.find((e) => e.type === 'broccoli');
+      if (broccoli && broccoli.hp <= 0 && broccoli.state === 'down' && this.bossOutroDelayTimer <= 0 && !this.bossCutscene) {
+        this.bossOutroPendingPos = { x: this.clampCutsceneX(broccoli.x), z: broccoli.z, facing: broccoli.facing };
+        this.bossOutroDelayTimer = 2.0;
+      }
+    }
+
     // Free scrolling forward (follow leading living player across P1..P4)
     const alivePlayers = this.getAllPlayerEntries()
       .map((e) => e.p)
@@ -4525,6 +4657,7 @@ export class BeatEmUpEngine {
       rajesh: { name: 'RAJESH HAMAL', hp: 2400, dmg: 54, spd: 205, score: 8000 },
       quesadilla1: { name: 'QUESADILLA', hp: 2400, dmg: 60, spd: 175, score: 10000 },
       quesadilla2: { name: 'TWO-HEADED QUESADILLA', hp: 2400, dmg: 70, spd: 190, score: 15000 },
+      broccoli: { name: 'BROCCOLI', hp: 2800, dmg: 65, spd: 215, score: 25000 },
     };
     const c = configs[type];
     const isAgileLady = type === 'kala' || type === 'rekha' || type === 'kalyani';
@@ -4748,6 +4881,24 @@ export class BeatEmUpEngine {
                 en.armor = 1;
               }
             }
+          } else if (en.type === 'broccoli') {
+            const r = Math.random();
+            if (Math.abs(dx) > 190 && r < 0.52) {
+              en.state = 'flying';
+              en.stateTimer = 0.62;
+              en.vy = -520;
+              en.yOffset = -1;
+              en.armor = 1;
+              this.sound.playWhoosh();
+            } else if (Math.abs(dx) > 140 && r < 0.78) {
+              en.state = 'slam';
+              en.stateTimer = 0.52;
+              en.armor = 1;
+              this.sound.playWhoosh();
+            } else {
+              en.state = 'punch';
+              en.stateTimer = 0.36;
+            }
           } else if ((en.type === 'vickey' || en.type === 'rajesh') && Math.random() < 0.48) {
             en.state = Math.abs(dx) > 170 ? 'charge' : en.type === 'rajesh' ? 'kick' : 'slam';
             en.stateTimer = en.state === 'charge' ? 0.65 : 0.48;
@@ -4800,11 +4951,17 @@ export class BeatEmUpEngine {
           en.x += en.facing * 420 * dt;
           en.armor = 1;
         } else if (en.state === 'flying') {
-          en.x += en.facing * 245 * dt;
+          en.x += en.facing * (en.type === 'broccoli' ? 320 : 245) * dt;
           const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
           const eMinX = activeWave ? activeWave.lockX + 35 : this.cameraX + 25;
           const eMaxX = activeWave ? activeWave.lockX + this.viewW - 35 : (this.currentStage === 5 ? STAGE5_WORLD_MAX : this.currentStage === 4 ? CHITWAN_WORLD_MAX : WORLD_WIDTH) - 40;
           en.x = Math.max(eMinX, Math.min(eMaxX, en.x));
+          if (en.type === 'broccoli' && en.yOffset >= 0 && en.animTime > 0.25 && en.armor === 1) {
+            en.armor = 0;
+            this.screenShake = 10;
+            this.sound.playSlam();
+            this.spawnSpark(en.x, en.z - 20, 'ANCIENT SLAM!', '#38bdf8');
+          }
         } else if (en.state === 'slam') {
           en.armor = 1;
           const triggerT = isQuesadilla ? 0.05 : 0.25;
@@ -4813,7 +4970,12 @@ export class BeatEmUpEngine {
             this.sound.playSlam();
             this.vibratePlayerPad(false, 0.55, 0.7, 150);
             if (this.player2) this.vibratePlayerPad(true, 0.55, 0.7, 150);
-            this.spawnSpark(en.x + en.facing * 40, en.z - 20, isQuesadilla ? 'EARTHQUAKE STOMP!' : 'GROUND SLAM!', '#ef4444');
+            this.spawnSpark(
+              en.x + en.facing * 40,
+              en.z - 20,
+              isQuesadilla ? 'EARTHQUAKE STOMP!' : en.type === 'broccoli' ? 'ANCIENT SURGE!' : 'GROUND SLAM!',
+              en.type === 'broccoli' ? '#38bdf8' : '#ef4444'
+            );
           }
         }
 
@@ -5447,6 +5609,14 @@ export class BeatEmUpEngine {
 
   private render(): void {
     const ctx = this.ctx;
+    if (this.broccoliEpilogueTimer > 0) {
+      renderChitwanEpilogue(ctx, this.broccoliEpilogueTimer, this.viewW, this.viewH, this.sprites.get('props/ufo.png'), 'broccoli');
+      return;
+    }
+    if (this.broccoliEpilogueTimer > 0) {
+      renderChitwanEpilogue(ctx, this.broccoliEpilogueTimer, this.viewW, this.viewH, this.sprites.get('props/ufo.png'), 'broccoli');
+      return;
+    }
     if (this.epilogueTimer > 0) {
       renderChitwanEpilogue(ctx, this.epilogueTimer, this.viewW, this.viewH, this.sprites.get('props/ufo.png'));
       return;
@@ -5465,14 +5635,36 @@ export class BeatEmUpEngine {
         // 2.5D Alpine sky gradient behind the Three.js WebGL 3D world
         const sky = ctx.createLinearGradient(0, 0, 0, this.viewH);
         const inZone2 = this.cameraX >= STAGE5_ZONE2_START;
-        sky.addColorStop(0, inZone2 ? '#0f2747' : '#09162b');
-        sky.addColorStop(0.55, inZone2 ? '#3b6ea0' : '#264b73');
-        sky.addColorStop(1, '#cbe1f5');
+        sky.addColorStop(0, this.stage5CavePhase === 'cave_fight' ? '#020817' : inZone2 ? '#0f2747' : '#09162b');
+        sky.addColorStop(0.55, this.stage5CavePhase === 'cave_fight' ? '#081b33' : inZone2 ? '#3b6ea0' : '#264b73');
+        sky.addColorStop(1, this.stage5CavePhase === 'cave_fight' ? '#0b2545' : '#cbe1f5');
         ctx.fillStyle = sky;
         ctx.fillRect(0, 0, this.viewW, this.viewH);
         ctx.drawImage(this.stage5World3d.canvas, 0, 0, this.viewW, this.viewH);
       } else {
         renderStage5HimalayasMustang(ctx, this.cameraX, this.elapsed, this.viewW, this.viewH, this.laneTop);
+      }
+      if (this.stage5ChasmDropTimer > 0 && this.stage5ChasmDropTimer < 1.35) {
+        const openP = Math.min(1, this.stage5ChasmDropTimer / 0.55);
+        const cx = this.viewW * 0.5;
+        const cy = this.laneTop + 115;
+        ctx.save();
+        const chasmGlow = ctx.createRadialGradient(cx, cy, 10, cx, cy, 145 * openP);
+        chasmGlow.addColorStop(0, 'rgba(34, 211, 238, 0.92)');
+        chasmGlow.addColorStop(0.45, 'rgba(2, 132, 199, 0.65)');
+        chasmGlow.addColorStop(1, 'rgba(2, 6, 23, 0)');
+        ctx.fillStyle = chasmGlow;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 155 * openP, 48 * openP, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#020817';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 108 * openP, 30 * openP, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#67e8f9';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.restore();
       }
     } else if (this.currentStage === 4) {
       renderChitwanStage(
@@ -7372,7 +7564,9 @@ export class BeatEmUpEngine {
     if (!img) return;
     const isBoss = en.type === 'vickey' || en.type === 'rajesh';
     let baseScale: number;
-    if (isBoss) {
+    if (en.type === 'broccoli') {
+      baseScale = this.sprites.getStandardHumanScale('broccoli/walk_01.png', 0.72) * 1.06;
+    } else if (isBoss) {
       baseScale = 1.42;
     } else {
       const refFrame =
@@ -8286,11 +8480,34 @@ export class BeatEmUpEngine {
       ctx.font = compact ? '11px "Press Start 2P", monospace' : '18px "Press Start 2P", monospace';
       ctx.fillStyle = '#facc15';
       const bannerTitle =
-        this.currentStage === 2
-          ? 'HERE COMES THE BOSS - VICKEY TWIN CLONE'
-          : 'HERE COMES THE BOSS - VICKEY SHRESTHA';
+        this.currentStage === 5 && this.stage5CavePhase === 'cave_fight'
+          ? 'HERE COMES THE TRUE FINAL BOSS - BROCCOLI'
+          : this.currentStage === 2
+            ? 'HERE COMES THE BOSS - VICKEY TWIN CLONE'
+            : 'HERE COMES THE BOSS - VICKEY SHRESTHA';
       ctx.fillText(bannerTitle, w / 2, h * 0.28 + 50);
       ctx.textAlign = 'left';
+    }
+
+    if (this.noBackupBannerTimer > 0) {
+      const alpha = Math.min(1, this.noBackupBannerTimer * 2.5);
+      const pulse = 0.85 + Math.sin(this.elapsed * 18) * 0.15;
+      const bw = compact ? Math.min(w - 24, 340) : 470;
+      const bh = compact ? 44 : 52;
+      const bx = (w - bw) / 2;
+      const by = compact ? 116 : 98;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = `rgba(56, 189, 248, ${pulse.toFixed(2)})`;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(bx, by, bw, bh);
+      ctx.textAlign = 'center';
+      ctx.font = compact ? 'bold 10px "Press Start 2P", monospace' : 'bold 13px "Press Start 2P", monospace';
+      ctx.fillStyle = '#f87171';
+      ctx.fillText('Cannot call Backup from here', w / 2, by + bh * 0.62);
+      ctx.restore();
     }
 
     if (this.fightBannerTimer > 0) {
@@ -8491,6 +8708,23 @@ export class BeatEmUpEngine {
         const w = alienImg.width * scale;
         const h = alienImg.height * scale;
         ctx.drawImage(alienImg, -w / 2, -h, w, h);
+        ctx.restore();
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (this.currentStage === 5 && this.stage5CavePhase === 'cave_fight' && !bt) {
+      const bDead = this.sprites.get('broccoli/kd_04.png');
+      if (bDead) {
+        const bScale = this.sprites.getStandardHumanScale('broccoli/walk_01.png', 0.72) * 1.06 * ds;
+        const footPad = this.sprites.getBottomPad(bDead) * bScale;
+        ctx.save();
+        ctx.translate(sx, sy + footPad);
+        ctx.scale(pos.facing, 1);
+        const bw = bDead.width * bScale;
+        const bh = bDead.height * bScale;
+        ctx.drawImage(bDead, -bw / 2, -bh, bw, bh);
         ctx.restore();
       }
       ctx.restore();
@@ -8722,7 +8956,8 @@ export class BeatEmUpEngine {
     }
 
     const ufoImg = this.sprites.get('props/ufo.png');
-    const alienImg = this.sprites.get('boss_alien_dead.png');
+    const isBroccoliAbduct = this.currentStage === 5 && this.stage5CavePhase === 'cave_fight';
+    const alienImg = isBroccoliAbduct ? this.sprites.get('broccoli/kd_04.png') : this.sprites.get('boss_alien_dead.png');
     const ds = this.getDepthScale(ua.z);
     const groundY = ua.z;
 
@@ -8771,7 +9006,7 @@ export class BeatEmUpEngine {
 
       ctx.save();
       ctx.globalAlpha = alpha;
-      const scale = 1.18 * ds * shrink;
+      const scale = (isBroccoliAbduct ? this.sprites.getStandardHumanScale('broccoli/walk_01.png', 0.72) * 1.06 : 1.18) * ds * shrink;
       ctx.translate(targetX, bodyY);
       ctx.scale(ua.facing, 1);
       const aw = alienImg.width * scale;
@@ -8869,26 +9104,30 @@ export class BeatEmUpEngine {
     const rightPortrait =
       cs.mode === 'apology'
         ? this.sprites.get('props/ufo.png')
-        : this.currentStage === 5
-          ? this.sprites.get(activeS5Boss?.bossKind === 'mini' ? 'quesadilla/q_01.png' : 'quesadilla2/q_01.png') ??
-            getQuesadillaCanvas(activeS5Boss?.bossKind !== 'mini', 'idle')
-          : this.currentStage === 4
-            ? this.rajeshPortrait
-            : this.vickeyPortrait;
+        : this.currentStage === 5 && this.stage5CavePhase === 'cave_fight'
+          ? this.sprites.get('broccoli/walk_01.png')
+          : this.currentStage === 5
+            ? this.sprites.get(activeS5Boss?.bossKind === 'mini' ? 'quesadilla/q_01.png' : 'quesadilla2/q_01.png') ??
+              getQuesadillaCanvas(activeS5Boss?.bossKind !== 'mini', 'idle')
+            : this.currentStage === 4
+              ? this.rajeshPortrait
+              : this.vickeyPortrait;
     const rightTitle =
       cs.mode === 'apology'
         ? 'ALIEN CAPTAIN'
-        : this.currentStage === 5
-          ? activeS5Boss?.bossKind === 'mini'
-            ? 'QUESADILLA'
-            : 'TWO-HEADED QUESADILLA'
-          : this.currentStage === 4
-            ? 'RAJESH HAMAL'
-            : this.currentStage === 3
-              ? 'VICKEY CLONE #3'
-              : this.currentStage === 2
-                ? 'VICKEY TWIN'
-                : 'VICKEY CLONE';
+        : this.currentStage === 5 && this.stage5CavePhase === 'cave_fight'
+          ? 'BROCCOLI'
+          : this.currentStage === 5
+            ? activeS5Boss?.bossKind === 'mini'
+              ? 'QUESADILLA'
+              : 'TWO-HEADED QUESADILLA'
+            : this.currentStage === 4
+              ? 'RAJESH HAMAL'
+              : this.currentStage === 3
+                ? 'VICKEY CLONE #3'
+                : this.currentStage === 2
+                  ? 'VICKEY TWIN'
+                  : 'VICKEY CLONE';
 
     this.drawComicPortrait(
       ctx,

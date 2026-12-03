@@ -30,7 +30,8 @@ export type EnemyType =
   | 'vickey'
   | 'rajesh'
   | 'quesadilla1'
-  | 'quesadilla2';
+  | 'quesadilla2'
+  | 'broccoli';
 
 export type EnemyState =
   | 'idle'

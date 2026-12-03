@@ -593,7 +593,8 @@ export function renderChitwanEpilogue(
   t: number,
   viewW: number,
   viewH: number,
-  ufoImg?: HTMLImageElement
+  ufoImg?: HTMLImageElement,
+  mode: 'chitwan' | 'broccoli' = 'chitwan'
 ): void {
   ctx.save();
 
@@ -750,7 +751,9 @@ export function renderChitwanEpilogue(
 
   if (t >= 1.0 && t < 11.0) {
     drawCenteredLines(
-      'THE VISITORS DEPART CHITWAN FOR THE MOON...',
+      mode === 'broccoli'
+        ? 'BROCCOLI WAS KIDNAPPED BY THE ALIENS — BOUND FOR THE MOON!'
+        : 'THE VISITORS DEPART CHITWAN FOR THE MOON...',
       compact ? 'bold 10px "Press Start 2P", monospace' : 'bold 12px "Press Start 2P", monospace',
       '#e2e8f0',
       46,
@@ -758,14 +761,16 @@ export function renderChitwanEpilogue(
     );
   } else if (t >= 11.5) {
     drawCenteredLines(
-      'VICKEY DAI IS TRAINING TO JOIN THE DRAGONS SOON!',
+      mode === 'broccoli'
+        ? 'BANISHED TO THE MOON FOR GOOD! NEPAL & THE HIMALAYAS ARE SAFE!'
+        : 'VICKEY DAI IS TRAINING TO JOIN THE DRAGONS SOON!',
       compact ? 'bold 11px "Press Start 2P", monospace' : 'bold 15px "Press Start 2P", monospace',
       '#fde047',
       viewH * 0.43,
       20
     );
     drawCenteredLines(
-      'EPILOGUE COMPLETE — ROLLING CREDITS...',
+      mode === 'broccoli' ? 'TRUE FINAL STAGE COMPLETE — ROLLING CREDITS...' : 'EPILOGUE COMPLETE — ROLLING CREDITS...',
       compact ? 'bold 9px "Press Start 2P", monospace' : 'bold 11px "Press Start 2P", monospace',
       '#38bdf8',
       viewH * 0.54,
