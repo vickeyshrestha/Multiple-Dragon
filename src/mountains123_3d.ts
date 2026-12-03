@@ -31,6 +31,7 @@ export class Stage123Mountains3D {
   private camera: THREE.PerspectiveCamera;
   private albedoTex: THREE.Texture | null = null;
   private normalTex: THREE.Texture | null = null;
+  private snowCapTex: THREE.Texture | null = null;
   private mountainMeshes: THREE.Mesh[] = [];
   private activeStage: 1 | 2 | 3 | 0 = 0;
   private viewW = 1280;
@@ -68,6 +69,7 @@ export class Stage123Mountains3D {
     };
     this.albedoTex = setupTex('/textures/himalayan_mountain_night_albedo.png', true);
     this.normalTex = setupTex('/textures/himalayan_mountain_night_normal.png', false);
+    this.snowCapTex = setupTex('/textures/himalayan_snowcap_albedo.png', true);
 
     try {
       this.renderer = new THREE.WebGLRenderer({
@@ -117,9 +119,9 @@ export class Stage123Mountains3D {
     const minX = -2200;
     const maxX = 4400;
     const layers = [
-      { z: -1200, segW: 90, rows: 7, depth: 340, screenMaxH: 245, seedOffset: 0.0, haze: 0.44 },
-      { z: -820, segW: 75, rows: 7, depth: 260, screenMaxH: 215, seedOffset: 13.7, haze: 0.26 },
-      { z: -500, segW: 65, rows: 6, depth: 190, screenMaxH: 180, seedOffset: 29.1, haze: 0.1 },
+      { z: -1200, segW: 90, rows: 7, depth: 340, screenMaxH: 420, seedOffset: 0.0, haze: 0.44 },
+      { z: -820, segW: 75, rows: 7, depth: 260, screenMaxH: 355, seedOffset: 13.7, haze: 0.26 },
+      { z: -500, segW: 65, rows: 6, depth: 190, screenMaxH: 290, seedOffset: 29.1, haze: 0.1 },
     ];
 
     for (const layer of layers) {
@@ -131,6 +133,7 @@ export class Stage123Mountains3D {
       const rows = layer.rows;
       const positions: number[] = [];
       const uvs: number[] = [];
+      const alts: number[] = [];
       const colors: number[] = [];
       const indices: number[] = [];
 
@@ -149,6 +152,7 @@ export class Stage123Mountains3D {
 
           positions.push(wx, wy, wz);
           uvs.push(wx / 1400, (wy - baseY3D) / 900 + rv * 0.3);
+          alts.push(Math.max(0, Math.min(1, rawH / Math.max(1, maxH3D * 0.72))));
 
           tmp.copy(white).lerp(hazeColor, layer.haze);
           colors.push(tmp.r, tmp.g, tmp.b);
@@ -169,10 +173,13 @@ export class Stage123Mountains3D {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setAttribute('aAlt', new THREE.Float32BufferAttribute(alts, 1));
       geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
       geo.setIndex(indices);
       geo.computeVertexNormals();
 
+      const snowTex = this.snowCapTex;
+      const layerHaze = layer.haze;
       const mat = new THREE.MeshStandardMaterial({
         map: this.albedoTex,
         normalMap: this.normalTex,
@@ -181,6 +188,46 @@ export class Stage123Mountains3D {
         metalness: 0.0,
         vertexColors: true,
       });
+      if (snowTex) {
+        mat.onBeforeCompile = (shader) => {
+          shader.uniforms.uSnowCapTex = { value: snowTex };
+          shader.uniforms.uLayerHaze = { value: layerHaze };
+          shader.vertexShader = shader.vertexShader
+            .replace(
+              '#include <common>',
+              `#include <common>
+               attribute float aAlt;
+               varying float vMtnAlt;
+               varying float vMtnSlope;
+               varying vec2 vSnowCapUv;`
+            )
+            .replace(
+              '#include <begin_vertex>',
+              `#include <begin_vertex>
+               vMtnAlt = aAlt;
+               vMtnSlope = normal.y;
+               vSnowCapUv = uv * 6.0;`
+            );
+          shader.fragmentShader = shader.fragmentShader
+            .replace(
+              '#include <common>',
+              `#include <common>
+               uniform sampler2D uSnowCapTex;
+               uniform float uLayerHaze;
+               varying float vMtnAlt;
+               varying float vMtnSlope;
+               varying vec2 vSnowCapUv;`
+            )
+            .replace(
+              '#include <map_fragment>',
+              `#include <map_fragment>
+               vec4 snowCapSample = texture2D(uSnowCapTex, vSnowCapUv);
+               float snowLine = smoothstep(0.42, 0.72, vMtnAlt * 0.82 + vMtnSlope * 0.34);
+               vec3 moonSnow = snowCapSample.rgb * vec3(0.84, 0.91, 1.0) * (1.0 - uLayerHaze * 0.35);
+               diffuseColor.rgb = mix(diffuseColor.rgb, moonSnow, snowLine * 0.88);`
+            );
+        };
+      }
       mat.needsUpdate = true;
 
       const mesh = new THREE.Mesh(geo, mat);
@@ -213,6 +260,7 @@ export class Stage123Mountains3D {
     this.clearMeshes();
     this.albedoTex?.dispose();
     this.normalTex?.dispose();
+    this.snowCapTex?.dispose();
     this.renderer?.dispose();
     this.renderer = null;
   }
