@@ -218,6 +218,7 @@ export class BeatEmUpEngine {
   private epilogueTimer = 0;
   private stage5EndingTimer = 0;
   private stage5World3d: Stage5World3D | null = null;
+  private flyCameraMode = false;
   private snowFootprints: Array<{ x: number; z: number; facing: 1 | -1; life: number; maxLife: number }> = [];
   private rhinos: ChitwanRhino[] = [];
   private riverCrocs: ChitwanCroc[] = [];
@@ -1072,8 +1073,10 @@ export class BeatEmUpEngine {
       p2Device?: DeviceChoice;
       slotDevices?: DeviceChoice[];
       extraConfigs?: Array<{ fighter: FighterId; device: DeviceChoice }>;
+      flyCamera?: boolean;
     }
   ): void {
+    this.flyCameraMode = Boolean(options?.flyCamera);
     const prevP1GameOver = stage >= 2 && !options && this.player.lives <= 0;
     const prevExtras = stage >= 2 && !options ? [...this.extraPlayers] : [];
     const gameOverPlayers: Player[] = [];
@@ -1193,7 +1196,7 @@ export class BeatEmUpEngine {
     this.respawnDropPending = false;
     this.groundShakeTimer = 0;
     this.stageTransitionTimer = 0;
-    this.stageIntroCutscene = startX <= 200 ? { stage, timer: 0, duration: 5.2 } : null;
+    this.stageIntroCutscene = !this.flyCameraMode && startX <= 200 ? { stage, timer: 0, duration: 5.2 } : null;
     const channels = [
       { name: 'KANTIPUR TV', color: '#dc2626' },
       { name: 'AP1 HD', color: '#2563eb' },
@@ -2554,6 +2557,35 @@ export class BeatEmUpEngine {
   private update(dt: number): void {
     this.elapsed += dt;
     this.weather.update(dt * 60);
+
+    if (this.flyCameraMode) {
+      let mx = 0;
+      let my = 0;
+      if (this.keys.has('ArrowLeft') || this.keys.has('KeyA')) mx -= 1;
+      if (this.keys.has('ArrowRight') || this.keys.has('KeyD')) mx += 1;
+      if (this.keys.has('ArrowUp') || this.keys.has('KeyW')) my -= 1;
+      if (this.keys.has('ArrowDown') || this.keys.has('KeyS')) my += 1;
+      if (this.latestP1Gp) {
+        if (mx === 0) mx = this.latestP1Gp.mx;
+        if (my === 0) my = this.latestP1Gp.mz;
+      }
+      const speed = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 1900 : 760) / 1.3;
+      const stageMax =
+        this.currentStage === 5 ? STAGE5_WORLD_MAX : this.currentStage === 4 ? CHITWAN_WORLD_MAX : WORLD_WIDTH;
+      this.cameraX = Math.max(-6200, Math.min(stageMax, this.cameraX + mx * speed * dt));
+      this.cameraY = Math.max(-7600, Math.min(1200, this.cameraY + my * speed * dt));
+      if (this.currentStage === 5) {
+        this.stage5World3d?.updateAndRender(dt, this.cameraX, this.cameraY, this.elapsed);
+      } else if (this.currentStage !== 3) {
+        this.foliage3d.updateAndRender(
+          dt,
+          this.cameraX,
+          this.weather.preset === 'rain',
+          this.weather.isLightningActive()
+        );
+      }
+      return;
+    }
 
     if (this.currentStage === 5) {
       for (let fi = this.snowFootprints.length - 1; fi >= 0; fi--) {
@@ -7726,6 +7758,27 @@ export class BeatEmUpEngine {
     const w = this.viewW;
     const h = this.viewH;
     const compact = this.isMobilePortrait;
+
+    if (this.flyCameraMode) {
+      ctx.save();
+      const pillW = Math.min(w - 24, 680);
+      const pillX = (w - pillW) / 2;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      this.fillRoundedRect(ctx, pillX, 12, pillW, 34, 8);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      this.strokeRoundedRect(ctx, pillX, 12, pillW, 34, 8);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = compact ? '8px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        `FLY CAM  X:${Math.round(this.cameraX)}  Y:${Math.round(this.cameraY)}  •  ARROWS/WASD  •  SHIFT=FAST  •  ESC=MENU`,
+        w / 2,
+        34
+      );
+      ctx.restore();
+      return;
+    }
 
     const extraCount = this.extraPlayers.length;
     const isMulti3Plus = !compact && extraCount >= 2;

@@ -169,6 +169,7 @@ let p2SelectedFighter: FighterId = 'kiran';
 let p3SelectedFighter: FighterId = 'striker';
 let p4SelectedFighter: FighterId = 'khukuri';
 let devModeUnlocked = false;
+let devFlyCameraEnabled = false;
 
 const STAGE_SAVE_KEY = 'cik_stage_save_v1';
 interface LocalStageSave {
@@ -846,6 +847,7 @@ function renderContinueStageScreen(): void {
       p2Device: p2DeviceChoice,
       slotDevices: [p2DeviceChoice, p3DeviceChoice, p4DeviceChoice],
       extraConfigs: useMulti ? buildExtraConfigs() : [],
+      flyCamera: devFlyCameraEnabled,
     });
   };
 
@@ -866,7 +868,7 @@ function renderDevModeScreen(): void {
       <div class="panel" style="background:rgba(15,10,30,0.92);border-color:#c084fc;max-width:560px;">
         <div class="arcade-title" style="color:#c084fc;">DEV MODE</div>
         <div class="subtitle">HIDDEN STAGE SELECT • VICKEY SHRESTHA EDITION</div>
-        <div style="margin:10px 0;display:flex;gap:8px;justify-content:center;align-items:center;font-size:11px;color:#e2e8f0;">
+        <div style="margin:10px 0;display:flex;gap:8px;justify-content:center;align-items:center;font-size:11px;color:#e2e8f0;flex-wrap:wrap;">
           <span>FIGHTER:</span>
           <select id="dev-fighter" style="background:#0f172a;color:#facc15;border:1px solid #c084fc;border-radius:6px;padding:6px 10px;font-family:'Press Start 2P',monospace;font-size:10px;">
             <option value="saroj" ${selectedFighter === 'saroj' ? 'selected' : ''}>SAROJ</option>
@@ -874,6 +876,7 @@ function renderDevModeScreen(): void {
             <option value="striker" ${selectedFighter === 'striker' ? 'selected' : ''}>MANOJ (LFC)</option>
             <option value="khukuri" ${selectedFighter === 'khukuri' ? 'selected' : ''}>ABHAS DHAUBANJAR (KHUKURI)</option>
           </select>
+          <button id="btn-dev-flycam" class="arcade-btn secondary" style="padding:6px 12px;font-size:10px;border-color:${devFlyCameraEnabled ? '#38bdf8' : '#64748b'};color:${devFlyCameraEnabled ? '#38bdf8' : '#cbd5e1'};">FLY CAMERA: ${devFlyCameraEnabled ? 'ON' : 'OFF'}</button>
         </div>
         <div class="menu-stack">
           <button id="dev-stage-1" class="arcade-btn">STAGE 1: KATHMANDU</button>
@@ -890,6 +893,10 @@ function renderDevModeScreen(): void {
   const fighterSel = document.getElementById('dev-fighter') as HTMLSelectElement | null;
   fighterSel?.addEventListener('change', (e) => {
     selectedFighter = (e.target as HTMLSelectElement).value as FighterId;
+  });
+  document.getElementById('btn-dev-flycam')?.addEventListener('click', () => {
+    devFlyCameraEnabled = !devFlyCameraEnabled;
+    renderDevModeScreen();
   });
 
   const launchStage = async (stage: 1 | 2 | 3 | 4 | 5) => {
@@ -908,6 +915,7 @@ function renderDevModeScreen(): void {
       p2Device: p2DeviceChoice,
       slotDevices: [p2DeviceChoice, p3DeviceChoice, p4DeviceChoice],
       extraConfigs: useMulti ? buildExtraConfigs() : [],
+      flyCamera: devFlyCameraEnabled,
     });
   };
 
