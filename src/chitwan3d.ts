@@ -38,9 +38,9 @@ export class ChitwanWorld3D {
   private albedoTex: THREE.Texture | null = null;
   private bumpTex: THREE.Texture | null = null;
   private cloudTexs: THREE.Texture[] = [];
-  private roadAlbedoTex: THREE.Texture | null = null;
-  private roadBumpTex: THREE.Texture | null = null;
-  private puddleMaskTex: THREE.Texture | null = null;
+  private roadAlbedoTexs: THREE.Texture[] = [];
+  private roadBumpTexs: THREE.Texture[] = [];
+  private puddleMaskTexs: THREE.CanvasTexture[] = [];
   private staticReflectionTex: THREE.CanvasTexture | null = null;
   private puddleShaderUniforms: { uTime: { value: number } } = { uTime: { value: 0 } };
   private roadScene: THREE.Scene;
@@ -113,7 +113,7 @@ export class ChitwanWorld3D {
       const tex = loader.load(url, (loaded) => {
         if (onLoadImg && loaded.image) onLoadImg(loaded.image as HTMLImageElement);
       });
-      tex.wrapS = THREE.MirroredRepeatWrapping;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
       tex.wrapT = THREE.ClampToEdgeWrapping;
       tex.rotation = 0;
       tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -122,11 +122,22 @@ export class ChitwanWorld3D {
       tex.magFilter = THREE.LinearFilter;
       return tex;
     };
-    this.puddleMaskTex = this.createEmptyMaskTexture();
-    this.roadAlbedoTex = setupRoadTex('/textures/chitwan_road_albedo.png', true, (img) => {
-      this.generatePuddleMaskFromAlbedo(img);
+    const roadNames = [
+      ['chitwan_road_albedo.png', 'chitwan_road_bump.png'],
+      ['chitwan_road_albedo_2.png', 'chitwan_road_bump_2.png'],
+      ['chitwan_road_albedo_3.png', 'chitwan_road_bump_3.png'],
+      ['chitwan_road_albedo_4.png', 'chitwan_road_bump_4.png'],
+    ];
+    roadNames.forEach(([alb, bmp], idx) => {
+      const maskTex = this.createEmptyMaskTexture();
+      this.puddleMaskTexs.push(maskTex);
+      this.roadAlbedoTexs.push(
+        setupRoadTex(`/textures/${alb}`, true, (img) => {
+          this.generatePuddleMaskFromAlbedo(img, idx);
+        })
+      );
+      this.roadBumpTexs.push(setupRoadTex(`/textures/${bmp}`, false));
     });
-    this.roadBumpTex = setupRoadTex('/textures/chitwan_road_bump.png', false);
     this.staticReflectionTex = this.buildStaticReflectionTexture();
 
     try {
@@ -153,17 +164,18 @@ export class ChitwanWorld3D {
     mctx.fillStyle = '#000000';
     mctx.fillRect(0, 0, 4, 4);
     const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.MirroredRepeatWrapping;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
     return tex;
   }
 
   /**
-   * Auto-generates a 1:1 alpha puddle mask from chitwan_road_albedo.png at stage load
+   * Auto-generates a 1:1 alpha puddle mask from each road albedo at stage load
    * by detecting smooth sky-tinted puddle pixels (B >= R - 10 & low local RGB contrast).
    */
-  private generatePuddleMaskFromAlbedo(img: HTMLImageElement): void {
-    if (!this.puddleMaskTex || this.disposed) return;
+  private generatePuddleMaskFromAlbedo(img: HTMLImageElement, variantIdx: number): void {
+    const targetTex = this.puddleMaskTexs[variantIdx];
+    if (!targetTex || this.disposed) return;
     const mw = 512;
     const mh = Math.max(128, Math.round((img.height / Math.max(1, img.width)) * mw));
     const c = document.createElement('canvas');
@@ -225,10 +237,10 @@ export class ChitwanWorld3D {
       }
     }
     mctx.putImageData(new ImageData(out, mw, mh), 0, 0);
-    this.puddleMaskTex.image = c;
-    this.puddleMaskTex.wrapS = THREE.MirroredRepeatWrapping;
-    this.puddleMaskTex.wrapT = THREE.ClampToEdgeWrapping;
-    this.puddleMaskTex.needsUpdate = true;
+    targetTex.image = c;
+    targetTex.wrapS = THREE.ClampToEdgeWrapping;
+    targetTex.wrapT = THREE.ClampToEdgeWrapping;
+    targetTex.needsUpdate = true;
   }
 
   private buildStaticReflectionTexture(): THREE.CanvasTexture {
@@ -349,7 +361,7 @@ export class ChitwanWorld3D {
 
     // 1. 4 Overlapping Layers of Short Rolling Siwalik/Churia Hills (128x64 segments)
     const hillBaseScreenY = this.laneTop - 32;
-    const minX = -1400;
+    const minX = -2600;
     const maxX = Math.round(CHITWAN_WORLD_MAX * 0.25) + 2600;
     const hazeColor = new THREE.Color('#a7f3d0');
     const white = new THREE.Color('#ffffff');
@@ -487,92 +499,123 @@ export class ChitwanWorld3D {
   }
 
   private buildRoadMeshes(): void {
-    const roadMinX = -400;
-    const roadMaxX = CHITWAN_WORLD_MAX + 600;
-    const sampleXs: number[] = [];
-    for (let x = roadMinX; x < CHITWAN_SLOPE_START; x += 240) sampleXs.push(x);
-    for (let x = CHITWAN_SLOPE_START; x <= CHITWAN_SLOPE_END; x += 80) sampleXs.push(x);
-    for (let x = CHITWAN_SLOPE_END + 240; x <= roadMaxX; x += 240) sampleXs.push(x);
-    if (sampleXs[sampleXs.length - 1] !== roadMaxX) sampleXs.push(roadMaxX);
+    const segWidth = Math.round(Math.max(1280, this.viewW) * 1.48);
+    const roadMinX = -2600;
+    const roadMaxX = CHITWAN_WORLD_MAX + 2600;
 
-    const tileWidth = 580; // ~2.2 repeats across 1280px viewport with MirroredRepeatWrapping
-    const pos: number[] = [];
-    const uv: number[] = [];
-    const cols: number[] = [];
-    const idx: number[] = [];
+    // Build contiguous edge-matched segments anchored at x=0 going both left and right
+    const segments: Array<{ startX: number; endX: number; texIdx: number }> = [];
+    const leftCount = Math.ceil(Math.abs(roadMinX) / segWidth);
+    for (let k = leftCount; k >= 1; k--) {
+      const startX = -k * segWidth;
+      const endX = startX + segWidth;
+      // Non-repeating sequence ending with Segment 4 (idx 3) right before x=0
+      const texIdx = ((4 - (k % 4)) % 4 + 4) % 4;
+      segments.push({ startX, endX, texIdx });
+    }
+    const rightCount = Math.ceil(roadMaxX / segWidth);
+    for (let k = 0; k < rightCount; k++) {
+      const startX = k * segWidth;
+      const endX = startX + segWidth;
+      const texIdx = k % 4; // 0 -> 1 -> 2 -> 3 -> 0 ... (never two identical in a row)
+      segments.push({ startX, endX, texIdx });
+    }
+
     const extraBottom = 48;
+    const buckets = [0, 1, 2, 3].map(() => ({
+      pos: [] as number[],
+      uv: [] as number[],
+      cols: [] as number[],
+      idx: [] as number[],
+    }));
 
-    for (let i = 0; i < sampleXs.length; i++) {
-      const wx = sampleXs[i];
-      const b = getChitwanWalkableBounds(wx, this.laneTop, this.laneBottom);
-      const topY3D = this.viewH * 0.5 - b.minY;
-      const botY3D = this.viewH * 0.5 - Math.max(this.viewH, b.maxY + extraBottom);
-      const u = wx / tileWidth;
-      pos.push(wx, topY3D, 0, wx, botY3D, 0);
-      // v=1 at fence edge (top grassy border), v=0 at viewport bottom (bottom grassy border)
-      uv.push(u, 1, u, 0);
+    for (const seg of segments) {
+      const bkt = buckets[seg.texIdx];
+      const xs: number[] = [seg.startX];
+      for (let x = Math.ceil((seg.startX + 1) / 160) * 160; x < seg.endX; x += 160) {
+        xs.push(x);
+      }
+      if (seg.startX < CHITWAN_SLOPE_START && seg.endX > CHITWAN_SLOPE_START) xs.push(CHITWAN_SLOPE_START);
+      if (seg.startX < CHITWAN_SLOPE_END && seg.endX > CHITWAN_SLOPE_END) xs.push(CHITWAN_SLOPE_END);
+      xs.push(seg.endX);
+      const uniqueXs = Array.from(new Set(xs)).sort((a, b) => a - b);
 
-      // Subtle low-frequency world-space earth variation so long stretches never look repetitive
-      const shade = 0.94 + Math.sin(wx * 0.0017) * 0.05 + Math.cos(wx * 0.0039) * 0.03;
-      cols.push(shade, shade * 0.99, shade * 0.97, shade * 0.96, shade * 0.95, shade * 0.94);
+      const baseVert = bkt.pos.length / 3;
+      const segSpan = Math.max(1, seg.endX - seg.startX);
 
-      if (i > 0) {
-        const a = (i - 1) * 2;
-        const c = i * 2;
-        idx.push(a, a + 1, c, a + 1, c + 1, c);
+      for (let i = 0; i < uniqueXs.length; i++) {
+        const wx = uniqueXs[i];
+        const b = getChitwanWalkableBounds(wx, this.laneTop, this.laneBottom);
+        const topY3D = this.viewH * 0.5 - b.minY;
+        const botY3D = this.viewH * 0.5 - Math.max(this.viewH, b.maxY + extraBottom);
+        const u = (wx - seg.startX) / segSpan;
+        bkt.pos.push(wx, topY3D, 0, wx, botY3D, 0);
+        bkt.uv.push(u, 1, u, 0);
+
+        const shade = 0.96 + Math.sin(wx * 0.0017) * 0.04;
+        bkt.cols.push(shade, shade * 0.99, shade * 0.98, shade * 0.97, shade * 0.96, shade * 0.95);
+
+        if (i > 0) {
+          const a = baseVert + (i - 1) * 2;
+          const c = baseVert + i * 2;
+          bkt.idx.push(a, a + 1, c, a + 1, c + 1, c);
+        }
       }
     }
 
-    const roadGeo = new THREE.BufferGeometry();
-    roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    roadGeo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-    roadGeo.setIndex(idx);
-    roadGeo.computeVertexNormals();
+    for (let tIdx = 0; tIdx < 4; tIdx++) {
+      const bkt = buckets[tIdx];
+      if (bkt.idx.length === 0) continue;
 
-    const roadMat = new THREE.MeshStandardMaterial({
-      map: this.roadAlbedoTex,
-      bumpMap: this.roadBumpTex,
-      bumpScale: 0.25,
-      roughness: 0.9,
-      metalness: 0.04,
-      vertexColors: true,
-    });
-    const roadMesh = new THREE.Mesh(roadGeo, roadMat);
-    this.roadScene.add(roadMesh);
-    this.roadMeshes.push(roadMesh);
+      const roadGeo = new THREE.BufferGeometry();
+      roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(bkt.pos, 3));
+      roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bkt.uv, 2));
+      roadGeo.setAttribute('color', new THREE.Float32BufferAttribute(bkt.cols, 3));
+      roadGeo.setIndex(bkt.idx);
+      roadGeo.computeVertexNormals();
 
-    // Puddle Reflection Overlay strictly masked to road puddle zones with static blue sky & white clouds
-    const puddleGeo = roadGeo.clone();
-    const puddleMat = new THREE.MeshStandardMaterial({
-      map: this.staticReflectionTex,
-      alphaMap: this.puddleMaskTex,
-      transparent: true,
-      opacity: 0.72,
-      roughness: 0.08,
-      metalness: 0.15,
-      depthWrite: false,
-    });
-    puddleMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uTime = this.puddleShaderUniforms.uTime;
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <common>',
-          '#include <common>\nuniform float uTime;'
-        )
-        .replace(
-          '#include <map_fragment>',
-          `#ifdef USE_MAP
-            vec2 shimmerUv = vMapUv + vec2(sin(uTime * 1.6 + vMapUv.y * 8.0) * 0.018, cos(uTime * 2.1 + vMapUv.x * 6.0) * 0.012);
-            vec4 sampledDiffuseColor = texture2D( map, shimmerUv );
-            diffuseColor *= sampledDiffuseColor;
-          #endif`
-        );
-    };
-    const puddleMesh = new THREE.Mesh(puddleGeo, puddleMat);
-    puddleMesh.position.z = 1;
-    this.roadScene.add(puddleMesh);
-    this.roadMeshes.push(puddleMesh);
+      const roadMat = new THREE.MeshStandardMaterial({
+        map: this.roadAlbedoTexs[tIdx],
+        bumpMap: this.roadBumpTexs[tIdx],
+        bumpScale: 0.25,
+        roughness: 0.9,
+        metalness: 0.04,
+        vertexColors: true,
+      });
+      const roadMesh = new THREE.Mesh(roadGeo, roadMat);
+      roadMesh.frustumCulled = false;
+      this.roadScene.add(roadMesh);
+      this.roadMeshes.push(roadMesh);
+
+      const puddleGeo = roadGeo.clone();
+      const puddleMat = new THREE.MeshStandardMaterial({
+        map: this.staticReflectionTex,
+        alphaMap: this.puddleMaskTexs[tIdx],
+        transparent: true,
+        opacity: 0.72,
+        roughness: 0.08,
+        metalness: 0.15,
+        depthWrite: false,
+      });
+      puddleMat.onBeforeCompile = (shader) => {
+        shader.uniforms.uTime = this.puddleShaderUniforms.uTime;
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform float uTime;')
+          .replace(
+            '#include <map_fragment>',
+            `#ifdef USE_MAP
+              vec2 shimmerUv = vMapUv + vec2(sin(uTime * 1.6 + vMapUv.y * 8.0) * 0.018, cos(uTime * 2.1 + vMapUv.x * 6.0) * 0.012);
+              vec4 sampledDiffuseColor = texture2D( map, shimmerUv );
+              diffuseColor *= sampledDiffuseColor;
+            #endif`
+          );
+      };
+      const puddleMesh = new THREE.Mesh(puddleGeo, puddleMat);
+      puddleMesh.position.z = 1;
+      puddleMesh.frustumCulled = false;
+      this.roadScene.add(puddleMesh);
+      this.roadMeshes.push(puddleMesh);
+    }
   }
 
   public renderRoad(cameraX: number, cameraY: number, elapsed: number): void {
@@ -642,9 +685,9 @@ export class ChitwanWorld3D {
     this.albedoTex?.dispose();
     this.bumpTex?.dispose();
     for (const ctex of this.cloudTexs) ctex.dispose();
-    this.roadAlbedoTex?.dispose();
-    this.roadBumpTex?.dispose();
-    this.puddleMaskTex?.dispose();
+    for (const t of this.roadAlbedoTexs) t.dispose();
+    for (const t of this.roadBumpTexs) t.dispose();
+    for (const t of this.puddleMaskTexs) t.dispose();
     this.staticReflectionTex?.dispose();
     this.renderer?.dispose();
     this.renderer = null;
