@@ -1011,6 +1011,46 @@ export class BeatEmUpEngine {
     }
   }
 
+  private getViewportWorldBounds(): { viewLeft: number; viewRight: number } {
+    return {
+      viewLeft: this.cameraX,
+      viewRight: this.cameraX + this.viewW,
+    };
+  }
+
+  private getEnemyHalfWidth(type: EnemyType): number {
+    if (type === 'quesadilla1' || type === 'quesadilla2') {
+      const folder = type === 'quesadilla2' ? 'quesadilla2' : 'quesadilla';
+      const qImg = this.sprites.get(`${folder}/q_01.png`);
+      return qImg ? qImg.width * 1.28 * 0.5 : 220;
+    }
+    if (type === 'broccoli') {
+      const bImg = this.sprites.get('broccoli/walk_01.png');
+      return bImg ? bImg.width * this.getBroccoliBossScale() * 0.5 : 135;
+    }
+    const frame = this.sprites.getEnemyFrame(type, 'idle', 0);
+    const img = this.sprites.get(frame);
+    if (img) {
+      const isBoss = type === 'vickey' || type === 'rajesh';
+      const scale = isBoss
+        ? 1.42
+        : this.sprites.getStandardHumanScale(
+            type === 'kala'
+              ? 'kala/kala_01.png'
+              : type === 'kalyani'
+                ? 'kalyani/kalyani_01.png'
+                : type === 'rekha'
+                  ? 'rekha/rekha_01.png'
+                  : type === 'punk'
+                    ? 'punk/punk_01.png'
+                    : 'enemy_01.png',
+            1.24
+          );
+      return img.width * scale * 0.5;
+    }
+    return type === 'vickey' || type === 'rajesh' ? 110 : 65;
+  }
+
   private isBossType(t: EnemyType): boolean {
     return t === 'vickey' || t === 'rajesh' || t === 'quesadilla1' || t === 'quesadilla2' || t === 'broccoli';
   }
@@ -3971,7 +4011,11 @@ export class BeatEmUpEngine {
     gpInput: GamepadInput | null = null,
     slot?: ExtraPlayerSlot
   ): void {
-    p.animTime += dt;
+    const activeFighter = slot ? slot.fighter : isP2 ? this.p2Fighter : this.selectedFighter;
+    const isSarojOrKiranWalk = p.state === 'walk' && (activeFighter === 'saroj' || activeFighter === 'kiran');
+    if (!isSarojOrKiranWalk) {
+      p.animTime += dt;
+    }
     if (p.invulnTimer > 0) p.invulnTimer -= dt;
     if (p.hitFlash > 0) p.hitFlash -= dt;
     if (p.comboWindow > 0) p.comboWindow -= dt;
@@ -4095,12 +4139,20 @@ export class BeatEmUpEngine {
       }
 
       if (mx !== 0) p.facing = mx > 0 ? 1 : -1;
-      p.x += mx * 290 * dt;
-      p.z += mz * 185 * dt;
+      const moveVx = mx * 290;
+      const moveVz = mz * 185;
+      p.x += moveVx * dt;
+      p.z += moveVz * dt;
 
       if (p.yOffset === 0 && ['idle', 'walk'].includes(p.state)) {
-        p.state = mx !== 0 || mz !== 0 ? 'walk' : 'idle';
-        if ((mx !== 0 || mz !== 0) && this.isInChitwanRiver(p.x, p.z) && Math.random() < 0.22) {
+        const isMoving = mx !== 0 || mz !== 0;
+        p.state = isMoving ? 'walk' : 'idle';
+        if (isMoving && (activeFighter === 'saroj' || activeFighter === 'kiran')) {
+          const moveSpeed = Math.hypot(moveVx, moveVz);
+          const speedScale = Math.max(0.45, Math.min(1.4, moveSpeed / 290));
+          p.animTime += dt * speedScale;
+        }
+        if (isMoving && this.isInChitwanRiver(p.x, p.z) && Math.random() < 0.22) {
           this.spawnRiverSplash(p.x, p.z, 3);
         }
       }
@@ -4695,14 +4747,21 @@ export class BeatEmUpEngine {
           : this.currentStage === 4
             ? 'rajesh'
             : 'vickey';
-      const bossSpawnX = wave.lockX + this.viewW + 40;
+      const { viewLeft: camLeft, viewRight: camRight } = this.getViewportWorldBounds();
+      const spawnLeft = Math.min(camLeft, wave.lockX);
+      const spawnRight = Math.max(camRight, wave.lockX + this.viewW);
+      const bossHalfW = this.getEnemyHalfWidth(bossType);
+      const bossSpawnX = spawnRight + bossHalfW + 40;
       this.enemies.push(this.createEnemy(bossType, bossSpawnX, this.getWalkableBounds(bossSpawnX).minY + 125));
-      // Always spawn 2 of Kala, Kalyani, or Rekha during the boss fight
+      // Always spawn 2 of Kala, Kalyani, or Rekha off-screen during the boss fight
       const ladyVillains: EnemyType[] = (['kala', 'kalyani', 'rekha'] as EnemyType[]).sort(() => Math.random() - 0.5);
       for (let i = 0; i < Math.min(2, count - 1); i++) {
-        const lx = wave.lockX + 100 + i * (this.viewW - 220);
+        const lt = ladyVillains[i % ladyVillains.length];
+        const lHalfW = this.getEnemyHalfWidth(lt);
+        const fromRight = i % 2 === 0;
+        const lx = fromRight ? spawnRight + lHalfW + 40 + i * 35 : spawnLeft - lHalfW - 40 - i * 35;
         this.enemies.push(
-          this.createEnemy(ladyVillains[i % ladyVillains.length], lx, this.getWalkableBounds(lx).minY + 55 + i * 110)
+          this.createEnemy(lt, lx, this.getWalkableBounds(lx).minY + 55 + i * 110)
         );
       }
       return;
@@ -4723,13 +4782,14 @@ export class BeatEmUpEngine {
         en.vy = 160;
         this.enemies.push(en);
       } else {
+        const { viewLeft: camLeft, viewRight: camRight } = this.getViewportWorldBounds();
+        const spawnLeft = Math.min(camLeft, wave.lockX);
+        const spawnRight = Math.max(camRight, wave.lockX + this.viewW);
+        const halfW = this.getEnemyHalfWidth(t);
         const fromRight = i % 2 === 0;
-        const rawX = fromRight ? wave.lockX + this.viewW + 40 + i * 35 : wave.lockX - 40 - i * 35;
-        const sx = this.isMobilePortrait
-          ? fromRight
-            ? wave.lockX + this.viewW - 28 - (i % 3) * 18
-            : wave.lockX + 28 + (i % 3) * 18
-          : rawX;
+        const sx = fromRight
+          ? spawnRight + halfW + 40 + i * 35
+          : spawnLeft - halfW - 40 - i * 35;
         this.enemies.push(this.createEnemy(t, sx, sz));
       }
     }
@@ -4831,8 +4891,8 @@ export class BeatEmUpEngine {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const en = this.enemies[i];
       const isBoss = en.type === 'vickey' || en.type === 'rajesh';
-      // Keep bosses fully inside the (narrow) mobile screen so the KO + UFO cutscene never goes off-screen
-      if (bossWave && isBoss) {
+      // Keep bosses inside the arena once their intro walk-in has completed
+      if (bossWave && isBoss && !this.bossIntroPending) {
         const m = this.isMobilePortrait ? 80 : 45;
         en.x = Math.max(bossWave.lockX + m, Math.min(bossWave.lockX + this.viewW - m, en.x));
       }
@@ -7551,7 +7611,10 @@ export class BeatEmUpEngine {
             : 'saroj_01.png';
     const fallbackScale = fighter === 'striker' ? 0.82 : fighter === 'khukuri' ? 0.48 : 1.28;
     const scale = this.sprites.getStandardHumanScale(refFrame, fallbackScale) * ds;
-    const walkBob = p.state === 'walk' && p.yOffset === 0 ? Math.abs(Math.sin(p.animTime * 12)) * -3 : 0;
+    const walkBob =
+      p.state === 'walk' && p.yOffset === 0 && fighter !== 'saroj' && fighter !== 'kiran'
+        ? Math.abs(Math.sin(p.animTime * 12)) * -3
+        : 0;
     const koRot = fighter === 'kiran' && (p.state === 'down' || p.state === 'falling') ? -Math.PI / 2 : 0;
     const footPad = koRot === 0 ? this.sprites.getBottomPad(img) * scale : 0;
     const sx = p.x - this.cameraX;

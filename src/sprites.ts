@@ -337,6 +337,22 @@ export class SpriteBank {
       'broccoli/kd_02.png',
       'broccoli/kd_03.png',
       'broccoli/kd_04.png',
+      'saroj_walk/saroj_walk_01.png',
+      'saroj_walk/saroj_walk_02.png',
+      'saroj_walk/saroj_walk_03.png',
+      'saroj_walk/saroj_walk_04.png',
+      'saroj_walk/saroj_walk_05.png',
+      'saroj_walk/saroj_walk_06.png',
+      'saroj_walk/saroj_walk_07.png',
+      'saroj_walk/saroj_walk_08.png',
+      'kiran_walk/kiran_walk_01.png',
+      'kiran_walk/kiran_walk_02.png',
+      'kiran_walk/kiran_walk_03.png',
+      'kiran_walk/kiran_walk_04.png',
+      'kiran_walk/kiran_walk_05.png',
+      'kiran_walk/kiran_walk_06.png',
+      'kiran_walk/kiran_walk_07.png',
+      'kiran_walk/kiran_walk_08.png',
     ];
     files.push(...propFiles);
 
@@ -391,8 +407,8 @@ export class SpriteBank {
       case 'idle':
         return 'saroj_01.png';
       case 'walk': {
-        const seq = ['saroj_02.png', 'saroj_03.png', 'saroj_04.png', 'saroj_03.png'];
-        return seq[Math.floor(animTime * 11) % seq.length];
+        const idx = (Math.floor(animTime * 11) % 8) + 1;
+        return `saroj_walk/saroj_walk_0${idx}.png`;
       }
       case 'punch1':
         return 'saroj_05.png';
@@ -572,10 +588,8 @@ export class SpriteBank {
         return `kiran/kiran_${String(idx).padStart(2, '0')}.png`;
       }
       case 'walk': {
-        // Row 1 (4..6): walking cycle
-        const seq = [4, 5, 6, 5];
-        const idx = seq[Math.floor(animTime * 9) % seq.length];
-        return `kiran/kiran_${String(idx).padStart(2, '0')}.png`;
+        const idx = (Math.floor(animTime * 11) % 8) + 1;
+        return `kiran_walk/kiran_walk_0${idx}.png`;
       }
       case 'punch1': {
         // Row 2 (7..8)
