@@ -464,8 +464,8 @@ export class ChitwanWorld3D {
 
     // 1. 4 Overlapping Layers of Short Rolling Siwalik/Churia Hills (128x64 segments)
     const hillBaseScreenY = this.laneTop - 32;
-    const minX = -2600;
-    const maxX = Math.round(CHITWAN_WORLD_MAX * 0.25) + 2600;
+    const minX = -3000;
+    const maxX = Math.round(CHITWAN_WORLD_MAX * 0.25) + 3000;
     const hazeColor = new THREE.Color('#a7f3d0');
     const white = new THREE.Color('#ffffff');
     const tmp = new THREE.Color();
@@ -537,6 +537,7 @@ export class ChitwanWorld3D {
       });
 
       const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
       this.scene.add(mesh);
       this.hillMeshes.push(mesh);
     }
@@ -604,8 +605,8 @@ export class ChitwanWorld3D {
   private buildRoadMeshes(): void {
     const segWidth = Math.round(Math.max(1280, this.viewW) * 1.5);
     const stepWidth = Math.round(segWidth * 0.8); // 20% horizontal overlap between consecutive segments
-    const roadMinX = -2600;
-    const roadMaxX = CHITWAN_WORLD_MAX + 2600;
+    const roadMinX = -6200; // Covers full Police Bazooka Special Attack left pan (-5600px) at t=0:00
+    const roadMaxX = CHITWAN_WORLD_MAX + 3000;
 
     // Build overlapping edge-matched segments anchored at x=0 going both left and right
     const segments: Array<{ startX: number; endX: number; texIdx: number }> = [];
