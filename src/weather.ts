@@ -106,6 +106,10 @@ export class WeatherSystem {
     return this.lightningAlpha > 0.05;
   }
 
+  public getLightningIntensity(): number {
+    return Math.max(0, Math.min(1, this.lightningAlpha));
+  }
+
   private _initCloudStamps(): void {
     if (typeof document === 'undefined') return;
     for (let i = 0; i < 4; i++) {
@@ -524,7 +528,8 @@ export class WeatherSystem {
       ctx.fillStyle = 'rgba(18, 28, 46, 0.16)';
       ctx.fillRect(0, 0, this.width, this.height);
       if (this.lightningAlpha > 0.01 && getGraphicsSettings().weatherAndShaders === 'HIGH') {
-        ctx.fillStyle = `rgba(219, 234, 254, ${this.lightningAlpha * 0.22})`;
+        const cappedAlpha = Math.min(0.12, Math.max(0.0, this.lightningAlpha * 0.11));
+        ctx.fillStyle = `rgba(207, 226, 255, ${cappedAlpha.toFixed(3)})`;
         ctx.fillRect(0, 0, this.width, this.height);
 
         if (this.lightningBolt.length > 1) {

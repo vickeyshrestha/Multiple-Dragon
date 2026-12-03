@@ -30,6 +30,26 @@ function dawnMassifHeight(x: number, rv: number, seed: number): number {
   return Math.max(0, dome * 0.52 + ridge * 0.48 + bowl);
 }
 
+/**
+ * Stage 2: Broad, sweeping multi-tiered Himalayan ridges, wide rounded alpine shoulders & terraced foothills.
+ */
+function stage2RidgeHeight(x: number, rv: number, seed: number): number {
+  const sweep = Math.pow(Math.max(0, Math.sin(x * 0.0014 + seed) * 0.5 + 0.5), 0.65);
+  const terrace = Math.sin(rv * Math.PI * 2.2 + x * 0.0021) * 0.12;
+  const ridge = ridgedNoise1D(x + rv * 130, seed + 2.7);
+  return Math.max(0, sweep * 0.56 + ridge * 0.36 + terrace);
+}
+
+/**
+ * Stage 3: Towering high-altitude alpine massifs, deep saddle passes & steep craggy glacial faces.
+ */
+function stage3AlpineHeight(x: number, rv: number, seed: number): number {
+  const saddle = Math.pow(Math.abs(Math.sin(x * 0.0022 + seed)), 1.25);
+  const crag = ridgedNoise1D(x * 1.25 - rv * 100, seed + 6.9);
+  const steep = Math.pow(Math.max(0, crag), 1.15);
+  return Math.max(0, saddle * 0.42 + steep * 0.58);
+}
+
 interface DawnCloudSprite {
   sprite: THREE.Sprite;
   baseX: number;
@@ -53,14 +73,19 @@ export class Stage123Mountains3D {
   private hemiLight: THREE.HemisphereLight;
   private albedoTex: THREE.Texture | null = null;
   private goldenAlbedoTex: THREE.Texture | null = null;
+  private nightBlueAlbedoTex: THREE.Texture | null = null;
+  private nightBlueBumpTex: THREE.Texture | null = null;
   private normalTex: THREE.Texture | null = null;
   private snowCapTex: THREE.Texture | null = null;
   private cloudTex: THREE.CanvasTexture | null = null;
   private sunTex: THREE.CanvasTexture | null = null;
+  private moonTex: THREE.CanvasTexture | null = null;
   private rayTex: THREE.CanvasTexture | null = null;
   private mountainMeshes: THREE.Mesh[] = [];
   private stage1Extras: THREE.Object3D[] = [];
   private dawnClouds: DawnCloudSprite[] = [];
+  private starPoints: THREE.Points | null = null;
+  private starMat: THREE.PointsMaterial | null = null;
   private sunGlowSprite: THREE.Sprite | null = null;
   private godRayGroup: THREE.Group | null = null;
   private godRayMats: THREE.MeshBasicMaterial[] = [];
@@ -89,11 +114,11 @@ export class Stage123Mountains3D {
     this.scene.add(this.dirLight);
 
     const loader = new THREE.TextureLoader();
-    const setupTex = (url: string, isSRGB: boolean) => {
+    const setupTex = (url: string, isSRGB: boolean, rx = 4, ry = 4) => {
       const tex = loader.load(url);
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(4, 4);
+      tex.repeat.set(rx, ry);
       tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       tex.generateMipmaps = true;
       tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -103,6 +128,8 @@ export class Stage123Mountains3D {
     };
     this.albedoTex = setupTex('/textures/himalayan_mountain_night_albedo.png', true);
     this.goldenAlbedoTex = setupTex('/textures/golden_himalayan_mountain_albedo.png', true);
+    this.nightBlueAlbedoTex = setupTex('/textures/night_blue_mountain_albedo.png', true, 5, 5);
+    this.nightBlueBumpTex = setupTex('/textures/night_blue_mountain_bump.png', false, 5, 5);
     this.normalTex = setupTex('/textures/himalayan_mountain_night_normal.png', false);
     this.snowCapTex = setupTex('/textures/himalayan_snowcap_albedo.png', true);
 
@@ -217,28 +244,78 @@ export class Stage123Mountains3D {
       return;
     }
 
-    // Restore Stage 2 & 3 nighttime moonlit Himalayan lighting
-    this.scene.fog = new THREE.FogExp2(0x0d182e, 0.00026);
-    this.ambLight.color.set(0x142038);
+    this.configureStage23Night(stage);
+  }
+
+  private ensureNightMoonTexture(): void {
+    if (this.moonTex) return;
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    const cx = 128;
+    const cy = 128;
+    const r = 74;
+    const moonGrad = ctx.createRadialGradient(cx - 18, cy - 18, 10, cx, cy, r);
+    moonGrad.addColorStop(0, '#f8fbff');
+    moonGrad.addColorStop(0.65, '#dceaff');
+    moonGrad.addColorStop(1, '#9fc2f5');
+    ctx.fillStyle = moonGrad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle lunar maria / craters
+    ctx.fillStyle = 'rgba(110, 145, 195, 0.24)';
+    const maria = [
+      { x: cx - 22, y: cy - 16, rx: 18, ry: 13 },
+      { x: cx + 18, y: cy - 8, rx: 15, ry: 18 },
+      { x: cx - 8, y: cy + 22, rx: 20, ry: 11 },
+      { x: cx + 26, y: cy + 24, rx: 10, ry: 9 },
+    ];
+    for (const m of maria) {
+      ctx.beginPath();
+      ctx.ellipse(m.x, m.y, m.rx, m.ry, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    this.moonTex = new THREE.CanvasTexture(c);
+    this.moonTex.colorSpace = THREE.SRGBColorSpace;
+  }
+
+  private configureStage23Night(stage: 2 | 3): void {
+    this.ensureDawnTextures();
+    this.ensureNightMoonTexture();
+
+    this.scene.fog = new THREE.FogExp2('#071124', 0.00022);
+    this.ambLight.color.set('#0B1730');
     this.ambLight.intensity = 1.35;
-    this.hemiLight.intensity = 0;
-    this.dirLight.color.set(0x9ec5ff);
-    this.dirLight.intensity = 1.85;
+    this.hemiLight.color.set('#4c76b8');
+    this.hemiLight.groundColor.set('#050b1a');
+    this.hemiLight.intensity = 0.72;
+    this.dirLight.color.set('#7AB5FF');
+    this.dirLight.intensity = 1.95;
     this.dirLight.position.set(420, 680, 540);
 
     const stageSeed = stage === 2 ? 47.8 : 83.2;
     const baseScreenY = this.laneTop - 88;
-    const hazeColor = new THREE.Color(0x132240);
-    const white = new THREE.Color(0xffffff);
+    const hazeColor = new THREE.Color('#0b1833');
+    const silverTint = new THREE.Color('#dbeafe');
     const tmp = new THREE.Color();
 
     const minX = -2200;
     const maxX = 4400;
-    const layers = [
-      { z: -1200, segW: 90, rows: 7, depth: 340, screenMaxH: 420, seedOffset: 0.0, haze: 0.44 },
-      { z: -820, segW: 75, rows: 7, depth: 260, screenMaxH: 355, seedOffset: 13.7, haze: 0.26 },
-      { z: -500, segW: 65, rows: 6, depth: 190, screenMaxH: 290, seedOffset: 29.1, haze: 0.1 },
-    ];
+    const layers =
+      stage === 2
+        ? [
+            { z: -1220, segW: 64, rows: 10, depth: 360, screenMaxH: 410, seedOffset: 0.0, haze: 0.44 },
+            { z: -840, segW: 56, rows: 10, depth: 270, screenMaxH: 345, seedOffset: 13.7, haze: 0.25 },
+            { z: -510, segW: 50, rows: 9, depth: 200, screenMaxH: 280, seedOffset: 29.1, haze: 0.09 },
+          ]
+        : [
+            { z: -1240, segW: 58, rows: 12, depth: 380, screenMaxH: 470, seedOffset: 0.0, haze: 0.42 },
+            { z: -850, segW: 52, rows: 11, depth: 290, screenMaxH: 395, seedOffset: 17.3, haze: 0.23 },
+            { z: -515, segW: 46, rows: 10, depth: 215, screenMaxH: 325, seedOffset: 33.9, haze: 0.08 },
+          ];
 
     for (const layer of layers) {
       const pScale = (this.camDist - layer.z) / this.camDist;
@@ -249,28 +326,28 @@ export class Stage123Mountains3D {
       const rows = layer.rows;
       const positions: number[] = [];
       const uvs: number[] = [];
-      const alts: number[] = [];
       const colors: number[] = [];
       const indices: number[] = [];
 
       for (let r = 0; r <= rows; r++) {
         const rv = r / rows;
-        const ridgeProfile = Math.sin(Math.min(1, rv * 1.15) * Math.PI * 0.85);
+        const ridgeProfile = Math.sin(Math.min(1, rv * 1.12) * Math.PI * 0.88);
         for (let c = 0; c <= cols; c++) {
           const wx = minX + c * layer.segW;
           const wz = layer.z - rv * layer.depth;
 
-          const n1 = ridgedNoise1D(wx + rv * 140, stageSeed + layer.seedOffset);
-          const n2 = ridgedNoise1D(wx * 1.43 - rv * 110, stageSeed + layer.seedOffset + 5.7);
-          const asym = Math.sin(wx * 0.0012 + stageSeed) * 0.24 + 0.76;
-          const rawH = (n1 * 0.66 + n2 * 0.34) * asym * maxH3D * ridgeProfile;
+          const hSample =
+            stage === 2
+              ? stage2RidgeHeight(wx, rv, stageSeed + layer.seedOffset)
+              : stage3AlpineHeight(wx, rv, stageSeed + layer.seedOffset);
+          const asym = Math.sin(wx * 0.0012 + stageSeed) * 0.2 + 0.8;
+          const rawH = hSample * asym * maxH3D * ridgeProfile;
           const wy = baseY3D + Math.max(0, rawH);
 
           positions.push(wx, wy, wz);
-          uvs.push(wx / 1400, (wy - baseY3D) / 900 + rv * 0.3);
-          alts.push(Math.max(0, Math.min(1, rawH / Math.max(1, maxH3D * 0.72))));
+          uvs.push(wx / 1100, (wy - baseY3D) / 760 + rv * 0.3);
 
-          tmp.copy(white).lerp(hazeColor, layer.haze);
+          tmp.copy(silverTint).lerp(hazeColor, layer.haze);
           colors.push(tmp.r, tmp.g, tmp.b);
         }
       }
@@ -289,67 +366,146 @@ export class Stage123Mountains3D {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-      geo.setAttribute('aAlt', new THREE.Float32BufferAttribute(alts, 1));
       geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
       geo.setIndex(indices);
       geo.computeVertexNormals();
 
-      const snowTex = this.snowCapTex;
-      const layerHaze = layer.haze;
       const mat = new THREE.MeshStandardMaterial({
-        map: this.albedoTex,
-        normalMap: this.normalTex,
-        normalScale: new THREE.Vector2(1.4, 1.4),
-        roughness: 0.95,
-        metalness: 0.0,
+        map: this.nightBlueAlbedoTex,
+        bumpMap: this.nightBlueBumpTex,
+        bumpScale: 0.45,
+        roughness: 0.88,
+        metalness: 0.05,
         vertexColors: true,
       });
-      if (snowTex) {
-        mat.onBeforeCompile = (shader) => {
-          shader.uniforms.uSnowCapTex = { value: snowTex };
-          shader.uniforms.uLayerHaze = { value: layerHaze };
-          shader.vertexShader = shader.vertexShader
-            .replace(
-              '#include <common>',
-              `#include <common>
-               attribute float aAlt;
-               varying float vMtnAlt;
-               varying float vMtnSlope;
-               varying vec2 vSnowCapUv;`
-            )
-            .replace(
-              '#include <begin_vertex>',
-              `#include <begin_vertex>
-               vMtnAlt = aAlt;
-               vMtnSlope = normal.y;
-               vSnowCapUv = uv * 6.0;`
-            );
-          shader.fragmentShader = shader.fragmentShader
-            .replace(
-              '#include <common>',
-              `#include <common>
-               uniform sampler2D uSnowCapTex;
-               uniform float uLayerHaze;
-               varying float vMtnAlt;
-               varying float vMtnSlope;
-               varying vec2 vSnowCapUv;`
-            )
-            .replace(
-              '#include <map_fragment>',
-              `#include <map_fragment>
-               vec4 snowCapSample = texture2D(uSnowCapTex, vSnowCapUv);
-               float snowLine = smoothstep(0.42, 0.72, vMtnAlt * 0.82 + vMtnSlope * 0.34);
-               vec3 moonSnow = snowCapSample.rgb * vec3(0.84, 0.91, 1.0) * (1.0 - uLayerHaze * 0.35);
-               diffuseColor.rgb = mix(diffuseColor.rgb, moonSnow, snowLine * 0.88);`
-            );
-        };
-      }
-      mat.needsUpdate = true;
 
       const mesh = new THREE.Mesh(geo, mat);
       this.scene.add(mesh);
       this.mountainMeshes.push(mesh);
     }
+
+    // Starfield across upper night sky (extended vertically for Stage 3 elevator climb)
+    const starCount = 175;
+    const starPos = new Float32Array(starCount * 3);
+    const starYSpan = stage === 3 ? 2100 : 750;
+    for (let i = 0; i < starCount; i++) {
+      starPos[i * 3] = -1800 + ((i * 397) % 5800);
+      starPos[i * 3 + 1] = 120 + ((i * 211) % starYSpan);
+      starPos[i * 3 + 2] = -1380 - (i % 5) * 40;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    this.starMat = new THREE.PointsMaterial({
+      color: 0xe2eeff,
+      size: 6.5,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    this.starPoints = new THREE.Points(starGeo, this.starMat);
+    this.scene.add(this.starPoints);
+    this.stage1Extras.push(this.starPoints);
+
+    // Full Moon in upper sky behind distant peaks
+    const moonZ = -1080;
+    const moonScale = (this.camDist - moonZ) / this.camDist;
+    const moonX = stage === 2 ? 980 : 1120;
+    const moonScreenY = stage === 3 ? -320 : this.laneTop - 275;
+    const moonY = (this.viewH * 0.5 - moonScreenY) * moonScale;
+    this.dirLight.position.set(moonX, moonY + 120, 420);
+
+    if (this.moonTex) {
+      const moonSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: this.moonTex,
+          color: 0xffffff,
+          transparent: true,
+          depthWrite: false,
+        })
+      );
+      moonSprite.position.set(moonX, moonY, moonZ);
+      moonSprite.scale.set(220 * moonScale, 220 * moonScale, 1);
+      this.scene.add(moonSprite);
+      this.stage1Extras.push(moonSprite);
+    }
+
+    if (this.sunTex) {
+      this.sunGlowSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: this.sunTex,
+          color: 0x7ab5ff,
+          transparent: true,
+          opacity: 0.42,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      this.sunGlowSprite.position.set(moonX, moonY, moonZ + 16);
+      this.sunGlowSprite.scale.set(480 * moonScale, 480 * moonScale, 1);
+      this.scene.add(this.sunGlowSprite);
+      this.stage1Extras.push(this.sunGlowSprite);
+    }
+
+    // Sparse slow-drifting cool slate-blue night mist/clouds in valleys
+    if (this.cloudTex) {
+      for (let i = 0; i < 12; i++) {
+        const z = i % 2 === 0 ? -640 : -960;
+        const pScale = (this.camDist - z) / this.camDist;
+        const cx = -1100 + i * 420;
+        const cy = (this.viewH * 0.5 - (this.laneTop - (85 + (i % 4) * 38))) * pScale;
+        const sp = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: this.cloudTex,
+            color: 0x1a2e52,
+            transparent: true,
+            opacity: 0.42,
+            depthWrite: false,
+          })
+        );
+        sp.position.set(cx, cy, z);
+        sp.scale.set((340 + (i % 3) * 95) * pScale, (110 + (i % 2) * 35) * pScale, 1);
+        this.scene.add(sp);
+        this.stage1Extras.push(sp);
+        this.dawnClouds.push({
+          sprite: sp,
+          baseX: cx,
+          baseY: cy,
+          speed: 5 + (i % 3) * 2.5,
+          phase: i * 1.3,
+        });
+      }
+    }
+
+    // Subtle volumetric moonlight rays (toggled by graphicsSettings.bloomAndLighting)
+    if (this.rayTex) {
+      this.godRayGroup = new THREE.Group();
+      this.godRayGroup.position.set(moonX, moonY, moonZ + 45);
+      this.godRayMats = [];
+      const rayAngles = [-0.52, -0.28, -0.05, 0.2, 0.46];
+      for (let i = 0; i < rayAngles.length; i++) {
+        const rayLen = (640 + (i % 2) * 120) * moonScale;
+        const rayW = (115 + (i % 2) * 30) * moonScale;
+        const geo = new THREE.PlaneGeometry(rayW, rayLen);
+        geo.translate(0, -rayLen * 0.5, 0);
+        const mat = new THREE.MeshBasicMaterial({
+          map: this.rayTex,
+          color: 0x9ec5ff,
+          transparent: true,
+          opacity: 0.16,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        });
+        const ray = new THREE.Mesh(geo, mat);
+        ray.rotation.z = rayAngles[i];
+        this.godRayGroup.add(ray);
+        this.godRayMats.push(mat);
+      }
+      this.scene.add(this.godRayGroup);
+      this.stage1Extras.push(this.godRayGroup);
+    }
+
+    this.applyBloomVisibility();
   }
 
   private configureStage1GoldenDawn(): void {
@@ -553,8 +709,12 @@ export class Stage123Mountains3D {
     if (this.godRayGroup) this.godRayGroup.visible = bloomOn;
   }
 
-  public updateAndRender(cameraX: number, cameraY: number, elapsed = 0): void {
+  public updateAndRender(cameraX: number, cameraY: number, elapsed = 0, lightningIntensity = 0): void {
     if (this.disposed || !this.renderer) return;
+    const gfx = getGraphicsSettings();
+    const bloomOn = gfx.bloomAndLighting;
+    const highWeather = gfx.weatherAndShaders === 'HIGH';
+
     if (this.activeStage === 1) {
       this.applyBloomVisibility();
       for (const cl of this.dawnClouds) {
@@ -564,6 +724,29 @@ export class Stage123Mountains3D {
       if (this.godRayGroup && this.godRayGroup.visible) {
         for (let i = 0; i < this.godRayMats.length; i++) {
           this.godRayMats[i].opacity = 0.20 + Math.sin(elapsed * 1.1 + i * 0.9) * 0.07;
+        }
+      }
+    } else if (this.activeStage === 2 || this.activeStage === 3) {
+      this.applyBloomVisibility();
+      if (this.starMat) {
+        this.starMat.opacity = 0.72 + Math.sin(elapsed * 2.1) * 0.16;
+      }
+      const strikePulse = bloomOn && highWeather ? Math.min(1, Math.max(0, lightningIntensity)) : 0;
+      if (strikePulse > 0.02) {
+        this.dirLight.color.set('#B8D4FF');
+        this.dirLight.intensity = 1.95 + strikePulse * 1.35;
+      } else {
+        this.dirLight.color.set('#7AB5FF');
+        this.dirLight.intensity = 1.95;
+      }
+      for (const cl of this.dawnClouds) {
+        cl.sprite.position.x = cl.baseX + Math.sin(elapsed * 0.06 + cl.phase) * 90 + (elapsed * cl.speed) % 450;
+        cl.sprite.position.y = cl.baseY + Math.cos(elapsed * 0.3 + cl.phase) * 5;
+        (cl.sprite.material as THREE.SpriteMaterial).color.setHex(strikePulse > 0.05 ? 0x4c6b9e : 0x1a2e52);
+      }
+      if (this.godRayGroup && this.godRayGroup.visible) {
+        for (let i = 0; i < this.godRayMats.length; i++) {
+          this.godRayMats[i].opacity = 0.13 + Math.sin(elapsed * 0.9 + i * 1.1) * 0.04 + strikePulse * 0.08;
         }
       }
     }
@@ -596,6 +779,8 @@ export class Stage123Mountains3D {
     }
     this.stage1Extras = [];
     this.dawnClouds = [];
+    this.starPoints = null;
+    this.starMat = null;
     this.sunGlowSprite = null;
     this.godRayGroup = null;
     this.godRayMats = [];
@@ -614,10 +799,13 @@ export class Stage123Mountains3D {
     this.clearMeshes();
     this.albedoTex?.dispose();
     this.goldenAlbedoTex?.dispose();
+    this.nightBlueAlbedoTex?.dispose();
+    this.nightBlueBumpTex?.dispose();
     this.normalTex?.dispose();
     this.snowCapTex?.dispose();
     this.cloudTex?.dispose();
     this.sunTex?.dispose();
+    this.moonTex?.dispose();
     this.rayTex?.dispose();
     this.renderer?.dispose();
     this.renderer = null;
