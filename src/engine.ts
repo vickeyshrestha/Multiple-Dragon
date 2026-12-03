@@ -5507,7 +5507,7 @@ export class BeatEmUpEngine {
         }
         if (targetX !== null) {
           r.state = 'telegraph';
-          r.timer = 0.32;
+          r.timer = 0.22;
           r.facing = targetX >= r.x ? 1 : -1;
           this.sound.playSlam();
           this.spawnSpark(r.x, r.z - 80, 'SNORT!', '#f97316');
@@ -5552,7 +5552,7 @@ export class BeatEmUpEngine {
         r.timer -= dt;
         if (r.timer <= 0) {
           r.state = 'cooldown';
-          r.timer = 1.6;
+          r.timer = 2.5;
         }
       } else {
         r.timer -= dt;
@@ -6297,11 +6297,26 @@ export class BeatEmUpEngine {
             .map((n) => this.sprites.get(`chitwan/rhino_0${n}.png`))
             .filter((im): im is HTMLImageElement => Boolean(im))
         : undefined;
+    const rhinoWalkFrames =
+      this.currentStage === 4
+        ? [1, 2, 3, 4, 5, 6]
+            .map((n) => this.sprites.get(`chitwan/rhino_walk_0${n}.png`))
+            .filter((im): im is HTMLImageElement => Boolean(im))
+        : undefined;
     for (const r of this.rhinos) {
       drawables.push({
         z: r.z,
         draw: () =>
-          drawChitwanRhino(ctx, r, this.cameraX, this.elapsed, this.getDepthScale(r.z), this.sprites.get('props/rhino.png'), rhinoFrames),
+          drawChitwanRhino(
+            ctx,
+            r,
+            this.cameraX,
+            this.elapsed,
+            this.getDepthScale(r.z),
+            this.sprites.get('props/rhino.png'),
+            rhinoFrames,
+            rhinoWalkFrames
+          ),
       });
     }
     for (const c of this.riverCrocs) {

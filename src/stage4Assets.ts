@@ -441,7 +441,8 @@ export function drawChitwanRhino(
   elapsed: number,
   ds: number,
   rhinoImg?: HTMLImageElement,
-  rhinoFrames?: HTMLImageElement[]
+  rhinoFrames?: HTMLImageElement[],
+  rhinoWalkFrames?: HTMLImageElement[]
 ): void {
   const rx = rhino.x - cameraX;
   const ry = rhino.z;
@@ -449,16 +450,18 @@ export function drawChitwanRhino(
   const isAttackPose = rhino.state === 'telegraph' || rhino.state === 'charging' || rhino.state === 'strike';
 
   let activeImg = rhinoImg;
-  if (rhinoFrames && rhinoFrames.length >= 6) {
+  if (isAttackPose && rhinoFrames && rhinoFrames.length >= 6) {
     if (rhino.state === 'telegraph') {
       activeImg = rhinoFrames[3];
     } else if (rhino.state === 'charging') {
       activeImg = rhinoFrames[4];
-    } else if (rhino.state === 'strike') {
-      activeImg = rhinoFrames[5];
     } else {
-      activeImg = rhinoFrames[Math.floor(rhino.animTime * 6) % 3];
+      activeImg = rhinoFrames[5];
     }
+  } else if (rhinoWalkFrames && rhinoWalkFrames.length >= 6) {
+    activeImg = rhinoWalkFrames[Math.floor(rhino.animTime * 9) % 6];
+  } else if (rhinoFrames && rhinoFrames.length >= 6) {
+    activeImg = rhinoFrames[Math.floor(rhino.animTime * 6) % 3];
   }
 
   ctx.save();
