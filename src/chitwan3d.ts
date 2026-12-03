@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getGraphicsSettings } from './graphicsSettings';
-import { CHITWAN_WORLD_MAX } from './stage4Assets';
+import { CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, getChitwanWalkableBounds } from './stage4Assets';
 
 interface CloudCluster3D {
   group: THREE.Group;
@@ -37,11 +37,23 @@ export class ChitwanWorld3D {
   private hemiLight: THREE.HemisphereLight;
   private albedoTex: THREE.Texture | null = null;
   private bumpTex: THREE.Texture | null = null;
+  private cloudTexs: THREE.Texture[] = [];
+  private roadAlbedoTex: THREE.Texture | null = null;
+  private roadBumpTex: THREE.Texture | null = null;
+  private puddleMaskTex: THREE.Texture | null = null;
+  private staticReflectionTex: THREE.CanvasTexture | null = null;
+  private puddleShaderUniforms: { uTime: { value: number } } = { uTime: { value: 0 } };
+  private roadScene: THREE.Scene;
+  private roadCamera: THREE.PerspectiveCamera;
+  private roadDirLight: THREE.DirectionalLight;
+  private roadAmbLight: THREE.AmbientLight;
+  private roadMeshes: THREE.Mesh[] = [];
   private hillMeshes: THREE.Mesh[] = [];
   private clouds: CloudCluster3D[] = [];
   private viewW = 1280;
   private viewH = 720;
   private laneTop = 435;
+  private laneBottom = 670;
   private camDist = 1175;
   private built = false;
   private disposed = false;
@@ -79,6 +91,39 @@ export class ChitwanWorld3D {
     this.albedoTex = setupTex('/textures/chitwan_hills_albedo.png', true);
     this.bumpTex = setupTex('/textures/chitwan_hills_bump.png', false);
 
+    // Varied 2x2 cloud textures
+    for (let i = 1; i <= 4; i++) {
+      const ctex = loader.load(`/textures/chitwan_cloud_0${i}.png`);
+      ctex.colorSpace = THREE.SRGBColorSpace;
+      ctex.minFilter = THREE.LinearMipmapLinearFilter;
+      ctex.magFilter = THREE.LinearFilter;
+      this.cloudTexs.push(ctex);
+    }
+
+    // Road albedo, bump, puddle mask, and single lightweight static reflection texture
+    this.roadScene = new THREE.Scene();
+    this.roadCamera = new THREE.PerspectiveCamera(34, 16 / 9, 30, 5000);
+    this.roadAmbLight = new THREE.AmbientLight(0xfef3c7, 0.95);
+    this.roadScene.add(this.roadAmbLight);
+    this.roadDirLight = new THREE.DirectionalLight(0xfff7ed, 1.85);
+    this.roadDirLight.position.set(500, 620, 480);
+    this.roadScene.add(this.roadDirLight);
+
+    const setupRoadTex = (url: string, isSRGB: boolean) => {
+      const tex = loader.load(url);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      return tex;
+    };
+    this.roadAlbedoTex = setupRoadTex('/textures/chitwan_road_albedo.png', true);
+    this.roadBumpTex = setupRoadTex('/textures/chitwan_road_bump.png', false);
+    this.puddleMaskTex = setupRoadTex('/textures/chitwan_road_puddle_mask.png', false);
+    this.staticReflectionTex = this.buildStaticReflectionTexture();
+
     try {
       this.renderer = new THREE.WebGLRenderer({
         canvas: this.canvas,
@@ -95,15 +140,62 @@ export class ChitwanWorld3D {
     }
   }
 
-  public resize(viewW: number, viewH: number, laneTop: number): void {
-    const changed = viewW !== this.viewW || viewH !== this.viewH || laneTop !== this.laneTop;
+  private buildStaticReflectionTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 128;
+    const rctx = c.getContext('2d')!;
+    // Flipped vertical snapshot: bottom-to-top sky -> hills -> tree line (so puddles reflect sky & trees)
+    const grad = rctx.createLinearGradient(0, c.height, 0, 0);
+    grad.addColorStop(0, '#0284c7');
+    grad.addColorStop(0.55, '#38bdf8');
+    grad.addColorStop(0.82, '#fde68a');
+    grad.addColorStop(1, '#14532d');
+    rctx.fillStyle = grad;
+    rctx.fillRect(0, 0, c.width, c.height);
+
+    // Golden sun glint reflected in water
+    const sunG = rctx.createRadialGradient(192, 92, 4, 192, 92, 54);
+    sunG.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+    sunG.addColorStop(0.35, 'rgba(254, 240, 138, 0.72)');
+    sunG.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    rctx.fillStyle = sunG;
+    rctx.beginPath();
+    rctx.arc(192, 92, 54, 0, Math.PI * 2);
+    rctx.fill();
+
+    // Flipped distant rolling hills & dark green tree line silhouette near top of reflection
+    rctx.fillStyle = 'rgba(22, 101, 52, 0.55)';
+    rctx.beginPath();
+    rctx.moveTo(0, 0);
+    for (let x = 0; x <= c.width; x += 16) {
+      const h = 18 + Math.sin(x * 0.04) * 9 + Math.cos(x * 0.09) * 5;
+      rctx.lineTo(x, h);
+    }
+    rctx.lineTo(c.width, 0);
+    rctx.closePath();
+    rctx.fill();
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  public resize(viewW: number, viewH: number, laneTop: number, laneBottom = 670): void {
+    const changed = viewW !== this.viewW || viewH !== this.viewH || laneTop !== this.laneTop || laneBottom !== this.laneBottom;
     this.viewW = Math.max(320, viewW);
     this.viewH = Math.max(240, viewH);
     this.laneTop = laneTop;
+    this.laneBottom = laneBottom;
     const fovRad = (34 * Math.PI) / 180;
     this.camDist = (this.viewH * 0.5) / Math.tan(fovRad * 0.5);
     this.camera.aspect = this.viewW / this.viewH;
     this.camera.updateProjectionMatrix();
+    this.roadCamera.aspect = this.viewW / this.viewH;
+    this.roadCamera.updateProjectionMatrix();
     if (this.renderer) {
       this.renderer.setPixelRatio(
         getGraphicsSettings().resolutionScale === 'PERFORMANCE' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)
@@ -144,6 +236,12 @@ export class ChitwanWorld3D {
       });
     }
     this.clouds = [];
+    for (const rm of this.roadMeshes) {
+      this.roadScene.remove(rm);
+      rm.geometry.dispose();
+      (rm.material as THREE.Material).dispose();
+    }
+    this.roadMeshes = [];
   }
 
   private rebuild(): void {
@@ -229,46 +327,49 @@ export class ChitwanWorld3D {
       this.hillMeshes.push(mesh);
     }
 
-    // 2. Dynamic 3D Volumetric Clouds in Upper Sky Band (covering & revealing the Sun)
-    const cloudMatTop = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: 0xfff7ed,
-      emissiveIntensity: 0.35,
-      roughness: 0.9,
-      transparent: true,
-      opacity: 0.88,
-    });
-    const cloudMatUnder = new THREE.MeshStandardMaterial({
-      color: 0xcbd5e1,
-      roughness: 0.95,
-      transparent: true,
-      opacity: 0.82,
-    });
-
+    // 2. Varied 3D Volumetric Cloud Clusters (2x2 cloud sprites depth-staggered in upper sky band)
     const cloudZ = -560;
     const cScale = (this.camDist - cloudZ) / this.camDist;
     const sunScreenY = Math.max(46, this.laneTop * 0.24);
     const sunBandY3D = (this.viewH * 0.5 - sunScreenY) * cScale;
 
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 12; i++) {
       const grp = new THREE.Group();
-      const puffs = 5 + (i % 3);
-      for (let p = 0; p < puffs; p++) {
-        const rad = (34 + ((i + p) % 3) * 14) * cScale;
-        const geo = new THREE.IcosahedronGeometry(rad, 1);
-        const puff = new THREE.Mesh(geo, p % 2 === 0 ? cloudMatTop : cloudMatUnder);
-        const ox = (p - (puffs - 1) * 0.5) * 42 * cScale;
-        const oy = (p % 2 === 0 ? 8 : -10) * cScale;
-        const oz = ((p % 3) - 1) * 18 * cScale;
-        puff.position.set(ox, oy, oz);
-        puff.scale.set(1.45, 0.78, 0.9);
-        grp.add(puff);
+      const layers = 3 + (i % 2);
+      for (let p = 0; p < layers; p++) {
+        const texIdx = (i + p * 3) % this.cloudTexs.length;
+        const ctex = this.cloudTexs[texIdx];
+        const aspect = texIdx === 1 ? 2.8 : texIdx === 0 ? 1.65 : 1.95;
+        const h = (90 + ((i + p) % 3) * 26) * cScale;
+        const w = h * aspect;
+        const geo = new THREE.PlaneGeometry(w, h);
+        const flipX = (i + p) % 2 === 1;
+        if (flipX) {
+          const uvAttr = geo.attributes.uv;
+          for (let k = 0; k < uvAttr.count; k++) {
+            uvAttr.setX(k, 1 - uvAttr.getX(k));
+          }
+        }
+        const isRear = p === 0;
+        const mat = new THREE.MeshBasicMaterial({
+          map: ctex,
+          transparent: true,
+          opacity: isRear ? 0.72 : 0.92,
+          color: isRear ? 0xdbeafe : 0xfffbeb,
+          depthWrite: false,
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        const ox = (p - (layers - 1) * 0.5) * 68 * cScale;
+        const oy = ((p % 2 === 0 ? 10 : -8) + (texIdx === 0 ? 14 : 0)) * cScale;
+        const oz = (p - 1) * 28 * cScale;
+        mesh.position.set(ox, oy, oz);
+        grp.add(mesh);
       }
 
       // Alternate clouds along the Sun's elevation band so they periodically occlude & reveal the Sun
       const inSunBand = i % 2 === 0;
-      const baseY = inSunBand ? sunBandY3D + ((i % 4) - 1.5) * 12 * cScale : sunBandY3D + 52 * cScale;
-      const baseX = -1000 + i * 740;
+      const baseY = inSunBand ? sunBandY3D + ((i % 4) - 1.5) * 14 * cScale : sunBandY3D + 54 * cScale;
+      const baseX = -1000 + i * 620;
       grp.position.set(baseX, baseY, cloudZ - (i % 3) * 45);
       this.scene.add(grp);
       this.clouds.push({
@@ -276,11 +377,106 @@ export class ChitwanWorld3D {
         baseX,
         baseY,
         z: cloudZ - (i % 3) * 45,
-        speed: 36 + (i % 3) * 14,
-        radius: 140 * cScale,
-        phase: i * 0.9,
+        speed: 34 + (i % 3) * 13,
+        radius: 155 * cScale,
+        phase: i * 0.85,
       });
     }
+
+    // 3. 3D Rocky, Gravel & Muddy Road + Static Puddle Reflection Overlay (1:1 world space)
+    this.buildRoadMeshes();
+  }
+
+  private buildRoadMeshes(): void {
+    const roadMinX = -400;
+    const roadMaxX = CHITWAN_WORLD_MAX + 600;
+    const sampleXs: number[] = [];
+    for (let x = roadMinX; x < CHITWAN_SLOPE_START; x += 240) sampleXs.push(x);
+    for (let x = CHITWAN_SLOPE_START; x <= CHITWAN_SLOPE_END; x += 80) sampleXs.push(x);
+    for (let x = CHITWAN_SLOPE_END + 240; x <= roadMaxX; x += 240) sampleXs.push(x);
+    if (sampleXs[sampleXs.length - 1] !== roadMaxX) sampleXs.push(roadMaxX);
+
+    const tileSize = 270;
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    const extraBottom = 64;
+
+    for (let i = 0; i < sampleXs.length; i++) {
+      const wx = sampleXs[i];
+      const b = getChitwanWalkableBounds(wx, this.laneTop, this.laneBottom);
+      const topY3D = this.viewH * 0.5 - b.minY;
+      const botY3D = this.viewH * 0.5 - Math.max(this.viewH, b.maxY + extraBottom);
+      const u = wx / tileSize;
+      const spanV = Math.max(1, (b.maxY + extraBottom - b.minY) / tileSize);
+      pos.push(wx, topY3D, 0, wx, botY3D, 0);
+      uv.push(u, 0, u, spanV);
+      if (i > 0) {
+        const a = (i - 1) * 2;
+        const c = i * 2;
+        idx.push(a, a + 1, c, a + 1, c + 1, c);
+      }
+    }
+
+    const roadGeo = new THREE.BufferGeometry();
+    roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    roadGeo.setIndex(idx);
+    roadGeo.computeVertexNormals();
+
+    const roadMat = new THREE.MeshStandardMaterial({
+      map: this.roadAlbedoTex,
+      bumpMap: this.roadBumpTex,
+      bumpScale: 0.25,
+      roughness: 0.9,
+      metalness: 0.04,
+    });
+    const roadMesh = new THREE.Mesh(roadGeo, roadMat);
+    this.roadScene.add(roadMesh);
+    this.roadMeshes.push(roadMesh);
+
+    // Puddle Reflection Overlay strictly masked to muddy puddle zones
+    const puddleGeo = roadGeo.clone();
+    const puddleMat = new THREE.MeshStandardMaterial({
+      map: this.staticReflectionTex,
+      alphaMap: this.puddleMaskTex,
+      transparent: true,
+      opacity: 0.5,
+      roughness: 0.08,
+      metalness: 0.15,
+      depthWrite: false,
+    });
+    puddleMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = this.puddleShaderUniforms.uTime;
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nuniform float uTime;'
+        )
+        .replace(
+          '#include <map_fragment>',
+          `#ifdef USE_MAP
+            vec2 shimmerUv = vMapUv + vec2(sin(uTime * 1.6 + vMapUv.y * 8.0) * 0.018, cos(uTime * 2.1 + vMapUv.x * 6.0) * 0.012);
+            vec4 sampledDiffuseColor = texture2D( map, shimmerUv );
+            diffuseColor *= sampledDiffuseColor;
+          #endif`
+        );
+    };
+    const puddleMesh = new THREE.Mesh(puddleGeo, puddleMat);
+    puddleMesh.position.z = 1;
+    this.roadScene.add(puddleMesh);
+    this.roadMeshes.push(puddleMesh);
+  }
+
+  public renderRoad(cameraX: number, cameraY: number, elapsed: number): void {
+    if (this.disposed || !this.renderer || this.roadMeshes.length === 0) return;
+    this.puddleShaderUniforms.uTime.value = elapsed;
+    const camCenterX = cameraX + this.viewW * 0.5;
+    this.roadCamera.position.set(camCenterX, -cameraY, this.camDist);
+    this.roadCamera.lookAt(camCenterX, -cameraY, 0);
+    const lightDrop = getGraphicsSettings().bloomAndLighting ? this.sunOcclusion : this.sunOcclusion * 0.4;
+    this.roadDirLight.intensity = 1.9 - lightDrop * 0.7;
+    this.renderer.render(this.roadScene, this.roadCamera);
   }
 
   public updateAndRender(cameraX: number, cameraY: number, elapsed: number): void {
@@ -338,6 +534,11 @@ export class ChitwanWorld3D {
     this.clearScene();
     this.albedoTex?.dispose();
     this.bumpTex?.dispose();
+    for (const ctex of this.cloudTexs) ctex.dispose();
+    this.roadAlbedoTex?.dispose();
+    this.roadBumpTex?.dispose();
+    this.puddleMaskTex?.dispose();
+    this.staticReflectionTex?.dispose();
     this.renderer?.dispose();
     this.renderer = null;
   }

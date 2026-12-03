@@ -61,10 +61,18 @@ export function renderChitwanStage(
     elephant?: HTMLImageElement;
     tigerFrames?: HTMLImageElement[];
     elephantFrames?: HTMLImageElement[];
+    banyanTree?: HTMLImageElement;
+    palmTree?: HTMLImageElement;
+    tharuManFrames?: HTMLImageElement[];
+    tharuWomanBasketFrames?: HTMLImageElement[];
+    tharuElderFrames?: HTMLImageElement[];
+    tharuWomanRedFrames?: HTMLImageElement[];
+    tharuChildFrames?: HTMLImageElement[];
   },
   cameraY = 0,
   chitwan3dCanvas?: HTMLCanvasElement | null,
-  sunOcclusion = 0
+  sunOcclusion = 0,
+  renderRoad3D?: (() => void) | null
 ): void {
   ctx.save();
   const topAt = (wx: number) => getChitwanWalkableBounds(wx, laneTop, laneBottom).minY - cameraY;
@@ -167,17 +175,48 @@ export function renderChitwanStage(
     const tigerTop = topAt(s * segW + 55);
     const npcTop = topAt(s * segW + 380);
 
-    // Jungle Sal / Palm tree
+    // Alternating Heavy Banyan Tree & Tall Palm Tree with gentle trunk-base wind sway & falling leaves
     const treeX = sx + 60;
-    ctx.fillStyle = '#78350f';
-    ctx.fillRect(treeX - 7, treeTop - 135, 14, 135);
-    const sway = Math.sin(elapsed * 2.2 + s) * 4;
-    ctx.fillStyle = '#15803d';
-    for (let f = 0; f < 5; f++) {
-      const ang = -Math.PI + (f / 4) * Math.PI + sway * 0.01;
-      ctx.beginPath();
-      ctx.ellipse(treeX + Math.cos(ang) * 28, treeTop - 135 + Math.sin(ang) * 14, 34, 10, ang * 0.4, 0, Math.PI * 2);
-      ctx.fill();
+    const isBanyan = Math.abs(s) % 2 === 0;
+    const treeImg = isBanyan ? animals?.banyanTree : animals?.palmTree;
+    if (treeImg) {
+      const targetH = isBanyan ? 195 : 210;
+      const targetW = (treeImg.width / treeImg.height) * targetH;
+      const windSway = Math.sin(elapsed * 1.45 + s * 1.3) * 0.024;
+      ctx.save();
+      ctx.translate(treeX, treeTop + 2);
+      ctx.rotate(windSway);
+      ctx.drawImage(treeImg, -targetW / 2, -targetH, targetW, targetH);
+      ctx.restore();
+
+      // Lightweight fluttering leaf particles falling from canopies (reduced on LOW weather)
+      const leafCount = gfx.weatherAndShaders === 'LOW' ? 1 : 3;
+      const canopyY = treeTop - targetH * 0.72;
+      for (let lf = 0; lf < leafCount; lf++) {
+        const life = (elapsed * 0.32 + Math.abs(s) * 0.37 + lf * 0.34) % 1;
+        const lx = treeX + Math.sin(elapsed * 2.1 + lf * 2.2 + s) * (isBanyan ? 36 : 24) + (lf - 1) * 18;
+        const ly = canopyY + life * (targetH * 0.72);
+        const alpha = Math.sin(life * Math.PI) * 0.85;
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.rotate(elapsed * 2.8 + lf + s);
+        ctx.fillStyle = lf % 2 === 0 ? `rgba(34, 197, 94, ${alpha.toFixed(2)})` : `rgba(132, 204, 22, ${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 4.5, 2.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    } else {
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(treeX - 7, treeTop - 135, 14, 135);
+      const sway = Math.sin(elapsed * 2.2 + s) * 4;
+      ctx.fillStyle = '#15803d';
+      for (let f = 0; f < 5; f++) {
+        const ang = -Math.PI + (f / 4) * Math.PI + sway * 0.01;
+        ctx.beginPath();
+        ctx.ellipse(treeX + Math.cos(ang) * 28, treeTop - 135 + Math.sin(ang) * 14, 34, 10, ang * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     // Tharu Safari Hut / Chitwan Lodge (alternating)
@@ -329,29 +368,58 @@ export function renderChitwanStage(
       ctx.drawImage(animals.tiger, tx - tw / 2, ty - th, tw, th);
     }
 
-    // Spotted Deer / Peacock & Roadside Chitwan NPCs cheering!
-    const npcX = sx + 380;
-    const npcY = npcTop - 6;
-    const waveArm = Math.sin(elapsed * 7 + s) * 6;
-    // NPC body
-    ctx.fillStyle = s % 2 === 0 ? '#ea580c' : '#0d9488';
-    ctx.fillRect(npcX - 8, npcY - 34, 16, 22);
-    // NPC legs
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(npcX - 7, npcY - 12, 5, 12);
-    ctx.fillRect(npcX + 2, npcY - 12, 5, 12);
-    // NPC head
-    ctx.fillStyle = '#b45309';
-    ctx.beginPath();
-    ctx.arc(npcX, npcY - 42, 7, 0, Math.PI * 2);
-    ctx.fill();
-    // Waving arm
-    ctx.strokeStyle = '#b45309';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(npcX + 7, npcY - 30);
-    ctx.lineTo(npcX + 16, npcY - 42 + waveArm);
-    ctx.stroke();
+    // 5 Animated Nepali Tharu Community Villagers strictly behind the wooden fence
+    const npcKind = Math.abs(s) % 5;
+    let npcX = sx + 380;
+    let npcY = npcTop - 14;
+    let npcImg: HTMLImageElement | undefined;
+    let npcFlip = false;
+    let npcH = 82;
+
+    if (npcKind === 0 && animals?.tharuManFrames?.length === 4) {
+      const f = Math.floor(elapsed * 5.5 + Math.abs(s)) % 4;
+      npcImg = animals.tharuManFrames[f];
+      npcH = 84;
+    } else if (npcKind === 1 && animals?.tharuWomanBasketFrames?.length === 4) {
+      const rawT = (elapsed * 0.24 + Math.abs(s) * 0.31) % 2;
+      const goingRight = rawT < 1;
+      const normP = goingRight ? rawT : 2 - rawT;
+      const worldNpcX = s * segW + 335 + normP * 95;
+      npcX = worldNpcX - cameraX;
+      npcY = topAt(worldNpcX) - 14;
+      npcFlip = !goingRight;
+      const f = Math.floor(elapsed * 6.5 + Math.abs(s)) % 4;
+      npcImg = animals.tharuWomanBasketFrames[f];
+      npcH = 80;
+    } else if (npcKind === 2 && animals?.tharuElderFrames?.length === 4) {
+      // Ping-pong wave 0->1->2->3->2->1 with brief idle pause on frame 0
+      const cycle = (elapsed * 5.5 + Math.abs(s) * 1.3) % 10;
+      const seq = [0, 0, 0, 0, 1, 2, 3, 2, 1, 0];
+      npcImg = animals.tharuElderFrames[seq[Math.floor(cycle)]];
+      npcH = 86;
+    } else if (npcKind === 3 && animals?.tharuWomanRedFrames?.length === 4) {
+      const f = Math.floor(elapsed * 5.0 + Math.abs(s)) % 4;
+      npcImg = animals.tharuWomanRedFrames[f];
+      npcH = 82;
+    } else if (npcKind === 4 && animals?.tharuChildFrames?.length === 4) {
+      const cycle = (elapsed * 6.5 + Math.abs(s) * 0.9) % 8;
+      const seq = [0, 0, 1, 2, 3, 2, 1, 0];
+      npcImg = animals.tharuChildFrames[seq[Math.floor(cycle)]];
+      npcH = 62;
+    }
+
+    if (npcImg) {
+      const npcW = (npcImg.width / npcImg.height) * npcH;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+      ctx.beginPath();
+      ctx.ellipse(npcX, npcY, npcW * 0.34, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.save();
+      ctx.translate(npcX, npcY);
+      if (npcFlip) ctx.scale(-1, 1);
+      ctx.drawImage(npcImg, -npcW / 2, -npcH, npcW, npcH);
+      ctx.restore();
+    }
   }
 
   // Wooden Safari Fence following sloped road top edge
@@ -378,31 +446,36 @@ export function renderChitwanStage(
     ctx.fillRect(fx, postY - 22, 6, 22);
   }
 
-  // 4. 3-Zone Walkable Safari Street -> 20° Descending Diagonal Bend -> Lower Riverfront (Water rendered by WebGL shader)
-  ctx.beginPath();
-  for (let x = 0; x <= viewW + 24; x += 24) {
-    const ry = topAt(cameraX + x);
-    if (x === 0) ctx.moveTo(x, ry);
-    else ctx.lineTo(x, ry);
-  }
-  for (let x = viewW + 24; x >= 0; x -= 24) {
-    const by = Math.max(viewH, botAt(cameraX + x) + 48);
-    ctx.lineTo(x, by);
-  }
-  ctx.closePath();
-  const roadGrad = ctx.createLinearGradient(0, midTop, 0, viewH);
-  roadGrad.addColorStop(0, '#d97706');
-  roadGrad.addColorStop(0.28, '#92400e');
-  roadGrad.addColorStop(0.7, '#78350f');
-  roadGrad.addColorStop(1, '#451a03');
-  ctx.fillStyle = roadGrad;
-  ctx.fill();
+  // 4. 3-Zone Walkable Safari Street (3D Rocky, Gravel & Muddy Road + Static Puddle Reflections)
+  if (renderRoad3D && chitwan3dCanvas && chitwan3dCanvas.width > 0 && chitwan3dCanvas.height > 0) {
+    renderRoad3D();
+    ctx.drawImage(chitwan3dCanvas, 0, 0, viewW, viewH);
+  } else {
+    ctx.beginPath();
+    for (let x = 0; x <= viewW + 24; x += 24) {
+      const ry = topAt(cameraX + x);
+      if (x === 0) ctx.moveTo(x, ry);
+      else ctx.lineTo(x, ry);
+    }
+    for (let x = viewW + 24; x >= 0; x -= 24) {
+      const by = Math.max(viewH, botAt(cameraX + x) + 48);
+      ctx.lineTo(x, by);
+    }
+    ctx.closePath();
+    const roadGrad = ctx.createLinearGradient(0, midTop, 0, viewH);
+    roadGrad.addColorStop(0, '#d97706');
+    roadGrad.addColorStop(0.28, '#92400e');
+    roadGrad.addColorStop(0.7, '#78350f');
+    roadGrad.addColorStop(1, '#451a03');
+    ctx.fillStyle = roadGrad;
+    ctx.fill();
 
-  ctx.fillStyle = 'rgba(253, 224, 71, 0.14)';
-  for (let px = -((cameraX) % 130); px < viewW; px += 130) {
-    const wx = cameraX + px;
-    ctx.fillRect(px + 20, topAt(wx + 20) + 34, 44, 3);
-    ctx.fillRect(px + 75, botAt(wx + 75) - 26, 36, 3);
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.14)';
+    for (let px = -((cameraX) % 130); px < viewW; px += 130) {
+      const wx = cameraX + px;
+      ctx.fillRect(px + 20, topAt(wx + 20) + 34, 44, 3);
+      ctx.fillRect(px + 75, botAt(wx + 75) - 26, 36, 3);
+    }
   }
 
   // Diagonal "RAPTI RIVER ↘" wooden signpost at slope entrance

@@ -362,7 +362,7 @@ export class BeatEmUpEngine {
     this.foliage3d.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     this.stage5World3d?.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     this.mountains123?.resize(this.viewW, this.viewH, this.laneTop);
-    this.chitwan3d?.resize(this.viewW, this.viewH, this.laneTop);
+    this.chitwan3d?.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     if (this.player) {
       this.player.z = Math.max(this.laneTop + 14, Math.min(this.laneBottom - 10, this.player.z));
     }
@@ -1421,7 +1421,7 @@ export class BeatEmUpEngine {
       if (!this.chitwan3d) {
         this.chitwan3d = new ChitwanWorld3D();
       }
-      this.chitwan3d.resize(this.viewW, this.viewH, this.laneTop);
+      this.chitwan3d.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     } else if (this.chitwan3d) {
       this.chitwan3d.dispose();
       this.chitwan3d = null;
@@ -5911,6 +5911,10 @@ export class BeatEmUpEngine {
       const elephantFrames = [1, 2, 3, 4, 5]
         .map((n) => this.sprites.get(`chitwan/elephant_0${n}.png`))
         .filter((im): im is HTMLImageElement => Boolean(im));
+      const loadFrames = (prefix: string, count: number) =>
+        Array.from({ length: count }, (_, idx) => this.sprites.get(`chitwan/${prefix}_0${idx + 1}.png`)).filter(
+          (im): im is HTMLImageElement => Boolean(im)
+        );
       renderChitwanStage(
         ctx,
         this.cameraX,
@@ -5925,10 +5929,18 @@ export class BeatEmUpEngine {
           elephant: this.sprites.get('props/elephant.png'),
           tigerFrames,
           elephantFrames,
+          banyanTree: this.sprites.get('chitwan/tree_banyan.png'),
+          palmTree: this.sprites.get('chitwan/tree_palm.png'),
+          tharuManFrames: loadFrames('tharu_man', 4),
+          tharuWomanBasketFrames: loadFrames('tharu_woman_basket', 4),
+          tharuElderFrames: loadFrames('tharu_elder', 4),
+          tharuWomanRedFrames: loadFrames('tharu_woman_red', 4),
+          tharuChildFrames: loadFrames('tharu_child', 4),
         },
         this.cameraY,
         this.chitwan3d?.canvas,
-        this.chitwan3d?.getSunOcclusion() ?? 0
+        this.chitwan3d?.getSunOcclusion() ?? 0,
+        () => this.chitwan3d?.renderRoad(this.cameraX, this.cameraY, this.elapsed)
       );
       // Retro 320x180 WebGL GLSL Riverfront Water Shader (Zone 2 diagonal flood -> full Zone 3 Riverfront boss arena)
       if (this.cameraX + this.viewW > CHITWAN_SLOPE_START) {
