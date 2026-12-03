@@ -10,6 +10,7 @@ import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WOR
 import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START, getQuesadillaCanvas, getStage5WalkableBounds, renderStage5EndingCutscene, renderStage5HimalayasMustang } from './stage5Assets';
 import { Stage5World3D } from './stage5_3d';
 import { Stage123Mountains3D } from './mountains123_3d';
+import { ChitwanWorld3D } from './chitwan3d';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoreChunk, GroundItem, HitSpark, ItemType, Player, SoccerBall } from './types';
 import { OnlineCoopManager, OnlinePlatform, OnlineStatePacket } from './onlineCoop';
@@ -226,6 +227,7 @@ export class BeatEmUpEngine {
   private noBackupBannerTimer = 0;
   private stage5World3d: Stage5World3D | null = null;
   private mountains123: Stage123Mountains3D | null = null;
+  private chitwan3d: ChitwanWorld3D | null = null;
   private flyCameraMode = false;
   private oneHitKillMode = false;
   private snowFootprints: Array<{ x: number; z: number; facing: 1 | -1; life: number; maxLife: number }> = [];
@@ -360,6 +362,7 @@ export class BeatEmUpEngine {
     this.foliage3d.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     this.stage5World3d?.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     this.mountains123?.resize(this.viewW, this.viewH, this.laneTop);
+    this.chitwan3d?.resize(this.viewW, this.viewH, this.laneTop);
     if (this.player) {
       this.player.z = Math.max(this.laneTop + 14, Math.min(this.laneBottom - 10, this.player.z));
     }
@@ -370,6 +373,7 @@ export class BeatEmUpEngine {
     this.stage5World3d?.applyGraphicsSettings();
     this.foliage3d.applyGraphicsSettings();
     this.mountains123?.applyGraphicsSettings();
+    this.chitwan3d?.applyGraphicsSettings();
   }
 
   private createPlayer(x: number, hp: number, lives: number, score: number, id = 'player'): Player {
@@ -1363,6 +1367,8 @@ export class BeatEmUpEngine {
 
     if (stage === 2) {
       this.weather.setPreset('rain');
+    } else if (stage === 4) {
+      this.weather.setPreset('sunny');
     } else if (stage === 5) {
       this.weather.setPreset('snow');
     } else {
@@ -1410,6 +1416,15 @@ export class BeatEmUpEngine {
     } else if (this.mountains123) {
       this.mountains123.dispose();
       this.mountains123 = null;
+    }
+    if (stage === 4) {
+      if (!this.chitwan3d) {
+        this.chitwan3d = new ChitwanWorld3D();
+      }
+      this.chitwan3d.resize(this.viewW, this.viewH, this.laneTop);
+    } else if (this.chitwan3d) {
+      this.chitwan3d.dispose();
+      this.chitwan3d = null;
     }
 
     if (stage === 4) {
@@ -2731,6 +2746,9 @@ export class BeatEmUpEngine {
       this.cameraY = Math.max(-7600, Math.min(1200, this.cameraY + my * speed * dt));
       if (this.currentStage === 5) {
         this.stage5World3d?.updateAndRender(dt, this.cameraX, this.cameraY, this.elapsed);
+      } else if (this.currentStage === 4) {
+        this.chitwan3d?.updateAndRender(this.cameraX, this.cameraY, this.elapsed);
+        this.foliage3d.updateAndRender(dt, this.cameraX, false, false);
       } else if (this.currentStage !== 3) {
         this.mountains123?.updateAndRender(this.cameraX, this.cameraY, this.elapsed, this.weather.isLightningActive() ? this.weather.getLightningIntensity() : 0);
         this.foliage3d.updateAndRender(
@@ -2745,6 +2763,9 @@ export class BeatEmUpEngine {
       return;
     }
 
+    if (this.currentStage === 4) {
+      this.chitwan3d?.updateAndRender(this.cameraX, this.cameraY, this.elapsed);
+    }
     if (this.currentStage === 5) {
       for (let fi = this.snowFootprints.length - 1; fi >= 0; fi--) {
         this.snowFootprints[fi].life -= dt;
@@ -5460,12 +5481,12 @@ export class BeatEmUpEngine {
     for (const r of this.rhinos) {
       r.animTime += dt;
       if (r.state === 'docile') {
-        r.x += r.patrolDir * 42 * dt;
+        r.x += r.patrolDir * 48 * dt;
         r.facing = r.patrolDir;
         if (r.x < 700) r.patrolDir = 1;
         if (r.x > 4800) r.patrolDir = -1;
 
-        // Check if any player or enemy wandered too close (<= 165px)
+        // Trigger bowed-head horn attack when ANY hero or villain walks within close proximity (<= 165px)
         let targetX: number | null = null;
         let bestDist = 165;
         for (const p of players) {
@@ -5485,39 +5506,53 @@ export class BeatEmUpEngine {
           }
         }
         if (targetX !== null) {
-          r.state = 'charging';
-          r.timer = 1.05;
+          r.state = 'telegraph';
+          r.timer = 0.32;
           r.facing = targetX >= r.x ? 1 : -1;
           this.sound.playSlam();
           this.spawnSpark(r.x, r.z - 80, 'SNORT!', '#f97316');
         }
-      } else if (r.state === 'charging') {
-        r.x += r.facing * 380 * dt;
+      } else if (r.state === 'telegraph') {
         r.timer -= dt;
-        // Ram any nearby player or enemy!
+        if (r.timer <= 0) {
+          r.state = 'charging';
+          r.timer = 0.85;
+        }
+      } else if (r.state === 'charging') {
+        r.x += r.facing * 410 * dt;
+        r.timer -= dt;
+        let hitAny = false;
         for (const p of players) {
           if (p.lives > 0 && p.invulnTimer <= 0 && !['down', 'falling'].includes(p.state)) {
-            if (Math.abs(p.x - r.x) <= 58 && Math.abs(p.z - r.z) <= 34) {
-              this.damagePlayer(18, r.facing, true, p);
-              this.spawnSpark(r.x, r.z - 75, 'RHINO RAM!', '#ef4444');
+            if (Math.abs(p.x - r.x) <= 64 && Math.abs(p.z - r.z) <= 36) {
+              this.damagePlayer(22, r.facing, true, p);
+              this.spawnSpark(r.x, r.z - 80, 'RHINO GORE!', '#ef4444');
+              hitAny = true;
             }
           }
         }
         for (const en of this.enemies) {
           if (en.hp > 0 && en.state !== 'down' && en.state !== 'falling') {
-            if (Math.abs(en.x - r.x) <= 58 && Math.abs(en.z - r.z) <= 34) {
-              en.hp = Math.max(0, en.hp - 36);
+            if (Math.abs(en.x - r.x) <= 64 && Math.abs(en.z - r.z) <= 36) {
+              en.hp = Math.max(0, en.hp - 45);
               en.hitFlash = 0.22;
               en.state = 'falling';
-              en.stateTimer = 0.38;
-              en.vx = r.facing * 240;
-              this.spawnSpark(en.x, en.z - 90, 'RHINO HIT!', '#facc15');
+              en.stateTimer = 0.42;
+              en.vx = r.facing * 260;
+              this.spawnSpark(en.x, en.z - 90, 'RHINO GORE!', '#facc15');
+              hitAny = true;
             }
           }
         }
+        if (hitAny || r.timer <= 0) {
+          r.state = 'strike';
+          r.timer = 0.24;
+        }
+      } else if (r.state === 'strike') {
+        r.timer -= dt;
         if (r.timer <= 0) {
           r.state = 'cooldown';
-          r.timer = 1.7;
+          r.timer = 1.6;
         }
       } else {
         r.timer -= dt;
@@ -5870,6 +5905,12 @@ export class BeatEmUpEngine {
         }
       }
     } else if (this.currentStage === 4) {
+      const tigerFrames = [1, 2, 3, 4, 5, 6]
+        .map((n) => this.sprites.get(`chitwan/tiger_0${n}.png`))
+        .filter((im): im is HTMLImageElement => Boolean(im));
+      const elephantFrames = [1, 2, 3, 4, 5]
+        .map((n) => this.sprites.get(`chitwan/elephant_0${n}.png`))
+        .filter((im): im is HTMLImageElement => Boolean(im));
       renderChitwanStage(
         ctx,
         this.cameraX,
@@ -5882,8 +5923,12 @@ export class BeatEmUpEngine {
           tiger: this.sprites.get('props/tiger.png'),
           croc: this.sprites.get('props/crocodile.png'),
           elephant: this.sprites.get('props/elephant.png'),
+          tigerFrames,
+          elephantFrames,
         },
-        this.cameraY
+        this.cameraY,
+        this.chitwan3d?.canvas,
+        this.chitwan3d?.getSunOcclusion() ?? 0
       );
       // Retro 320x180 WebGL GLSL Riverfront Water Shader (Zone 2 diagonal flood -> full Zone 3 Riverfront boss arena)
       if (this.cameraX + this.viewW > CHITWAN_SLOPE_START) {
@@ -6246,11 +6291,17 @@ export class BeatEmUpEngine {
     for (const ball of this.soccerBalls) {
       drawables.push({ z: ball.z + 2, draw: () => this.drawSoccerBall(ball) });
     }
+    const rhinoFrames =
+      this.currentStage === 4
+        ? [1, 2, 3, 4, 5, 6]
+            .map((n) => this.sprites.get(`chitwan/rhino_0${n}.png`))
+            .filter((im): im is HTMLImageElement => Boolean(im))
+        : undefined;
     for (const r of this.rhinos) {
       drawables.push({
         z: r.z,
         draw: () =>
-          drawChitwanRhino(ctx, r, this.cameraX, this.elapsed, this.getDepthScale(r.z), this.sprites.get('props/rhino.png')),
+          drawChitwanRhino(ctx, r, this.cameraX, this.elapsed, this.getDepthScale(r.z), this.sprites.get('props/rhino.png'), rhinoFrames),
       });
     }
     for (const c of this.riverCrocs) {

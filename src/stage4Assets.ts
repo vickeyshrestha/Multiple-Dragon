@@ -1,11 +1,12 @@
 import { drawSilhouetteShadow } from './sprites';
+import { getGraphicsSettings } from './graphicsSettings';
 
 export interface ChitwanRhino {
   id: string;
   x: number;
   z: number;
   facing: 1 | -1;
-  state: 'docile' | 'charging' | 'cooldown';
+  state: 'docile' | 'telegraph' | 'charging' | 'strike' | 'cooldown';
   timer: number;
   patrolDir: 1 | -1;
   animTime: number;
@@ -54,13 +55,23 @@ export function renderChitwanStage(
   viewH: number,
   laneTop: number,
   laneBottom: number,
-  animals?: { tiger?: HTMLImageElement; croc?: HTMLImageElement; elephant?: HTMLImageElement },
-  cameraY = 0
+  animals?: {
+    tiger?: HTMLImageElement;
+    croc?: HTMLImageElement;
+    elephant?: HTMLImageElement;
+    tigerFrames?: HTMLImageElement[];
+    elephantFrames?: HTMLImageElement[];
+  },
+  cameraY = 0,
+  chitwan3dCanvas?: HTMLCanvasElement | null,
+  sunOcclusion = 0
 ): void {
   ctx.save();
   const topAt = (wx: number) => getChitwanWalkableBounds(wx, laneTop, laneBottom).minY - cameraY;
   const botAt = (wx: number) => getChitwanWalkableBounds(wx, laneTop, laneBottom).maxY - cameraY;
   const midTop = topAt(cameraX + viewW * 0.5);
+  const gfx = getGraphicsSettings();
+  const sunVis = Math.max(0.18, 1 - sunOcclusion * 0.82);
 
   // 1. Sunny Hot Daytime Sky
   const skyEnd = Math.max(laneTop, midTop + 10);
@@ -72,44 +83,50 @@ export function renderChitwanStage(
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, viewW, viewH);
 
-  // Blazing Sun + Heat Halo
+  // Blazing Sun + Heat Halo (modulated by passing 3D volumetric clouds)
   const sunX = viewW * 0.78 - cameraX * 0.04;
   const sunY = Math.max(46, laneTop * 0.24 - cameraY * 0.08);
-  const haloR = 86 + Math.sin(elapsed * 2.5) * 6;
-  const sunGrad = ctx.createRadialGradient(sunX, sunY, 14, sunX, sunY, haloR);
-  sunGrad.addColorStop(0, '#ffffff');
-  sunGrad.addColorStop(0.28, '#fef08a');
-  sunGrad.addColorStop(0.6, 'rgba(251, 191, 36, 0.35)');
+  const haloR = (86 + Math.sin(elapsed * 2.5) * 6) * (0.65 + 0.35 * sunVis);
+  const sunGrad = ctx.createRadialGradient(sunX, sunY, 12, sunX, sunY, haloR);
+  sunGrad.addColorStop(0, `rgba(255, 255, 255, ${(0.95 * sunVis).toFixed(2)})`);
+  sunGrad.addColorStop(0.28, `rgba(254, 240, 138, ${(0.9 * sunVis).toFixed(2)})`);
+  sunGrad.addColorStop(0.6, `rgba(251, 191, 36, ${(0.35 * sunVis).toFixed(2)})`);
   sunGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
   ctx.fillStyle = sunGrad;
   ctx.beginPath();
   ctx.arc(sunX, sunY, haloR, 0, Math.PI * 2);
   ctx.fill();
 
-  // Subtle diagonal sunbeams
-  ctx.fillStyle = 'rgba(254, 249, 195, 0.07)';
-  for (let b = 0; b < 3; b++) {
+  // Subtle diagonal sunbeams (toggled by bloomAndLighting & weatherAndShaders, dimmed by cloud occlusion)
+  if (gfx.bloomAndLighting && gfx.weatherAndShaders === 'HIGH') {
+    ctx.fillStyle = `rgba(254, 249, 195, ${(0.08 * sunVis).toFixed(3)})`;
+    for (let b = 0; b < 3; b++) {
+      ctx.beginPath();
+      ctx.moveTo(sunX - 20 + b * 24, sunY);
+      ctx.lineTo(sunX - 260 + b * 140, laneTop);
+      ctx.lineTo(sunX - 180 + b * 140, laneTop);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  // 2. 3D Rolling Siwalik/Churia Hills & Volumetric Clouds (or 2D fallback)
+  const hillBase = Math.min(midTop - 32, topAt(cameraX) - 32, topAt(cameraX + viewW) - 32);
+  if (chitwan3dCanvas && chitwan3dCanvas.width > 0 && chitwan3dCanvas.height > 0) {
+    ctx.drawImage(chitwan3dCanvas, 0, 0, viewW, viewH);
+  } else {
+    ctx.fillStyle = '#365314';
     ctx.beginPath();
-    ctx.moveTo(sunX - 20 + b * 24, sunY);
-    ctx.lineTo(sunX - 260 + b * 140, laneTop);
-    ctx.lineTo(sunX - 180 + b * 140, laneTop);
+    ctx.moveTo(0, hillBase);
+    for (let x = 0; x <= viewW + 120; x += 120) {
+      const wx = x + cameraX * 0.18;
+      const h = 24 + Math.sin(wx * 0.004) * 18 + Math.cos(wx * 0.009) * 10;
+      ctx.lineTo(x, hillBase - h);
+    }
+    ctx.lineTo(viewW, hillBase);
     ctx.closePath();
     ctx.fill();
   }
-
-  // 2. Distant Churia Hills & Rapti River
-  const hillBase = Math.min(midTop - 32, topAt(cameraX) - 32, topAt(cameraX + viewW) - 32);
-  ctx.fillStyle = '#365314';
-  ctx.beginPath();
-  ctx.moveTo(0, hillBase);
-  for (let x = 0; x <= viewW + 120; x += 120) {
-    const wx = x + cameraX * 0.18;
-    const h = 24 + Math.sin(wx * 0.004) * 18 + Math.cos(wx * 0.009) * 10;
-    ctx.lineTo(x, hillBase - h);
-  }
-  ctx.lineTo(viewW, hillBase);
-  ctx.closePath();
-  ctx.fill();
 
   // Glistening Rapti River strip
   const riverGrad = ctx.createLinearGradient(0, hillBase, 0, hillBase + 24);
@@ -213,63 +230,45 @@ export function renderChitwanStage(
       ctx.textAlign = 'center';
       ctx.fillText('RHINO', signX, laneTop - 79);
 
-      // Varied Semi-3D Chitwan Elephants (walking, bathing & spraying water from trunk, or adult + calf)
-      const ex = sx + 285;
-      const ey = laneTop - 16;
-      if (animals?.elephant) {
-        const eVariant = Math.abs(s) % 3;
-        const ew = eVariant === 2 ? 116 : 104;
-        const eh = (animals.elephant.height / animals.elephant.width) * ew;
-        if (eVariant === 1) {
-          // Bathing Elephant standing IN the Rapti River spraying water from trunk!
-          const bathX = sx + 270;
-          const bathY = hillBase + 22;
+      // Animated River-Bathing Asian Elephants (elephant_shower_sheet.png 1..5 staggered out of phase)
+      const eFrames = animals?.elephantFrames;
+      const eVar = Math.abs(s) % 3;
+      if (eFrames && eFrames.length >= 5 && (eVar === 0 || eVar === 1)) {
+        const bathX = sx + (eVar === 0 ? 270 : 210);
+        const bathY = hillBase + 23;
+        const fIdx = Math.floor(elapsed * 3.2 + Math.abs(s) * 1.7) % eFrames.length;
+        const elImg = eFrames[fIdx];
+        if (elImg) {
+          const ew = 104;
+          const eh = (elImg.height / elImg.width) * ew;
           ctx.save();
-          ctx.beginPath();
-          ctx.rect(bathX - 80, bathY - eh - 20, 160, eh + 10);
-          ctx.clip();
-          ctx.drawImage(animals.elephant, bathX - ew / 2, bathY - eh + 14, ew, eh);
-          ctx.restore();
-          // Water ripples around bathing elephant
-          ctx.strokeStyle = 'rgba(224, 242, 254, 0.55)';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.ellipse(bathX, bathY - 4, 48 + Math.sin(elapsed * 3 + s) * 4, 5, 0, 0, Math.PI * 2);
-          ctx.stroke();
-          // Trunk spraying animated water fountain arc!
-          const sprayPhase = (elapsed * 1.4 + s * 0.7) % 1;
-          for (let d = 0; d < 7; d++) {
-            const p = (sprayPhase + d * 0.12) % 1;
-            const dx = bathX + 42 - p * 68;
-            const dy = bathY - eh + 12 - Math.sin(p * Math.PI) * 34 + p * 18;
-            ctx.fillStyle = `rgba(224, 242, 254, ${(1 - p * 0.7).toFixed(2)})`;
+          if (eVar === 1) {
+            ctx.translate(bathX, bathY);
+            ctx.scale(-1, 1);
             ctx.beginPath();
-            ctx.arc(dx, dy, 2.4, 0, Math.PI * 2);
-            ctx.fill();
+            ctx.rect(-75, -eh - 18, 150, eh + 4);
+            ctx.clip();
+            ctx.drawImage(elImg, -ew / 2, -eh + 15, ew, eh);
+          } else {
+            ctx.beginPath();
+            ctx.rect(bathX - 75, bathY - eh - 18, 150, eh + 4);
+            ctx.clip();
+            ctx.drawImage(elImg, bathX - ew / 2, bathY - eh + 15, ew, eh);
           }
-        } else if (eVariant === 2) {
-          // Mother Elephant facing left + Baby Calf!
-          ctx.save();
-          ctx.translate(ex, ey);
-          ctx.scale(-1, 1);
-          ctx.fillStyle = 'rgba(0,0,0,0.28)';
-          ctx.beginPath();
-          ctx.ellipse(0, 0, 44, 7, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.drawImage(animals.elephant, -ew / 2, -eh + Math.sin(elapsed * 2.2 + s) * 1.5, ew, eh);
           ctx.restore();
-          // Baby elephant beside her
-          const cw = ew * 0.56;
-          const ch = eh * 0.56;
-          ctx.drawImage(animals.elephant, ex + 48 - cw / 2, ey - ch + 2, cw, ch);
-        } else {
-          const eBob = Math.sin(elapsed * 2.5 + s) * 1.5;
-          ctx.fillStyle = 'rgba(0,0,0,0.28)';
+          // Animated whitewater ripples around legs
+          ctx.strokeStyle = 'rgba(224, 242, 254, 0.62)';
+          ctx.lineWidth = 1.6;
           ctx.beginPath();
-          ctx.ellipse(ex, ey, 42, 7, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.drawImage(animals.elephant, ex - ew / 2, ey - eh + eBob, ew, eh);
+          ctx.ellipse(bathX, bathY - 4, 42 + Math.sin(elapsed * 3.4 + s) * 5, 5, 0, 0, Math.PI * 2);
+          ctx.stroke();
         }
+      } else if (animals?.elephant && eVar === 1) {
+        const ew = 104;
+        const eh = (animals.elephant.height / animals.elephant.width) * ew;
+        const bathX = sx + 270;
+        const bathY = hillBase + 22;
+        ctx.drawImage(animals.elephant, bathX - ew / 2, bathY - eh + 14, ew, eh);
       }
 
       // Varied Crocodiles in Rapti River (partially submerged vs basking on shore)
@@ -298,44 +297,36 @@ export function renderChitwanStage(
       }
     }
 
-    // Varied Royal Bengal Tigers along Chitwan jungle edge (prowling, crouching left, pair with cub, or drinking)
-    if (animals?.tiger) {
-      const tVar = Math.abs(s) % 4;
-      const tw = tVar === 1 ? 92 : 84;
-      const th = (animals.tiger.height / animals.tiger.width) * tw;
-      if (tVar === 0) {
-        const tx = sx + 35 + Math.sin(elapsed * 0.9 + s) * 18;
-        const ty = tigerTop - 10;
-        ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    // Animated Royal Bengal Tigers patrolling along the riverbank strip behind the wooden fence (background only)
+    const tFrames = animals?.tigerFrames;
+    if (tFrames && tFrames.length >= 6 && Math.abs(s) % 2 === 0) {
+      const patrolSpan = 135;
+      const rawT = (elapsed * 0.35 + Math.abs(s) * 0.43) % 2;
+      const goingRight = rawT < 1;
+      const normP = goingRight ? rawT : 2 - rawT;
+      const tx = sx + 20 + normP * patrolSpan;
+      const ty = tigerTop - 8;
+      const fIdx = Math.floor(elapsed * 8 + Math.abs(s)) % tFrames.length;
+      const tImg = tFrames[fIdx];
+      if (tImg) {
+        const tw = 88;
+        const th = (tImg.height / tImg.width) * tw;
+        ctx.fillStyle = 'rgba(0,0,0,0.28)';
         ctx.beginPath();
-        ctx.ellipse(tx, ty, 34, 6, 0, 0, Math.PI * 2);
+        ctx.ellipse(tx, ty, 32, 5.5, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.drawImage(animals.tiger, tx - tw / 2, ty - th, tw, th);
-      } else if (tVar === 1) {
-        // Crouching/stalking tiger facing LEFT
-        const tx = sx + 75 - Math.sin(elapsed * 1.1 + s) * 16;
-        const ty = tigerTop - 12;
         ctx.save();
         ctx.translate(tx, ty);
-        ctx.scale(-1, 0.88);
-        ctx.drawImage(animals.tiger, -tw / 2, -th, tw, th);
-        ctx.restore();
-      } else if (tVar === 2) {
-        // Tiger + Cub walking together
-        const tx = sx + 55;
-        const ty = tigerTop - 10;
-        ctx.drawImage(animals.tiger, tx - tw / 2, ty - th, tw, th);
-        ctx.drawImage(animals.tiger, tx + 44, ty - th * 0.62, tw * 0.62, th * 0.62);
-      } else if (s % 2 === 1) {
-        // Tiger drinking at the Rapti Riverbank!
-        const tx = sx + 45;
-        const ty = hillBase + 10;
-        ctx.save();
-        ctx.translate(tx, ty);
-        ctx.rotate(0.14);
-        ctx.drawImage(animals.tiger, -tw / 2, -th * 0.9, tw * 0.9, th * 0.9);
+        if (!goingRight) ctx.scale(-1, 1);
+        ctx.drawImage(tImg, -tw / 2, -th, tw, th);
         ctx.restore();
       }
+    } else if (animals?.tiger && Math.abs(s) % 2 === 0) {
+      const tw = 84;
+      const th = (animals.tiger.height / animals.tiger.width) * tw;
+      const tx = sx + 35 + Math.sin(elapsed * 0.9 + s) * 18;
+      const ty = tigerTop - 10;
+      ctx.drawImage(animals.tiger, tx - tw / 2, ty - th, tw, th);
     }
 
     // Spotted Deer / Peacock & Roadside Chitwan NPCs cheering!
@@ -432,7 +423,12 @@ export function renderChitwanStage(
   }
 
   // Heat-shimmer sun glare overlay
-  ctx.fillStyle = `rgba(253, 224, 71, ${(0.04 + Math.sin(elapsed * 5) * 0.02).toFixed(3)})`;
+  // Blazing subtropical heat shimmer & passing cloud shadow modulation
+  if (sunOcclusion > 0.04) {
+    ctx.fillStyle = `rgba(15, 23, 42, ${(sunOcclusion * 0.14).toFixed(3)})`;
+    ctx.fillRect(0, 0, viewW, viewH);
+  }
+  ctx.fillStyle = `rgba(253, 224, 71, ${((0.04 + Math.sin(elapsed * 5) * 0.02) * sunVis).toFixed(3)})`;
   ctx.fillRect(0, 0, viewW, viewH);
 
   ctx.restore();
@@ -444,13 +440,26 @@ export function drawChitwanRhino(
   cameraX: number,
   elapsed: number,
   ds: number,
-  rhinoImg?: HTMLImageElement
+  rhinoImg?: HTMLImageElement,
+  rhinoFrames?: HTMLImageElement[]
 ): void {
   const rx = rhino.x - cameraX;
   const ry = rhino.z;
   const isCharging = rhino.state === 'charging';
-  const bob = isCharging ? Math.abs(Math.sin(elapsed * 20)) * -6 : Math.abs(Math.sin(elapsed * 5)) * -2;
-  const tilt = isCharging ? 0.08 : Math.sin(elapsed * 4) * 0.015;
+  const isAttackPose = rhino.state === 'telegraph' || rhino.state === 'charging' || rhino.state === 'strike';
+
+  let activeImg = rhinoImg;
+  if (rhinoFrames && rhinoFrames.length >= 6) {
+    if (rhino.state === 'telegraph') {
+      activeImg = rhinoFrames[3];
+    } else if (rhino.state === 'charging') {
+      activeImg = rhinoFrames[4];
+    } else if (rhino.state === 'strike') {
+      activeImg = rhinoFrames[5];
+    } else {
+      activeImg = rhinoFrames[Math.floor(rhino.animTime * 6) % 3];
+    }
+  }
 
   ctx.save();
   ctx.translate(rx, ry);
@@ -460,16 +469,16 @@ export function drawChitwanRhino(
     rhino.x >= CHITWAN_SLOPE_START && rhino.x <= CHITWAN_SLOPE_END
       ? Math.atan(CHITWAN_SLOPE_DROP / (CHITWAN_SLOPE_END - CHITWAN_SLOPE_START))
       : 0;
-  if (rhinoImg) {
-    const rw = 205 * ds;
-    const rh = (rhinoImg.height / rhinoImg.width) * rw;
-    drawSilhouetteShadow(ctx, rhinoImg, 0, 2, rw, rh, {
+  if (activeImg) {
+    const rw = 215 * ds;
+    const rh = (activeImg.height / activeImg.width) * rw;
+    drawSilhouetteShadow(ctx, activeImg, 0, 2, rw, rh, {
       facing: rhino.facing,
       slopeRad,
       baseAlpha: 0.42,
       scaleY: -0.28,
       skewX: -0.35,
-      footPadPx: 8 * ds,
+      footPadPx: 6 * ds,
     });
   }
 
@@ -485,32 +494,29 @@ export function drawChitwanRhino(
     }
   }
 
-  if (rhinoImg) {
-    const rw = 205;
-    const rh = (rhinoImg.height / rhinoImg.width) * rw;
-    ctx.save();
-    ctx.translate(0, bob);
-    ctx.rotate(tilt);
-    ctx.drawImage(rhinoImg, -rw / 2, -rh + 8, rw, rh);
-    ctx.restore();
+  if (activeImg) {
+    const rw = 215;
+    const rh = (activeImg.height / activeImg.width) * rw;
+    ctx.drawImage(activeImg, -rw / 2, -rh + 6, rw, rh);
   } else {
     ctx.fillStyle = '#475569';
     ctx.beginPath();
-    ctx.ellipse(0, -38 + bob, 60, 30, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, -38, 60, 30, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
   ctx.restore();
 
-  if (isCharging) {
+  if (isAttackPose) {
     ctx.save();
     ctx.font = 'bold 11px "Press Start 2P", monospace';
-    ctx.fillStyle = '#ef4444';
+    ctx.fillStyle = rhino.state === 'telegraph' ? '#facc15' : '#ef4444';
     ctx.strokeStyle = '#09090b';
     ctx.lineWidth = 3;
     ctx.textAlign = 'center';
-    ctx.strokeText('! RHINO CHARGE !', rx, ry - 110 * ds);
-    ctx.fillText('! RHINO CHARGE !', rx, ry - 110 * ds);
+    const label = rhino.state === 'telegraph' ? '! RHINO AIMING !' : '! RHINO CHARGE !';
+    ctx.strokeText(label, rx, ry - 125 * ds);
+    ctx.fillText(label, rx, ry - 125 * ds);
     ctx.restore();
   }
 }

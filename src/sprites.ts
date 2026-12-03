@@ -461,6 +461,23 @@ export class SpriteBank {
       'kiran_walk/kiran_walk_06.png',
       'kiran_walk/kiran_walk_07.png',
       'kiran_walk/kiran_walk_08.png',
+      'chitwan/rhino_01.png',
+      'chitwan/rhino_02.png',
+      'chitwan/rhino_03.png',
+      'chitwan/rhino_04.png',
+      'chitwan/rhino_05.png',
+      'chitwan/rhino_06.png',
+      'chitwan/tiger_01.png',
+      'chitwan/tiger_02.png',
+      'chitwan/tiger_03.png',
+      'chitwan/tiger_04.png',
+      'chitwan/tiger_05.png',
+      'chitwan/tiger_06.png',
+      'chitwan/elephant_01.png',
+      'chitwan/elephant_02.png',
+      'chitwan/elephant_03.png',
+      'chitwan/elephant_04.png',
+      'chitwan/elephant_05.png',
     ];
     files.push(...propFiles);
 
