@@ -888,6 +888,7 @@ function renderDevModeScreen(): void {
           <button id="dev-stage-3" class="arcade-btn">STAGE 3: POKHARA, CIYA CAFE</button>
           <button id="dev-stage-4" class="arcade-btn">FINAL STAGE: CHITWAN</button>
           <button id="dev-stage-5" class="arcade-btn" style="border-color:#38bdf8;color:#38bdf8;">TRUE FINAL STAGE: HIMALAYAS & MUSTANG</button>
+          <button id="dev-stage-5-cave" class="arcade-btn" style="border-color:#22d3ee;color:#22d3ee;">TRUE FINAL STAGE: UNDERGROUND ICE CAVE (BROCCOLI)</button>
           <button id="btn-dev-back" class="arcade-btn secondary">BACK TO MENU</button>
         </div>
       </div>
@@ -907,7 +908,7 @@ function renderDevModeScreen(): void {
     renderDevModeScreen();
   });
 
-  const launchStage = async (stage: 1 | 2 | 3 | 4 | 5) => {
+  const launchStage = async (stage: 1 | 2 | 3 | 4 | 5, startInIcyCave = false) => {
     overlay.innerHTML = '';
     sound.unlockAllAudio();
     engine.updateViewportMode();
@@ -925,6 +926,7 @@ function renderDevModeScreen(): void {
       extraConfigs: useMulti ? buildExtraConfigs() : [],
       flyCamera: devFlyCameraEnabled,
       oneHitKill: devOneHitKillEnabled,
+      startInIcyCave,
     });
   };
 
@@ -933,6 +935,7 @@ function renderDevModeScreen(): void {
   document.getElementById('dev-stage-3')?.addEventListener('click', () => { void launchStage(3); });
   document.getElementById('dev-stage-4')?.addEventListener('click', () => { void launchStage(4); });
   document.getElementById('dev-stage-5')?.addEventListener('click', () => { void launchStage(5); });
+  document.getElementById('dev-stage-5-cave')?.addEventListener('click', () => { void launchStage(5, true); });
   document.getElementById('btn-dev-back')?.addEventListener('click', () => renderMainMenuScreen());
 }
 
