@@ -86,6 +86,8 @@ export class Stage5World3D {
   private groundTex: THREE.CanvasTexture | null = null;
   private mistTex: THREE.CanvasTexture | null = null;
   private shadowTex: THREE.CanvasTexture | null = null;
+  private mountainColorTex: THREE.CanvasTexture | null = null;
+  private mountainBumpTex: THREE.CanvasTexture | null = null;
   private billboardTextures: THREE.Texture[] = [];
   private prayerFlags: PrayerFlag[] = [];
   private villagers: VillagerBillboard[] = [];
@@ -232,6 +234,80 @@ export class Stage5World3D {
    * with slope-and-altitude granite/snow vertex shading and aerial perspective.
    */
   private buildHimalayanRanges(): void {
+    // Seamless 512x512 rock-strata & wind-carved snow detail map + paired bumpMap
+    const texSize = 512;
+    const mc = document.createElement('canvas');
+    mc.width = texSize;
+    mc.height = texSize;
+    const mcCtx = mc.getContext('2d')!;
+    mcCtx.fillStyle = '#dde3ec'; // neutral bright base so vertexColors multiply cleanly
+    mcCtx.fillRect(0, 0, texSize, texSize);
+
+    const mb = document.createElement('canvas');
+    mb.width = texSize;
+    mb.height = texSize;
+    const mbCtx = mb.getContext('2d')!;
+    mbCtx.fillStyle = '#808080';
+    mbCtx.fillRect(0, 0, texSize, texSize);
+
+    let mSeed = 4242;
+    const mRand = () => {
+      mSeed = (mSeed * 16807) % 2147483647;
+      return (mSeed - 1) / 2147483646;
+    };
+
+    // Diagonal rock strata bands & vertical snow/rock couloir gullies
+    for (let i = 0; i < 220; i++) {
+      const sx = mRand() * texSize;
+      const sy = mRand() * texSize;
+      const len = 36 + mRand() * 110;
+      const thick = 2 + mRand() * 7;
+      const dark = mRand() < 0.55;
+      const ang = (mRand() < 0.65 ? 0.35 : -1.25) + (mRand() - 0.5) * 0.25;
+
+      const drawBand = (ox: number, oy: number) => {
+        mcCtx.save();
+        mcCtx.translate(sx + ox, sy + oy);
+        mcCtx.rotate(ang);
+        mcCtx.fillStyle = dark ? 'rgba(42, 52, 68, 0.26)' : 'rgba(255, 255, 255, 0.24)';
+        mcCtx.fillRect(-len * 0.5, -thick * 0.5, len, thick);
+        mcCtx.restore();
+
+        mbCtx.save();
+        mbCtx.translate(sx + ox, sy + oy);
+        mbCtx.rotate(ang);
+        mbCtx.fillStyle = dark ? 'rgba(28, 28, 28, 0.42)' : 'rgba(235, 235, 235, 0.38)';
+        mbCtx.fillRect(-len * 0.5, -thick * 0.5, len, thick);
+        mbCtx.restore();
+      };
+      for (const ox of [-texSize, 0, texSize]) {
+        for (const oy of [-texSize, 0, texSize]) {
+          drawBand(ox, oy);
+        }
+      }
+    }
+
+    // Fine granite mineral grit & sastrugi snow texture
+    for (let i = 0; i < 5500; i++) {
+      const gx = Math.floor(mRand() * texSize);
+      const gy = Math.floor(mRand() * texSize);
+      const sz = 1 + Math.floor(mRand() * 3);
+      const dark = mRand() < 0.5;
+      mcCtx.fillStyle = dark ? 'rgba(30, 41, 59, 0.16)' : 'rgba(255, 255, 255, 0.18)';
+      mcCtx.fillRect(gx, gy, sz, sz);
+      mbCtx.fillStyle = dark ? 'rgba(40, 40, 40, 0.3)' : 'rgba(225, 225, 225, 0.3)';
+      mbCtx.fillRect(gx, gy, sz, sz);
+    }
+
+    this.mountainColorTex = new THREE.CanvasTexture(mc);
+    this.mountainColorTex.colorSpace = THREE.SRGBColorSpace;
+    this.mountainColorTex.wrapS = THREE.RepeatWrapping;
+    this.mountainColorTex.wrapT = THREE.RepeatWrapping;
+
+    this.mountainBumpTex = new THREE.CanvasTexture(mb);
+    this.mountainBumpTex.wrapS = THREE.RepeatWrapping;
+    this.mountainBumpTex.wrapT = THREE.RepeatWrapping;
+
     const baseY = this.viewH * 0.5 - this.laneTop - 36;
     const layers = [
       { z: -1650, segW: 130, rows: 10, depth: 520, maxH: 1060, seed: 11.3, haze: 0.42 },
@@ -251,6 +327,7 @@ export class Stage5World3D {
       const cols = Math.ceil((WORLD_RIGHT_EXTENT - WORLD_LEFT_EXTENT) / layer.segW);
       const rows = layer.rows;
       const positions: number[] = [];
+      const uvs: number[] = [];
       const indices: number[] = [];
 
       for (let r = 0; r <= rows; r++) {
@@ -269,6 +346,7 @@ export class Stage5World3D {
           const wy = baseY + Math.max(0, rawH);
 
           positions.push(wx, wy, wz);
+          uvs.push(wx / 420, (wy - baseY) / 340 + rv * 0.8);
         }
       }
 
@@ -285,6 +363,7 @@ export class Stage5World3D {
 
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
       geo.setIndex(indices);
       geo.computeVertexNormals();
 
@@ -319,11 +398,15 @@ export class Stage5World3D {
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
       const mat = new THREE.MeshStandardMaterial({
+        map: this.mountainColorTex,
+        bumpMap: this.mountainBumpTex,
+        bumpScale: 13 * (1 - layer.haze * 0.7),
         vertexColors: true,
         roughness: 0.88,
         metalness: 0.03,
-        flatShading: true,
+        flatShading: false,
       });
+      mat.needsUpdate = true;
 
       const mesh = new THREE.Mesh(geo, mat);
       this.scene.add(mesh);
@@ -932,6 +1015,8 @@ export class Stage5World3D {
     this.groundTex?.dispose();
     this.mistTex?.dispose();
     this.shadowTex?.dispose();
+    this.mountainColorTex?.dispose();
+    this.mountainBumpTex?.dispose();
     for (const t of this.billboardTextures) t.dispose();
     this.billboardTextures = [];
     this.renderer?.dispose();
