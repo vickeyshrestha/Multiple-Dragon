@@ -1,6 +1,7 @@
 import './style.css';
 import { SoundEngine } from './audio';
 import { CHARACTER_STORIES, CharacterStory } from './characterStories';
+import pkg from '../package.json';
 import { BeatEmUpEngine } from './engine';
 import { DeviceChoice, getConnectedGamepads, pollGamepad } from './gamepad';
 import { SpriteBank } from './sprites';
@@ -35,7 +36,7 @@ declare global {
 type GraphicsFilter = 'none' | 'scanlines' | 'trinitron';
 const GFX_STORAGE_KEY = 'clash_graphics_filter';
 let availableUpdateVersion: string | null = null;
-const CURRENT_APP_VERSION = '1.2.13';
+const CURRENT_APP_VERSION = pkg.version;
 
 function isNewerVersion(latestRaw: string, currentRaw: string): boolean {
   const clean = (v: string) => v.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
