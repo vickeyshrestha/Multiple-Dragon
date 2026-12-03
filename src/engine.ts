@@ -2732,7 +2732,7 @@ export class BeatEmUpEngine {
       if (this.currentStage === 5) {
         this.stage5World3d?.updateAndRender(dt, this.cameraX, this.cameraY, this.elapsed);
       } else if (this.currentStage !== 3) {
-        this.mountains123?.updateAndRender(this.cameraX, this.cameraY);
+        this.mountains123?.updateAndRender(this.cameraX, this.cameraY, this.elapsed);
         this.foliage3d.updateAndRender(
           dt,
           this.cameraX,
@@ -2740,7 +2740,7 @@ export class BeatEmUpEngine {
           this.weather.isLightningActive()
         );
       } else {
-        this.mountains123?.updateAndRender(this.cameraX, this.cameraY);
+        this.mountains123?.updateAndRender(this.cameraX, this.cameraY, this.elapsed);
       }
       return;
     }
@@ -3193,7 +3193,7 @@ export class BeatEmUpEngine {
       );
     }
     if (this.currentStage === 1 || this.currentStage === 2 || this.currentStage === 3) {
-      this.mountains123?.updateAndRender(this.cameraX, this.cameraY);
+      this.mountains123?.updateAndRender(this.cameraX, this.cameraY, this.elapsed);
     }
 
     if (this.enemies.some((e) => e.type === 'vickey')) {

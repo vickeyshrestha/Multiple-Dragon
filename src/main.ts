@@ -965,9 +965,13 @@ function renderOptionsScreen(_from2PMenu = false): void {
 
   overlay.innerHTML = `
     <div class="press-start-bg">
-      <div class="panel" style="background:rgba(10,6,16,0.88);backdrop-filter:blur(6px);max-width:680px;max-height:92vh;overflow-y:auto;">
-        <div class="arcade-title">OPTIONS</div>
-        <div class="subtitle">AUDIO • GRAPHICS • SCREEN • CONTROLLERS</div>
+      <div class="panel" style="background:rgba(10,6,16,0.9);backdrop-filter:blur(6px);max-width:680px;max-height:90vh;display:flex;flex-direction:column;overflow:hidden;padding-bottom:14px;">
+        <div style="flex-shrink:0;">
+          <div class="arcade-title">OPTIONS</div>
+          <div class="subtitle">AUDIO • GRAPHICS • SCREEN • CONTROLLERS</div>
+        </div>
+
+        <div class="options-scroll-body">
 
         <div style="background:rgba(15,23,42,0.86);border:1px solid #facc15;border-radius:8px;padding:12px;margin-bottom:10px;text-align:left;font-size:11px;display:flex;flex-direction:column;gap:8px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
@@ -1050,7 +1054,9 @@ function renderOptionsScreen(_from2PMenu = false): void {
             : ''
         }
 
-        <div class="btn-row">
+        </div>
+
+        <div class="btn-row" style="flex-shrink:0;margin-top:10px;padding-top:10px;border-top:1px solid rgba(250,204,21,0.28);">
           <button id="opt-refresh-pads" class="arcade-btn secondary">REFRESH CONTROLLERS</button>
           <button id="opt-back" class="arcade-btn secondary">BACK</button>
         </div>
