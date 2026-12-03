@@ -3,6 +3,8 @@ const pkg = require('../package.json');
 
 contextBridge.exposeInMainWorld('desktopApp', {
   isDesktop: true,
+  platform: process.platform,
+  arch: process.arch,
   version: pkg.version || '1.0.0',
   toggleFullscreen: () => ipcRenderer.invoke('toggle-fullscreen'),
   isFullscreen: () => ipcRenderer.invoke('is-fullscreen'),

@@ -11,16 +11,27 @@ import { GamePersistence, getStoredPlayerName, setStoredPlayerName } from './sup
 import { FighterId, HighScoreRow, SavedSession } from './types';
 
 interface DesktopUpdatePayload {
-  status: 'checking' | 'available' | 'up-to-date' | 'downloading' | 'downloaded' | 'error';
+  status: 'checking' | 'available' | 'up-to-date' | 'downloading' | 'downloaded' | 'installing' | 'error';
   version?: string;
   percent?: number;
   message?: string;
+}
+
+interface AndroidAppUpdaterPlugin {
+  getAppVersion: () => Promise<{ version: string }>;
+  downloadAndInstallApk: (opts: { url: string }) => Promise<void>;
+  addListener: (
+    event: 'updateProgress',
+    cb: (data: { status: 'downloading' | 'installing'; percent?: number }) => void
+  ) => Promise<{ remove: () => Promise<void> }>;
 }
 
 declare global {
   interface Window {
     desktopApp?: {
       isDesktop: boolean;
+      platform?: string;
+      arch?: string;
       version: string;
       toggleFullscreen: () => Promise<boolean>;
       isFullscreen: () => Promise<boolean>;
@@ -31,7 +42,36 @@ declare global {
       onUpdateStatus: (cb: (payload: DesktopUpdatePayload) => void) => void;
       onFullscreenChanged: (cb: (isFs: boolean) => void) => void;
     };
+    Capacitor?: {
+      isNativePlatform?: () => boolean;
+      getPlatform?: () => string;
+      platform?: string;
+      Plugins?: {
+        AppUpdater?: AndroidAppUpdaterPlugin;
+      };
+    };
+    __TAURI__?: unknown;
+    __TAURI_INTERNALS__?: unknown;
   }
+}
+
+function isElectronWrapper(): boolean {
+  return Boolean(window.desktopApp?.isDesktop);
+}
+
+function isTauriWrapper(): boolean {
+  return Boolean(window.__TAURI__ || window.__TAURI_INTERNALS__);
+}
+
+function isAndroidNativeWrapper(): boolean {
+  const cap = window.Capacitor;
+  if (!cap) return false;
+  if (typeof cap.isNativePlatform === 'function') return cap.isNativePlatform();
+  return Boolean(cap.platform && cap.platform !== 'web');
+}
+
+function isNativeWrapper(): boolean {
+  return isElectronWrapper() || isTauriWrapper() || isAndroidNativeWrapper();
 }
 
 type GraphicsFilter = 'none' | 'scanlines' | 'trinitron';
@@ -52,7 +92,108 @@ function isNewerVersion(latestRaw: string, currentRaw: string): boolean {
   return false;
 }
 
+let userInitiatedUpdateCheck = false;
+
+function showArcadeUpdateOverlay(title: string, bodyHtml: string, percent: number | null = null, allowClose = false): void {
+  let modal = document.getElementById('arcade-update-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'arcade-update-modal';
+    modal.style.cssText =
+      'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(4,2,10,0.84);backdrop-filter:blur(4px);padding:16px;';
+    document.body.appendChild(modal);
+  }
+  const barHtml =
+    percent !== null
+      ? `<div style="width:100%;height:14px;background:#1e293b;border:2px solid #38bdf8;border-radius:6px;overflow:hidden;margin:14px 0 6px;">
+           <div style="width:${Math.max(0, Math.min(100, percent))}%;height:100%;background:linear-gradient(90deg,#0284c7,#38bdf8,#4ade80);transition:width 0.15s ease;"></div>
+         </div>`
+      : '';
+  modal.innerHTML = `
+    <div class="panel" style="background:rgba(10,6,16,0.96);border-color:#38bdf8;max-width:460px;width:100%;padding:20px 18px;text-align:center;">
+      <div class="arcade-title" style="font-size:14px;color:#facc15;margin-bottom:10px;">${escapeHtml(title)}</div>
+      <div style="font-family:'Rajdhani',sans-serif;font-size:16px;font-weight:700;color:#e2e8f0;line-height:1.45;">${bodyHtml}</div>
+      ${barHtml}
+      ${
+        allowClose
+          ? '<div class="btn-row" style="justify-content:center;margin-top:16px;"><button id="arcade-update-close" class="arcade-btn secondary">CLOSE</button></div>'
+          : ''
+      }
+    </div>
+  `;
+  document.getElementById('arcade-update-close')?.addEventListener('click', () => {
+    modal?.remove();
+  });
+}
+
+async function runInAppUpdateFlow(): Promise<void> {
+  if (!isNativeWrapper()) return;
+  userInitiatedUpdateCheck = true;
+
+  if (isElectronWrapper()) {
+    showArcadeUpdateOverlay('SYSTEM UPDATE', 'Checking for updates...', null, false);
+    await window.desktopApp!.checkForUpdates();
+    return;
+  }
+
+  if (isAndroidNativeWrapper()) {
+    const updater = window.Capacitor?.Plugins?.AppUpdater;
+    if (!updater) {
+      showArcadeUpdateOverlay('UPDATE ERROR', 'Native Android updater plugin is unavailable.', null, true);
+      return;
+    }
+    showArcadeUpdateOverlay('SYSTEM UPDATE', 'Checking for updates...', null, false);
+    let progressHandle: { remove: () => Promise<void> } | null = null;
+    try {
+      const { version: installedVer } = await updater.getAppVersion().catch(() => ({ version: CURRENT_APP_VERSION }));
+      const res = await fetch('https://api.github.com/repos/vickeyshrestha/Multiple-Dragon/releases/latest', {
+        headers: { Accept: 'application/vnd.github+json' },
+      });
+      if (!res.ok) throw new Error(`GitHub API error (HTTP ${res.status})`);
+      const release = (await res.json()) as {
+        tag_name?: string;
+        assets?: Array<{ name?: string; browser_download_url?: string }>;
+      };
+      const latestVer = (release.tag_name || '').replace(/^v/i, '').trim();
+      if (!latestVer || !isNewerVersion(latestVer, installedVer)) {
+        showArcadeUpdateOverlay(
+          'UP TO DATE',
+          `You are already on the latest version! <span style="color:#4ade80;">(v${escapeHtml(installedVer)})</span>`,
+          null,
+          true
+        );
+        return;
+      }
+      const apkAsset = (release.assets || []).find((a) => a.name && /\.apk$/i.test(a.name) && a.browser_download_url);
+      if (!apkAsset || !apkAsset.browser_download_url) {
+        throw new Error(`No .apk asset found for v${latestVer}.`);
+      }
+
+      showArcadeUpdateOverlay('SYSTEM UPDATE', `Downloading v${escapeHtml(latestVer)} — 0%...`, 0, false);
+      progressHandle = await updater.addListener('updateProgress', (ev) => {
+        if (ev.status === 'downloading') {
+          const pct = ev.percent ?? 0;
+          showArcadeUpdateOverlay('SYSTEM UPDATE', `Downloading v${escapeHtml(latestVer)} — ${pct}%...`, pct, false);
+        } else if (ev.status === 'installing') {
+          showArcadeUpdateOverlay('SYSTEM UPDATE', 'Installing...', 100, false);
+        }
+      });
+
+      await updater.downloadAndInstallApk({ url: apkAsset.browser_download_url });
+      setTimeout(() => document.getElementById('arcade-update-modal')?.remove(), 1200);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || 'Offline or update failed');
+      showArcadeUpdateOverlay('UPDATE ERROR', `<span style="color:#f87171;">${escapeHtml(msg)}</span>`, null, true);
+    } finally {
+      if (progressHandle) {
+        void progressHandle.remove();
+      }
+    }
+  }
+}
+
 async function checkLatestReleaseOnLaunch(): Promise<void> {
+  if (!isNativeWrapper()) return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   try {
     const res = await fetch('https://api.github.com/repos/vickeyshrestha/Multiple-Dragon/releases/latest', {
@@ -449,13 +590,14 @@ function renderMainMenuScreen(): void {
   const stageSave = loadLocalStageSave();
   const canContinue = stageSave.unlockedStage >= 2;
   const appVer = window.desktopApp?.version || CURRENT_APP_VERSION;
+  const nativeWrap = isNativeWrapper();
   overlay.innerHTML = `
     <div class="press-start-bg">
       <div class="panel" style="background:rgba(10,6,16,0.78);backdrop-filter:blur(4px);">
         <div class="arcade-title">MAIN MENU</div>
         <div class="subtitle">INJURED DRAGONS • SELECT MODE</div>
         ${
-          availableUpdateVersion
+          nativeWrap && availableUpdateVersion
             ? `<div id="menu-update-notice" style="margin:6px auto 10px;padding:7px 12px;border-radius:6px;background:rgba(14,116,144,0.88);border:1.5px solid #38bdf8;color:#fde047;font-family:'Press Start 2P',monospace;font-size:9px;line-height:1.5;">NEW VERSION v${escapeHtml(availableUpdateVersion)} AVAILABLE!</div>`
             : ''
         }
@@ -468,13 +610,15 @@ function renderMainMenuScreen(): void {
           }">${canContinue ? `CONTINUE (STAGE ${stageSave.unlockedStage} UNLOCKED)` : 'CONTINUE'}</button>
           ${devModeUnlocked || window.desktopApp?.isDesktop ? '<button id="menu-dev" class="arcade-btn" style="background:linear-gradient(180deg,#7c3aed 0%,#4c1d95 100%);border-color:#c084fc;">DEV MODE (STAGE SELECT)</button>' : ''}
           <button id="menu-options" class="arcade-btn secondary">OPTIONS</button>
-          <button id="menu-update" class="arcade-btn ${availableUpdateVersion ? '' : 'secondary'}" style="${availableUpdateVersion ? 'border-color:#38bdf8;' : ''}">${
-            availableUpdateVersion
-              ? `UPDATE TO v${escapeHtml(availableUpdateVersion)}!`
-              : window.desktopApp?.isDesktop
-                ? `UPDATE GAME (v${window.desktopApp.version})`
-                : 'UPDATE / DOWNLOAD DESKTOP'
-          }</button>
+          ${
+            nativeWrap
+              ? `<button id="menu-update" class="arcade-btn ${availableUpdateVersion ? '' : 'secondary'}" style="${availableUpdateVersion ? 'border-color:#38bdf8;' : ''}">${
+                  availableUpdateVersion
+                    ? `UPDATE TO v${escapeHtml(availableUpdateVersion)}!`
+                    : `UPDATE TO NEW VERSION (v${escapeHtml(appVer)})`
+                }</button>`
+              : ''
+          }
           <button id="menu-multi" class="arcade-btn" style="background:linear-gradient(180deg,#0284c7 0%,#0c4a6e 100%);border-color:#38bdf8;">ONLINE MULTIPLAYER (EXPERIMENTAL)</button>
           <button id="menu-credits" class="arcade-btn secondary">CREDITS</button>
           <button id="menu-scores" class="arcade-btn secondary">HIGH SCORES</button>
@@ -503,11 +647,7 @@ function renderMainMenuScreen(): void {
     renderOptionsScreen(false);
   });
   document.getElementById('menu-update')?.addEventListener('click', () => {
-    if (window.desktopApp?.isDesktop) {
-      void window.desktopApp.checkForUpdates();
-    } else {
-      window.open('https://github.com/vickeyshrestha/Multiple-Dragon/releases/latest', '_blank', 'noopener,noreferrer');
-    }
+    void runInAppUpdateFlow();
   });
   document.getElementById('menu-multi')?.addEventListener('click', () => {
     void renderOnlineMultiplayerScreen();
@@ -550,7 +690,7 @@ async function renderOnlineMultiplayerScreen(): Promise<void> {
           </p>
           <div class="btn-row" style="justify-content:center;">
             ${
-              window.desktopApp?.isDesktop
+              isNativeWrapper()
                 ? `<button id="btn-online-do-update" class="arcade-btn">UPDATE TO v${escapeHtml(availableUpdateVersion)}</button>`
                 : `<button id="btn-online-reload" class="arcade-btn">REFRESH TO LATEST VERSION</button>`
             }
@@ -560,7 +700,7 @@ async function renderOnlineMultiplayerScreen(): Promise<void> {
       </div>
     `;
     document.getElementById('btn-online-do-update')?.addEventListener('click', () => {
-      void window.desktopApp?.downloadAndInstallUpdate();
+      void runInAppUpdateFlow();
     });
     document.getElementById('btn-online-reload')?.addEventListener('click', () => {
       window.location.reload();
@@ -2700,18 +2840,21 @@ async function boot(): Promise<void> {
       syncFullscreenUi();
     });
     window.desktopApp.onUpdateStatus((payload) => {
-      let banner = document.getElementById('desktop-update-banner');
-      if (!banner) {
-        banner = document.createElement('div');
-        banner.id = 'desktop-update-banner';
-        banner.className = 'desktop-update-banner';
-        document.body.appendChild(banner);
-      }
       if (payload.status === 'checking') {
-        banner.innerHTML = '<span>CHECKING FOR UPDATES...</span>';
+        if (userInitiatedUpdateCheck) {
+          showArcadeUpdateOverlay('SYSTEM UPDATE', 'Checking for updates...', null, false);
+        }
       } else if (payload.status === 'up-to-date') {
-        banner.innerHTML = `<span>UP TO DATE (v${payload.version ?? window.desktopApp?.version ?? '1.0.0'})</span>`;
-        setTimeout(() => banner?.remove(), 3500);
+        const curV = payload.version ?? window.desktopApp?.version ?? CURRENT_APP_VERSION;
+        if (userInitiatedUpdateCheck) {
+          userInitiatedUpdateCheck = false;
+          showArcadeUpdateOverlay(
+            'UP TO DATE',
+            `You are already on the latest version! <span style="color:#4ade80;">(v${escapeHtml(curV)})</span>`,
+            null,
+            true
+          );
+        }
       } else if (payload.status === 'available') {
         if (payload.version) {
           availableUpdateVersion = payload.version;
@@ -2719,28 +2862,34 @@ async function boot(): Promise<void> {
             renderMainMenuScreen();
           }
         }
-        banner.innerHTML = `
-          <span style="color:#fde047;">UPDATE v${payload.version ?? ''} AVAILABLE!</span>
-          <button id="btn-do-update" class="arcade-btn" style="padding:5px 10px;font-size:9px;">UPDATE NOW</button>
-          <button id="btn-dismiss-update" class="arcade-btn secondary" style="padding:5px 8px;font-size:9px;">LATER</button>
-        `;
-        document.getElementById('btn-do-update')?.addEventListener('click', () => {
+        if (userInitiatedUpdateCheck) {
+          userInitiatedUpdateCheck = false;
+          showArcadeUpdateOverlay(
+            'SYSTEM UPDATE',
+            `Downloading v${escapeHtml(payload.version ?? '')} — 0%...`,
+            0,
+            false
+          );
           void window.desktopApp?.downloadAndInstallUpdate();
-        });
-        document.getElementById('btn-dismiss-update')?.addEventListener('click', () => banner?.remove());
+        }
       } else if (payload.status === 'downloading') {
-        banner.innerHTML = `<span style="color:#38bdf8;">DOWNLOADING UPDATE... ${payload.percent ?? 0}%</span>`;
-      } else if (payload.status === 'downloaded') {
-        banner.innerHTML = `
-          <span style="color:#4ade80;">UPDATE READY (v${payload.version ?? ''})!</span>
-          <button id="btn-restart-update" class="arcade-btn" style="padding:5px 10px;font-size:9px;">RESTART &amp; INSTALL</button>
-        `;
-        document.getElementById('btn-restart-update')?.addEventListener('click', () => {
-          void window.desktopApp?.installDownloadedUpdate();
-        });
+        const pct = payload.percent ?? 0;
+        showArcadeUpdateOverlay(
+          'SYSTEM UPDATE',
+          `Downloading v${escapeHtml(payload.version ?? availableUpdateVersion ?? '')} — ${pct}%...`,
+          pct,
+          false
+        );
+      } else if (payload.status === 'installing' || payload.status === 'downloaded') {
+        showArcadeUpdateOverlay('SYSTEM UPDATE', 'Installing...', 100, false);
       } else if (payload.status === 'error') {
-        banner.innerHTML = `<span style="color:#f87171;">UPDATE ERROR: ${escapeHtml(payload.message || 'Check connection')}</span>`;
-        setTimeout(() => banner?.remove(), 5000);
+        userInitiatedUpdateCheck = false;
+        showArcadeUpdateOverlay(
+          'UPDATE ERROR',
+          `<span style="color:#f87171;">${escapeHtml(payload.message || 'Check your internet connection')}</span>`,
+          null,
+          true
+        );
       }
     });
   }

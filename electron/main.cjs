@@ -1,8 +1,13 @@
 const { app, BrowserWindow, ipcMain, Menu } = require('electron');
 const http = require('http');
+const https = require('https');
+const os = require('os');
+const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { autoUpdater } = require('electron-updater');
+
+const GITHUB_OWNER = 'vickeyshrestha';
+const GITHUB_REPO = 'Multiple-Dragon';
 
 // Maximize local GPU/CPU hardware utilization and controller support
 app.commandLine.appendSwitch('enable-gpu-rasterization');
@@ -122,29 +127,198 @@ function sendUpdateStatus(payload) {
   }
 }
 
-function setupAutoUpdater() {
-  autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = true;
+function isNewerVersion(latestRaw, currentRaw) {
+  const clean = (v) => String(v || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const a = clean(latestRaw);
+  const b = clean(currentRaw);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const av = a[i] ?? 0;
+    const bv = b[i] ?? 0;
+    if (av > bv) return true;
+    if (av < bv) return false;
+  }
+  return false;
+}
 
-  autoUpdater.on('checking-for-update', () => {
-    sendUpdateStatus({ status: 'checking' });
+function fetchJson(url) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      url,
+      { headers: { 'User-Agent': 'ClashInKathmandu-Updater', Accept: 'application/vnd.github+json' } },
+      (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          fetchJson(res.headers.location).then(resolve, reject);
+          return;
+        }
+        if (res.statusCode !== 200) {
+          reject(new Error(`HTTP ${res.statusCode}`));
+          return;
+        }
+        let body = '';
+        res.on('data', (chunk) => { body += chunk; });
+        res.on('end', () => {
+          try {
+            resolve(JSON.parse(body));
+          } catch (err) {
+            reject(err);
+          }
+        });
+      }
+    );
+    req.on('error', reject);
+    req.setTimeout(15000, () => req.destroy(new Error('Request timed out')));
   });
-  autoUpdater.on('update-available', (info) => {
-    sendUpdateStatus({ status: 'available', version: info.version });
+}
+
+function selectReleaseAsset(assets) {
+  if (!Array.isArray(assets)) return null;
+  if (process.platform === 'win32') {
+    return assets.find((a) => /\.exe$/i.test(a.name) && !/\.blockmap$/i.test(a.name)) || null;
+  }
+  if (process.platform === 'darwin') {
+    const dmgs = assets.filter((a) => /\.dmg$/i.test(a.name));
+    if (process.arch === 'arm64') {
+      return (
+        dmgs.find((a) => /(arm64|aarch64)/i.test(a.name)) ||
+        dmgs.find((a) => !/(x64|x86_64|intel)/i.test(a.name)) ||
+        dmgs[0] ||
+        null
+      );
+    }
+    return (
+      dmgs.find((a) => /(x64|intel|x86_64)/i.test(a.name)) ||
+      dmgs.find((a) => !/(arm64|aarch64)/i.test(a.name)) ||
+      dmgs[0] ||
+      null
+    );
+  }
+  return null;
+}
+
+function downloadFileWithProgress(url, destPath, version) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { headers: { 'User-Agent': 'ClashInKathmandu-Updater' } }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        downloadFileWithProgress(res.headers.location, destPath, version).then(resolve, reject);
+        return;
+      }
+      if (res.statusCode !== 200) {
+        reject(new Error(`Download failed (HTTP ${res.statusCode})`));
+        return;
+      }
+      const total = parseInt(res.headers['content-length'] || '0', 10);
+      let received = 0;
+      let lastPct = -1;
+      const out = fs.createWriteStream(destPath);
+      res.on('data', (chunk) => {
+        received += chunk.length;
+        if (total > 0) {
+          const pct = Math.min(100, Math.round((received / total) * 100));
+          if (pct !== lastPct) {
+            lastPct = pct;
+            sendUpdateStatus({ status: 'downloading', version, percent: pct });
+          }
+        }
+      });
+      res.pipe(out);
+      out.on('finish', () => out.close(() => resolve(destPath)));
+      out.on('error', (err) => {
+        try { fs.unlinkSync(destPath); } catch {}
+        reject(err);
+      });
+    });
+    req.on('error', (err) => {
+      try { fs.unlinkSync(destPath); } catch {}
+      reject(err);
+    });
+    req.setTimeout(30000, () => req.destroy(new Error('Download timed out')));
   });
-  autoUpdater.on('update-not-available', (info) => {
-    cleanStaleUpdaterCache();
-    sendUpdateStatus({ status: 'up-to-date', version: info.version });
-  });
-  autoUpdater.on('download-progress', (prog) => {
-    sendUpdateStatus({ status: 'downloading', percent: Math.round(prog.percent || 0) });
-  });
-  autoUpdater.on('update-downloaded', (info) => {
-    sendUpdateStatus({ status: 'downloaded', version: info.version });
-  });
-  autoUpdater.on('error', (err) => {
-    sendUpdateStatus({ status: 'error', message: err ? String(err.message || err) : 'Update check failed' });
-  });
+}
+
+let cachedLatestRelease = null;
+let updateInProgress = false;
+
+async function checkLatestGitHubRelease(silent = false) {
+  if (!silent) sendUpdateStatus({ status: 'checking' });
+  try {
+    const release = await fetchJson(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`);
+    const latestVer = String(release.tag_name || '').replace(/^v/i, '').trim();
+    const curVer = app.getVersion();
+    const asset = selectReleaseAsset(release.assets);
+    if (latestVer && isNewerVersion(latestVer, curVer) && asset && asset.browser_download_url) {
+      cachedLatestRelease = { version: latestVer, asset };
+      sendUpdateStatus({ status: 'available', version: latestVer });
+      return cachedLatestRelease;
+    }
+    cachedLatestRelease = null;
+    if (!silent) sendUpdateStatus({ status: 'up-to-date', version: curVer });
+    return null;
+  } catch (err) {
+    if (!silent) {
+      sendUpdateStatus({ status: 'error', message: err ? String(err.message || err) : 'Offline or check failed' });
+    }
+    return null;
+  }
+}
+
+async function performInPlaceUpdate() {
+  if (updateInProgress) return;
+  updateInProgress = true;
+  try {
+    const releaseInfo = cachedLatestRelease || (await checkLatestGitHubRelease(false));
+    if (!releaseInfo) {
+      updateInProgress = false;
+      return;
+    }
+    const { version, asset } = releaseInfo;
+    sendUpdateStatus({ status: 'downloading', version, percent: 0 });
+    const tmpDir = process.platform === 'darwin' ? '/tmp' : os.tmpdir();
+    const destPath = path.join(tmpDir, asset.name);
+    await downloadFileWithProgress(asset.browser_download_url, destPath, version);
+    sendUpdateStatus({ status: 'installing', version, percent: 100 });
+
+    if (process.platform === 'win32') {
+      const installDir = path.dirname(process.execPath);
+      const child = spawn(destPath, ['/S', `/D=${installDir}`], {
+        detached: true,
+        stdio: 'ignore',
+      });
+      child.unref();
+      setTimeout(() => app.quit(), 350);
+    } else if (process.platform === 'darwin') {
+      // Resolve running .app bundle path dynamically from process.execPath
+      let targetApp = path.resolve(process.execPath, '..', '..', '..');
+      if (!targetApp.endsWith('.app')) {
+        const idx = process.execPath.indexOf('.app/');
+        if (idx !== -1) targetApp = process.execPath.slice(0, idx + 4);
+      }
+      const mountPoint = path.join('/tmp', `cik-update-mnt-${Date.now()}`);
+      const script = [
+        'sleep 1',
+        `mkdir -p "${mountPoint}"`,
+        `hdiutil attach -nobrowse -quiet -mountpoint "${mountPoint}" "${destPath}"`,
+        `SRC_APP=$(find "${mountPoint}" -maxdepth 2 -name "*.app" -print -quit)`,
+        'if [ -n "$SRC_APP" ]; then',
+        `  rm -rf "${targetApp}"`,
+        `  ditto "$SRC_APP" "${targetApp}"`,
+        `  xattr -cr "${targetApp}" || true`,
+        'fi',
+        `hdiutil detach "${mountPoint}" -quiet || true`,
+        `rmdir "${mountPoint}" 2>/dev/null || true`,
+        `rm -f "${destPath}"`,
+        `open -n "${targetApp}"`,
+      ].join(' && ');
+      const child = spawn('/bin/sh', ['-c', script], {
+        detached: true,
+        stdio: 'ignore',
+      });
+      child.unref();
+      setTimeout(() => app.quit(), 350);
+    }
+  } catch (err) {
+    updateInProgress = false;
+    sendUpdateStatus({ status: 'error', message: err ? String(err.message || err) : 'Update installation failed' });
+  }
 }
 
 async function createWindow() {
@@ -184,7 +358,7 @@ async function createWindow() {
     }, 150);
     if (app.isPackaged) {
       setTimeout(() => {
-        autoUpdater.checkForUpdates().catch(() => {});
+        void checkLatestGitHubRelease(true);
       }, 2500);
     }
   });
@@ -227,28 +401,18 @@ ipcMain.handle('quit-app', () => {
 });
 
 ipcMain.handle('check-for-updates', async () => {
-  if (!app.isPackaged) {
-    sendUpdateStatus({ status: 'up-to-date', version: app.getVersion() });
-    return;
-  }
-  await autoUpdater.checkForUpdates();
+  await checkLatestGitHubRelease(false);
 });
 
 ipcMain.handle('download-and-install-update', async () => {
-  if (!app.isPackaged) return;
-  cleanStaleUpdaterCache();
-  await autoUpdater.downloadUpdate();
-  // Clean old files and replace in-place cleanly via NSIS silent/interactive update
-  autoUpdater.quitAndInstall(false, true);
+  await performInPlaceUpdate();
 });
 
-ipcMain.handle('install-downloaded-update', () => {
-  if (!app.isPackaged) return;
-  autoUpdater.quitAndInstall(false, true);
+ipcMain.handle('install-downloaded-update', async () => {
+  await performInPlaceUpdate();
 });
 
 app.whenReady().then(async () => {
-  setupAutoUpdater();
   await createWindow();
 });
 
