@@ -7597,7 +7597,7 @@ export class BeatEmUpEngine {
     tagColor = isExtra ? '#38bdf8' : '#facc15'
   ): void {
     const fname = this.sprites.getPlayerFrame(p.state, p.animTime, p.yOffset < 0, p.vy, fighter, p.soccerKickStep);
-    const img = this.sprites.get(fname);
+    const img = this.sprites.getClean(fname);
     if (!img) return;
 
     const ds = this.getDepthScale(p.z);
@@ -7780,7 +7780,7 @@ export class BeatEmUpEngine {
     }
 
     const fname = this.sprites.getEnemyFrame(en.type, en.state, en.animTime);
-    const img = this.sprites.get(fname);
+    const img = this.sprites.getClean(fname);
     if (!img) return;
     const isBoss = en.type === 'vickey' || en.type === 'rajesh';
     let baseScale: number;
@@ -7962,7 +7962,7 @@ export class BeatEmUpEngine {
   }
 
   private drawSprite(
-    img: HTMLImageElement,
+    img: HTMLImageElement | HTMLCanvasElement,
     sx: number,
     sy: number,
     scale: number,

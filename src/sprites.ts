@@ -160,22 +160,128 @@ export function drawSilhouetteShadow(
 
 export class SpriteBank {
   private images = new Map<string, HTMLImageElement>();
+  private cleanedCanvases = new Map<string, HTMLCanvasElement>();
   private boundsCache = new Map<string, { topPad: number; bottomPad: number; visibleHeight: number }>();
+  private canvasBoundsCache = new WeakMap<HTMLCanvasElement, { topPad: number; bottomPad: number; visibleHeight: number }>();
   private standardScaleCache = new Map<string, number>();
   private padCanvas: HTMLCanvasElement | null = null;
   public loaded = false;
 
-  getVisibleBounds(img: HTMLImageElement): { topPad: number; bottomPad: number; visibleHeight: number } {
-    const key = img.src;
-    const cached = this.boundsCache.get(key);
-    if (cached !== undefined) return cached;
-    if (!img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) {
-      return { topPad: 0, bottomPad: 0, visibleHeight: img.height || 1 };
+  private needsWhiteHaloCleanup(fname: string): boolean {
+    return (
+      /^saroj_(\d+|air_punch)\.png$/.test(fname) ||
+      /^kiran\/kiran_\d+\.png$/.test(fname) ||
+      /^(rekha|kala|kalyani)\/\1_\d+\.png$/.test(fname)
+    );
+  }
+
+  private defringeOuterWhiteHalo(img: HTMLImageElement): HTMLCanvasElement {
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    if (!ctx || w === 0 || h === 0) return c;
+    ctx.drawImage(img, 0, 0);
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const data = imgData.data;
+
+    // 2 inward passes along outer silhouette boundary (protects interior whites like Kiran's stripes & soles)
+    for (let pass = 0; pass < 2; pass++) {
+      const toClear: number[] = [];
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const idx = (y * w + x) * 4;
+          const a = data[idx + 3];
+          if (a < 25) continue;
+
+          let isOuterBoundary = false;
+          for (let dy = -1; dy <= 1 && !isOuterBoundary; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              if (dx === 0 && dy === 0) continue;
+              const nx = x + dx;
+              const ny = y + dy;
+              if (nx < 0 || ny < 0 || nx >= w || ny >= h) {
+                isOuterBoundary = true;
+                break;
+              }
+              if (data[(ny * w + nx) * 4 + 3] < 25) {
+                isOuterBoundary = true;
+                break;
+              }
+            }
+          }
+          if (!isOuterBoundary) continue;
+
+          const r = data[idx];
+          const g = data[idx + 1];
+          const b = data[idx + 2];
+          const isWhiteGray = r > 170 && g > 170 && b > 170 && Math.max(r, g, b) - Math.min(r, g, b) < 45;
+          if (a < 235 || isWhiteGray) {
+            toClear.push(idx);
+          }
+        }
+      }
+      for (let i = 0; i < toClear.length; i++) {
+        data[toClear[i] + 3] = 0;
+      }
+    }
+
+    // Color decontamination on remaining 1px anti-aliased edge pixels (25 <= alpha < 255)
+    const orig = new Uint8ClampedArray(data);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+        const a = orig[idx + 3];
+        if (a < 25 || a >= 255) continue;
+        let sumR = 0;
+        let sumG = 0;
+        let sumB = 0;
+        let cnt = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            const nIdx = (ny * w + nx) * 4;
+            if (orig[nIdx + 3] === 255) {
+              sumR += orig[nIdx];
+              sumG += orig[nIdx + 1];
+              sumB += orig[nIdx + 2];
+              cnt++;
+            }
+          }
+        }
+        if (cnt > 0) {
+          data[idx] = Math.round(sumR / cnt);
+          data[idx + 1] = Math.round(sumG / cnt);
+          data[idx + 2] = Math.round(sumB / cnt);
+        }
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+    return c;
+  }
+
+  getVisibleBounds(img: HTMLImageElement | HTMLCanvasElement): { topPad: number; bottomPad: number; visibleHeight: number } {
+    const isImg = img instanceof HTMLImageElement;
+    if (isImg) {
+      const cached = this.boundsCache.get(img.src);
+      if (cached !== undefined) return cached;
+      if (!img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) {
+        return { topPad: 0, bottomPad: 0, visibleHeight: img.height || 1 };
+      }
+    } else {
+      const cached = this.canvasBoundsCache.get(img);
+      if (cached !== undefined) return cached;
     }
     try {
       if (!this.padCanvas) this.padCanvas = document.createElement('canvas');
-      const w = img.naturalWidth;
-      const h = img.naturalHeight;
+      const w = isImg ? img.naturalWidth : img.width;
+      const h = isImg ? img.naturalHeight : img.height;
       this.padCanvas.width = w;
       this.padCanvas.height = h;
       const ctx = this.padCanvas.getContext('2d', { willReadFrequently: true });
@@ -211,16 +317,18 @@ export class SpriteBank {
       }
       const visibleHeight = Math.max(1, h - topPad - bottomPad);
       const res = { topPad, bottomPad, visibleHeight };
-      this.boundsCache.set(key, res);
+      if (isImg) this.boundsCache.set(img.src, res);
+      else this.canvasBoundsCache.set(img, res);
       return res;
     } catch {
-      const res = { topPad: 0, bottomPad: 0, visibleHeight: img.naturalHeight || 1 };
-      this.boundsCache.set(key, res);
+      const res = { topPad: 0, bottomPad: 0, visibleHeight: (isImg ? img.naturalHeight : img.height) || 1 };
+      if (isImg) this.boundsCache.set(img.src, res);
+      else this.canvasBoundsCache.set(img, res);
       return res;
     }
   }
 
-  getBottomPad(img: HTMLImageElement): number {
+  getBottomPad(img: HTMLImageElement | HTMLCanvasElement): number {
     return this.getVisibleBounds(img).bottomPad;
   }
 
@@ -363,6 +471,9 @@ export class SpriteBank {
             const img = new Image();
             img.onload = () => {
               this.images.set(fname, img);
+              if (this.needsWhiteHaloCleanup(fname)) {
+                this.cleanedCanvases.set(fname, this.defringeOuterWhiteHalo(img));
+              }
               resolve();
             };
             img.onerror = () => reject(new Error(`Failed to load sprite: ${fname}`));
@@ -375,6 +486,10 @@ export class SpriteBank {
 
   get(fname: string): HTMLImageElement | undefined {
     return this.images.get(fname);
+  }
+
+  getClean(fname: string): HTMLImageElement | HTMLCanvasElement | undefined {
+    return this.cleanedCanvases.get(fname) ?? this.images.get(fname);
   }
 
   getPlayerFrame(

@@ -1,5 +1,6 @@
 // Renders the 2.5D Kathmandu & Narayanhiti Palace Stage 1 backdrop with multi-layer parallax & living NPCs
 import { GlowColorKey, stampAdditiveGlow } from './sprites';
+import { getGraphicsSettings } from './graphicsSettings';
 
 export const WORLD_WIDTH = 9600;
 
@@ -336,11 +337,11 @@ function drawPalaceDistrict(
     }
   }
 
-  // Extra Storefront & Balcony Nepal Flags reacting to stage weather
+  // Ground-mounted Roadside & Courtyard Nepal Flagpoles (anchored flush into pavement with stone base)
   [240, 1420, 2650, 3880, 5120].forEach((fxWorld) => {
     const fx = fxWorld - cameraX;
     if (fx < -60 || fx > viewW + 60) return;
-    drawNepalFlag(ctx, fx, base - 176, time, weatherLevel);
+    drawNepalFlag(ctx, fx, base - 166, time, weatherLevel, 166, base + 2);
   });
 
   // Nepali Shops along the street (with blinking Devanagari & English neon signs)
@@ -1639,9 +1640,9 @@ function drawNarayanhitiPalace(
   ctx.lineWidth = 3;
   ctx.strokeRect(gateX + 52, base - 155, 216, 130);
 
-  drawNepalFlag(ctx, gateX + 24, base - 260, time);
-  drawNepalFlag(ctx, gateX + 296, base - 260, time);
-  drawNepalFlag(ctx, x + 520, base - 470, time);
+  drawNepalFlag(ctx, gateX + 24, base - 262, time, 0, 48);
+  drawNepalFlag(ctx, gateX + 296, base - 262, time, 0, 48);
+  drawNepalFlag(ctx, x + 520, base - 468, time, 0, 46);
 
   // Palace Security Guard NPCs stationed at the palace & gates during boss fight
   if (bossActive) {
@@ -1738,18 +1739,43 @@ function drawNepalFlag(
   x: number,
   y: number,
   time: number,
-  weatherLevel: 0 | 1 | 2 = 0
+  weatherLevel: 0 | 1 | 2 = 0,
+  poleHeight = 48,
+  groundBase?: number
 ): void {
-  ctx.fillStyle = '#d4af37';
-  ctx.fillRect(x - 2, y, 4, 46);
+  const staticMode = getGraphicsSettings().weatherAndShaders === 'LOW';
+  const actualPoleH = groundBase !== undefined ? Math.max(46, groundBase - y) : poleHeight;
+
+  if (groundBase !== undefined) {
+    // Grounded shadow + stone/concrete base block
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.beginPath();
+    ctx.ellipse(x + 2, groundBase + 2, 16, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(x - 8, groundBase - 8, 16, 8);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(x - 10, groundBase - 11, 20, 3);
+  }
+
+  // Brushed metal/gold flagpole + top finial cap
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(x - 2, y, 4, actualPoleH);
+  ctx.fillStyle = '#64748b';
+  ctx.fillRect(x + 1, y, 1, actualPoleH);
+  ctx.fillStyle = '#facc15';
+  ctx.beginPath();
+  ctx.arc(x, y - 1, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+
   const speed = weatherLevel === 2 ? 13.0 : weatherLevel === 1 ? 6.8 : 3.2;
-  const amp = weatherLevel === 2 ? 9.0 : weatherLevel === 1 ? 5.5 : 2.8;
-  const flutter = weatherLevel === 2 ? Math.sin(time * 22 + x * 0.25) * 2.2 : 0;
-  const w1 = Math.sin(time * speed + x * 0.05) * (amp * 0.65) + flutter * 0.5;
-  const w2 = Math.sin(time * speed + x * 0.05 - 1.2) * amp + flutter;
-  const w3 = Math.sin(time * speed + x * 0.05 - 2.3) * (amp * 0.85) - flutter * 0.6;
-  const yTip1 = y + 15 + Math.cos(time * speed + x * 0.05) * (amp * 0.35);
-  const yTip2 = y + 30 + Math.cos(time * speed + x * 0.05 - 1.5) * (amp * 0.4);
+  const amp = staticMode ? 0 : weatherLevel === 2 ? 9.0 : weatherLevel === 1 ? 5.5 : 2.8;
+  const flutter = staticMode || weatherLevel !== 2 ? 0 : Math.sin(time * 22) * 2.2;
+  const w1 = staticMode ? 0 : Math.sin(time * speed) * (amp * 0.65) + flutter * 0.5;
+  const w2 = staticMode ? 0 : Math.sin(time * speed - 1.2) * amp + flutter;
+  const w3 = staticMode ? 0 : Math.sin(time * speed - 2.3) * (amp * 0.85) - flutter * 0.6;
+  const yTip1 = y + 15 + (staticMode ? 0 : Math.cos(time * speed) * (amp * 0.35));
+  const yTip2 = y + 30 + (staticMode ? 0 : Math.cos(time * speed - 1.5) * (amp * 0.4));
 
   ctx.fillStyle = '#1d4ed8';
   ctx.beginPath();
@@ -2259,11 +2285,11 @@ function drawPokharaLakeside(
     drawNepaliShop(ctx, sx, base, s.sign, s.wall, s.awning, time, true);
   }
 
-  // Weather-reactive Nepal National Flags mounted along Pokhara storefronts & promenade
+  // Ground-mounted Nepal National Flagpoles along Pokhara promenade (anchored with stone base)
   [180, 1280, 2480, 3920, 5120].forEach((fxWorld) => {
     const fx = fxWorld - cameraX;
     if (fx < -60 || fx > viewW + 60) return;
-    drawNepalFlag(ctx, fx, base - 168, time, weatherLevel);
+    drawNepalFlag(ctx, fx, base - 160, time, weatherLevel, 160, base + 2);
   });
 
   // Bat Cave (Chamero Gufa) rocky cliff & fluttering bats in Pokhara!
