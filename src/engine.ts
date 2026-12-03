@@ -4993,11 +4993,13 @@ export class BeatEmUpEngine {
     p.vz = 0;
     p.invulnTimer = 3.2;
     p.specialUses = Math.max(2, p.specialUses);
+    const ownerId = slot ? slot.id : 'player';
     if (chosen === 'striker') {
-      const ownerId = slot ? slot.id : 'player';
       if (!this.soccerBalls.some((b) => b.owner === ownerId)) {
         this.soccerBalls.push(this.createSoccerBall(ownerId, p));
       }
+    } else {
+      this.soccerBalls = this.soccerBalls.filter((b) => b.owner !== ownerId && (slot || b.owner !== 'p1'));
     }
     this.sound.playGoChime();
     this.spawnSpark(p.x, p.z - 130, 'CONTINUE!', '#22c55e');
