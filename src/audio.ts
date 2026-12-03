@@ -380,12 +380,11 @@ export class SoundEngine {
 
   stopMusic(): void {
     this.intentionallyPaused = true;
-    if (this.bgm && this.muted) this.bgm.pause();
-    if (this.stage2Bgm && this.muted) this.stage2Bgm.pause();
-    if (this.stage3Bgm && this.muted) this.stage3Bgm.pause();
-    if (this.stage5Bgm && this.muted) this.stage5Bgm.pause();
-    if (this.bossBgm && this.muted) this.bossBgm.pause();
-    if (this.miniBossBgm && this.muted) this.miniBossBgm.pause();
+    this.bossMode = false;
+    this.miniBossMode = false;
+    this.endingMode = false;
+    this.introMode = false;
+    this.pauseAllBgmTracks(null);
   }
 
   private sfxPreloaded = false;

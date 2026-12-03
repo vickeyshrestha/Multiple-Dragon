@@ -1886,7 +1886,8 @@ export class BeatEmUpEngine {
         !this.stageIntroCutscene &&
         !this.bossCutscene &&
         !this.bossIntroPending &&
-        !this.ufoAbduction
+        !this.ufoAbduction &&
+        !this.flyCameraMode
       ) {
         this.joinPlayer2('gamepad', gp1Idx, g.brand);
         this.latestP1Gp = null;
@@ -7772,7 +7773,7 @@ export class BeatEmUpEngine {
       ctx.font = compact ? '8px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
       ctx.textAlign = 'center';
       ctx.fillText(
-        `FLY CAM  X:${Math.round(this.cameraX)}  Y:${Math.round(this.cameraY)}  •  ARROWS/WASD  •  SHIFT=FAST  •  ESC=MENU`,
+        `FLY CAM  X:${Math.round(this.cameraX)}  Y:${Math.round(this.cameraY)}  •  ARROWS/WASD  •  SHIFT=FAST  •  START/ESC=MENU`,
         w / 2,
         34
       );
