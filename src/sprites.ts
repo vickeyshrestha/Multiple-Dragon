@@ -1,5 +1,5 @@
 import { EnemyState, EnemyType, FighterId, PlayerState } from './types';
-import { getGraphicsSettings, isMaximumGraphics } from './graphicsSettings';
+import { getGraphicsSettings, isMaxFeatureOn } from './graphicsSettings';
 
 export const STANDARD_HUMAN_HEIGHT = 184;
 
@@ -157,7 +157,7 @@ export function drawSilhouetteShadow(
   let skewX = opts.skewX ?? -0.36;
   const footPadPx = opts.footPadPx ?? 0;
   let soft = false;
-  if (dynamicShadowLight && isMaximumGraphics()) {
+  if (dynamicShadowLight && isMaxFeatureOn('softShadows')) {
     // Entity's on-screen X in device px (works inside any caller transform: flipped / scaled / translated)
     const m = ctx.getTransform();
     const entityDeviceX = m.a * groundX + m.c * groundY + m.e;

@@ -1,5 +1,5 @@
 // Procedural 2D Canvas WeatherSystem with 3D z-depth parallax (from BloodyRoarSudeshans)
-import { getGraphicsSettings, isMaximumGraphics } from './graphicsSettings';
+import { getGraphicsSettings, isMaxFeatureOn } from './graphicsSettings';
 import { RainDrops3D, type RainDrop3DInput } from './rainDrops3d';
 
 export type WeatherPreset = 'sunny' | 'cloudy' | 'rain' | 'snow';
@@ -463,12 +463,12 @@ export class WeatherSystem {
 
   private targetDropCount(): number {
     const base = this.isCompactDevice() ? 75 : 135;
-    return isMaximumGraphics() ? base * 3 : base;
+    return isMaxFeatureOn('refractiveRain') ? base * 3 : base;
   }
 
   /** MAXIMUM: foreground drops as refractive 3D capsules in a single instanced draw call. Returns false to fall back. */
   private drawRain3D(ctx: CanvasRenderingContext2D): boolean {
-    if (!isMaximumGraphics()) return false;
+    if (!isMaxFeatureOn('refractiveRain')) return false;
     if (!this.rain3d) this.rain3d = new RainDrops3D();
     const windSway = Math.sin(this.time * 0.015) * 0.9;
     const input = this.rain3dInput;

@@ -1,6 +1,6 @@
 import './style.css';
 import { SoundEngine } from './audio';
-import { applyGraphicsPreset, getGraphicsSettings, updateGraphicsSettings, type GraphicsPreset } from './graphicsSettings';
+import { applyGraphicsPreset, getGraphicsSettings, MAX_FEATURE_LABELS, setMaxFeature, updateGraphicsSettings, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
 import { CHARACTER_STORIES, CharacterStory } from './characterStories';
 import pkg from '../package.json';
 import { BeatEmUpEngine } from './engine';
@@ -644,6 +644,7 @@ function renderMainMenuScreen(): void {
     renderDevModeScreen();
   });
   document.getElementById('menu-options')?.addEventListener('click', () => {
+    optionsPage = 'menu';
     renderOptionsScreen(false);
   });
   document.getElementById('menu-update')?.addEventListener('click', () => {
@@ -1106,138 +1107,183 @@ function showMaximumGraphicsWarning(onConfirm: () => void): void {
   (modal.querySelector('#gfx-max-cancel') as HTMLButtonElement | null)?.focus();
 }
 
+type OptionsPage = 'menu' | 'audio' | 'graphics' | 'controllers';
+let optionsPage: OptionsPage = 'menu';
+
+const OPT_ROW = 'display:flex;justify-content:space-between;align-items:center;gap:8px;';
+const OPT_ROW_SEP = OPT_ROW + 'border-top:1px solid #1e293b;padding-top:6px;';
+const OPT_SELECT = 'background:#0f172a;color:#fff;border:1px solid #475569;padding:5px 8px;border-radius:4px;';
+const optCard = (border: string, inner: string, mb = 10): string =>
+  `<div style="background:rgba(15,23,42,0.88);border:1px solid ${border};border-radius:8px;padding:12px;margin-bottom:${mb}px;text-align:left;font-size:11px;display:flex;flex-direction:column;gap:8px;">${inner}</div>`;
+const optToggleBtn = (id: string, on: boolean, onLabel = 'ON', offLabel = 'OFF', extra = ''): string =>
+  `<button id="${id}" ${extra} class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;border-color:${on ? '#4ade80' : '#94a3b8'};color:${on ? '#4ade80' : '#cbd5e1'};">${on ? onLabel : offLabel}</button>`;
+
 function renderOptionsScreen(_from2PMenu = false): void {
   clearPressEnterListener();
   const gfx = getGraphicsSettings();
   const isPc = isPcDevice();
-  const pads = getConnectedGamepads();
-  const padSummary =
-    pads.length === 0
-      ? '<span style="color:#94a3b8;">NO CONTROLLER DETECTED (PRESS ANY BUTTON ON PAD &amp; REFRESH)</span>'
-      : pads
-          .map(
-            (gp) =>
-              `<span style="color:${gp.brand === 'playstation' ? '#38bdf8' : '#4ade80'};margin-right:10px;">[${gp.index + 1}] ${gp.brand === 'playstation' ? 'PLAYSTATION' : 'XBOX / GENERIC'}</span>`
-          )
-          .join('');
+  const page = optionsPage;
 
-  const devSelectOptions = (sel: DeviceChoice): string => `
-    <option value="keyboard" ${sel === 'keyboard' ? 'selected' : ''}>KEYBOARD (ARROWS + Z/X/C/A)</option>
-    <option value="gamepad0" ${sel === 'gamepad0' ? 'selected' : ''}>CONTROLLER 1</option>
-    <option value="gamepad1" ${sel === 'gamepad1' ? 'selected' : ''}>CONTROLLER 2</option>
-    <option value="gamepad2" ${sel === 'gamepad2' ? 'selected' : ''}>CONTROLLER 3</option>
-    <option value="gamepad3" ${sel === 'gamepad3' ? 'selected' : ''}>CONTROLLER 4</option>
-  `;
+  const pageTitle =
+    page === 'audio' ? 'OPTIONS • AUDIO' : page === 'graphics' ? 'OPTIONS • GRAPHICS' : page === 'controllers' ? 'OPTIONS • CONTROLLERS' : 'OPTIONS';
+  const pageSubtitle =
+    page === 'menu' ? 'SELECT A CATEGORY' : page === 'audio' ? 'MUSIC &amp; SOUND EFFECTS' : page === 'graphics' ? 'DISPLAY • QUALITY • MAXIMUM FEATURES' : 'DEVICES &amp; PLAYER ASSIGNMENT';
+
+  let body = '';
+  if (page === 'menu') {
+    const cat = (id: string, label: string, desc: string, col: string) => `
+      <button id="${id}" class="arcade-btn secondary" style="display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;padding:14px 16px;margin-bottom:10px;border-color:${col};text-align:left;">
+        <span style="color:${col};font-size:13px;">${label} ▶</span>
+        <span style="color:#94a3b8;font-size:9px;">${desc}</span>
+      </button>`;
+    body =
+      cat('opt-cat-audio', 'AUDIO', 'MUSIC &amp; SFX ON / OFF', '#facc15') +
+      cat('opt-cat-graphics', 'GRAPHICS', 'FILTER • SCREEN MODE • PRESET • QUALITY • MAXIMUM FEATURES', '#38bdf8') +
+      cat('opt-cat-controllers', 'CONTROLLERS', 'DETECTED PADS • PLAYER DEVICE ASSIGNMENT', '#4ade80');
+  } else if (page === 'audio') {
+    body = optCard(
+      '#facc15',
+      `<div style="${OPT_ROW}">
+        <span style="color:#facc15;font-weight:700;">AUDIO (MUSIC &amp; SFX):</span>
+        <button id="opt-audio" class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;">${sound.muted ? 'OFF' : 'ON'}</button>
+      </div>`
+    );
+  } else if (page === 'graphics') {
+    const display = `
+      <div style="color:#facc15;font-weight:700;margin-bottom:2px;">DISPLAY:</div>
+      <div style="${OPT_ROW}">
+        <span style="color:#e2e8f0;font-weight:700;">GRAPHICS FILTER:</span>
+        <select id="opt-filter" style="${OPT_SELECT}">
+          <option value="trinitron" ${currentGraphicsFilter === 'trinitron' ? 'selected' : ''}>TRINITRON (SONY CRT)</option>
+          <option value="scanlines" ${currentGraphicsFilter === 'scanlines' ? 'selected' : ''}>SCANLINES</option>
+          <option value="none" ${currentGraphicsFilter === 'none' ? 'selected' : ''}>NONE (DEFAULT)</option>
+        </select>
+      </div>
+      ${
+        isPc
+          ? `<div style="${OPT_ROW_SEP}">
+        <span style="color:#e2e8f0;font-weight:700;">SCREEN MODE:</span>
+        ${
+          window.desktopApp?.isDesktop
+            ? '<span style="color:#4ade80;font-weight:700;">FULLSCREEN (ALWAYS ON)</span>'
+            : `<button id="opt-fullscreen" class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;">${isFullscreenActive() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}</button>`
+        }
+      </div>`
+          : ''
+      }`;
+
+    const quality = `
+      <div style="color:#38bdf8;font-weight:700;margin-bottom:2px;">QUALITY (FPS &amp; DETAIL):</div>
+      <div style="${OPT_ROW}">
+        <span style="color:#facc15;font-weight:700;">GRAPHICS PRESET:</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+          ${(['LOW', 'HIGH', 'MAXIMUM'] as const)
+            .map((pr) => {
+              const active = gfx.preset === pr;
+              const col = pr === 'MAXIMUM' ? '#f472b6' : pr === 'HIGH' ? '#4ade80' : '#facc15';
+              const label = pr === 'HIGH' ? 'HIGH (DEFAULT)' : pr === 'LOW' ? 'LOW (FPS BOOST)' : 'MAXIMUM (PC)';
+              return `<button data-gfx-preset="${pr}" class="arcade-btn secondary" style="padding:5px 10px;font-size:10px;border-color:${active ? col : '#475569'};color:${active ? col : '#94a3b8'};${active ? `box-shadow:0 0 8px ${col};` : ''}">${label}</button>`;
+            })
+            .join('')}
+        </div>
+      </div>
+      <div style="${OPT_ROW_SEP}">
+        <span style="color:#e2e8f0;font-weight:700;">BLOOM &amp; DYNAMIC LIGHTS:</span>
+        ${optToggleBtn('opt-gfx-bloom', gfx.bloomAndLighting)}
+      </div>
+      <div style="${OPT_ROW_SEP}">
+        <span style="color:#e2e8f0;font-weight:700;">SHADOWS:</span>
+        ${optToggleBtn('opt-gfx-shadow', gfx.shadowQuality === 'REALISTIC', 'REALISTIC', 'SIMPLE')}
+      </div>
+      <div style="${OPT_ROW_SEP}">
+        <span style="color:#e2e8f0;font-weight:700;">WEATHER &amp; SHADERS:</span>
+        ${optToggleBtn('opt-gfx-weather', gfx.weatherAndShaders === 'HIGH', 'HIGH', 'LOW')}
+      </div>
+      <div style="${OPT_ROW_SEP}">
+        <span style="color:#e2e8f0;font-weight:700;">RESOLUTION SCALE:</span>
+        ${optToggleBtn('opt-gfx-res', gfx.resolutionScale === 'NATIVE', 'NATIVE', '1X (FAST)')}
+      </div>`;
+
+    const maxFeatures =
+      gfx.preset === 'MAXIMUM'
+        ? optCard(
+            '#f472b6',
+            `<div style="color:#f472b6;font-weight:700;margin-bottom:2px;">MAXIMUM FEATURES (PC):</div>` +
+              MAX_FEATURE_LABELS.map(
+                (f, i) => `
+              <div style="${i === 0 ? OPT_ROW : OPT_ROW_SEP}">
+                <span style="color:#e2e8f0;font-weight:700;">${f.label}:</span>
+                ${optToggleBtn(`opt-max-${f.key}`, gfx.maxFeatures[f.key], 'ON', 'OFF', `data-max-feature="${f.key}"`)}
+              </div>`
+              ).join('')
+          )
+        : '';
+
+    body = optCard('#facc15', display) + optCard('#38bdf8', quality) + maxFeatures;
+  } else {
+    const pads = getConnectedGamepads();
+    const padSummary =
+      pads.length === 0
+        ? '<span style="color:#94a3b8;">NO CONTROLLER DETECTED (PRESS ANY BUTTON ON PAD &amp; REFRESH)</span>'
+        : pads
+            .map(
+              (gp) =>
+                `<span style="color:${gp.brand === 'playstation' ? '#38bdf8' : '#4ade80'};margin-right:10px;">[${gp.index + 1}] ${gp.brand === 'playstation' ? 'PLAYSTATION' : 'XBOX / GENERIC'}</span>`
+            )
+            .join('');
+    const devSelectOptions = (sel: DeviceChoice): string => `
+      <option value="keyboard" ${sel === 'keyboard' ? 'selected' : ''}>KEYBOARD (ARROWS + Z/X/C/A)</option>
+      <option value="gamepad0" ${sel === 'gamepad0' ? 'selected' : ''}>CONTROLLER 1</option>
+      <option value="gamepad1" ${sel === 'gamepad1' ? 'selected' : ''}>CONTROLLER 2</option>
+      <option value="gamepad2" ${sel === 'gamepad2' ? 'selected' : ''}>CONTROLLER 3</option>
+      <option value="gamepad3" ${sel === 'gamepad3' ? 'selected' : ''}>CONTROLLER 4</option>
+    `;
+    const playerRow = (n: 1 | 2 | 3 | 4, col: string, sel: DeviceChoice) => `
+      <div style="${n === 1 ? OPT_ROW : OPT_ROW_SEP}">
+        <span style="color:${col};font-weight:700;">PLAYER ${n}:</span>
+        <select id="opt-p${n}-dev" style="${OPT_SELECT}">${devSelectOptions(sel)}</select>
+      </div>`;
+    body =
+      `<div style="background:rgba(15,23,42,0.8);border:1px solid #334155;border-radius:8px;padding:10px 12px;margin-bottom:10px;text-align:left;font-size:11px;line-height:1.5;">
+        <div style="color:#facc15;font-weight:700;margin-bottom:4px;">CONTROLLERS DETECTED:</div>
+        <div>${padSummary}</div>
+      </div>` +
+      (isPc
+        ? optCard(
+            '#38bdf8',
+            `<div style="color:#38bdf8;font-weight:700;margin-bottom:2px;">ASSIGN DEVICE PER PLAYER (NO AUTO-SWITCHING):</div>` +
+              playerRow(1, '#facc15', p1DeviceChoice) +
+              playerRow(2, '#38bdf8', p2DeviceChoice) +
+              playerRow(3, '#4ade80', p3DeviceChoice) +
+              playerRow(4, '#f472b6', p4DeviceChoice),
+            12
+          )
+        : '');
+  }
 
   overlay.innerHTML = `
     <div class="press-start-bg">
       <div class="panel" style="background:rgba(10,6,16,0.9);backdrop-filter:blur(6px);max-width:680px;max-height:90vh;display:flex;flex-direction:column;overflow:hidden;padding-bottom:14px;">
         <div style="flex-shrink:0;">
-          <div class="arcade-title">OPTIONS</div>
-          <div class="subtitle">AUDIO • GRAPHICS • SCREEN • CONTROLLERS</div>
+          <div class="arcade-title">${pageTitle}</div>
+          <div class="subtitle">${pageSubtitle}</div>
         </div>
-
-        <div class="options-scroll-body">
-
-        <div style="background:rgba(15,23,42,0.86);border:1px solid #facc15;border-radius:8px;padding:12px;margin-bottom:10px;text-align:left;font-size:11px;display:flex;flex-direction:column;gap:8px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <span style="color:#facc15;font-weight:700;">AUDIO (MUSIC &amp; SFX):</span>
-            <button id="opt-audio" class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;">${sound.muted ? 'OFF' : 'ON'}</button>
-          </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #1e293b;padding-top:6px;">
-            <span style="color:#facc15;font-weight:700;">GRAPHICS FILTER:</span>
-            <select id="opt-filter" style="background:#0f172a;color:#fff;border:1px solid #475569;padding:5px 8px;border-radius:4px;">
-              <option value="trinitron" ${currentGraphicsFilter === 'trinitron' ? 'selected' : ''}>TRINITRON (SONY CRT)</option>
-              <option value="scanlines" ${currentGraphicsFilter === 'scanlines' ? 'selected' : ''}>SCANLINES</option>
-              <option value="none" ${currentGraphicsFilter === 'none' ? 'selected' : ''}>NONE (DEFAULT)</option>
-            </select>
-          </div>
-          ${
-            isPc
-              ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #1e293b;padding-top:6px;">
-            <span style="color:#facc15;font-weight:700;">SCREEN MODE:</span>
-            ${
-              window.desktopApp?.isDesktop
-                ? '<span style="color:#4ade80;font-weight:700;">FULLSCREEN (ALWAYS ON)</span>'
-                : `<button id="opt-fullscreen" class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;">${isFullscreenActive() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}</button>`
-            }
-          </div>`
-              : ''
-          }
-        </div>
-
-        <div style="background:rgba(15,23,42,0.88);border:1px solid #38bdf8;border-radius:8px;padding:12px;margin-bottom:10px;text-align:left;font-size:11px;display:flex;flex-direction:column;gap:8px;">
-          <div style="color:#38bdf8;font-weight:700;margin-bottom:2px;">GRAPHICS (FPS &amp; QUALITY):</div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <span style="color:#facc15;font-weight:700;">GRAPHICS PRESET:</span>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
-              ${(['LOW', 'HIGH', 'MAXIMUM'] as const)
-                .map((pr) => {
-                  const active = gfx.preset === pr;
-                  const col = pr === 'MAXIMUM' ? '#f472b6' : pr === 'HIGH' ? '#4ade80' : '#facc15';
-                  const label = pr === 'HIGH' ? 'HIGH (DEFAULT)' : pr === 'LOW' ? 'LOW (FPS BOOST)' : 'MAXIMUM (PC)';
-                  return `<button data-gfx-preset="${pr}" class="arcade-btn secondary" style="padding:5px 10px;font-size:10px;border-color:${active ? col : '#475569'};color:${active ? col : '#94a3b8'};${active ? `box-shadow:0 0 8px ${col};` : ''}">${label}</button>`;
-                })
-                .join('')}
-            </div>
-          </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #1e293b;padding-top:6px;">
-            <span style="color:#e2e8f0;font-weight:700;">BLOOM &amp; DYNAMIC LIGHTS:</span>
-            <button id="opt-gfx-bloom" class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;border-color:${gfx.bloomAndLighting ? '#4ade80' : '#94a3b8'};color:${gfx.bloomAndLighting ? '#4ade80' : '#cbd5e1'};">${gfx.bloomAndLighting ? 'ON' : 'OFF'}</button>
-          </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #1e293b;padding-top:6px;">
-            <span style="color:#e2e8f0;font-weight:700;">SHADOWS:</span>
-            <button id="opt-gfx-shadow" class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;border-color:${gfx.shadowQuality === 'REALISTIC' ? '#4ade80' : '#94a3b8'};color:${gfx.shadowQuality === 'REALISTIC' ? '#4ade80' : '#cbd5e1'};">${gfx.shadowQuality}</button>
-          </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #1e293b;padding-top:6px;">
-            <span style="color:#e2e8f0;font-weight:700;">WEATHER &amp; SHADERS:</span>
-            <button id="opt-gfx-weather" class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;border-color:${gfx.weatherAndShaders === 'HIGH' ? '#4ade80' : '#94a3b8'};color:${gfx.weatherAndShaders === 'HIGH' ? '#4ade80' : '#cbd5e1'};">${gfx.weatherAndShaders}</button>
-          </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #1e293b;padding-top:6px;">
-            <span style="color:#e2e8f0;font-weight:700;">RESOLUTION SCALE:</span>
-            <button id="opt-gfx-res" class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;border-color:${gfx.resolutionScale === 'NATIVE' ? '#4ade80' : '#94a3b8'};color:${gfx.resolutionScale === 'NATIVE' ? '#4ade80' : '#cbd5e1'};">${gfx.resolutionScale === 'NATIVE' ? 'NATIVE' : '1X (FAST)'}</button>
-          </div>
-        </div>
-
-        <div style="background:rgba(15,23,42,0.8);border:1px solid #334155;border-radius:8px;padding:10px 12px;margin-bottom:10px;text-align:left;font-size:11px;line-height:1.5;">
-          <div style="color:#facc15;font-weight:700;margin-bottom:4px;">CONTROLLERS DETECTED:</div>
-          <div>${padSummary}</div>
-        </div>
-
-        ${
-          isPc
-            ? `
-          <div style="background:rgba(15,23,42,0.88);border:1px solid #38bdf8;border-radius:8px;padding:12px;margin-bottom:12px;text-align:left;font-size:11px;display:flex;flex-direction:column;gap:8px;">
-            <div style="color:#38bdf8;font-weight:700;margin-bottom:2px;">ASSIGN DEVICE PER PLAYER (NO AUTO-SWITCHING):</div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-              <span style="color:#facc15;font-weight:700;">PLAYER 1:</span>
-              <select id="opt-p1-dev" style="background:#0f172a;color:#fff;border:1px solid #475569;padding:5px 8px;border-radius:4px;">${devSelectOptions(p1DeviceChoice)}</select>
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #1e293b;padding-top:6px;">
-              <span style="color:#38bdf8;font-weight:700;">PLAYER 2:</span>
-              <select id="opt-p2-dev" style="background:#0f172a;color:#fff;border:1px solid #475569;padding:5px 8px;border-radius:4px;">${devSelectOptions(p2DeviceChoice)}</select>
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #1e293b;padding-top:6px;">
-              <span style="color:#4ade80;font-weight:700;">PLAYER 3:</span>
-              <select id="opt-p3-dev" style="background:#0f172a;color:#fff;border:1px solid #475569;padding:5px 8px;border-radius:4px;">${devSelectOptions(p3DeviceChoice)}</select>
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #1e293b;padding-top:6px;">
-              <span style="color:#f472b6;font-weight:700;">PLAYER 4:</span>
-              <select id="opt-p4-dev" style="background:#0f172a;color:#fff;border:1px solid #475569;padding:5px 8px;border-radius:4px;">${devSelectOptions(p4DeviceChoice)}</select>
-            </div>
-          </div>`
-            : ''
-        }
-
-        </div>
-
+        <div class="options-scroll-body">${body}</div>
         <div class="btn-row" style="flex-shrink:0;margin-top:10px;padding-top:10px;border-top:1px solid rgba(250,204,21,0.28);">
-          <button id="opt-refresh-pads" class="arcade-btn secondary">REFRESH CONTROLLERS</button>
-          <button id="opt-back" class="arcade-btn secondary">BACK</button>
+          ${page === 'controllers' ? '<button id="opt-refresh-pads" class="arcade-btn secondary">REFRESH CONTROLLERS</button>' : ''}
+          <button id="opt-back" class="arcade-btn secondary">${page === 'menu' ? 'BACK' : '◀ CATEGORIES'}</button>
         </div>
       </div>
     </div>
   `;
+
+  const go = (next: OptionsPage) => {
+    optionsPage = next;
+    renderOptionsScreen(false);
+  };
+  document.getElementById('opt-cat-audio')?.addEventListener('click', () => go('audio'));
+  document.getElementById('opt-cat-graphics')?.addEventListener('click', () => go('graphics'));
+  document.getElementById('opt-cat-controllers')?.addEventListener('click', () => go('controllers'));
 
   const assignSlot = (slotIdx: 1 | 2 | 3 | 4, nextDev: DeviceChoice) => {
     const arr: [DeviceChoice, DeviceChoice, DeviceChoice, DeviceChoice] = [p1DeviceChoice, p2DeviceChoice, p3DeviceChoice, p4DeviceChoice];
@@ -1276,6 +1322,14 @@ function renderOptionsScreen(_from2PMenu = false): void {
       else commit();
     });
   });
+  overlay.querySelectorAll<HTMLButtonElement>('[data-max-feature]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.maxFeature as MaxFeatureKey;
+      setMaxFeature(key, !getGraphicsSettings().maxFeatures[key]);
+      engine.applyGraphicsSettings();
+      renderOptionsScreen(false);
+    });
+  });
   document.getElementById('opt-gfx-bloom')?.addEventListener('click', () => {
     updateGraphicsSettings({ bloomAndLighting: !getGraphicsSettings().bloomAndLighting });
     engine.applyGraphicsSettings();
@@ -1306,7 +1360,11 @@ function renderOptionsScreen(_from2PMenu = false): void {
     renderOptionsScreen(false);
   });
   document.getElementById('opt-back')?.addEventListener('click', () => {
-    renderMainMenuScreen();
+    if (optionsPage === 'menu') {
+      renderMainMenuScreen();
+    } else {
+      go('menu');
+    }
   });
 }
 

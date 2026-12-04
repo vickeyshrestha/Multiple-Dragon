@@ -1,5 +1,5 @@
 import { SoundEngine } from './audio';
-import { getGraphicsSettings, isMaximumGraphics } from './graphicsSettings';
+import { getGraphicsSettings, isMaxFeatureOn } from './graphicsSettings';
 import { CHARACTER_STORIES, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue } from './characterStories';
 import { Foliage3DEngine } from './foliage3d';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, pollGamepad, vibrateGamepad } from './gamepad';
@@ -243,7 +243,7 @@ export class BeatEmUpEngine {
   private urbanRoad: UrbanRoad3D | null = null;
   private readonly renderUrbanRoad = (camX: number): HTMLCanvasElement | null => {
     if (!this.urbanRoad) return null;
-    const sun = isMaximumGraphics() ? this.getSunScreenPos() : null;
+    const sun = isMaxFeatureOn('asphaltSheen') ? this.getSunScreenPos() : null;
     if (sun) this.urbanRoad.setLightSource(sun.x, 0xffd27d); // warm golden-amber sun sheen
     return this.urbanRoad.render(camX);
   };
@@ -6744,11 +6744,12 @@ export class BeatEmUpEngine {
       this.drawStreetTrash();
     }
 
-    // MAXIMUM tier: sun-driven dynamic shadow light (+ GI grade below)
-    const maxSun = isMaximumGraphics() ? this.getSunScreenPos() : null;
+    // MAXIMUM tier (individually toggleable): sun-driven soft long shadows + GI grade below
+    const shadowSun = isMaxFeatureOn('softShadows') ? this.getSunScreenPos() : null;
+    const giSun = isMaxFeatureOn('globalIllumination') ? this.getSunScreenPos() : null;
     {
       const m0 = ctx.getTransform();
-      setDynamicShadowLight(maxSun ? { deviceX: maxSun.x * m0.a + m0.e, viewWDevice: this.viewW * m0.a } : null);
+      setDynamicShadowLight(shadowSun ? { deviceX: shadowSun.x * m0.a + m0.e, viewWDevice: this.viewW * m0.a } : null);
     }
 
     // Apply vertical camera tracking:
@@ -7019,7 +7020,7 @@ export class BeatEmUpEngine {
       }
       ctx.restore();
     }
-    if (maxSun) this.drawGlobalIlluminationGrade();
+    if (giSun) this.drawGlobalIlluminationGrade();
     this.weather.drawForegroundWeather(ctx);
     this.drawForegroundNewsHelicopter();
     this.drawUfoAbduction();

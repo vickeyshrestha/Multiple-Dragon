@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getGraphicsSettings, isMaximumGraphics } from './graphicsSettings';
+import { getGraphicsSettings, isMaxFeatureOn } from './graphicsSettings';
 
 /** Albedo image aspect (2048x869) used until the texture finishes loading. */
 const DEFAULT_TEX_ASPECT = 2048 / 869;
@@ -25,7 +25,8 @@ export class UrbanRoad3D {
   private tileW = 1;
   private disposed = false;
   // MAXIMUM tier: NFS-style specular sheen, sky/ground bounce, tessellated displacement
-  private maxMode = false;
+  private sheenMode = false; // MAXIMUM 'asphaltSheen'
+  private tessMode = false; // MAXIMUM 'tessellation'
   private sheenLight: THREE.PointLight;
   private hemiLight: THREE.HemisphereLight;
   private roughnessTex: THREE.CanvasTexture | null = null;
@@ -85,8 +86,9 @@ export class UrbanRoad3D {
     this.scene.add(this.sheenLight);
     this.hemiLight = new THREE.HemisphereLight(0xffe2b0, 0x3a3530, 0);
     this.scene.add(this.hemiLight);
-    this.maxMode = isMaximumGraphics();
-    if (this.maxMode) this.applyMode();
+    this.sheenMode = isMaxFeatureOn('asphaltSheen');
+    this.tessMode = isMaxFeatureOn('tessellation');
+    if (this.sheenMode || this.tessMode) this.applyMode();
   }
 
   /** Sun (or moon) screen position + colour so the MAXIMUM specular sheen tracks it while the camera scrolls. */
@@ -127,7 +129,7 @@ export class UrbanRoad3D {
     tex.colorSpace = THREE.NoColorSpace;
     this.roughnessTex = tex;
     this.updateRepeat();
-    if (this.maxMode) this.applyMode();
+    if (this.sheenMode) this.applyMode();
   }
 
   /** Tiny procedural sky environment (warm sky, bright sun disc, dark ground) for envMap reflections. */
@@ -163,16 +165,13 @@ export class UrbanRoad3D {
   /** Switch material/geometry between HIGH (unchanged) and MAXIMUM. */
   private applyMode(): void {
     const m = this.material;
-    if (this.maxMode) {
+    if (this.sheenMode) {
       if (!this.envTex) this.envTex = this.buildEnvMap();
       m.bumpScale = 0.32;
       m.roughness = 0.68;
       m.roughnessMap = this.roughnessTex;
       m.envMap = this.envTex;
       m.envMapIntensity = 1.4;
-      m.displacementMap = this.bumpTex;
-      m.displacementScale = 6;
-      m.displacementBias = -3;
       this.sheenLight.intensity = 2.4;
       this.hemiLight.intensity = 0.35;
     } else {
@@ -181,11 +180,17 @@ export class UrbanRoad3D {
       m.roughnessMap = null;
       m.envMap = null;
       m.envMapIntensity = 1;
+      this.sheenLight.intensity = 0;
+      this.hemiLight.intensity = 0;
+    }
+    if (this.tessMode) {
+      m.displacementMap = this.bumpTex;
+      m.displacementScale = 6;
+      m.displacementBias = -3;
+    } else {
       m.displacementMap = null;
       m.displacementScale = 1;
       m.displacementBias = 0;
-      this.sheenLight.intensity = 0;
-      this.hemiLight.intensity = 0;
     }
     m.needsUpdate = true;
   }
@@ -210,7 +215,7 @@ export class UrbanRoad3D {
       this.mesh.geometry.dispose();
     }
     // MAXIMUM: 256x96 tessellation for displacement relief; HIGH/LOW keep a single quad
-    const seg = this.maxMode ? [256, 96] : [1, 1];
+    const seg = this.tessMode ? [256, 96] : [1, 1];
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(viewW, bandH, seg[0], seg[1]), this.material);
     this.mesh.position.set(viewW / 2, -bandH / 2, 0);
     this.mesh.frustumCulled = false;
@@ -220,9 +225,14 @@ export class UrbanRoad3D {
 
   public applyGraphicsSettings(): void {
     if (!this.renderer || this.viewW === 0) return;
-    const wantMax = isMaximumGraphics();
-    if (wantMax !== this.maxMode) {
-      this.maxMode = wantMax;
+    const wantSheen = isMaxFeatureOn('asphaltSheen');
+    const wantTess = isMaxFeatureOn('tessellation');
+    if (wantSheen !== this.sheenMode) {
+      this.sheenMode = wantSheen;
+      this.applyMode();
+    }
+    if (wantTess !== this.tessMode) {
+      this.tessMode = wantTess;
       this.applyMode();
       // Force geometry rebuild with the new tessellation level
       const w = this.viewW;
@@ -252,7 +262,7 @@ export class UrbanRoad3D {
     this.albedoTex.offset.x = ox;
     this.bumpTex.offset.x = ox;
     if (this.roughnessTex) this.roughnessTex.offset.x = ox;
-    if (this.maxMode) {
+    if (this.sheenMode) {
       // Grazing sheen pool on the road directly beneath the sun, shimmering slightly as the camera scrolls
       const sx = Math.max(-200, Math.min(this.viewW + 200, this.sunScreenX));
       this.sheenLight.position.set(sx + Math.sin(cameraX * 0.004) * 40, -this.bandH * 0.3, 240);

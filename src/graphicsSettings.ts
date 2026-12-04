@@ -4,7 +4,34 @@ export type ShadowQuality = 'REALISTIC' | 'SIMPLE';
 export type WeatherShaderQuality = 'HIGH' | 'LOW';
 export type ResolutionScaleMode = 'NATIVE' | 'PERFORMANCE';
 
+/** Individually toggleable MAXIMUM-tier features (only take effect while preset === 'MAXIMUM'). */
+export interface MaxFeatureFlags {
+  asphaltSheen: boolean;
+  softShadows: boolean;
+  globalIllumination: boolean;
+  refractiveRain: boolean;
+  tessellation: boolean;
+}
+export type MaxFeatureKey = keyof MaxFeatureFlags;
+
+export const MAX_FEATURE_LABELS: Array<{ key: MaxFeatureKey; label: string }> = [
+  { key: 'asphaltSheen', label: 'SPECULAR ASPHALT SHEEN' },
+  { key: 'softShadows', label: 'SOFT LONG SHADOWS' },
+  { key: 'globalIllumination', label: 'GLOBAL ILLUMINATION' },
+  { key: 'refractiveRain', label: '3D REFRACTIVE RAIN' },
+  { key: 'tessellation', label: 'TESSELLATION' },
+];
+
+const DEFAULT_MAX_FEATURES: MaxFeatureFlags = {
+  asphaltSheen: true,
+  softShadows: true,
+  globalIllumination: true,
+  refractiveRain: true,
+  tessellation: true,
+};
+
 export interface GraphicsSettings {
+  maxFeatures: MaxFeatureFlags;
   preset: GraphicsPreset;
   bloomAndLighting: boolean;
   shadowQuality: ShadowQuality;
@@ -15,6 +42,7 @@ export interface GraphicsSettings {
 const STORAGE_KEY = 'nepal_arcade_graphics_v1';
 
 const DEFAULT_SETTINGS: GraphicsSettings = {
+  maxFeatures: { ...DEFAULT_MAX_FEATURES },
   preset: 'HIGH',
   bloomAndLighting: true,
   shadowQuality: 'REALISTIC',
@@ -27,7 +55,13 @@ function loadSettings(): GraphicsSettings {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(raw) as Partial<GraphicsSettings>;
+    const mf = (parsed.maxFeatures ?? {}) as Partial<MaxFeatureFlags>;
+    const maxFeatures = { ...DEFAULT_MAX_FEATURES };
+    for (const k of Object.keys(DEFAULT_MAX_FEATURES) as MaxFeatureKey[]) {
+      if (typeof mf[k] === 'boolean') maxFeatures[k] = mf[k] as boolean;
+    }
     return {
+      maxFeatures,
       preset: parsed.preset === 'LOW' ? 'LOW' : parsed.preset === 'MAXIMUM' ? 'MAXIMUM' : 'HIGH',
       bloomAndLighting: typeof parsed.bloomAndLighting === 'boolean' ? parsed.bloomAndLighting : true,
       shadowQuality: parsed.shadowQuality === 'SIMPLE' ? 'SIMPLE' : 'REALISTIC',
@@ -62,12 +96,24 @@ export function isMaximumGraphics(): boolean {
   return currentSettings.preset === 'MAXIMUM';
 }
 
+/** A MAXIMUM feature is active only while MAXIMUM is selected AND its individual toggle is ON. */
+export function isMaxFeatureOn(key: MaxFeatureKey): boolean {
+  return currentSettings.preset === 'MAXIMUM' && currentSettings.maxFeatures[key];
+}
+
+export function setMaxFeature(key: MaxFeatureKey, on: boolean): GraphicsSettings {
+  currentSettings = { ...currentSettings, maxFeatures: { ...currentSettings.maxFeatures, [key]: on } };
+  saveSettings();
+  return currentSettings;
+}
+
 export function applyGraphicsPreset(preset: GraphicsPreset): GraphicsSettings {
   if (preset === 'MAXIMUM') {
     // MAXIMUM = HIGH sub-settings + the advanced MAXIMUM-only render features
-    currentSettings = { ...DEFAULT_SETTINGS, preset: 'MAXIMUM' };
+    currentSettings = { ...DEFAULT_SETTINGS, maxFeatures: currentSettings.maxFeatures, preset: 'MAXIMUM' };
   } else if (preset === 'LOW') {
     currentSettings = {
+      maxFeatures: currentSettings.maxFeatures,
       preset: 'LOW',
       bloomAndLighting: false,
       shadowQuality: 'SIMPLE',
@@ -75,13 +121,13 @@ export function applyGraphicsPreset(preset: GraphicsPreset): GraphicsSettings {
       resolutionScale: 'PERFORMANCE',
     };
   } else {
-    currentSettings = { ...DEFAULT_SETTINGS };
+    currentSettings = { ...DEFAULT_SETTINGS, maxFeatures: currentSettings.maxFeatures };
   }
   saveSettings();
   return currentSettings;
 }
 
-export function updateGraphicsSettings(patch: Partial<Omit<GraphicsSettings, 'preset'>>): GraphicsSettings {
+export function updateGraphicsSettings(patch: Partial<Omit<GraphicsSettings, 'preset' | 'maxFeatures'>>): GraphicsSettings {
   const next: GraphicsSettings = {
     ...currentSettings,
     ...patch,

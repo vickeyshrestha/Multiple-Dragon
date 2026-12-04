@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getGraphicsSettings, isMaximumGraphics } from './graphicsSettings';
+import { getGraphicsSettings, isMaxFeatureOn } from './graphicsSettings';
 import { CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, getChitwanWalkableBounds } from './stage4Assets';
 
 interface CloudCluster3D {
@@ -59,7 +59,8 @@ export class ChitwanWorld3D {
   private disposed = false;
   private sunOcclusion = 0;
   /** MAXIMUM tier: 256x96 tessellated + displaced hills, stronger sky/ground GI bounce */
-  private maxMode = isMaximumGraphics();
+  private tessMode = isMaxFeatureOn('tessellation');
+  private giMode = isMaxFeatureOn('globalIllumination');
 
   constructor() {
     this.canvas = document.createElement('canvas');
@@ -322,9 +323,11 @@ export class ChitwanWorld3D {
 
   public applyGraphicsSettings(): void {
     if (!this.renderer) return;
-    const wantMax = isMaximumGraphics();
-    if (wantMax !== this.maxMode) {
-      this.maxMode = wantMax;
+    const wantTess = isMaxFeatureOn('tessellation');
+    const wantGi = isMaxFeatureOn('globalIllumination');
+    if (wantTess !== this.tessMode || wantGi !== this.giMode) {
+      this.tessMode = wantTess;
+      this.giMode = wantGi;
       this.rebuild();
     }
     this.renderer.setPixelRatio(
@@ -381,11 +384,11 @@ export class ChitwanWorld3D {
       { z: -500, depth: 160, maxScreenH: 38, seed: 37.9, haze: 0.04 },
     ];
 
-    const segX = this.maxMode ? 256 : 128;
-    const segZ = this.maxMode ? 96 : 64;
+    const segX = this.tessMode ? 256 : 128;
+    const segZ = this.tessMode ? 96 : 64;
     // GI approximation: brighter sky->ground hemisphere bounce + green terrain fill in MAXIMUM
-    this.hemiLight.intensity = this.maxMode ? 1.3 : 0.95;
-    this.hemiLight.groundColor.set(this.maxMode ? 0x4d7c0f : 0x365314);
+    this.hemiLight.intensity = this.giMode ? 1.3 : 0.95;
+    this.hemiLight.groundColor.set(this.giMode ? 0x4d7c0f : 0x365314);
 
     for (const layer of hillLayers) {
       const pScale = (this.camDist - layer.z) / this.camDist;
@@ -437,12 +440,12 @@ export class ChitwanWorld3D {
       const mat = new THREE.MeshStandardMaterial({
         map: this.albedoTex,
         bumpMap: this.bumpTex,
-        bumpScale: this.maxMode ? 0.45 : 0.3,
+        bumpScale: this.tessMode ? 0.45 : 0.3,
         roughness: 0.92,
         metalness: 0.0,
         vertexColors: true,
       });
-      if (this.maxMode && this.bumpTex) {
+      if (this.tessMode && this.bumpTex) {
         // Vertex displacement from the hills' height/bump map -> real geometric relief on the silhouettes
         mat.displacementMap = this.bumpTex;
         mat.displacementScale = 9 * pScale;
