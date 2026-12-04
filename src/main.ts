@@ -6,7 +6,7 @@ import pkg from '../package.json';
 import { BeatEmUpEngine } from './engine';
 import { DeviceChoice, getConnectedGamepads, pollGamepad } from './gamepad';
 import { SpriteBank } from './sprites';
-import { focusGraphicsPreview, mountGraphicsPreview } from './graphicsPreview';
+import { focusGraphicsPreview, mountGraphicsPreview, type PreviewFeature } from './graphicsPreview';
 import { OnlineCoopManager, OnlinePool, OnlineRoomInfo, detectOnlinePlatform, generateRoomCode } from './onlineCoop';
 import { GamePersistence, getStoredPlayerName, setStoredPlayerName } from './supabaseClient';
 import { FighterId, HighScoreRow, SavedSession } from './types';
@@ -1083,7 +1083,10 @@ function renderDevModeScreen(): void {
 }
 
 /** Arcade confirmation modal shown before switching to the MAXIMUM graphics tier. */
-function showMaximumGraphicsWarning(onConfirm: () => void): void {
+function showMaximumGraphicsWarning(
+  onConfirm: () => void,
+  opts: { title?: string; message?: string; confirmLabel?: string } = {}
+): void {
   document.getElementById('gfx-max-warning')?.remove();
   const modal = document.createElement('div');
   modal.id = 'gfx-max-warning';
@@ -1091,10 +1094,10 @@ function showMaximumGraphicsWarning(onConfirm: () => void): void {
     'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,0.72);backdrop-filter:blur(3px);';
   modal.innerHTML = `
     <div class="panel" style="max-width:460px;background:rgba(15,10,24,0.96);border:2px solid #f472b6;border-radius:10px;padding:18px 20px;text-align:center;box-shadow:0 0 24px rgba(244,114,182,0.45);">
-      <div class="arcade-title" style="font-size:16px;color:#f472b6;margin-bottom:10px;">MAXIMUM GRAPHICS</div>
-      <div style="color:#fde68a;font-size:11px;line-height:1.7;margin-bottom:16px;">Warning: Maximum is for PC use only and can slow down in Mobile devices</div>
+      <div class="arcade-title" style="font-size:16px;color:#f472b6;margin-bottom:10px;">${opts.title ?? 'MAXIMUM GRAPHICS'}</div>
+      <div style="color:#fde68a;font-size:11px;line-height:1.7;margin-bottom:16px;">${opts.message ?? 'Warning: Maximum is for PC use only and can slow down in Mobile devices'}</div>
       <div style="display:flex;gap:10px;justify-content:center;">
-        <button id="gfx-max-confirm" class="arcade-btn" style="padding:7px 14px;font-size:10px;">ENABLE MAXIMUM</button>
+        <button id="gfx-max-confirm" class="arcade-btn" style="padding:7px 14px;font-size:10px;">${opts.confirmLabel ?? 'ENABLE MAXIMUM'}</button>
         <button id="gfx-max-cancel" class="arcade-btn secondary" style="padding:7px 14px;font-size:10px;">CANCEL</button>
       </div>
     </div>`;
@@ -1108,7 +1111,7 @@ function showMaximumGraphicsWarning(onConfirm: () => void): void {
   (modal.querySelector('#gfx-max-cancel') as HTMLButtonElement | null)?.focus();
 }
 
-type OptionsPage = 'menu' | 'audio' | 'graphics' | 'controllers';
+type OptionsPage = 'menu' | 'audio' | 'graphics' | 'advanced' | 'controllers';
 let optionsPage: OptionsPage = 'menu';
 
 const OPT_ROW = 'display:flex;justify-content:space-between;align-items:center;gap:8px;';
@@ -1126,9 +1129,9 @@ function renderOptionsScreen(_from2PMenu = false): void {
   const page = optionsPage;
 
   const pageTitle =
-    page === 'audio' ? 'OPTIONS • AUDIO' : page === 'graphics' ? 'OPTIONS • GRAPHICS' : page === 'controllers' ? 'OPTIONS • CONTROLLERS' : 'OPTIONS';
+    page === 'audio' ? 'OPTIONS • AUDIO' : page === 'graphics' ? 'OPTIONS • GRAPHICS' : page === 'advanced' ? 'ADVANCED PC SETTINGS' : page === 'controllers' ? 'OPTIONS • CONTROLLERS' : 'OPTIONS';
   const pageSubtitle =
-    page === 'menu' ? 'SELECT A CATEGORY' : page === 'audio' ? 'MUSIC &amp; SOUND EFFECTS' : page === 'graphics' ? 'DISPLAY • QUALITY • MAXIMUM FEATURES' : 'DEVICES &amp; PLAYER ASSIGNMENT';
+    page === 'menu' ? 'SELECT A CATEGORY' : page === 'audio' ? 'MUSIC &amp; SOUND EFFECTS' : page === 'graphics' ? 'DISPLAY • QUALITY • ADVANCED PC' : page === 'advanced' ? 'MAXIMUM FEATURES • HEAVY • BUILT FOR PC' : 'DEVICES &amp; PLAYER ASSIGNMENT';
 
   let body = '';
   if (page === 'menu') {
@@ -1149,7 +1152,7 @@ function renderOptionsScreen(_from2PMenu = false): void {
         <button id="opt-audio" class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;">${sound.muted ? 'OFF' : 'ON'}</button>
       </div>`
     );
-  } else if (page === 'graphics') {
+  } else if (page === 'graphics' || page === 'advanced') {
     const display = `
       <div style="color:#facc15;font-weight:700;margin-bottom:2px;">DISPLAY:</div>
       <div style="${OPT_ROW}">
@@ -1188,37 +1191,43 @@ function renderOptionsScreen(_from2PMenu = false): void {
             .join('')}
         </div>
       </div>
-      <div style="${OPT_ROW_SEP}" data-preview="globalIllumination">
+      <div style="${OPT_ROW_SEP}" data-preview="bloom">
         <span style="color:#e2e8f0;font-weight:700;">BLOOM &amp; DYNAMIC LIGHTS:</span>
         ${optToggleBtn('opt-gfx-bloom', gfx.bloomAndLighting)}
       </div>
-      <div style="${OPT_ROW_SEP}" data-preview="softShadows">
+      <div style="${OPT_ROW_SEP}" data-preview="shadowQuality">
         <span style="color:#e2e8f0;font-weight:700;">SHADOWS:</span>
         ${optToggleBtn('opt-gfx-shadow', gfx.shadowQuality === 'REALISTIC', 'REALISTIC', 'SIMPLE')}
       </div>
-      <div style="${OPT_ROW_SEP}" data-preview="refractiveRain">
+      <div style="${OPT_ROW_SEP}" data-preview="weather">
         <span style="color:#e2e8f0;font-weight:700;">WEATHER &amp; SHADERS:</span>
         ${optToggleBtn('opt-gfx-weather', gfx.weatherAndShaders === 'HIGH', 'HIGH', 'LOW')}
       </div>
-      <div style="${OPT_ROW_SEP}">
+      <div style="${OPT_ROW_SEP}" data-preview="resolution">
         <span style="color:#e2e8f0;font-weight:700;">RESOLUTION SCALE:</span>
         ${optToggleBtn('opt-gfx-res', gfx.resolutionScale === 'NATIVE', 'NATIVE', '1X (FAST)')}
       </div>`;
 
-    const maxFeatures =
-      gfx.preset === 'MAXIMUM'
-        ? optCard(
-            '#f472b6',
-            `<div style="color:#f472b6;font-weight:700;margin-bottom:2px;">MAXIMUM FEATURES (PC):</div>` +
-              MAX_FEATURE_LABELS.map(
-                (f, i) => `
-              <div style="${i === 0 ? OPT_ROW : OPT_ROW_SEP}" data-preview="${f.key}">
-                <span style="color:#e2e8f0;font-weight:700;">${f.label}:</span>
-                ${optToggleBtn(`opt-max-${f.key}`, gfx.maxFeatures[f.key], 'ON', 'OFF', `data-max-feature="${f.key}"`)}
-              </div>`
-              ).join('')
-          )
-        : '';
+    const advancedBtn = `
+      <button id="opt-advanced-pc" class="arcade-btn secondary" style="display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;padding:12px 14px;margin-bottom:10px;border-color:#f472b6;text-align:left;">
+        <span style="color:#f472b6;font-size:12px;">ADVANCED PC SETTINGS ▶</span>
+        <span style="color:#94a3b8;font-size:9px;">MAXIMUM FEATURES • SHEEN • SOFT SHADOWS • GI • 3D RAIN • TESSELLATION</span>
+      </button>`;
+    const maxFeatures = optCard(
+      '#f472b6',
+      `<div style="color:#f472b6;font-weight:700;margin-bottom:2px;">MAXIMUM FEATURES (PC):</div>` +
+        (gfx.preset === 'MAXIMUM'
+          ? ''
+          : `<div style="${OPT_ROW}"><span style="color:#fde68a;">THESE APPLY ONLY ON THE MAXIMUM PRESET</span><button id="opt-adv-enable-max" class="arcade-btn secondary" style="padding:5px 10px;font-size:10px;border-color:#f472b6;color:#f472b6;">ENABLE MAXIMUM</button></div>`) +
+        MAX_FEATURE_LABELS.map(
+          (f, i) => `
+        <div style="${i === 0 && gfx.preset === 'MAXIMUM' ? OPT_ROW : OPT_ROW_SEP}" data-preview="${f.key}">
+          <span style="color:#e2e8f0;font-weight:700;">${f.label}:</span>
+          ${optToggleBtn(`opt-max-${f.key}`, gfx.maxFeatures[f.key], 'ON', 'OFF', `data-max-feature="${f.key}"`)}
+        </div>`
+        ).join('')
+    );
+    const settingsCol = page === 'advanced' ? maxFeatures : optCard('#facc15', display) + optCard('#38bdf8', quality) + advancedBtn;
 
     body = `<div class="gfx-layout">
         <div class="gfx-preview-col">
@@ -1229,7 +1238,7 @@ function renderOptionsScreen(_from2PMenu = false): void {
             <div class="gfx-preview-label">LIVE VISUAL PREVIEW</div>
           </div>
         </div>
-        <div>${optCard('#facc15', display) + optCard('#38bdf8', quality) + maxFeatures}</div>
+        <div>${settingsCol}</div>
       </div>`;
   } else {
     const pads = getConnectedGamepads();
@@ -1274,7 +1283,7 @@ function renderOptionsScreen(_from2PMenu = false): void {
 
   overlay.innerHTML = `
     <div class="press-start-bg">
-      <div class="panel options-panel${page === 'graphics' ? ' wide' : ''}">
+      <div class="panel options-panel${page === 'graphics' || page === 'advanced' ? ' wide' : ''}">
         <div class="options-head">
           <div class="arcade-title">${pageTitle}</div>
           <div class="subtitle">${pageSubtitle}</div>
@@ -1282,7 +1291,7 @@ function renderOptionsScreen(_from2PMenu = false): void {
         <div class="options-scroll-body">${body}</div>
         <div class="btn-row options-foot">
           ${page === 'controllers' ? '<button id="opt-refresh-pads" class="arcade-btn secondary">REFRESH CONTROLLERS</button>' : ''}
-          <button id="opt-back" class="arcade-btn secondary">${page === 'menu' ? 'BACK' : '◀ CATEGORIES'}</button>
+          <button id="opt-back" class="arcade-btn secondary">${page === 'menu' ? 'BACK' : page === 'advanced' ? '◀ GRAPHICS' : '◀ CATEGORIES'}</button>
         </div>
       </div>
     </div>
@@ -1296,13 +1305,34 @@ function renderOptionsScreen(_from2PMenu = false): void {
   if (previewRoot) {
     mountGraphicsPreview(previewRoot);
     overlay.querySelectorAll<HTMLElement>('[data-preview]').forEach((row) => {
-      const key = row.dataset.preview as MaxFeatureKey;
+      const key = row.dataset.preview as PreviewFeature;
       const spot = () => focusGraphicsPreview(key);
       row.addEventListener('mouseenter', spot);
       row.addEventListener('focusin', spot);
       row.addEventListener('click', () => focusGraphicsPreview(key, 3200), true);
     });
   }
+  document.getElementById('opt-advanced-pc')?.addEventListener('click', () => {
+    showMaximumGraphicsWarning(
+      () => {
+        if (getGraphicsSettings().preset !== 'MAXIMUM') {
+          applyGraphicsPreset('MAXIMUM');
+          engine.applyGraphicsSettings();
+        }
+        go('advanced');
+      },
+      {
+        title: 'ADVANCED PC SETTINGS',
+        message: 'Warning: These settings are very heavy and were built for PC use only. They switch on MAXIMUM graphics and can slow down Mobile devices.',
+        confirmLabel: 'CONTINUE',
+      }
+    );
+  });
+  document.getElementById('opt-adv-enable-max')?.addEventListener('click', () => {
+    applyGraphicsPreset('MAXIMUM');
+    engine.applyGraphicsSettings();
+    renderOptionsScreen(false);
+  });
   document.getElementById('opt-cat-audio')?.addEventListener('click', () => go('audio'));
   document.getElementById('opt-cat-graphics')?.addEventListener('click', () => go('graphics'));
   document.getElementById('opt-cat-controllers')?.addEventListener('click', () => go('controllers'));
@@ -1384,6 +1414,8 @@ function renderOptionsScreen(_from2PMenu = false): void {
   document.getElementById('opt-back')?.addEventListener('click', () => {
     if (optionsPage === 'menu') {
       renderMainMenuScreen();
+    } else if (optionsPage === 'advanced') {
+      go('graphics');
     } else {
       go('menu');
     }

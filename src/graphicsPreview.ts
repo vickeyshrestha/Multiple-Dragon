@@ -7,7 +7,8 @@ import { getGraphicsSettings, type MaxFeatureKey } from './graphicsSettings';
  * Hovering / toggling a setting spotlights its region with an ON/OFF callout.
  */
 
-export type PreviewFeature = MaxFeatureKey;
+export type PreviewFeature = MaxFeatureKey | 'bloom' | 'shadowQuality' | 'weather' | 'resolution';
+const MAX_KEYS: ReadonlySet<string> = new Set(['asphaltSheen', 'softShadows', 'globalIllumination', 'refractiveRain', 'tessellation']);
 
 /** Normalized layout of the base image (keep in sync with scratch/gen_graphics_preview.py). */
 const L = {
@@ -42,6 +43,30 @@ const FEATURES: Record<PreviewFeature, { label: string; desc: string; gpu: strin
     gpu: 'GPU: HIGH',
     region: [0.0, 0.0, 1.0, 1.0],
   },
+  bloom: {
+    label: 'BLOOM & DYNAMIC LIGHTS',
+    desc: 'Sun glow, warm light grading and lit asphalt highlights',
+    gpu: 'GPU: LOW',
+    region: [0.42, 0.0, 1.0, 0.93],
+  },
+  shadowQuality: {
+    label: 'SHADOWS',
+    desc: 'REALISTIC: soft shaped shadows - SIMPLE: small round blobs',
+    gpu: 'GPU: LOW',
+    region: [0.04, 0.42, 0.56, 0.99],
+  },
+  weather: {
+    label: 'WEATHER & SHADERS',
+    desc: 'Rain, lightning and animated water / road shaders',
+    gpu: 'GPU: MEDIUM',
+    region: [0.0, 0.0, 1.0, 1.0],
+  },
+  resolution: {
+    label: 'RESOLUTION SCALE',
+    desc: 'NATIVE: sharp full resolution - 1X (FAST): chunkier pixels, higher FPS',
+    gpu: 'GPU: MEDIUM',
+    region: [0.0, 0.0, 1.0, 1.0],
+  },
   tessellation: {
     label: 'TESSELLATION',
     desc: '256x96 subdivided road & hills with real displacement relief',
@@ -58,18 +83,50 @@ export function focusGraphicsPreview(feature: PreviewFeature, ms = 2600): void {
   focus = { feature, until: performance.now() + ms };
 }
 
-/** Effective layer strength: 0 = off (LOW), 0.5 = HIGH-level look, 1 = full MAXIMUM. */
-function level(feature: PreviewFeature): number {
+/**
+ * Effective layer strength from the actual QUALITY settings plus MAXIMUM features:
+ * 0 = off, ~0.25 = simple, 0.5 = HIGH-level look, 1 = full MAXIMUM.
+ */
+function level(feature: MaxFeatureKey): number {
   const g = getGraphicsSettings();
-  if (g.preset === 'LOW') return 0;
-  if (g.preset === 'HIGH') return 0.5;
-  return g.maxFeatures[feature] ? 1 : 0.5;
+  const max = g.preset === 'MAXIMUM' && g.maxFeatures[feature] ? 1 : 0.5;
+  switch (feature) {
+    case 'globalIllumination':
+      return g.bloomAndLighting ? max : 0;
+    case 'asphaltSheen':
+      return g.bloomAndLighting && g.weatherAndShaders === 'HIGH' ? max : 0;
+    case 'softShadows':
+      return g.shadowQuality === 'REALISTIC' ? max : 0.25;
+    case 'refractiveRain':
+      return g.weatherAndShaders === 'HIGH' ? max : 0;
+    case 'tessellation':
+      return max >= 1 ? 1 : 0;
+  }
 }
 
 function isOn(feature: PreviewFeature): boolean {
   const g = getGraphicsSettings();
-  return g.preset === 'MAXIMUM' && g.maxFeatures[feature];
+  switch (feature) {
+    case 'bloom':
+      return g.bloomAndLighting;
+    case 'shadowQuality':
+      return g.shadowQuality === 'REALISTIC';
+    case 'weather':
+      return g.weatherAndShaders === 'HIGH';
+    case 'resolution':
+      return g.resolutionScale === 'NATIVE';
+    default:
+      return g.preset === 'MAXIMUM' && g.maxFeatures[feature];
+  }
 }
+
+const TAG_TEXT: Partial<Record<PreviewFeature, [string, string]>> = {
+  shadowQuality: ['REALISTIC', 'SIMPLE'],
+  weather: ['HIGH', 'LOW'],
+  resolution: ['NATIVE', '1X (FAST)'],
+};
+
+let lowResCanvas: HTMLCanvasElement | null = null;
 
 // Deterministic rain / sparkle fields so the animation is stable frame-to-frame
 const RAIN = Array.from({ length: 360 }, (_, i) => ({
@@ -108,7 +165,7 @@ export function mountGraphicsPreview(root: HTMLElement): void {
     // Base picture (LOW: slightly softer texture sharpness + flat matte)
     if (img) {
       ctx.save();
-      if (g.preset === 'LOW') ctx.filter = 'blur(0.8px) saturate(0.85) contrast(0.92)';
+      if (!g.bloomAndLighting) ctx.filter = 'saturate(0.82) contrast(0.9)'; // no bloom / dynamic light: flat matte look
       ctx.drawImage(img, 0, 0, W, H);
       ctx.restore();
     } else {
@@ -161,14 +218,17 @@ export function mountGraphicsPreview(root: HTMLElement): void {
         ctx.lineTo(px - W * 0.17, py + H * 0.09);
         ctx.stroke();
       } else {
-        // HIGH: short, simple contact shadows
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+        // HIGH: short contact shadows; SIMPLE: small faint round blob
+        const simple = sh < 0.5;
+        ctx.fillStyle = simple ? 'rgba(0, 0, 0, 0.26)' : 'rgba(0, 0, 0, 0.4)';
         ctx.beginPath();
-        ctx.ellipse(fx - 8, fy, 44, 9, 0, 0, Math.PI * 2);
+        ctx.ellipse(simple ? fx : fx - 8, fy, simple ? 26 : 44, simple ? 6 : 9, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.beginPath();
-        ctx.ellipse(px - 4, py + 2, 14, 4, 0, 0, Math.PI * 2);
-        ctx.fill();
+        if (!simple) {
+          ctx.beginPath();
+          ctx.ellipse(px - 4, py + 2, 14, 4, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       ctx.restore();
     }
@@ -268,6 +328,26 @@ export function mountGraphicsPreview(root: HTMLElement): void {
       ctx.restore();
     }
 
+    // Resolution scale 1X (FAST): re-sample the composed frame at a lower internal resolution
+    if (g.resolutionScale === 'PERFORMANCE') {
+      lowResCanvas ??= document.createElement('canvas');
+      const lw = Math.round(W / 2.6);
+      const lh = Math.round(H / 2.6);
+      if (lowResCanvas.width !== lw) {
+        lowResCanvas.width = lw;
+        lowResCanvas.height = lh;
+      }
+      const lc = lowResCanvas.getContext('2d');
+      if (lc) {
+        lc.imageSmoothingEnabled = true;
+        lc.drawImage(canvas, 0, 0, lw, lh);
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(lowResCanvas, 0, 0, W, H);
+        ctx.restore();
+      }
+    }
+
     // Spotlight + callout for the hovered / toggled feature
     const fNow = focus && focus.until > now ? focus.feature : null;
     if (fNow) {
@@ -305,8 +385,10 @@ export function mountGraphicsPreview(root: HTMLElement): void {
       ctx.restore();
 
       const on = isOn(fNow);
+      const [onTxt, offTxt] = TAG_TEXT[fNow] ?? ['ON', 'OFF'];
+      const needsMax = MAX_KEYS.has(fNow) && g.preset !== 'MAXIMUM';
       callout.style.opacity = '1';
-      callout.innerHTML = `<div style="color:#facc15;font-weight:700;">${f.label} <span class="${on ? 'tag-on' : 'tag-off'}">${on ? 'ON' : 'OFF'}</span></div><div>${f.desc}</div><div style="color:#94a3b8;">${f.gpu}${g.preset !== 'MAXIMUM' ? ' • REQUIRES MAXIMUM' : ''}</div>`;
+      callout.innerHTML = `<div style="color:#facc15;font-weight:700;">${f.label} <span class="${on ? 'tag-on' : 'tag-off'}">${on ? onTxt : offTxt}</span></div><div>${f.desc}</div><div style="color:#94a3b8;">${f.gpu}${needsMax ? ' • REQUIRES MAXIMUM' : ''}</div>`;
       const below = y1 < 0.6;
       callout.style.left = `${Math.min(36, x0 * 100 + 2)}%`;
       callout.style.top = below ? `${Math.min(70, y1 * 100 + 2)}%` : '';
