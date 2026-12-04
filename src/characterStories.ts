@@ -98,13 +98,14 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'player', name: 'SAROJ', text: 'RAJESH DAI?! Even the Maha Nayak is blocking Sauraha?!' },
       { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Haha! Nobody storms past the Chitwan rhinos without testing their fists against me, bhai!' },
       { speaker: 'player', name: 'SAROJ', text: 'With full respect, Dai—I need to find Unnati, my jacket, and Vickey Dai!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Meet my newlywed pets, Khainee and Surtee! Khainee is madly in love with him, though Surtee is still sulking a bit—and they NEVER bite their master!' },
       { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Then show me your Dragon spirit, Saroj! Guard up!' },
     ],
     stage4BossOutroDialogue: [
       { speaker: 'boss', name: 'RAJESH HAMAL', text: '*Brushes dust off* Forgive me, Saroj bhai... I owe you an apology.' },
       { speaker: 'boss', name: 'RAJESH HAMAL', text: 'That battle was only a test of your skills! A true, far greater threat is waiting in the Himalayan town of MUSTANG!' },
       { speaker: 'player', name: 'SAROJ', text: 'A bigger threat in Mustang?! Whew—after fighting Rajesh Dai in 40-degree sun, I am ready!' },
-      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'First, look up in the sky—those visitors owe you the real truth before you fly to Lukla!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Then go, Dragon! Mustang awaits! Khainee, Surtee—come, my darlings. And Khainee... give Surtee a little space, okay?' },
     ],
     alienApologyDialogue: [
       { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'Please forgive us, brave earthling! No more clones—we are leaving Nepal for good!' },
@@ -178,12 +179,13 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
     stage4BossIntroDialogue: [
       { speaker: 'player', name: 'KIRAN', text: 'Rajesh Dai?! Legend of Nepal! Why are you standing guard in Chitwan?' },
       { speaker: 'boss', name: 'RAJESH HAMAL', text: 'A true Muay Thai fighter must test his eight limbs against a legend! Show me your flying knee, bhai!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Meet my newlywed pets, Khainee and Surtee! Khainee is madly in love with him, though Surtee is still sulking a bit—and they NEVER bite their master!' },
     ],
     stage4BossOutroDialogue: [
       { speaker: 'boss', name: 'RAJESH HAMAL', text: '*Brushes himself off* Forgive me, Kiran... I apologize for blocking your path.' },
       { speaker: 'boss', name: 'RAJESH HAMAL', text: 'That duel was only a test of your skills! A true, far greater threat awaits in the Himalayan town of MUSTANG!' },
       { speaker: 'player', name: 'KIRAN', text: 'A greater threat in Mustang?! Respect, Maha Nayak—my knees and elbows are ready!' },
-      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'First, look up—those space travelers have a message for you before you depart!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Then head north, champion! Khainee, Surtee—time to go home. Surtee, stop sulking and let her swim beside you!' },
     ],
     alienApologyDialogue: [
       { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'Forgive us, Muay Thai champion! No more clones in Kathmandu, Pokhara, or Chitwan!' },
@@ -254,12 +256,13 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
     stage4BossIntroDialogue: [
       { speaker: 'player', name: 'MANOJ', text: 'Rajesh Dai! My brother Vickey told me you are a legend—please tell me you are not a Chelsea fan!' },
       { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Ha! A true Maha Nayak respects Liverpool red, Manoj! Now let us see if your bicycle kick beats mine!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Meet my newlywed pets, Khainee and Surtee! Khainee is madly in love with him, though Surtee is still sulking a bit—and they NEVER bite their master!' },
     ],
     stage4BossOutroDialogue: [
       { speaker: 'boss', name: 'RAJESH HAMAL', text: '*Brushes himself off* Forgive me, Manoj bhai. I owe you an apology.' },
       { speaker: 'boss', name: 'RAJESH HAMAL', text: 'This match was only a test of your skills! A true, far greater threat is waiting in the Himalayan town of MUSTANG!' },
-      { speaker: 'player', name: 'MANOJ', text: 'An away tie in Mustang?! Bring it on! Wait—whose saucer is that?!' },
-      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Look up, Manoj! Even the aliens came down to apologize before you head to the mountains!' },
+      { speaker: 'player', name: 'MANOJ', text: 'An away tie in Mustang?! Bring it on! Just keep those two crocs away from my boots!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Haha! Khainee and Surtee only bite troublemakers! Go now, Manoj—Mustang awaits!' },
     ],
     alienApologyDialogue: [
       { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'Forgive us, Manoj! We cloned your brother Vickey—and accidentally programmed the clones to cheer for Chelsea!' },
@@ -332,12 +335,13 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
     stage4BossIntroDialogue: [
       { speaker: 'player', name: 'ABHAS', text: 'Rajesh Dai! Big respect—did those alien clones drop off a blue Royal Enfield Bullet 350cc here?' },
       { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Haha! Your Bullet is parked safely behind the jungle lodge, Abhas bhai—but first test your Khukuri against the Maha Nayak!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Meet my newlywed pets, Khainee and Surtee! Khainee is madly in love with him, though Surtee is still sulking a bit—and they NEVER bite their master!' },
     ],
     stage4BossOutroDialogue: [
       { speaker: 'boss', name: 'RAJESH HAMAL', text: '*Brushes himself off* Forgive me, Abhas bhai—I apologize for standing in your way.' },
       { speaker: 'boss', name: 'RAJESH HAMAL', text: 'That duel was only a test of your skills! A true, far greater threat is waiting in the Himalayan town of MUSTANG!' },
-      { speaker: 'player', name: 'ABHAS', text: 'A bigger threat in Mustang?! My Khukuri is ready! Wait—what is that saucer doing over my Bullet?!' },
-      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'They tried to abduct your Royal Enfield too! Look—they are coming down to apologize first!' },
+      { speaker: 'player', name: 'ABHAS', text: 'A bigger threat in Mustang?! My Khukuri is ready—right after I grab my Bullet from behind that lodge!' },
+      { speaker: 'boss', name: 'RAJESH HAMAL', text: 'Ride north to Mustang, bhai! Khainee, Surtee and I have a honeymoon to supervise!' },
     ],
     alienApologyDialogue: [
       { speaker: 'boss', name: 'ALIEN CAPTAIN', text: 'Forgive us, Abhas Dhaubanjar! Your Royal Enfield Bullet 350cc had the smoothest engine thump in the galaxy!' },

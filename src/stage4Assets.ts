@@ -24,6 +24,11 @@ export interface ChitwanCroc {
   minX: number;
   maxX: number;
   didHit?: boolean;
+  /** Rajesh Hamal's newlywed pets during the boss fight: 'Khainee' (smitten) and 'Surtee' (sulking) */
+  name?: 'Khainee' | 'Surtee';
+  moodTimer?: number;
+  moodMode?: 'ahead' | 'wait';
+  heartAcc?: number;
 }
 
 export const CHITWAN_SLOPE_START = 11400;

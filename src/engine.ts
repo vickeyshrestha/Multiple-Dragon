@@ -11,6 +11,7 @@ import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START, getQuesadillaCanvas, getStage5Wal
 import { Stage5World3D } from './stage5_3d';
 import { Stage123Mountains3D } from './mountains123_3d';
 import { ChitwanWorld3D } from './chitwan3d';
+import { UrbanRoad3D } from './urbanRoad3d';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoonTactic, GoreChunk, GroundItem, HitSpark, ItemType, Player, SoccerBall } from './types';
 import { OnlineCoopManager, OnlinePlatform, OnlineStatePacket } from './onlineCoop';
@@ -101,6 +102,8 @@ const TANK_POLICE_LINES = [
 ];
 const Z_HIT_TOLERANCE = 44;
 const GRAVITY = 1550;
+/** Police Special pickup truck render scale (0.90 = 10% smaller than the original) */
+const POLICE_TRUCK_SCALE = 0.9;
 
 export class BeatEmUpEngine {
   private canvas: HTMLCanvasElement;
@@ -236,12 +239,20 @@ export class BeatEmUpEngine {
   private noBackupBannerTimer = 0;
   private stage5World3d: Stage5World3D | null = null;
   private mountains123: Stage123Mountains3D | null = null;
+  /** Neutral PBR asphalt street band for Stages 1-3 */
+  private urbanRoad: UrbanRoad3D | null = null;
+  private readonly renderUrbanRoad = (camX: number): HTMLCanvasElement | null => this.urbanRoad?.render(camX) ?? null;
   private chitwan3d: ChitwanWorld3D | null = null;
   private flyCameraMode = false;
   private oneHitKillMode = false;
   private snowFootprints: Array<{ x: number; z: number; facing: 1 | -1; life: number; maxLife: number }> = [];
   private rhinos: ChitwanRhino[] = [];
   private riverCrocs: ChitwanCroc[] = [];
+  /** Boss drawn outside this.enemies during outro / exit cutscenes (Rajesh Hamal, Quesadilla mid-boss) */
+  private cutsceneActor: Enemy | null = null;
+  /** Boss gets up (optional) then walks/sprints off the right edge, then onDone fires */
+  private bossExit: { phase: 'getup' | 'run'; timer: number; getupDur: number; speed: number; animRate: number; onDone: () => void } | null = null;
+  private crocHearts: Array<{ x: number; z: number; vx: number; life: number; maxLife: number }> = [];
   private waterRipples: Array<{ x: number; z: number; rx: number; ry: number; life: number; maxLife: number }> = [];
   private waterSplashes: Array<{ x: number; y: number; vx: number; vy: number; life: number; maxLife: number }> = [];
   private bossOutroPos: { x: number; z: number; facing: 1 | -1 } | null = null;
@@ -371,6 +382,7 @@ export class BeatEmUpEngine {
     this.foliage3d.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     this.stage5World3d?.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     this.mountains123?.resize(this.viewW, this.viewH, this.laneTop);
+    this.urbanRoad?.resize(this.viewW, this.viewH, this.laneTop);
     this.chitwan3d?.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     if (this.player) {
       this.player.z = Math.max(this.laneTop + 14, Math.min(this.laneBottom - 10, this.player.z));
@@ -382,6 +394,7 @@ export class BeatEmUpEngine {
     this.stage5World3d?.applyGraphicsSettings();
     this.foliage3d.applyGraphicsSettings();
     this.mountains123?.applyGraphicsSettings();
+    this.urbanRoad?.applyGraphicsSettings();
     this.chitwan3d?.applyGraphicsSettings();
   }
 
@@ -1152,8 +1165,15 @@ export class BeatEmUpEngine {
           };
         }
       } else if (cs.mode === 'outro' && this.currentStage === 4) {
-        this.bossCutscene = { mode: 'apology', step: 0, animTime: 0, popTime: 0 };
+        // No UFO apology / alien-departure epilogue after Chitwan: Rajesh walks off the right edge, then stage clear
+        this.bossCutscene = null;
+        this.bossIntroPending = false;
         this.sound.playGoChime();
+        if (this.cutsceneActor) {
+          this.bossExit = { phase: 'run', timer: 0, getupDur: 0, speed: 230, animRate: 1, onDone: () => this.finishChitwanStage() };
+        } else {
+          this.finishChitwanStage();
+        }
       } else if (cs.mode === 'apology') {
         this.bossCutscene = null;
         this.epilogueTimer = 0.001;
@@ -1303,6 +1323,8 @@ export class BeatEmUpEngine {
     this.bossTransform = null;
     this.bossDeadAlienPos = null;
     this.ufoAbduction = null;
+    this.cutsceneActor = null;
+    this.bossExit = null;
     this.heroSurprisedTimer = 0;
     this.fightBannerTimer = 0;
     this.epilogueTimer = 0;
@@ -1316,6 +1338,7 @@ export class BeatEmUpEngine {
     this.snowFootprints = [];
     this.rhinos = [];
     this.riverCrocs = [];
+    this.crocHearts = [];
     this.waterRipples = [];
     this.waterSplashes = [];
     this.respawnDropPending = false;
@@ -1428,6 +1451,13 @@ export class BeatEmUpEngine {
       this.mountains123.dispose();
       this.mountains123 = null;
     }
+    if (stage === 1 || stage === 2 || stage === 3) {
+      if (!this.urbanRoad) this.urbanRoad = new UrbanRoad3D();
+      this.urbanRoad.resize(this.viewW, this.viewH, this.laneTop);
+    } else if (this.urbanRoad) {
+      this.urbanRoad.dispose();
+      this.urbanRoad = null;
+    }
     if (stage === 4) {
       if (!this.chitwan3d) {
         this.chitwan3d = new ChitwanWorld3D();
@@ -1467,7 +1497,7 @@ export class BeatEmUpEngine {
       this.riverCrocs = [
         { id: 'croc_1', x: 16900, z: this.getWalkableBounds(16900).minY + 72, facing: 1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: 1, minX: 16400, maxX: 17900 },
         { id: 'croc_2', x: 18600, z: this.getWalkableBounds(18600).maxY - 45, facing: -1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: -1, minX: 17900, maxX: 19600 },
-        { id: 'croc_3', x: 21500, z: midZ(21500, 10), facing: -1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: -1, minX: 20600, maxX: 22800 },
+        { id: 'croc_3', x: 21000, z: midZ(21000, 10), facing: -1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: -1, minX: 20400, maxX: 21400 },
       ];
       // 3-Zone Final Stage (24600px): Flat Street -> 20° Descending Bend (11400..13200) -> Lower Riverfront & Boss Rajesh Hamal
       this.waves = [
@@ -2991,6 +3021,40 @@ export class BeatEmUpEngine {
     if (this.bossCutscene) {
       this.bossCutscene.animTime += dt;
       this.bossCutscene.popTime += dt;
+      if (this.cutsceneActor) this.cutsceneActor.animTime += dt;
+      return;
+    }
+
+    if (this.bossExit) {
+      const be = this.bossExit;
+      const actor = this.cutsceneActor;
+      be.timer += dt;
+      this.updateSparksAndItems(dt);
+      if (!actor) {
+        this.bossExit = null;
+        be.onDone();
+        return;
+      }
+      actor.animTime += dt * (be.phase === 'run' ? be.animRate : 1);
+      if (be.phase === 'getup') {
+        actor.state = be.timer < be.getupDur * 0.35 ? 'down' : 'hurt';
+        if (be.timer >= be.getupDur) {
+          be.phase = 'run';
+          actor.state = 'walk';
+          actor.animTime = 0;
+        }
+      } else {
+        actor.state = 'walk';
+        actor.facing = 1;
+        actor.x += be.speed * dt;
+        const eb = this.getWalkableBounds(actor.x);
+        actor.z = Math.max(eb.minY + 12, Math.min(eb.maxY - 10, actor.z));
+        if (actor.x > this.cameraX + this.viewW + 150) {
+          this.bossExit = null;
+          this.cutsceneActor = null;
+          be.onDone();
+        }
+      }
       return;
     }
 
@@ -2998,16 +3062,35 @@ export class BeatEmUpEngine {
       this.bossOutroDelayTimer = Math.max(0, this.bossOutroDelayTimer - dt);
       if (this.bossOutroDelayTimer === 0) {
         const activeWave = this.waves.find((w) => w.spawned && !w.cleared && w.isBoss);
-        if (activeWave) activeWave.cleared = true;
+        const isMiniQuesadilla = this.currentStage === 5 && activeWave?.bossKind === 'mini';
+        if (activeWave && !isMiniQuesadilla) activeWave.cleared = true;
         if (this.currentStage === 5) {
           for (const entry of this.getAllPlayerEntries()) {
             if (entry.p.state === 'victory') entry.p.state = 'idle';
           }
-          if (activeWave?.bossKind === 'mini') {
+          if (isMiniQuesadilla) {
+            const unlockAndContinue = () => {
+              if (activeWave) activeWave.cleared = true;
+              this.goArrowTimer = 3.5;
+              this.sound.playGoShout();
+              this.sound.startMusic(5);
+            };
+            const q = this.enemies.find((e) => e.type === 'quesadilla1');
             this.enemies = [];
-            this.goArrowTimer = 3.5;
-            this.sound.playGoShout();
-            this.sound.startMusic(5);
+            if (q) {
+              // Quesadilla wakes up, then sprints off the right edge; camera stays locked until he is gone
+              q.state = 'down';
+              q.animTime = 0;
+              q.yOffset = 0;
+              q.vy = 0;
+              q.vx = 0;
+              q.hitFlash = 0;
+              this.cutsceneActor = q;
+              this.bossExit = { phase: 'getup', timer: 0, getupDur: 1.0, speed: 380, animRate: 2.2, onDone: unlockAndContinue };
+              this.sound.playWhoosh();
+            } else {
+              unlockAndContinue();
+            }
           } else {
             this.bossOutroPos =
               this.bossOutroPendingPos ?? { x: this.cameraX + this.viewW * 0.68, z: this.laneTop + 125, facing: -1 };
@@ -3022,6 +3105,20 @@ export class BeatEmUpEngine {
           this.bossOutroPendingPos ?? { x: this.cameraX + this.viewW * 0.68, z: this.laneTop + 125, facing: -1 };
         this.bossOutroPos.x = this.clampCutsceneX(this.bossOutroPos.x);
         this.bossOutroPendingPos = null;
+        if (this.currentStage === 4) {
+          // Rajesh Hamal stands (brushing himself off) through his outro, then walks off right — no alien sequence
+          const pos = this.bossOutroPos;
+          const r = this.enemies.find((e) => e.type === 'rajesh') ?? this.createEnemy('rajesh', pos.x, pos.z);
+          r.state = 'idle';
+          r.animTime = 0;
+          r.yOffset = 0;
+          r.vy = 0;
+          r.vx = 0;
+          r.hitFlash = 0;
+          r.facing = this.player.x >= r.x ? 1 : -1;
+          this.cutsceneActor = r;
+          this.bossOutroPos = null;
+        }
         this.enemies = [];
         this.bossCutscene = { mode: 'outro', step: 0, animTime: 0, popTime: 0 };
         return;
@@ -4789,6 +4886,7 @@ export class BeatEmUpEngine {
       const bossHalfW = this.getEnemyHalfWidth(bossType);
       const bossSpawnX = spawnRight + bossHalfW + 40;
       this.enemies.push(this.createEnemy(bossType, bossSpawnX, this.getWalkableBounds(bossSpawnX).minY + 125));
+      if (this.currentStage === 4) this.spawnRajeshPetCrocs(wave.lockX);
       // Always spawn 2 of Kala, Kalyani, or Rekha off-screen during the boss fight
       const ladyVillains: EnemyType[] = (['kala', 'kalyani', 'rekha', 'champa'] as EnemyType[]).sort(() => Math.random() - 0.5);
       for (let i = 0; i < Math.min(2, count - 1); i++) {
@@ -5789,6 +5887,13 @@ export class BeatEmUpEngine {
     const players = this.getAllPlayerEntries()
       .map((e) => e.p)
       .filter((pl) => pl.lives > 0);
+    for (let hi = this.crocHearts.length - 1; hi >= 0; hi--) {
+      const h = this.crocHearts[hi];
+      h.life -= dt;
+      h.z -= 26 * dt;
+      h.x += h.vx * dt;
+      if (h.life <= 0) this.crocHearts.splice(hi, 1);
+    }
     for (const c of this.riverCrocs) {
       if (c.cooldown > 0) c.cooldown = Math.max(0, c.cooldown - dt);
 
@@ -5820,6 +5925,8 @@ export class BeatEmUpEngine {
         }
         if (!c.didHit) {
           for (const en of this.enemies) {
+            // Crocs never bite Rajesh Hamal (their master) or any other boss; heroes & street goons only
+            if (this.isBossType(en.type)) continue;
             if (en.hp > 0 && en.yOffset > -28 && !['down', 'falling'].includes(en.state)) {
               if (Math.abs(en.x - c.x) <= 145 && Math.abs(en.z - c.z) <= 52) {
                 en.hp = Math.max(0, en.hp - 36);
@@ -5852,10 +5959,14 @@ export class BeatEmUpEngine {
         continue;
       }
 
-      c.x += c.patrolDir * 16 * dt;
-      c.facing = c.patrolDir;
-      if (c.x <= c.minX) c.patrolDir = 1;
-      if (c.x >= c.maxX) c.patrolDir = -1;
+      if (c.name) {
+        this.updatePetCrocSwim(c, dt);
+      } else {
+        c.x += c.patrolDir * 16 * dt;
+        c.facing = c.patrolDir;
+        if (c.x <= c.minX) c.patrolDir = 1;
+        if (c.x >= c.maxX) c.patrolDir = -1;
+      }
 
       if (c.cooldown > 0) continue;
 
@@ -5871,6 +5982,7 @@ export class BeatEmUpEngine {
       }
       if (targetX === null) {
         for (const en of this.enemies) {
+          if (this.isBossType(en.type)) continue; // never target Rajesh Hamal / bosses
           if (en.hp > 0 && en.yOffset > -28 && !['down', 'falling'].includes(en.state)) {
             if (Math.abs(en.x - c.x) <= 175 && Math.abs(en.z - c.z) <= 56) {
               targetX = en.x;
@@ -5885,6 +5997,120 @@ export class BeatEmUpEngine {
         c.timer = 0.2;
         c.didHit = false;
       }
+    }
+  }
+
+  private drawPetCrocTag(c: ChitwanCroc): void {
+    const ctx = this.ctx;
+    const ds = this.getDepthScale(c.z);
+    const sx = c.x - this.cameraX;
+    ctx.save();
+    // Floating hearts from Khainee
+    if (c.name === 'Khainee') {
+      ctx.font = `${Math.round(18 * ds)}px sans-serif`;
+      ctx.textAlign = 'center';
+      for (const h of this.crocHearts) {
+        const a = Math.max(0, Math.min(1, h.life / h.maxLife));
+        ctx.globalAlpha = a * 0.9;
+        ctx.fillStyle = '#f472b6';
+        ctx.fillText('\u2665', h.x - this.cameraX, h.z - (1 - a) * 10);
+      }
+      ctx.globalAlpha = 1;
+    }
+    // Subtle name tag above the waterline
+    const ty = c.z - 92 * ds + Math.sin(this.elapsed * 2.2 + c.x * 0.01) * 2;
+    ctx.font = `bold ${Math.max(10, Math.round(13 * ds))}px "Press Start 2P", monospace`;
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.75)';
+    ctx.fillStyle = c.name === 'Khainee' ? 'rgba(251, 207, 232, 0.92)' : 'rgba(186, 230, 253, 0.92)';
+    ctx.globalAlpha = 0.85;
+    ctx.strokeText(c.name ?? '', sx, ty);
+    ctx.fillText(c.name ?? '', sx, ty);
+    ctx.restore();
+  }
+
+  /** Chitwan stage clear: carry progress straight into the True Final Stage. */
+  private finishChitwanStage(): void {
+    const carryHp = Math.max(45, this.player.hp);
+    const carryLives = Math.max(1, this.player.lives);
+    const carryScore = this.player.score + 1500;
+    this.startNewGame(140, carryHp, carryLives, carryScore, this.sessionId, 5, this.selectedFighter);
+  }
+
+  /** Rajesh Hamal boss fight: exactly 2 named pet crocs (Khainee & Surtee) swim inside the river arena. */
+  private spawnRajeshPetCrocs(lockX: number): void {
+    const minX = lockX + 120;
+    const maxX = lockX + this.viewW - 120;
+    const zAt = (x: number, f: number) => {
+      const b = this.getWalkableBounds(x);
+      return b.minY + (b.maxY - b.minY) * f;
+    };
+    const sx = lockX + this.viewW * 0.58;
+    const kx = sx - 170;
+    this.riverCrocs = [
+      { id: 'croc_surtee', name: 'Surtee', x: sx, z: zAt(sx, 0.62), facing: 1, state: 'swimming', timer: 0, cooldown: 1.5, patrolDir: 1, minX, maxX, moodTimer: 1.6, moodMode: 'ahead' },
+      { id: 'croc_khainee', name: 'Khainee', x: kx, z: zAt(kx, 0.5), facing: 1, state: 'swimming', timer: 0, cooldown: 2.0, patrolDir: 1, minX, maxX, heartAcc: 0 },
+    ];
+    this.crocHearts = [];
+  }
+
+  /** Swimming personalities: Surtee sulks (turns away / swims ahead), Khainee follows lovingly with hearts. */
+  private updatePetCrocSwim(c: ChitwanCroc, dt: number): void {
+    const partner = this.riverCrocs.find((o) => o !== c && o.name);
+    const clampZ = (z: number) => {
+      const b = this.getWalkableBounds(c.x);
+      return Math.max(b.minY + 30, Math.min(b.maxY - 20, z));
+    };
+    if (!partner) {
+      c.x += c.patrolDir * 16 * dt;
+      c.facing = c.patrolDir;
+    } else if (c.name === 'Surtee') {
+      c.moodTimer = (c.moodTimer ?? 0) - dt;
+      if (c.moodTimer <= 0) {
+        if (c.moodMode === 'ahead') {
+          c.moodMode = 'wait';
+          c.moodTimer = 1.6 + Math.random() * 1.2;
+        } else {
+          c.moodMode = 'ahead';
+          c.moodTimer = 1.3 + Math.random() * 0.9;
+          // Turn away from Khainee (unless that would run into the arena edge)
+          const away: 1 | -1 = c.x >= partner.x ? 1 : -1;
+          c.patrolDir = (away === 1 && c.x > c.maxX - 160) || (away === -1 && c.x < c.minX + 160) ? (away === 1 ? -1 : 1) : away;
+        }
+      }
+      if (c.moodMode === 'ahead') {
+        c.x += c.patrolDir * 44 * dt;
+        c.facing = c.patrolDir;
+      } else {
+        // Pauses and lets Khainee catch up, glancing back once she is close
+        c.x += c.patrolDir * 8 * dt;
+        c.facing = Math.abs(partner.x - c.x) < 200 ? (partner.x >= c.x ? 1 : -1) : c.patrolDir;
+      }
+      c.z = clampZ(c.z + Math.sin(this.elapsed * 0.7) * 6 * dt);
+    } else {
+      // Khainee: stays close beside/behind Surtee, always looking at him
+      const tx = partner.x - partner.facing * 150;
+      const tz = partner.z - 26 + Math.sin(this.elapsed * 1.3) * 22;
+      const dx = tx - c.x;
+      if (Math.abs(dx) > 8) c.x += Math.sign(dx) * Math.min(52, Math.abs(dx) * 1.6) * dt;
+      const dz = tz - c.z;
+      if (Math.abs(dz) > 4) c.z += Math.sign(dz) * Math.min(22, Math.abs(dz) * 1.4) * dt;
+      c.z = clampZ(c.z);
+      c.facing = partner.x >= c.x ? 1 : -1;
+      c.heartAcc = (c.heartAcc ?? 0) + dt;
+      if (c.heartAcc >= 0.6 && Math.hypot(partner.x - c.x, partner.z - c.z) < 280) {
+        c.heartAcc = 0;
+        this.crocHearts.push({ x: c.x + c.facing * 90, z: c.z - 70, vx: (Math.random() - 0.5) * 16, life: 1.3, maxLife: 1.3 });
+      }
+    }
+    if (c.x <= c.minX) {
+      c.x = c.minX;
+      c.patrolDir = 1;
+    }
+    if (c.x >= c.maxX) {
+      c.x = c.maxX;
+      c.patrolDir = -1;
     }
   }
 
@@ -6223,7 +6449,7 @@ export class BeatEmUpEngine {
         const startU = Math.max(0, (CHITWAN_SLOPE_START - x0) / this.viewW);
         if (this.waterShader.render(this.elapsed, this.cameraX / this.viewW, y0, y1, startU, 1, 1)) {
           ctx.save();
-          ctx.imageSmoothingEnabled = false;
+          ctx.imageSmoothingEnabled = true; // 640x360 high-quality Chitwan water, smoothly upscaled
           ctx.drawImage(this.waterShader.canvas, 0, 0, this.viewW, this.viewH);
           ctx.restore();
         }
@@ -6359,7 +6585,8 @@ export class BeatEmUpEngine {
             this.sprites.get('props/narayanhiti_palace.png'),
             this.sprites.get('props/dharahara.png'),
             1,
-            this.mountains123?.canvas
+            this.mountains123?.canvas,
+            this.renderUrbanRoad
           );
           renderStage3StreetBuilding(
             ctx,
@@ -6395,7 +6622,8 @@ export class BeatEmUpEngine {
             this.sprites.get('props/narayanhiti_palace.png'),
             this.sprites.get('props/dharahara.png'),
             1,
-            this.mountains123?.canvas
+            this.mountains123?.canvas,
+            this.renderUrbanRoad
           );
           renderStage3StreetBuilding(
             ctx,
@@ -6461,7 +6689,8 @@ export class BeatEmUpEngine {
         this.sprites.get('props/narayanhiti_palace.png'),
         this.sprites.get('props/dharahara.png'),
         this.currentStage === 2 ? 2 : 0,
-        this.mountains123?.canvas
+        this.mountains123?.canvas,
+        this.renderUrbanRoad
       );
       this.weather.drawBackgroundWeather(ctx);
       this.drawPokharaPuddles();
@@ -6565,6 +6794,10 @@ export class BeatEmUpEngine {
     for (const en of this.enemies) {
       drawables.push({ z: en.z, draw: () => this.drawEnemy(en) });
     }
+    if (this.cutsceneActor) {
+      const actor = this.cutsceneActor;
+      drawables.push({ z: actor.z, draw: () => this.drawEnemy(actor) });
+    }
     for (const ball of this.soccerBalls) {
       drawables.push({ z: ball.z + 2, draw: () => this.drawSoccerBall(ball) });
     }
@@ -6613,6 +6846,9 @@ export class BeatEmUpEngine {
             crocFrames
           ),
       });
+      if (c.name) {
+        drawables.push({ z: c.z + 0.5, draw: () => this.drawPetCrocTag(c) });
+      }
     }
 
     if (this.policeSpecial?.isStage4Final) {
@@ -7202,7 +7438,7 @@ export class BeatEmUpEngine {
 
       const truckImg = this.sprites.get(truckFile);
       if (truckImg && tx + 900 > -450 && tx - 450 < this.viewW + 450) {
-        const uniformScale = (this.isMobilePortrait ? 1.38 : 2.35) * 0.95;
+        const uniformScale = (this.isMobilePortrait ? 1.38 : 2.35) * 0.95 * POLICE_TRUCK_SCALE;
         const dw = truckImg.width * uniformScale;
         const dh = truckImg.height * uniformScale;
         const xAlign =
@@ -7217,7 +7453,7 @@ export class BeatEmUpEngine {
           scaleY: -0.26,
           skewX: -0.32,
         });
-        ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh, dw, dh);
+        ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh + truckFootPad, dw, dh); // footPad keeps tires flush on the road
         if (truckFile === 'police/cop4.png') {
           this.drawBazookaFireBloomAndLight(tx + xAlign, tz, dw, dh);
         }
@@ -7279,7 +7515,7 @@ export class BeatEmUpEngine {
       const truckImg = this.sprites.get(truckFile);
       if (truckImg && tx + 700 > -50 && tx - 350 < this.viewW + 100) {
         // Responsive uniform scale so truck fits cleanly inside both 1280px desktop and 540px mobile 9:16
-        const uniformScale = (this.isMobilePortrait ? 1.38 : 2.35) * 0.95;
+        const uniformScale = (this.isMobilePortrait ? 1.38 : 2.35) * 0.95 * POLICE_TRUCK_SCALE;
         const dw = truckImg.width * uniformScale;
         const dh = truckImg.height * uniformScale;
         const xAlign =
@@ -7294,7 +7530,7 @@ export class BeatEmUpEngine {
           scaleY: -0.26,
           skewX: -0.32,
         });
-        ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh, dw, dh);
+        ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh + truckFootPad, dw, dh); // footPad keeps tires flush on the road
         if (truckFile === 'police/cop4.png') {
           this.drawBazookaFireBloomAndLight(tx + xAlign, tz, dw, dh);
         }
@@ -7328,7 +7564,7 @@ export class BeatEmUpEngine {
       const rFile = Math.floor(t * 16) % 2 === 0 ? 'police/police_rocket_01.png' : 'police/police_rocket_02.png';
       const rImg = this.sprites.get(rFile);
       if (rImg) {
-        const muzzleX = ps.truckX + (this.isMobilePortrait ? 65 : 110) * 0.95;
+        const muzzleX = ps.truckX + (this.isMobilePortrait ? 65 : 110) * 0.95 * POLICE_TRUCK_SCALE;
         const midScreenX = ps.leftCamX + this.viewW * 0.72;
         const rocketEndX = ps.savedCamX + this.viewW * 0.55;
 
@@ -7353,7 +7589,7 @@ export class BeatEmUpEngine {
             ? this.getWalkableBounds(leadRocketWorldX).minY - this.getWalkableBounds(ps.truckX).minY
             : 0;
           const baseY =
-            tz + slopeDrop - (this.isMobilePortrait ? 145 : 245) * 0.95 + (r - 1) * (this.isMobilePortrait ? 30 : 48) * 0.95;
+            tz + slopeDrop - (this.isMobilePortrait ? 145 : 245) * 0.95 * POLICE_TRUCK_SCALE + (r - 1) * (this.isMobilePortrait ? 30 : 48) * 0.95;
           const rBounds = ps.isStage4Final ? this.getWalkableBounds(leadRocketWorldX) : { minY: this.laneTop, maxY: this.laneBottom };
           const groundTargetY = rBounds.minY + 80 + r * 45;
           const ry = baseY + (groundTargetY - baseY) * (diveT * diveT);
@@ -7472,7 +7708,7 @@ export class BeatEmUpEngine {
       if (truckImg && tx + 700 > -50 && tx - 350 < this.viewW + 100 && streetOffsetY < this.viewH + 200) {
         ctx.save();
         ctx.translate(0, toStreetDeltaY);
-        const uniformScale = (this.isMobilePortrait ? 1.38 : 2.35) * 0.95;
+        const uniformScale = (this.isMobilePortrait ? 1.38 : 2.35) * 0.95 * POLICE_TRUCK_SCALE;
         const dw = truckImg.width * uniformScale;
         const dh = truckImg.height * uniformScale;
         const xAlign =
@@ -7487,7 +7723,7 @@ export class BeatEmUpEngine {
           scaleY: -0.26,
           skewX: -0.32,
         });
-        ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh, dw, dh);
+        ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh + truckFootPad, dw, dh); // footPad keeps tires flush on the road
         if (truckFile === 'police/cop4.png') {
           this.drawBazookaFireBloomAndLight(tx + xAlign, tz, dw, dh);
         }
@@ -7524,8 +7760,8 @@ export class BeatEmUpEngine {
     if (rImg && t >= tLaunch && t < tBombard + 2.4) {
       const rw = (this.isMobilePortrait ? 126 : 210) * 0.95;
       const rh = (this.isMobilePortrait ? 30 : 50) * 0.95;
-      const muzzleX = ps.truckX + (this.isMobilePortrait ? 65 : 110) * 0.95;
-      const muzzleY = tz - (this.isMobilePortrait ? 145 : 245) * 0.95;
+      const muzzleX = ps.truckX + (this.isMobilePortrait ? 65 : 110) * 0.95 * POLICE_TRUCK_SCALE;
+      const muzzleY = tz - (this.isMobilePortrait ? 145 : 245) * 0.95 * POLICE_TRUCK_SCALE;
       const midScreenX = ps.leftCamX + this.viewW * 0.72;
       const rocketEndX = streetExitCamX + this.viewW * 0.55;
 

@@ -19,7 +19,8 @@ export function renderKathmanduStage(
   palaceImg?: HTMLImageElement,
   dharaharaImg?: HTMLImageElement,
   weatherLevel: 0 | 1 | 2 = 0,
-  mountains3dCanvas?: HTMLCanvasElement | null
+  mountains3dCanvas?: HTMLCanvasElement | null,
+  streetRoad3D?: ((cameraX: number) => HTMLCanvasElement | null) | null
 ): void {
   if (stage === 2) {
     renderPokharaStage(
@@ -34,7 +35,8 @@ export function renderKathmanduStage(
       tankSmoke,
       colonelShout,
       weatherLevel,
-      mountains3dCanvas
+      mountains3dCanvas,
+      streetRoad3D
     );
     return;
   }
@@ -77,19 +79,27 @@ export function renderKathmanduStage(
   drawPalaceDistrict(ctx, cameraX, time, viewW, laneTop, palaceImg, dharaharaImg, weatherLevel);
 
   // 5. Playable 2.5D Street Plane (Durbar Marg / Narayanhiti Avenue)
-  const streetGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
-  streetGrad.addColorStop(0, '#3a3238');
-  streetGrad.addColorStop(0.12, '#4a4046');
-  streetGrad.addColorStop(0.85, '#2d262b');
-  streetGrad.addColorStop(1, '#1d181c');
-  ctx.fillStyle = streetGrad;
-  ctx.fillRect(0, laneTop, viewW, viewH - laneTop);
+  // Neutral PBR asphalt (Three.js, lit MeshStandardMaterial); falls back to the procedural street without WebGL
+  const asphalt1 = streetRoad3D ? streetRoad3D(cameraX) : null;
+  if (asphalt1) {
+    ctx.drawImage(asphalt1, 0, laneTop, viewW, viewH - laneTop);
+  } else {
+    const streetGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
+    streetGrad.addColorStop(0, '#3a3238');
+    streetGrad.addColorStop(0.12, '#4a4046');
+    streetGrad.addColorStop(0.85, '#2d262b');
+    streetGrad.addColorStop(1, '#1d181c');
+    ctx.fillStyle = streetGrad;
+    ctx.fillRect(0, laneTop, viewW, viewH - laneTop);
+  }
 
   // Sidewalk & Curb
   ctx.fillStyle = '#6c5f63';
   ctx.fillRect(0, laneTop - 16, viewW, 20);
   ctx.fillStyle = '#8b7b7d';
   ctx.fillRect(0, laneTop - 18, viewW, 4);
+
+  if (asphalt1) return; // asphalt texture carries its own cracks & lane markings
 
   // Scrolling Cobblestone / Paving Grid (supports negative cameraX for Police Special far-left pan)
   ctx.strokeStyle = 'rgba(255, 225, 190, 0.07)';
@@ -1835,7 +1845,8 @@ function renderPokharaStage(
   tankSmoke: number,
   colonelShout: boolean,
   weatherLevel: 0 | 1 | 2 = 2,
-  mountains3dCanvas?: HTMLCanvasElement | null
+  mountains3dCanvas?: HTMLCanvasElement | null,
+  streetRoad3D?: ((cameraX: number) => HTMLCanvasElement | null) | null
 ): void {
   // 1. Pokhara Golden-Teal Himalayan Sky
   const skyGrad = ctx.createLinearGradient(0, 0, 0, laneTop);
@@ -1875,20 +1886,27 @@ function renderPokharaStage(
   // 4. Lakeside Promenade, Pokhara Shops, Daily-Life NPCs & Boss Plaza
   drawPokharaLakeside(ctx, cameraX, time, viewW, laneTop, tankMuzzleFlash, tankFacing, tankSmoke, colonelShout, weatherLevel);
 
-  // 5. Playable 2.5D Lakeside Street Plane
-  const streetGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
-  streetGrad.addColorStop(0, '#334155');
-  streetGrad.addColorStop(0.14, '#3f4858');
-  streetGrad.addColorStop(0.85, '#262d38');
-  streetGrad.addColorStop(1, '#161b22');
-  ctx.fillStyle = streetGrad;
-  ctx.fillRect(0, laneTop, viewW, viewH - laneTop);
+  // 5. Playable 2.5D Lakeside Street Plane (neutral PBR asphalt; procedural fallback without WebGL)
+  const asphalt2 = streetRoad3D ? streetRoad3D(cameraX) : null;
+  if (asphalt2) {
+    ctx.drawImage(asphalt2, 0, laneTop, viewW, viewH - laneTop);
+  } else {
+    const streetGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
+    streetGrad.addColorStop(0, '#334155');
+    streetGrad.addColorStop(0.14, '#3f4858');
+    streetGrad.addColorStop(0.85, '#262d38');
+    streetGrad.addColorStop(1, '#161b22');
+    ctx.fillStyle = streetGrad;
+    ctx.fillRect(0, laneTop, viewW, viewH - laneTop);
+  }
 
   // Lakeside stone promenade curb
   ctx.fillStyle = '#94a3b8';
   ctx.fillRect(0, laneTop - 16, viewW, 18);
   ctx.fillStyle = '#cbd5e1';
   ctx.fillRect(0, laneTop - 18, viewW, 3);
+
+  if (asphalt2) return; // asphalt texture carries its own cracks & lane markings
 
   // Paving stones & yellow road markings
   ctx.strokeStyle = 'rgba(226, 232, 240, 0.08)';
