@@ -8,7 +8,7 @@ import { getGraphicsSettings, type MaxFeatureKey } from './graphicsSettings';
  */
 
 export type PreviewFeature = MaxFeatureKey | 'bloom' | 'shadowQuality' | 'weather' | 'resolution';
-const MAX_KEYS: ReadonlySet<string> = new Set(['asphaltSheen', 'softShadows', 'globalIllumination', 'refractiveRain', 'tessellation']);
+const MAX_KEYS: ReadonlySet<string> = new Set(['asphaltSheen', 'softShadows', 'globalIllumination', 'refractiveRain', 'tessellation', 'cloudShadows']);
 
 /** Normalized layout of the base image (keep in sync with scratch/gen_graphics_preview.py). */
 const L = {
@@ -42,6 +42,12 @@ const FEATURES: Record<PreviewFeature, { label: string; desc: string; gpu: strin
     desc: '3x denser rain; glass-like drops bend the scene behind them',
     gpu: 'GPU: HIGH',
     region: [0.0, 0.0, 1.0, 1.0],
+  },
+  cloudShadows: {
+    label: 'CLOUD SHADOWS',
+    desc: 'Drifting cloud shade; crisp in sun, soft when cloudy, faint in rain',
+    gpu: 'GPU: LOW',
+    region: [0.0, 0.42, 1.0, 1.0],
   },
   bloom: {
     label: 'BLOOM & DYNAMIC LIGHTS',
@@ -100,6 +106,7 @@ function level(feature: MaxFeatureKey): number {
     case 'refractiveRain':
       return g.weatherAndShaders === 'HIGH' ? max : 0;
     case 'tessellation':
+    case 'cloudShadows':
       return max >= 1 ? 1 : 0;
   }
 }
@@ -189,6 +196,27 @@ export function mountGraphicsPreview(root: HTMLElement): void {
       ctx.globalCompositeOperation = 'screen';
       ctx.globalAlpha = 0.28;
       ctx.drawImage(img, -1.2, -1.2, W, H);
+      ctx.restore();
+    }
+
+    // 1b. Cloud shadows drifting across the street & buildings
+    if (level('cloudShadows') >= 1) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'multiply';
+      for (let i = 0; i < 3; i++) {
+        const cx = ((((i * 0.41 + t * 0.025) % 1.4) + 1.4) % 1.4 - 0.2) * W;
+        const cy = H * (0.62 + i * 0.12);
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(2.2, 0.55);
+        const r = W * 0.12;
+        const gr = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r);
+        gr.addColorStop(0, 'rgba(70, 70, 95, 0.55)');
+        gr.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = gr;
+        ctx.fillRect(-r, -r, r * 2, r * 2);
+        ctx.restore();
+      }
       ctx.restore();
     }
 

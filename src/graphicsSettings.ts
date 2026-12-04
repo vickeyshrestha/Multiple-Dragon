@@ -11,6 +11,7 @@ export interface MaxFeatureFlags {
   globalIllumination: boolean;
   refractiveRain: boolean;
   tessellation: boolean;
+  cloudShadows: boolean;
 }
 export type MaxFeatureKey = keyof MaxFeatureFlags;
 
@@ -20,6 +21,7 @@ export const MAX_FEATURE_LABELS: Array<{ key: MaxFeatureKey; label: string }> = 
   { key: 'globalIllumination', label: 'GLOBAL ILLUMINATION' },
   { key: 'refractiveRain', label: '3D REFRACTIVE RAIN' },
   { key: 'tessellation', label: 'TESSELLATION' },
+  { key: 'cloudShadows', label: 'CLOUD SHADOWS' },
 ];
 
 const DEFAULT_MAX_FEATURES: MaxFeatureFlags = {
@@ -28,6 +30,7 @@ const DEFAULT_MAX_FEATURES: MaxFeatureFlags = {
   globalIllumination: true,
   refractiveRain: true,
   tessellation: true,
+  cloudShadows: true,
 };
 
 export interface GraphicsSettings {

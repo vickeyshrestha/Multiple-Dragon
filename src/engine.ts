@@ -6125,6 +6125,88 @@ export class BeatEmUpEngine {
   }
 
   private bloomCanvas: HTMLCanvasElement | null = null;
+  private cloudShadowCanvas: HTMLCanvasElement | null = null;
+  /** Smoothed cloud-shadow strength / sharpness so weather changes fade instead of popping */
+  private cloudShadowK = 0;
+  private cloudShadowSoft = 0.5;
+
+  /**
+   * MAXIMUM cloud shadows: soft cloud-shaped shade drifting with the wind across the street, props, buildings and
+   * fighters. Driven by light & weather: crisp and strong in sunshine, broader and softer when cloudy, a faint
+   * overcast dimming in rain / snow, weaker where no sun is visible. Low sun stretches them along the ground.
+   */
+  private drawCloudShadows(): void {
+    const preset = this.weather.preset;
+    const sun = this.getSunScreenPos();
+    const targetK = (preset === 'sunny' ? 0.42 : preset === 'cloudy' ? 0.3 : preset === 'snow' ? 0.14 : 0.1) * (sun ? 1 : 0.55);
+    const targetSoft = preset === 'sunny' ? 0.25 : preset === 'cloudy' ? 0.6 : 1;
+    const ease = Math.min(1, 0.03 * 60 * (1 / 60));
+    this.cloudShadowK += (targetK - this.cloudShadowK) * ease;
+    this.cloudShadowSoft += (targetSoft - this.cloudShadowSoft) * ease;
+    if (this.cloudShadowK < 0.01) return;
+
+    const W = this.viewW;
+    const H = this.viewH;
+    const cw = Math.max(80, Math.round(W / 4));
+    const ch = Math.max(45, Math.round(H / 4));
+    this.cloudShadowCanvas ??= document.createElement('canvas');
+    const oc = this.cloudShadowCanvas;
+    if (oc.width !== cw || oc.height !== ch) {
+      oc.width = cw;
+      oc.height = ch;
+    }
+    const o = oc.getContext('2d');
+    if (!o) return;
+    o.setTransform(1, 0, 0, 1, 0, 0);
+    o.globalCompositeOperation = 'source-over';
+    o.clearRect(0, 0, cw, ch);
+    o.scale(cw / W, ch / H);
+
+    // Low sun = long stretched shadows; drift direction follows the wind (left -> right)
+    const sunLow = sun ? Math.min(1, Math.max(0, sun.y / Math.max(1, this.laneTop))) : 0.5;
+    const stretch = 1.6 + sunLow * 1.4;
+    const soft = this.cloudShadowSoft;
+    const count = preset === 'sunny' ? 5 : 7;
+    const span = W * 2.4;
+    const groundTop = this.laneTop - 170;
+    for (let i = 0; i < count; i++) {
+      const seed = i * 0.6180339;
+      const speed = 18 + (i % 3) * 7;
+      const cx = ((((seed % 1) * span + this.elapsed * speed - this.cameraX * 0.85) % span) + span) % span - W * 0.6;
+      const cy = groundTop + ((i * 0.381966 * 3) % 1) * (H - groundTop) * 0.95;
+      const base = 70 + ((i * 0.7548776) % 1) * 90;
+      // Each cloud = a few overlapping lumps for an organic outline
+      for (let j = 0; j < 4; j++) {
+        const ox = (j - 1.5) * base * 0.55 * stretch + Math.sin(i * 3.1 + j * 1.7) * base * 0.3;
+        const oy = Math.cos(i * 2.3 + j * 2.1) * base * 0.18;
+        const r = base * (0.7 + ((i + j * 0.37) % 1) * 0.5);
+        o.save();
+        o.translate(cx + ox, cy + oy);
+        o.scale(stretch, 0.42);
+        const g = o.createRadialGradient(0, 0, r * (0.55 - soft * 0.45), 0, 0, r);
+        g.addColorStop(0, 'rgba(0, 0, 0, 0.75)');
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        o.fillStyle = g;
+        o.fillRect(-r, -r, r * 2, r * 2);
+        o.restore();
+      }
+    }
+    // Fade out toward the sky so only the street, buildings and fighters receive shade
+    o.globalCompositeOperation = 'destination-in';
+    const mask = o.createLinearGradient(0, groundTop - 40, 0, groundTop + 140);
+    mask.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    mask.addColorStop(1, 'rgba(0, 0, 0, 1)');
+    o.fillStyle = mask;
+    o.fillRect(0, 0, W, H);
+
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalAlpha = this.cloudShadowK;
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(oc, 0, 0, W, H);
+    ctx.restore();
+  }
 
   /**
    * Cinematic MAXIMUM (street stages): rain-soaked asphalt mirrors the shops, lamps and sky above the curb with
@@ -7330,6 +7412,7 @@ export class BeatEmUpEngine {
       }
       ctx.restore();
     }
+    if (isMaxFeatureOn('cloudShadows') && !this.epilogueTimer && !(this.currentStage === 3 && this.stage3Phase === 'elevator')) this.drawCloudShadows();
     if (giSun) this.drawGlobalIlluminationGrade();
     this.weather.drawForegroundWeather(ctx);
     this.drawForegroundNewsHelicopter();
