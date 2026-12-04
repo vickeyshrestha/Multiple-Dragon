@@ -4,7 +4,7 @@ import { CHARACTER_STORIES, getBroccoliIntroDialogue, getBroccoliOutroDialogue, 
 import { Foliage3DEngine } from './foliage3d';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, pollGamepad, vibrateGamepad } from './gamepad';
 import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, SpriteBank } from './sprites';
-import { drawNepalAirlinesPlane, renderForegroundStreetLamps, renderKathmanduStage, setDistantWaterRenderer, WORLD_WIDTH } from './stageRenderer';
+import { drawNepalAirlinesPlane, pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, setDistantWaterRenderer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
 import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
 import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START, getQuesadillaCanvas, getStage5WalkableBounds, renderStage5EndingCutscene, renderStage5HimalayasMustang } from './stage5Assets';
@@ -201,6 +201,8 @@ export class BeatEmUpEngine {
   private waterShader = new RetroWaterShader();
   /** Separate GL context for distant background lakes / rivers so it never resizes the shoreline shader */
   private distantWaterShader = new RetroWaterShader();
+  /** Enemies currently in a knockdown, so each knockdown excites the Stage 1 crowd once */
+  private crowdKnockdowns = new WeakSet<object>();
   private screenShake = 0;
   private goArrowTimer = 0;
   private bossBannerTimer = 0;
@@ -6950,6 +6952,16 @@ export class BeatEmUpEngine {
         }
       }
     } else {
+      if (this.currentStage === 1) {
+        // Stage 1 bystanders face the player and get excited on knockdowns nearby
+        setStageFocusX(this.player.x);
+        for (const en of this.enemies) {
+          const falling = en.state === 'falling';
+          if (falling && !this.crowdKnockdowns.has(en)) pulseStageCrowd(en.x, this.elapsed);
+          if (falling) this.crowdKnockdowns.add(en);
+          else this.crowdKnockdowns.delete(en);
+        }
+      }
       const stage2Boss = this.currentStage === 2 ? this.enemies.find((e) => e.type === 'vickey' && e.hp > 0) : undefined;
       const colonelShout =
         Boolean(stage2Boss) &&

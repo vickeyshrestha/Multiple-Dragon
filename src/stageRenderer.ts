@@ -331,6 +331,130 @@ function drawKathmanduLandmarks(ctx: CanvasRenderingContext2D, cameraX: number, 
   drawLandmarkSet(ctx, KTM_LANDMARKS, 'kathmandu', cameraX, viewW, laneTop - 70); // bases hidden behind the palace wall
 }
 
+/**
+ * Stage 1 Newari bystanders (public/sprites/npcs_ktm, built by scratch/process_npcs.py from the two
+ * kathmandu_newari_npcs sheets). Each strip = same-size frames with a locked foot/cut baseline. Full-body photo
+ * NPCs stand on the sidewalk; the waist-up illustrated ones stand behind a waist-high stall counter / brick ledge
+ * that hides the cut edge. Depth-scaled for the sidewalk (adults ~150px vs 184px fighters), kids ~0.64x adults.
+ */
+type KtmNpcDef = {
+  name: string;
+  x: number;
+  frames: number;
+  fw: number;
+  /** full standing height on screen (px) */
+  fullH: number;
+  /** fraction of the full body the art shows (1 = full body; waist-up art < 1) */
+  visible: number;
+  /** direction the source art faces (1 = right) */
+  srcFacing: 1 | -1;
+  counter?: 'stall' | 'ledge';
+};
+const KTM_NPC_FH = 300;
+const KTM_NPCS: KtmNpcDef[] = [
+  { name: 'grandfather', x: 610, frames: 2, fw: 172, fullH: 144, visible: 1, srcFacing: 1 },
+  { name: 'chiya_vendor', x: 1060, frames: 2, fw: 313, fullH: 150, visible: 0.58, srcFacing: 1, counter: 'stall' },
+  { name: 'schoolgirl', x: 1760, frames: 2, fw: 105, fullH: 96, visible: 1, srcFacing: 1 },
+  { name: 'newari_woman', x: 2280, frames: 2, fw: 113, fullH: 150, visible: 1, srcFacing: 1 },
+  { name: 'grandmother', x: 3240, frames: 2, fw: 249, fullH: 142, visible: 0.62, srcFacing: 1, counter: 'ledge' },
+  { name: 'young_man', x: 3990, frames: 2, fw: 149, fullH: 152, visible: 1, srcFacing: -1 },
+  { name: 'young_woman', x: 4870, frames: 3, fw: 247, fullH: 148, visible: 0.6, srcFacing: 1, counter: 'ledge' },
+  { name: 'boy', x: 5560, frames: 2, fw: 267, fullH: 98, visible: 0.78, srcFacing: -1, counter: 'ledge' },
+];
+const ktmNpcImgs = new Map<string, HTMLImageElement>();
+let stageFocusX = 0;
+let crowdExcite = { x: 0, until: 0 };
+
+/** Engine: world X the bystanders should face (active player). */
+export function setStageFocusX(worldX: number): void {
+  stageFocusX = worldX;
+}
+/** Engine: heavy hit / knockdown at worldX -> nearby bystanders animate faster for 1.2s. */
+export function pulseStageCrowd(worldX: number, time: number): void {
+  crowdExcite = { x: worldX, until: time + 1.2 };
+}
+
+function drawKtmNpcs(ctx: CanvasRenderingContext2D, cameraX: number, time: number, viewW: number, groundY: number): void {
+  for (let i = 0; i < KTM_NPCS.length; i++) {
+    const n = KTM_NPCS[i];
+    const sx = n.x - cameraX;
+    if (sx < -200 || sx > viewW + 200) continue;
+    let img = ktmNpcImgs.get(n.name);
+    if (!img) {
+      img = new Image();
+      img.src = `/sprites/npcs_ktm/${n.name}.png`;
+      ktmNpcImgs.set(n.name, img);
+    }
+    if (!img.complete || img.naturalWidth === 0) continue;
+    const excited = time < crowdExcite.until && Math.abs(crowdExcite.x - n.x) < 900;
+    const fps = excited ? 5.5 : 3.2 + ((i * 0.37) % 0.8);
+    const phase = i * 0.61;
+    const frame = Math.floor(time * fps + phase * fps) % n.frames;
+    const drawH = n.fullH * n.visible;
+    const drawW = (n.fw / KTM_NPC_FH) * drawH;
+    const bottom = groundY - n.fullH * (1 - n.visible); // where the art's cut edge / feet sit
+    const faceRight = stageFocusX >= n.x;
+    const flip = (faceRight ? 1 : -1) !== n.srcFacing;
+    ctx.save();
+    ctx.translate(sx, bottom);
+    if (flip) ctx.scale(-1, 1);
+    if (n.visible >= 1) {
+      // soft contact shadow under full-body NPCs
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, drawW * 0.34, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.drawImage(img, frame * n.fw, 0, n.fw, KTM_NPC_FH, -drawW / 2, -drawH, drawW, drawH);
+    ctx.restore();
+    if (n.counter) drawNpcCounter(ctx, sx, groundY, bottom - n.fullH * 0.08, Math.max(70, drawW * 0.62), n.counter);
+  }
+}
+
+/** Waist-high prop in front of a waist-up NPC: wooden chiya stall or low Newari brick ledge. */
+function drawNpcCounter(ctx: CanvasRenderingContext2D, x: number, groundY: number, topY: number, w: number, kind: 'stall' | 'ledge'): void {
+  const h = groundY - topY;
+  ctx.save();
+  if (kind === 'stall') {
+    ctx.fillStyle = '#6b3f1f';
+    ctx.fillRect(x - w / 2, topY, w, h);
+    ctx.fillStyle = '#4a2a14';
+    for (let px = x - w / 2 + 8; px < x + w / 2 - 4; px += 14) ctx.fillRect(px, topY + 8, 2, h - 10);
+    ctx.fillStyle = '#8b5a2b';
+    ctx.fillRect(x - w / 2 - 6, topY - 6, w + 12, 8);
+    // little steel glasses of chiya on the counter
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.9)';
+    for (let k = 0; k < 3; k++) ctx.fillRect(x + w * 0.12 + k * 9, topY - 14, 6, 8);
+    ctx.fillStyle = '#c2410c';
+    for (let k = 0; k < 3; k++) ctx.fillRect(x + w * 0.12 + k * 9 + 1, topY - 11, 4, 4);
+    ctx.fillStyle = '#facc15';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('चिया', x, topY + h * 0.5);
+  } else {
+    ctx.fillStyle = '#8f3b2c';
+    ctx.fillRect(x - w / 2, topY, w, h);
+    ctx.strokeStyle = 'rgba(60, 20, 14, 0.55)';
+    ctx.lineWidth = 1;
+    for (let y = topY + 7; y < groundY; y += 7) {
+      ctx.beginPath();
+      ctx.moveTo(x - w / 2, y);
+      ctx.lineTo(x + w / 2, y);
+      ctx.stroke();
+      const off = ((y - topY) / 7) % 2 ? 0 : 7;
+      for (let bx = x - w / 2 + off; bx < x + w / 2; bx += 14) {
+        ctx.beginPath();
+        ctx.moveTo(bx, y - 7);
+        ctx.lineTo(bx, y);
+        ctx.stroke();
+      }
+    }
+    ctx.fillStyle = '#5b3a24'; // carved wooden cap rail
+    ctx.fillRect(x - w / 2 - 4, topY - 5, w + 8, 6);
+  }
+  ctx.restore();
+}
+
 function drawValleySkyline(ctx: CanvasRenderingContext2D, scrollX: number, _time: number, viewW: number, laneTop: number): void {
   const base = laneTop - 40;
   const span = 1200;
@@ -476,6 +600,9 @@ function drawPalaceDistrict(
     if (nx < -40 || nx > viewW + 40) continue;
     drawBackgroundNpc(ctx, nx, base + 4, n.kind, n.shirt, time, n.x);
   }
+
+  // HD animated Newari bystanders (kept alongside the classic NPCs above)
+  drawKtmNpcs(ctx, cameraX, time, viewW, base + 4);
 
   // Street food vendors cooking momo / chatpate
   [
