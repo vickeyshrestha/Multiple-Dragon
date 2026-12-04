@@ -6048,27 +6048,6 @@ export class BeatEmUpEngine {
     ctx.restore();
   }
 
-  /** Lightning strike lights the whole scene (characters, street, props) from the bolt's side. */
-  private drawLightningIllumination(): void {
-    const flash = this.weather.getLightningFlash();
-    if (flash.alpha <= 0.02) return;
-    const ctx = this.ctx;
-    const a = flash.alpha;
-    ctx.save();
-    ctx.globalCompositeOperation = 'screen';
-    // Ambient cool-white fill over everything
-    ctx.fillStyle = `rgba(150, 175, 230, ${(a * 0.16).toFixed(3)})`;
-    ctx.fillRect(0, 0, this.viewW, this.viewH);
-    // Directional bounce: brightest under the bolt, falling off across the street
-    const r = Math.max(this.viewW, this.viewH) * 0.85;
-    const g = ctx.createRadialGradient(flash.x, this.laneTop, 0, flash.x, this.laneTop, r);
-    g.addColorStop(0, `rgba(215, 228, 255, ${(a * 0.3).toFixed(3)})`);
-    g.addColorStop(1, 'rgba(215, 228, 255, 0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, this.viewW, this.viewH);
-    ctx.restore();
-  }
-
   /** Stages 2 & 3 (Pokhara lakeside street): high-resolution 640x360 Phewa Lake water along the bottom shore. */
   private drawLakeshoreWater(): void {
     const shoreY = (this.viewH - 54) / this.viewH;
@@ -7160,7 +7139,6 @@ export class BeatEmUpEngine {
       ctx.restore();
     }
     if (giSun) this.drawGlobalIlluminationGrade();
-    this.drawLightningIllumination();
     this.weather.drawForegroundWeather(ctx);
     this.drawForegroundNewsHelicopter();
     this.drawUfoAbduction();
