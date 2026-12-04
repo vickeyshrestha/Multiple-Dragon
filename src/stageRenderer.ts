@@ -17,7 +17,7 @@ export function renderKathmanduStage(
   tankSmoke = 0,
   colonelShout = false,
   palaceImg?: HTMLImageElement,
-  dharaharaImg?: HTMLImageElement,
+  _dharaharaImg?: HTMLImageElement,
   weatherLevel: 0 | 1 | 2 = 0,
   mountains3dCanvas?: HTMLCanvasElement | null,
   streetRoad3D?: ((cameraX: number) => HTMLCanvasElement | null) | null
@@ -76,7 +76,10 @@ export function renderKathmanduStage(
   drawValleySkyline(ctx, cameraX * 0.22, time, viewW, laneTop);
 
   // 4. Midground: Narayanhiti Palace Wall, Nepali Shops, Temples, Flags & Living NPCs
-  drawPalaceDistrict(ctx, cameraX, time, viewW, laneTop, palaceImg, dharaharaImg, weatherLevel);
+  // 3b. HD Kathmandu landmarks (Dharahara, Hanuman Dhoka, Ghantaghar, Boudhanath, Swayambhunath, Pashupatinath)
+  drawKathmanduLandmarks(ctx, cameraX, viewW, laneTop);
+
+  drawPalaceDistrict(ctx, cameraX, time, viewW, laneTop, palaceImg, weatherLevel);
 
   // 5. Playable 2.5D Street Plane (Durbar Marg / Narayanhiti Avenue)
   // Neutral PBR asphalt (Three.js, lit MeshStandardMaterial); falls back to the procedural street without WebGL
@@ -226,31 +229,114 @@ function drawHimalayas(ctx: CanvasRenderingContext2D, scrollX: number, viewW: nu
   }
 }
 
-function drawValleySkyline(ctx: CanvasRenderingContext2D, scrollX: number, time: number, viewW: number, laneTop: number): void {
+/**
+ * HD Kathmandu landmarks (public/sprites/props/landmarks, cut from kathmandu_landmarks.png by
+ * scratch/process_landmarks.py). Far background layer: parallax 0.36-0.4, bases tucked behind the palace wall,
+ * no collision. Each sits centred on screen when the camera centre reaches its world X. Pre-tinted once with
+ * Kathmandu's dusk light (warm sunset wash + violet base haze) so they sit in the evening scene.
+ */
+type LandmarkDef = { name: string; x: number; h: number; rate: number; lift: number; edgeFade?: boolean };
+type LandmarkTint = 'kathmandu' | 'pokhara';
+
+const KTM_LANDMARKS: LandmarkDef[] = [
+  { name: 'dharahara', x: 400, h: 300, rate: 0.4, lift: 0 },
+  { name: 'hanuman_dhoka', x: 1400, h: 225, rate: 0.38, lift: 0 },
+  { name: 'ghantaghar', x: 2800, h: 245, rate: 0.38, lift: 0 },
+  { name: 'boudhanath', x: 4200, h: 215, rate: 0.36, lift: 0 },
+  { name: 'swayambhunath', x: 5600, h: 240, rate: 0.36, lift: 26 }, // hilltop: sits a little higher
+  { name: 'pashupatinath', x: 7000, h: 235, rate: 0.38, lift: 0 },
+];
+
+/** Pokhara far-shore landmarks behind Phewa Lake (Tal Barahi is drawn ON the lake separately). */
+const PKR_LANDMARKS: LandmarkDef[] = [
+  { name: 'sarangkot', x: 500, h: 170, rate: 0.3, lift: 8, edgeFade: true },
+  { name: 'bindhyabasini', x: 1600, h: 150, rate: 0.3, lift: 4 },
+  { name: 'shanti_stupa', x: 4000, h: 178, rate: 0.28, lift: 18 }, // high distant ridge
+  { name: 'jangchub_choeling', x: 5400, h: 140, rate: 0.3, lift: 0 },
+  { name: 'pumdikot_shiva', x: 6800, h: 176, rate: 0.28, lift: 14 }, // hilltop statue
+];
+const PKR_TAL_BARAHI: LandmarkDef = { name: 'tal_barahi', x: 2800, h: 80, rate: 0.35, lift: 0 };
+
+const landmarkImgs = new Map<string, HTMLImageElement>();
+const landmarkTinted = new Map<string, HTMLCanvasElement>();
+
+function getTintedLandmark(name: string, tint: LandmarkTint, edgeFade = false): HTMLCanvasElement | null {
+  const key = `${tint}/${name}`;
+  const cached = landmarkTinted.get(key);
+  if (cached) return cached;
+  let img = landmarkImgs.get(key);
+  if (!img) {
+    img = new Image();
+    img.src = `/sprites/props/${tint === 'kathmandu' ? 'landmarks' : 'landmarks_pokhara'}/${name}.png`;
+    landmarkImgs.set(key, img);
+  }
+  if (!img.complete || img.naturalWidth === 0) return null;
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  const o = c.getContext('2d');
+  if (!o) return null;
+  o.drawImage(img, 0, 0);
+  o.globalCompositeOperation = 'source-atop';
+  // Golden-orange sunset light from above
+  const warm = o.createLinearGradient(0, 0, 0, c.height);
+  warm.addColorStop(0, tint === 'kathmandu' ? 'rgba(255, 170, 90, 0.24)' : 'rgba(255, 196, 110, 0.2)');
+  warm.addColorStop(1, 'rgba(255, 120, 70, 0.1)');
+  o.fillStyle = warm;
+  o.fillRect(0, 0, c.width, c.height);
+  // Distance: atmospheric haze thicker toward the base (Kathmandu dusk violet, Pokhara cool lake-air teal-blue)
+  const haze = o.createLinearGradient(0, 0, 0, c.height);
+  const hz = tint === 'kathmandu' ? '92, 60, 110' : '60, 96, 130';
+  haze.addColorStop(0, `rgba(${hz}, ${tint === 'kathmandu' ? 0.12 : 0.18})`);
+  haze.addColorStop(1, `rgba(${hz}, ${tint === 'kathmandu' ? 0.34 : 0.4})`);
+  o.fillStyle = haze;
+  o.fillRect(0, 0, c.width, c.height);
+  if (edgeFade) {
+    // Feather a rectangular backdrop (e.g. Sarangkot's mountain panel) into the sky
+    o.globalCompositeOperation = 'destination-in';
+    const fx = o.createLinearGradient(0, 0, c.width, 0);
+    fx.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    fx.addColorStop(0.22, 'rgba(0, 0, 0, 1)');
+    fx.addColorStop(0.78, 'rgba(0, 0, 0, 1)');
+    fx.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    o.fillStyle = fx;
+    o.fillRect(0, 0, c.width, c.height);
+  }
+  landmarkTinted.set(key, c);
+  return c;
+}
+
+/** Each landmark sits centred on screen when the camera centre reaches its world X (parallax `rate`). */
+function drawLandmarkSet(
+  ctx: CanvasRenderingContext2D,
+  defs: readonly LandmarkDef[],
+  tint: LandmarkTint,
+  cameraX: number,
+  viewW: number,
+  groundY: number
+): void {
+  const camCentre = cameraX + viewW / 2;
+  for (const lm of defs) {
+    const tex = getTintedLandmark(lm.name, tint, lm.edgeFade);
+    if (!tex) continue;
+    const h = Math.min(lm.h, Math.max(50, groundY - lm.lift - 24));
+    const w = (tex.width / tex.height) * h;
+    const cx = viewW / 2 + (lm.x - camCentre) * lm.rate;
+    if (cx + w / 2 < -20 || cx - w / 2 > viewW + 20) continue;
+    ctx.drawImage(tex, cx - w / 2, groundY - lm.lift - h, w, h);
+  }
+}
+
+function drawKathmanduLandmarks(ctx: CanvasRenderingContext2D, cameraX: number, viewW: number, laneTop: number): void {
+  drawLandmarkSet(ctx, KTM_LANDMARKS, 'kathmandu', cameraX, viewW, laneTop - 70); // bases hidden behind the palace wall
+}
+
+function drawValleySkyline(ctx: CanvasRenderingContext2D, scrollX: number, _time: number, viewW: number, laneTop: number): void {
   const base = laneTop - 40;
   const span = 1200;
   for (let r = 0; r <= 2; r++) {
     const ox = -(scrollX % span) + r * span;
     if (ox > viewW + 200) continue;
-    const sx = ox + 260;
-    ctx.fillStyle = '#261830';
-    ctx.beginPath();
-    ctx.ellipse(sx, base, 140, 62, 0, Math.PI, 0);
-    ctx.fill();
-
-    ctx.fillStyle = '#d9cfc7';
-    ctx.beginPath();
-    ctx.arc(sx, base - 45, 28, Math.PI, 0);
-    ctx.fill();
-    ctx.fillStyle = '#f2b705';
-    ctx.fillRect(sx - 9, base - 82, 18, 12);
-    ctx.beginPath();
-    ctx.moveTo(sx - 10, base - 82);
-    ctx.lineTo(sx, base - 108);
-    ctx.lineTo(sx + 10, base - 82);
-    ctx.closePath();
-    ctx.fill();
-
     const bldgs = [40, 95, 160, 440, 520, 610, 720, 810, 910, 1020, 1110];
     bldgs.forEach((bx, idx) => {
       const h = 54 + (idx % 3) * 28;
@@ -297,13 +383,6 @@ function drawValleySkyline(ctx: CanvasRenderingContext2D, scrollX: number, time:
       ctx.fillRect(ox + bx + 22, base - 16, 15, 22);
     });
 
-    const flagColors = ['#2f6fed', '#f5f5f5', '#dc2626', '#16a34a', '#facc15'];
-    for (let i = 0; i < 10; i++) {
-      const fx = sx + 28 + i * 16;
-      const fy = base - 95 + i * 3 + Math.sin(time * 4 + i) * 2;
-      ctx.fillStyle = flagColors[i % flagColors.length];
-      ctx.fillRect(fx, fy, 11, 13);
-    }
   }
 }
 
@@ -314,7 +393,6 @@ function drawPalaceDistrict(
   viewW: number,
   laneTop: number,
   palaceImg?: HTMLImageElement,
-  dharaharaImg?: HTMLImageElement,
   weatherLevel: 0 | 1 | 2 = 0
 ): void {
   const base = laneTop - 18;
@@ -368,30 +446,6 @@ function drawPalaceDistrict(
     const sx = sh.x - cameraX;
     if (sx + 240 < 0 || sx > viewW) continue;
     drawNepaliShop(ctx, sx, base, sh.name, sh.color, sh.awning, time);
-  }
-
-  // Iconic Kathmandu Landmarks along the route
-  const dharaharaX = 1850 - cameraX;
-  if (dharaharaX + 120 > 0 && dharaharaX - 120 < viewW) {
-    drawDharahara(ctx, dharaharaX, base, dharaharaImg);
-  }
-  const krishnaX = 2560 - cameraX;
-  if (krishnaX + 240 > 0 && krishnaX - 60 < viewW) {
-    drawKrishnaMandir(ctx, krishnaX, base);
-  }
-  const swayambhuX = 3420 - cameraX;
-  if (swayambhuX + 240 > 0 && swayambhuX - 80 < viewW) {
-    drawSwayambhuMonument(ctx, swayambhuX, base, time);
-  }
-  [820, 4520].forEach((pxWorld) => {
-    const px = pxWorld - cameraX;
-    if (px + 280 < 0 || px - 60 > viewW) return;
-    drawPashupatinathTemple(ctx, px, base, time);
-  });
-  // Extra Newari Pagoda Temple at x=1560
-  const pagX = 1560 - cameraX;
-  if (pagX + 280 > 0 && pagX - 60 < viewW) {
-    drawPagodaTemple(ctx, pagX, base, time);
   }
 
   // Living Background NPCs (sitting outside shops, dancing near temples, panicking/watching, traditional Newari men & women)
@@ -1233,331 +1287,6 @@ function drawLantern(ctx: CanvasRenderingContext2D, x: number, y: number, time: 
   ctx.fillRect(x - 13, y - 5, 26, 6);
 }
 
-function drawDharahara(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  base: number,
-  dharaharaImg?: HTMLImageElement
-): void {
-  if (dharaharaImg && dharaharaImg.complete && dharaharaImg.naturalWidth > 0) {
-    const dh = 340;
-    const dw = Math.round((dharaharaImg.width / dharaharaImg.height) * dh);
-    ctx.save();
-    ctx.fillStyle = 'rgba(20, 12, 16, 0.32)';
-    ctx.beginPath();
-    ctx.ellipse(x, base + 2, dw * 0.48, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.filter = 'brightness(0.92) sepia(0.08)';
-    ctx.drawImage(dharaharaImg, x - dw / 2, base - dh + 4, dw, dh);
-    ctx.restore();
-    return;
-  }
-  ctx.save();
-  // 3D Pedestal base (front + shaded right side)
-  ctx.fillStyle = '#cbd5e1';
-  ctx.fillRect(x - 36, base - 28, 72, 28);
-  ctx.fillStyle = '#64748b';
-  ctx.beginPath();
-  ctx.moveTo(x + 36, base - 28);
-  ctx.lineTo(x + 48, base - 20);
-  ctx.lineTo(x + 48, base);
-  ctx.lineTo(x + 36, base);
-  ctx.closePath();
-  ctx.fill();
-
-  // Tall 3D octagonal/cylindrical tower (lit left, mid center, shaded right facet)
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(x - 24, base - 248, 16, 220);
-  ctx.fillStyle = '#e2e8f0';
-  ctx.fillRect(x - 8, base - 248, 18, 220);
-  ctx.fillStyle = '#94a3b8';
-  ctx.fillRect(x + 10, base - 248, 14, 220);
-  ctx.fillStyle = '#64748b';
-  ctx.beginPath();
-  ctx.moveTo(x + 24, base - 248);
-  ctx.lineTo(x + 32, base - 242);
-  ctx.lineTo(x + 32, base - 22);
-  ctx.lineTo(x + 24, base - 28);
-  ctx.closePath();
-  ctx.fill();
-
-  // 3D Viewing balcony ring + underside shadow
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
-  ctx.fillRect(x - 24, base - 204, 48, 7);
-  ctx.fillStyle = '#cbd5e1';
-  ctx.fillRect(x - 34, base - 216, 68, 12);
-  ctx.fillStyle = '#64748b';
-  ctx.fillRect(x + 14, base - 216, 20, 12);
-  ctx.strokeStyle = '#334155';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(x - 34, base - 216, 68, 12);
-
-  // Recessed arched windows up the shaft
-  for (let wy = base - 190; wy <= base - 60; wy += 36) {
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(x - 5, wy, 10, 16);
-    ctx.fillStyle = '#f59e0b';
-    ctx.fillRect(x - 3, wy + 2, 6, 12);
-  }
-  // 3D Dome & golden gajur spire
-  const domeGrad = ctx.createRadialGradient(x - 6, base - 256, 3, x, base - 248, 24);
-  domeGrad.addColorStop(0, '#f8fafc');
-  domeGrad.addColorStop(1, '#64748b');
-  ctx.fillStyle = domeGrad;
-  ctx.beginPath();
-  ctx.arc(x, base - 248, 22, Math.PI, 0, false);
-  ctx.fill();
-  ctx.fillStyle = '#facc15';
-  ctx.fillRect(x - 3, base - 284, 6, 18);
-  ctx.beginPath();
-  ctx.arc(x, base - 286, 4.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawKrishnaMandir(ctx: CanvasRenderingContext2D, x: number, base: number): void {
-  ctx.save();
-  // 3D Stone plinth
-  ctx.fillStyle = '#78716c';
-  ctx.fillRect(x - 10, base - 20, 170, 20);
-  ctx.fillStyle = '#44403c';
-  ctx.beginPath();
-  ctx.moveTo(x + 160, base - 20);
-  ctx.lineTo(x + 178, base - 12);
-  ctx.lineTo(x + 178, base);
-  ctx.lineTo(x + 160, base);
-  ctx.closePath();
-  ctx.fill();
-
-  // Tiered Shikhara carved stone body + 3D right-side shaded faces
-  const tiers = [
-    { x0: 6, w: 138, y0: -82, h: 62, c: '#a8a29e', s: '#57534e' },
-    { x0: 22, w: 106, y0: -134, h: 52, c: '#d6d3d1', s: '#78716c' },
-    { x0: 42, w: 66, y0: -178, h: 44, c: '#e7e5e4', s: '#a8a29e' },
-  ];
-  for (const t of tiers) {
-    ctx.fillStyle = t.c;
-    ctx.fillRect(x + t.x0, base + t.y0, t.w, t.h);
-    ctx.fillStyle = t.s;
-    ctx.beginPath();
-    ctx.moveTo(x + t.x0 + t.w, base + t.y0);
-    ctx.lineTo(x + t.x0 + t.w + 14, base + t.y0 + 7);
-    ctx.lineTo(x + t.x0 + t.w + 14, base + t.y0 + t.h + 5);
-    ctx.lineTo(x + t.x0 + t.w, base + t.y0 + t.h);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // Central tall 3D stone shikhara spire (lit left + shaded right facet)
-  ctx.fillStyle = '#e7e5e4';
-  ctx.beginPath();
-  ctx.moveTo(x + 48, base - 178);
-  ctx.lineTo(x + 75, base - 242);
-  ctx.lineTo(x + 75, base - 178);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#a8a29e';
-  ctx.beginPath();
-  ctx.moveTo(x + 75, base - 178);
-  ctx.lineTo(x + 75, base - 242);
-  ctx.lineTo(x + 102, base - 178);
-  ctx.closePath();
-  ctx.fill();
-
-  // Golden pinnacles (21-spire silhouette)
-  ctx.fillStyle = '#facc15';
-  [x + 16, x + 36, x + 75, x + 114, x + 134].forEach((px, idx) => {
-    const py = idx === 2 ? base - 254 : idx === 1 || idx === 3 ? base - 146 : base - 94;
-    ctx.fillRect(px - 2, py, 4, 14);
-  });
-  // Recessed arched colonnade
-  ctx.fillStyle = '#292524';
-  for (let i = 0; i < 4; i++) {
-    ctx.fillRect(x + 18 + i * 32, base - 64, 18, 44);
-  }
-  ctx.restore();
-}
-
-function drawSwayambhuMonument(ctx: CanvasRenderingContext2D, x: number, base: number, time: number): void {
-  ctx.save();
-  // 3D shaded hemispherical white dome
-  const domeGrad = ctx.createRadialGradient(x + 72, base - 58, 12, x + 95, base - 14, 92);
-  domeGrad.addColorStop(0, '#ffffff');
-  domeGrad.addColorStop(0.65, '#e2e8f0');
-  domeGrad.addColorStop(1, '#94a3b8');
-  ctx.fillStyle = domeGrad;
-  ctx.beginPath();
-  ctx.arc(x + 95, base - 14, 86, Math.PI, 0, false);
-  ctx.fill();
-  ctx.fillRect(x + 9, base - 16, 172, 16);
-
-  // Golden Harmika cube with 3D shaded right face & Wisdom Eyes
-  ctx.fillStyle = '#facc15';
-  ctx.fillRect(x + 67, base - 134, 56, 34);
-  ctx.fillStyle = '#ca8a04';
-  ctx.beginPath();
-  ctx.moveTo(x + 123, base - 134);
-  ctx.lineTo(x + 133, base - 128);
-  ctx.lineTo(x + 133, base - 96);
-  ctx.lineTo(x + 123, base - 100);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = '#0f172a';
-  ctx.beginPath();
-  ctx.ellipse(x + 82, base - 116, 7, 3.2, 0, 0, Math.PI * 2);
-  ctx.ellipse(x + 108, base - 116, 7, 3.2, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#dc2626';
-  ctx.beginPath();
-  ctx.arc(x + 95, base - 123, 3, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 3D 13-step golden spire (lit left + shaded right)
-  ctx.fillStyle = '#facc15';
-  ctx.beginPath();
-  ctx.moveTo(x + 73, base - 134);
-  ctx.lineTo(x + 95, base - 212);
-  ctx.lineTo(x + 95, base - 134);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#b45309';
-  ctx.beginPath();
-  ctx.moveTo(x + 95, base - 134);
-  ctx.lineTo(x + 95, base - 212);
-  ctx.lineTo(x + 117, base - 134);
-  ctx.closePath();
-  ctx.fill();
-
-  // Prayer flags
-  const flagCols = ['#2563eb', '#f8fafc', '#dc2626', '#16a34a', '#facc15'];
-  for (let i = 0; i < 8; i++) {
-    ctx.fillStyle = flagCols[i % flagCols.length];
-    ctx.fillRect(x + 18 + i * 20, base - 142 + Math.sin(time * 4 + i) * 3, 12, 10);
-  }
-  ctx.restore();
-}
-
-function drawPashupatinathTemple(ctx: CanvasRenderingContext2D, x: number, base: number, time: number): void {
-  ctx.save();
-  // 3D shaded right-side wall
-  ctx.fillStyle = '#450a0a';
-  ctx.beginPath();
-  ctx.moveTo(x + 210, base - 165);
-  ctx.lineTo(x + 230, base - 155);
-  ctx.lineTo(x + 230, base - 14);
-  ctx.lineTo(x + 210, base - 14);
-  ctx.closePath();
-  ctx.fill();
-
-  // Bagmati ghat stone steps & red-brick shrine
-  ctx.fillStyle = '#a8a29e';
-  ctx.fillRect(x - 10, base - 14, 240, 14);
-  ctx.fillStyle = '#7f1d1d';
-  ctx.fillRect(x, base - 165, 210, 151);
-
-  // Carved wooden Aankhijhyal lattice windows flanking doorway
-  for (const wx of [x + 24, x + 150]) {
-    ctx.fillStyle = '#451a03';
-    ctx.fillRect(wx, base - 110, 36, 42);
-    ctx.fillStyle = '#f59e0b';
-    ctx.fillRect(wx + 5, base - 105, 26, 32);
-    ctx.fillStyle = '#451a03';
-    ctx.fillRect(wx + 16, base - 105, 4, 32);
-    ctx.fillRect(wx + 5, base - 91, 26, 3);
-  }
-
-  // Golden two-tiered Pashupati pagoda roofs
-  const tiers = [
-    { y: base - 150, w: 250, h: 28 },
-    { y: base - 210, w: 196, h: 26 },
-  ];
-  for (const t of tiers) {
-    ctx.fillStyle = '#ca8a04';
-    ctx.beginPath();
-    ctx.moveTo(x + 105 - t.w / 2, t.y);
-    ctx.lineTo(x + 105 + t.w / 2, t.y);
-    ctx.lineTo(x + 105 + t.w / 2 - 22, t.y - t.h);
-    ctx.lineTo(x + 105 - t.w / 2 + 22, t.y - t.h);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(x + 105 - t.w / 2 + 6, t.y - 4, t.w - 12, 5);
-  }
-  ctx.fillStyle = '#fde047';
-  ctx.fillRect(x + 101, base - 266, 8, 34);
-  // Carved double temple doorway
-  ctx.fillStyle = '#451a03';
-  ctx.fillRect(x + 82, base - 99, 46, 85);
-  ctx.fillStyle = '#291512';
-  ctx.fillRect(x + 86, base - 95, 38, 81);
-  ctx.fillStyle = '#facc15';
-  ctx.fillRect(x + 104, base - 95, 2, 81);
-  drawNepalFlag(ctx, x + 105, base - 296, time);
-  ctx.restore();
-}
-
-function drawPagodaTemple(ctx: CanvasRenderingContext2D, x: number, base: number, _time: number): void {
-  // 3D shaded right-side wall
-  ctx.fillStyle = '#3f110f';
-  ctx.beginPath();
-  ctx.moveTo(x + 210, base - 165);
-  ctx.lineTo(x + 228, base - 155);
-  ctx.lineTo(x + 228, base);
-  ctx.lineTo(x + 210, base);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = '#6f2320';
-  ctx.fillRect(x, base - 165, 210, 165);
-
-  // Carved wooden doors & flanking lattice windows
-  ctx.fillStyle = '#451a03';
-  ctx.fillRect(x + 84, base - 92, 42, 92);
-  ctx.fillStyle = '#291512';
-  ctx.fillRect(x + 88, base - 88, 34, 88);
-  ctx.fillStyle = '#d97706';
-  ctx.fillRect(x + 104, base - 88, 2, 88);
-  for (const wx of [x + 26, x + 150]) {
-    ctx.fillStyle = '#451a03';
-    ctx.fillRect(wx, base - 96, 34, 38);
-    ctx.fillStyle = '#fbbf24';
-    ctx.fillRect(wx + 4, base - 92, 26, 30);
-    ctx.fillStyle = '#451a03';
-    ctx.fillRect(wx + 15, base - 92, 3, 30);
-    ctx.fillRect(wx + 4, base - 78, 26, 3);
-  }
-  const tiers = [
-    { y: base - 150, w: 250, h: 28 },
-    { y: base - 210, w: 196, h: 26 },
-    { y: base - 262, w: 136, h: 24 },
-  ];
-  tiers.forEach((t, idx) => {
-    const cx = x + 105;
-    if (idx > 0) {
-      ctx.fillStyle = '#5a1b19';
-      ctx.fillRect(cx - t.w * 0.34, t.y + t.h - 2, t.w * 0.68, 42);
-    }
-    ctx.fillStyle = '#9c3428';
-    ctx.beginPath();
-    ctx.moveTo(cx - t.w / 2, t.y + t.h);
-    ctx.lineTo(cx - t.w * 0.3, t.y);
-    ctx.lineTo(cx + t.w * 0.3, t.y);
-    ctx.lineTo(cx + t.w / 2, t.y + t.h);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#eab308';
-    ctx.fillRect(cx - t.w * 0.3, t.y - 3, t.w * 0.6, 4);
-  });
-  ctx.fillStyle = '#facc15';
-  ctx.beginPath();
-  ctx.moveTo(x + 97, base - 262);
-  ctx.lineTo(x + 105, base - 294);
-  ctx.lineTo(x + 113, base - 262);
-  ctx.closePath();
-  ctx.fill();
-}
-
 function drawNarayanhitiPalace(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -2273,74 +2002,12 @@ function drawPhewaLakeAndLandmarks(
   const lakeTop = laneTop - 102;
   const lakeH = 86;
 
-  // Green hills & World Peace Pagoda (Shanti Stupa) on hill with 3D dome shading
+  // Green far-shore hills
   ctx.fillStyle = '#1e3a2f';
   ctx.fillRect(0, lakeTop - 22, viewW, 24);
-  const stupaX = 520 - (cameraX * 0.2) % 1400;
-  if (stupaX > -120 && stupaX < viewW + 120) {
-    // 3D plinth + shaded white World Peace Pagoda dome
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(stupaX - 34, lakeTop - 16, 68, 12);
-    ctx.fillStyle = '#64748b';
-    ctx.fillRect(stupaX + 18, lakeTop - 16, 16, 12);
-    const sGrad = ctx.createRadialGradient(stupaX - 9, lakeTop - 30, 4, stupaX, lakeTop - 16, 28);
-    sGrad.addColorStop(0, '#ffffff');
-    sGrad.addColorStop(1, '#94a3b8');
-    ctx.fillStyle = sGrad;
-    ctx.beginPath();
-    ctx.arc(stupaX, lakeTop - 16, 26, Math.PI, 0, false);
-    ctx.fill();
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(stupaX - 6, lakeTop - 32, 12, 14);
-    ctx.fillRect(stupaX - 4, lakeTop - 60, 8, 22);
-  }
-
-  // Pumdikot Giant Lord Shiva Statue on hilltop with 3D stone-bronze shading & aura
-  const shivaX = 1120 - (cameraX * 0.22) % 1600;
-  if (shivaX > -140 && shivaX < viewW + 140) {
-    ctx.save();
-    // Golden aura behind Shiva
-    const aura = ctx.createRadialGradient(shivaX, lakeTop - 52, 6, shivaX, lakeTop - 52, 42);
-    aura.addColorStop(0, 'rgba(250, 204, 21, 0.36)');
-    aura.addColorStop(1, 'rgba(250, 204, 21, 0)');
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(shivaX, lakeTop - 52, 42, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 3D Lotus pedestal (front + shaded right side)
-    ctx.fillStyle = '#e7e5e4';
-    ctx.fillRect(shivaX - 28, lakeTop - 18, 56, 14);
-    ctx.fillStyle = '#78716c';
-    ctx.beginPath();
-    ctx.moveTo(shivaX + 28, lakeTop - 18);
-    ctx.lineTo(shivaX + 36, lakeTop - 13);
-    ctx.lineTo(shivaX + 36, lakeTop - 1);
-    ctx.lineTo(shivaX + 28, lakeTop - 4);
-    ctx.closePath();
-    ctx.fill();
-
-    // 3D Seated Shiva body (lit left + shaded right)
-    const bodyGrad = ctx.createLinearGradient(shivaX - 24, lakeTop - 52, shivaX + 24, lakeTop - 20);
-    bodyGrad.addColorStop(0, '#a8a29e');
-    bodyGrad.addColorStop(1, '#44403c');
-    ctx.fillStyle = bodyGrad;
-    ctx.beginPath();
-    ctx.ellipse(shivaX, lakeTop - 24, 24, 12, 0, Math.PI, 0, false);
-    ctx.fill();
-    ctx.fillRect(shivaX - 11, lakeTop - 52, 22, 26);
-    ctx.beginPath();
-    ctx.arc(shivaX, lakeTop - 60, 8.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillRect(shivaX - 4, lakeTop - 72, 8, 7);
-    // Tall golden Trishul (Trident) beside Shiva
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(shivaX + 20, lakeTop - 86, 3, 68);
-    ctx.fillRect(shivaX + 14, lakeTop - 86, 15, 3);
-    ctx.fillRect(shivaX + 14, lakeTop - 94, 3, 9);
-    ctx.fillRect(shivaX + 26, lakeTop - 94, 3, 9);
-    ctx.restore();
-  }
+  // HD far-shore landmarks (Sarangkot, Bindhyabasini, Shanti Stupa, Jangchub Choeling, Pumdikot Shiva);
+  // bases dip below the waterline so the lake drawn next tucks them onto the far shore
+  drawLandmarkSet(ctx, PKR_LANDMARKS, 'pokhara', cameraX, viewW, lakeTop + 6);
 
   // Phewa Lake water: animated distant 3D water with real scenery reflection (flat fallback without WebGL)
   if (!distantWaterRenderer?.(ctx, 0, lakeTop, viewW, lakeH, cameraX * 0.3, 'lake', time)) {
@@ -2364,22 +2031,9 @@ function drawPhewaLakeAndLandmarks(
   }
   }
 
-  // Tal Barahi Island Temple in Phewa Lake
-  const islandX = 1850 - cameraX * 0.35;
-  if (islandX > -140 && islandX < viewW + 140) {
-    ctx.fillStyle = '#15803d';
-    ctx.beginPath();
-    ctx.ellipse(islandX, lakeTop + 44, 58, 12, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#7f1d1d';
-    ctx.fillRect(islandX - 18, lakeTop + 12, 36, 26);
-    ctx.fillStyle = '#d97706';
-    ctx.beginPath();
-    ctx.moveTo(islandX - 24, lakeTop + 14);
-    ctx.lineTo(islandX, lakeTop - 4);
-    ctx.lineTo(islandX + 24, lakeTop + 14);
-    ctx.closePath();
-    ctx.fill();
+  // Tal Barahi Temple: HD island temple sitting out on Phewa Lake (flat fallback until its sprite loads)
+  if (getTintedLandmark(PKR_TAL_BARAHI.name, 'pokhara')) {
+    drawLandmarkSet(ctx, [PKR_TAL_BARAHI], 'pokhara', cameraX, viewW, lakeTop + 46);
   }
 
   // Phewa boats: animated sprite boats (wooden doonga, rubber raft, swan pedal boat), flat fallback until loaded
