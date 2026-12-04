@@ -335,7 +335,7 @@ function drawKathmanduLandmarks(ctx: CanvasRenderingContext2D, cameraX: number, 
  * Stage 1 Newari bystanders (public/sprites/npcs_ktm, built by scratch/process_npcs.py from the two
  * kathmandu_newari_npcs sheets). Each strip = same-size frames with a locked foot/cut baseline. Full-body photo
  * NPCs stand on the sidewalk; the waist-up illustrated ones stand behind a waist-high stall counter / brick ledge
- * that hides the cut edge. Depth-scaled for the sidewalk (adults ~150px vs 184px fighters), kids ~0.64x adults.
+ * that hides the cut edge. Sized to match the classic cartoon bystanders (adults ~58px), kids ~0.65x adults.
  */
 type KtmNpcDef = {
   name: string;
@@ -352,14 +352,14 @@ type KtmNpcDef = {
 };
 const KTM_NPC_FH = 300;
 const KTM_NPCS: KtmNpcDef[] = [
-  { name: 'grandfather', x: 610, frames: 2, fw: 172, fullH: 144, visible: 1, srcFacing: 1 },
-  { name: 'chiya_vendor', x: 1060, frames: 2, fw: 313, fullH: 150, visible: 0.58, srcFacing: 1, counter: 'stall' },
-  { name: 'schoolgirl', x: 1760, frames: 2, fw: 105, fullH: 96, visible: 1, srcFacing: 1 },
-  { name: 'newari_woman', x: 2280, frames: 2, fw: 113, fullH: 150, visible: 1, srcFacing: 1 },
-  { name: 'grandmother', x: 3240, frames: 2, fw: 249, fullH: 142, visible: 0.62, srcFacing: 1, counter: 'ledge' },
-  { name: 'young_man', x: 3990, frames: 2, fw: 149, fullH: 152, visible: 1, srcFacing: -1 },
-  { name: 'young_woman', x: 4870, frames: 3, fw: 247, fullH: 148, visible: 0.6, srcFacing: 1, counter: 'ledge' },
-  { name: 'boy', x: 5560, frames: 2, fw: 267, fullH: 98, visible: 0.78, srcFacing: -1, counter: 'ledge' },
+  { name: 'grandfather', x: 610, frames: 2, fw: 172, fullH: 55, visible: 1, srcFacing: 1 },
+  { name: 'chiya_vendor', x: 1060, frames: 2, fw: 313, fullH: 58, visible: 0.58, srcFacing: 1, counter: 'stall' },
+  { name: 'schoolgirl', x: 1760, frames: 2, fw: 105, fullH: 38, visible: 1, srcFacing: 1 },
+  { name: 'newari_woman', x: 2280, frames: 2, fw: 113, fullH: 58, visible: 1, srcFacing: 1 },
+  { name: 'grandmother', x: 3240, frames: 2, fw: 249, fullH: 54, visible: 0.62, srcFacing: 1, counter: 'ledge' },
+  { name: 'young_man', x: 3990, frames: 2, fw: 149, fullH: 59, visible: 1, srcFacing: -1 },
+  { name: 'young_woman', x: 4870, frames: 3, fw: 247, fullH: 57, visible: 0.6, srcFacing: 1, counter: 'ledge' },
+  { name: 'boy', x: 5560, frames: 2, fw: 267, fullH: 39, visible: 0.78, srcFacing: -1, counter: 'ledge' },
 ];
 const ktmNpcImgs = new Map<string, HTMLImageElement>();
 let stageFocusX = 0;
@@ -402,12 +402,12 @@ function drawKtmNpcs(ctx: CanvasRenderingContext2D, cameraX: number, time: numbe
       // soft contact shadow under full-body NPCs
       ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
       ctx.beginPath();
-      ctx.ellipse(0, 0, drawW * 0.34, 4, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, drawW * 0.34, 2, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.drawImage(img, frame * n.fw, 0, n.fw, KTM_NPC_FH, -drawW / 2, -drawH, drawW, drawH);
     ctx.restore();
-    if (n.counter) drawNpcCounter(ctx, sx, groundY, bottom - n.fullH * 0.08, Math.max(70, drawW * 0.62), n.counter);
+    if (n.counter) drawNpcCounter(ctx, sx, groundY, bottom - n.fullH * 0.08, Math.max(22, drawW * 0.62), n.counter);
   }
 }
 
@@ -419,16 +419,16 @@ function drawNpcCounter(ctx: CanvasRenderingContext2D, x: number, groundY: numbe
     ctx.fillStyle = '#6b3f1f';
     ctx.fillRect(x - w / 2, topY, w, h);
     ctx.fillStyle = '#4a2a14';
-    for (let px = x - w / 2 + 8; px < x + w / 2 - 4; px += 14) ctx.fillRect(px, topY + 8, 2, h - 10);
+    for (let px = x - w / 2 + 4; px < x + w / 2 - 2; px += 7) ctx.fillRect(px, topY + 4, 1, h - 5);
     ctx.fillStyle = '#8b5a2b';
-    ctx.fillRect(x - w / 2 - 6, topY - 6, w + 12, 8);
+    ctx.fillRect(x - w / 2 - 2, topY - 3, w + 4, 4);
     // little steel glasses of chiya on the counter
     ctx.fillStyle = 'rgba(226, 232, 240, 0.9)';
-    for (let k = 0; k < 3; k++) ctx.fillRect(x + w * 0.12 + k * 9, topY - 14, 6, 8);
+    for (let k = 0; k < 3; k++) ctx.fillRect(x + w * 0.1 + k * 4, topY - 6, 3, 4);
     ctx.fillStyle = '#c2410c';
-    for (let k = 0; k < 3; k++) ctx.fillRect(x + w * 0.12 + k * 9 + 1, topY - 11, 4, 4);
+    for (let k = 0; k < 3; k++) ctx.fillRect(x + w * 0.1 + k * 4 + 0.5, topY - 4.5, 2, 2);
     ctx.fillStyle = '#facc15';
-    ctx.font = 'bold 11px sans-serif';
+    ctx.font = 'bold 7px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('चिया', x, topY + h * 0.5);
   } else {
@@ -436,21 +436,21 @@ function drawNpcCounter(ctx: CanvasRenderingContext2D, x: number, groundY: numbe
     ctx.fillRect(x - w / 2, topY, w, h);
     ctx.strokeStyle = 'rgba(60, 20, 14, 0.55)';
     ctx.lineWidth = 1;
-    for (let y = topY + 7; y < groundY; y += 7) {
+    for (let y = topY + 4; y < groundY; y += 4) {
       ctx.beginPath();
       ctx.moveTo(x - w / 2, y);
       ctx.lineTo(x + w / 2, y);
       ctx.stroke();
-      const off = ((y - topY) / 7) % 2 ? 0 : 7;
-      for (let bx = x - w / 2 + off; bx < x + w / 2; bx += 14) {
+      const off = Math.round((y - topY) / 4) % 2 ? 0 : 4;
+      for (let bx = x - w / 2 + off; bx < x + w / 2; bx += 8) {
         ctx.beginPath();
-        ctx.moveTo(bx, y - 7);
+        ctx.moveTo(bx, y - 4);
         ctx.lineTo(bx, y);
         ctx.stroke();
       }
     }
     ctx.fillStyle = '#5b3a24'; // carved wooden cap rail
-    ctx.fillRect(x - w / 2 - 4, topY - 5, w + 8, 6);
+    ctx.fillRect(x - w / 2 - 2, topY - 3, w + 4, 3);
   }
   ctx.restore();
 }
