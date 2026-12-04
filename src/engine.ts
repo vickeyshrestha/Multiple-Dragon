@@ -4,7 +4,7 @@ import { CHARACTER_STORIES, getBroccoliIntroDialogue, getBroccoliOutroDialogue, 
 import { Foliage3DEngine } from './foliage3d';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, pollGamepad, vibrateGamepad } from './gamepad';
 import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, SpriteBank } from './sprites';
-import { drawNepalAirlinesPlane, renderForegroundStreetLamps, renderKathmanduStage, WORLD_WIDTH } from './stageRenderer';
+import { drawNepalAirlinesPlane, renderForegroundStreetLamps, renderKathmanduStage, setDistantWaterRenderer, WORLD_WIDTH } from './stageRenderer';
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
 import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
 import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START, getQuesadillaCanvas, getStage5WalkableBounds, renderStage5EndingCutscene, renderStage5HimalayasMustang } from './stage5Assets';
@@ -199,6 +199,8 @@ export class BeatEmUpEngine {
   private cameraX = 0;
   public cameraY = 0;
   private waterShader = new RetroWaterShader();
+  /** Separate GL context for distant background lakes / rivers so it never resizes the shoreline shader */
+  private distantWaterShader = new RetroWaterShader();
   private screenShake = 0;
   private goArrowTimer = 0;
   private bossBannerTimer = 0;
@@ -337,6 +339,7 @@ export class BeatEmUpEngine {
     this.sound = sound;
     this.persistence = persistence;
     this.callbacks = callbacks;
+    setDistantWaterRenderer((c, x, y, w, h, cam, kind, time) => this.renderDistantWater(c, x, y, w, h, cam, kind, time));
 
     this.updateViewportMode();
     this.weather = new WeatherSystem({
@@ -6046,6 +6049,42 @@ export class BeatEmUpEngine {
     ctx.strokeText(c.name ?? '', sx, ty);
     ctx.fillText(c.name ?? '', sx, ty);
     ctx.restore();
+  }
+
+  /**
+   * Distant background water (Phewa Lake band in Stages 2-3, Rapti River strip in Chitwan): a wobbling mirror of
+   * the scenery just above the waterline, then the animated 3D water surface composited on top (reflective far,
+   * coloured near). Returns false when WebGL is unavailable so the stage falls back to its flat fill.
+   */
+  private renderDistantWater(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, parallaxCamX: number, kind: 'lake' | 'river', time: number): boolean {
+    const resW = 640;
+    const resH = Math.max(16, Math.min(160, Math.round(h * 1.5)));
+    if (!this.distantWaterShader.render(time, parallaxCamX / Math.max(1, w), 0, 0, 0, 1, kind === 'lake' ? 3 : 4, { w: resW, h: resH })) return false;
+    const tr = ctx.getTransform();
+    const src = ctx.canvas;
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    // Reflection: base fill (in case the mirror source is clipped), then mirrored slices with ripple wobble
+    ctx.fillStyle = kind === 'lake' ? '#0b3a5e' : '#0d4a44';
+    ctx.fillRect(x, y, w, h);
+    const slice = 2;
+    for (let k = 0; k < h; k += slice) {
+      const srcY = y - k - slice;
+      if (srcY < 0) break;
+      const depthK = k / h;
+      const wob = Math.sin(k * 0.9 + time * 2.4) * (0.6 + depthK * 3.2) + Math.sin(k * 0.37 - time * 1.3) * depthK * 2;
+      const sx = tr.a * x + tr.e;
+      const sy = tr.d * srcY + tr.f;
+      ctx.globalAlpha = 0.85 - depthK * 0.45;
+      ctx.drawImage(src, sx, sy, tr.a * w, tr.d * slice, x - 4 + wob, y + k, w + 8, slice);
+    }
+    ctx.globalAlpha = 1;
+    // Cool water tint over the reflection, then the shader surface
+    ctx.fillStyle = kind === 'lake' ? 'rgba(8, 47, 84, 0.28)' : 'rgba(6, 60, 52, 0.28)';
+    ctx.fillRect(x, y, w, h);
+    ctx.drawImage(this.distantWaterShader.canvas, x, y, w, h);
+    ctx.restore();
+    return true;
   }
 
   /** Stages 2 & 3 (Pokhara lakeside street): high-resolution 640x360 Phewa Lake water along the bottom shore. */

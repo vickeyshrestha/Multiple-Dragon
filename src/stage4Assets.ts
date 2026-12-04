@@ -1,5 +1,6 @@
 import { drawSilhouetteShadow } from './sprites';
 import { getGraphicsSettings } from './graphicsSettings';
+import { getDistantWaterRenderer } from './stageRenderer';
 
 export interface ChitwanRhino {
   id: string;
@@ -142,7 +143,8 @@ export function renderChitwanStage(
     ctx.fill();
   }
 
-  // Glistening Rapti River strip
+  // Glistening Rapti River strip: distant animated 3D water with reflections (flat fallback without WebGL)
+  if (!getDistantWaterRenderer()?.(ctx, 0, hillBase, viewW, 24, cameraX * 0.3, 'river', elapsed)) {
   const riverGrad = ctx.createLinearGradient(0, hillBase, 0, hillBase + 24);
   riverGrad.addColorStop(0, '#0ea5e9');
   riverGrad.addColorStop(1, '#0284c7');
@@ -152,6 +154,7 @@ export function renderChitwanStage(
   for (let rx = -((cameraX * 0.3) % 90); rx < viewW; rx += 90) {
     const shimmer = 14 + Math.sin(elapsed * 4 + rx * 0.05) * 6;
     ctx.fillRect(rx, hillBase + 8, shimmer, 2);
+  }
   }
 
   // Continuous Green Jungle Ground under all trees, huts, tigers, & fence down to the sloped road edge

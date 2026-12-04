@@ -2127,6 +2127,26 @@ function drawPokharaHimalayas(ctx: CanvasRenderingContext2D, scrollX: number, vi
   }
 }
 
+export type DistantWaterRenderer = (
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  parallaxCamX: number,
+  kind: 'lake' | 'river',
+  time: number
+) => boolean;
+
+let distantWaterRenderer: DistantWaterRenderer | null = null;
+/** Engine registers the WebGL distant-water renderer used for background lakes / rivers (Stages 2-4). */
+export function setDistantWaterRenderer(fn: DistantWaterRenderer | null): void {
+  distantWaterRenderer = fn;
+}
+export function getDistantWaterRenderer(): DistantWaterRenderer | null {
+  return distantWaterRenderer;
+}
+
 function drawPhewaLakeAndLandmarks(
   ctx: CanvasRenderingContext2D,
   cameraX: number,
@@ -2206,7 +2226,8 @@ function drawPhewaLakeAndLandmarks(
     ctx.restore();
   }
 
-  // Phewa Lake water
+  // Phewa Lake water: animated distant 3D water with real scenery reflection (flat fallback without WebGL)
+  if (!distantWaterRenderer?.(ctx, 0, lakeTop, viewW, lakeH, cameraX * 0.3, 'lake', time)) {
   const lakeGrad = ctx.createLinearGradient(0, lakeTop, 0, lakeTop + lakeH);
   lakeGrad.addColorStop(0, '#0284c7');
   lakeGrad.addColorStop(0.6, '#0369a1');
@@ -2224,6 +2245,7 @@ function drawPhewaLakeAndLandmarks(
     ctx.moveTo(rx, ry);
     ctx.lineTo(rx + 36, ry);
     ctx.stroke();
+  }
   }
 
   // Tal Barahi Island Temple in Phewa Lake

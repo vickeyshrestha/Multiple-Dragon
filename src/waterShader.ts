@@ -48,7 +48,7 @@ export class RetroWaterShader {
       uniform float u_shoreY1;
       uniform float u_shoreStartU;
       uniform float u_shoreEndU;
-      uniform float u_mode; // 0.0 = legacy retro, 1.0 = Chitwan river HQ, 2.0 = Pokhara/Phewa lake HQ
+      uniform float u_mode; // 0 = legacy retro, 1 = Chitwan river HQ, 2 = Phewa lake HQ, 3 = distant lake band, 4 = distant river band
 
       float hash21(vec2 p) {
         p = fract(p * vec2(123.34, 456.21));
@@ -152,6 +152,44 @@ export class RetroWaterShader {
         return vec4(col, alpha);
       }
 
+      // Distant background water band (modes 3/4). v_uv.y: 0 = far waterline, 1 = near edge.
+      // Alpha is low where the surface is most reflective (grazing angle, far away) so the mirrored
+      // scenery drawn underneath by the engine reads as the reflection.
+      vec4 distantWater() {
+        float t = u_time;
+        float y = v_uv.y;
+        bool lake = u_mode < 3.5;
+        float depth = 1.0 / (0.07 + y);
+        vec2 p = vec2((v_uv.x - 0.5) * depth * 0.55 + u_camX * 1.2, depth * 0.35);
+        float e = 0.004;
+        float h0 = waveHeight(p, t * 0.7);
+        float hx = waveHeight(p + vec2(e, 0.0), t * 0.7) - h0;
+        float hy = waveHeight(p + vec2(0.0, e), t * 0.7) - h0;
+        float detail = mix(0.18, 1.0, smoothstep(0.0, 1.0, y));
+        vec3 n = normalize(vec3(-hx * 40.0 * detail, -hy * 40.0 * detail, 1.0));
+
+        vec3 nearCol = lake ? vec3(0.05, 0.27, 0.46) : vec3(0.06, 0.36, 0.33);
+        vec3 farCol = lake ? vec3(0.10, 0.34, 0.52) : vec3(0.12, 0.42, 0.40);
+        vec3 col = mix(farCol, nearCol, y);
+        col *= 0.86 + n.y * 1.6 + n.x * 0.4;
+
+        // Thin horizontal ripple lines catching the light, compressed with distance
+        float lines = noise(vec2(p.x * 14.0 + t * 0.25, depth * 9.0 - t * 0.6));
+        col += vec3(0.75, 0.85, 0.95) * smoothstep(0.78, 0.95, lines) * mix(0.35, 0.18, y);
+        // Sparkling glints
+        float g = noise(vec2(p.x * 40.0 - t * 0.9, depth * 22.0 + t * 1.3));
+        col += vec3(1.0, 0.97, 0.88) * pow(g, 14.0) * 1.6;
+
+        // Fresnel: far water mirrors the scenery, near water shows its own colour
+        float fres = mix(0.82, 0.32, smoothstep(0.0, 1.0, y)) + n.y * 0.6;
+        float alpha = clamp(1.0 - fres, 0.12, 0.85);
+        // Bright waterline at the far edge, soft dark lip at the near bank
+        alpha = max(alpha, (1.0 - smoothstep(0.0, 0.06, y)) * 0.55);
+        col = mix(col, vec3(0.85, 0.92, 1.0), (1.0 - smoothstep(0.0, 0.06, y)) * 0.5);
+        col *= 1.0 - smoothstep(0.86, 1.0, y) * 0.35;
+        return vec4(col, alpha);
+      }
+
       float fbm(vec2 p) {
         float v = 0.0;
         v += 0.65 * noise(p);
@@ -160,6 +198,10 @@ export class RetroWaterShader {
       }
 
       void main() {
+        if (u_mode > 2.5) {
+          gl_FragColor = distantWater();
+          return;
+        }
         // Compute shoreline Y curve in normalized [0..1] top-down screen space
         float tSlope = clamp((v_uv.x - u_shoreStartU) / max(0.001, u_shoreEndU - u_shoreStartU), 0.0, 1.0);
         float shoreY = mix(u_shoreY0, u_shoreY1, tSlope);
@@ -277,13 +319,14 @@ export class RetroWaterShader {
     shoreY1: number,
     shoreStartU: number,
     shoreEndU: number,
-    mode: 0 | 1 | 2
+    mode: 0 | 1 | 2 | 3 | 4,
+    size?: { w: number; h: number }
   ): boolean {
     if (!this.gl || !this.program) return false;
     const gl = this.gl;
-    // Chitwan renders at 640x360 for crisp detail; Pokhara keeps its retro 320x180 look
-    const w = mode >= 1 ? 640 : 320;
-    const h = mode >= 1 ? 360 : 180;
+    // HQ modes render at 640x360 for crisp detail; legacy keeps the retro 320x180 look
+    const w = size ? size.w : mode >= 1 ? 640 : 320;
+    const h = size ? size.h : mode >= 1 ? 360 : 180;
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;
