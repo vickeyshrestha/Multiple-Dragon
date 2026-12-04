@@ -126,8 +126,13 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'boss', name: 'QUESADILLA', text: "But height is just a number! Heart is what makes the King of the Monsters—and I'm still going to stomp you flat!" },
     ],
     stage5BossDialogue: [
-      { speaker: 'player', name: 'SAROJ', text: 'WAIT A SECOND—WHY DOES QUESADILLA HAVE TWO HEADS NOW?!' },
-      { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: 'Mustang belongs to QUESADILLA! Twice the heads, twice the fire—prepare to freeze!' },
+      { speaker: 'boss', name: 'THE REAL GODZILLA (?)', text: 'ROOOAAR! I am the GIANT twin brother! My baby bro called me crying from Mustang. WHO DARES BULLY MY LITTLE QUESADILLA?!' },
+      { speaker: 'player', name: 'SAROJ', text: 'You are the EXACT same size as before. You even have my momo sauce on your chin from last time!' },
+      { speaker: 'boss', name: 'THE REAL GODZILLA (?)', text: 'This is... a growth spurt! Happened on the bus up the Kali Gandaki. Very bumpy road. I grew a whole extra head!' },
+      { speaker: 'player', name: 'SAROJ', text: "Bro, your second head is a Wai Wai noodle box with googly eyes. I can see the duct tape. It literally says 'FRAGILE'." },
+      { speaker: 'boss', name: 'THE REAL GODZILLA (?)', text: '*flaps cardboard jaw* ...Hello. I am the other head. I am VERY real and VERY tall. Please do not look at the tape.' },
+      { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: "FINE! My brother is busy stomping Tokyo and left me on 'seen'! But a two-headed Godzilla is an UPGRADE—and Mustang belongs to QUESADILLA!" },
+      { speaker: 'player', name: 'SAROJ', text: "Two heads, zero brain cells. Hold my olive jacket—this one's going to be quick!" },
     ],
   },
   kiran: {
@@ -206,8 +211,13 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'boss', name: 'QUESADILLA', text: "But height is just a number! Heart is what makes the King of the Monsters—and I'm still going to stomp you flat!" },
     ],
     stage5BossDialogue: [
-      { speaker: 'player', name: 'KIRAN', text: 'Two heads?! Twice the targets for my Muay Thai knees!' },
-      { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: 'NO ONE PASSES MUSTANG ALIVE! FEEL THE WRATH OF QUESADILLA!' },
+      { speaker: 'boss', name: 'THE REAL GODZILLA (?)', text: 'ROOOAAR! I am the GIANT twin brother! My baby bro called me crying from Mustang. WHO DARES BULLY MY LITTLE QUESADILLA?!' },
+      { speaker: 'player', name: 'KIRAN', text: "Giant twin? You still need a stool to reach the chiya counter! You're the same little guy with a box on his shoulder!" },
+      { speaker: 'boss', name: 'THE REAL GODZILLA (?)', text: 'This is... a growth spurt! Happened on the bus up the Kali Gandaki. Very bumpy road. I grew a whole extra head!' },
+      { speaker: 'player', name: 'KIRAN', text: "That 'head' is a cardboard box from the Jomsom kirana pasal. Your brother's eyes are two bottle caps!" },
+      { speaker: 'boss', name: 'THE REAL GODZILLA (?)', text: '*flaps cardboard jaw* ...Hello. I am the other head. I am VERY real and VERY tall. Please do not look at the tape.' },
+      { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: "FINE! My brother is busy stomping Tokyo and left me on 'seen'! But a two-headed Godzilla is an UPGRADE—and Mustang belongs to QUESADILLA!" },
+      { speaker: 'player', name: 'KIRAN', text: "Then I'll knee both heads. One of them is recyclable!" },
     ],
   },
   striker: {
@@ -285,8 +295,13 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'boss', name: 'QUESADILLA', text: "But height is just a number! Heart is what makes the King of the Monsters—and I'm still going to stomp you flat!" },
     ],
     stage5BossDialogue: [
-      { speaker: 'player', name: 'MANOJ', text: 'TWO-HEADED QUESADILLA?! Still a better matchup than playing Chelsea!' },
-      { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: 'MUSTANG WILL BE YOUR FINAL WHISTLE, LITTLE STRIKER!' },
+      { speaker: 'boss', name: 'THE REAL GODZILLA (?)', text: 'ROOOAAR! I am the GIANT twin brother! My baby bro called me crying from Mustang. WHO DARES BULLY MY LITTLE QUESADILLA?!' },
+      { speaker: 'player', name: 'MANOJ', text: "Giant? Mate, you're shorter than the Anfield ball boys! That's the same Quesadilla in a cardboard kit!" },
+      { speaker: 'boss', name: 'THE REAL GODZILLA (?)', text: 'This is... a growth spurt! Happened on the bus up the Kali Gandaki. Very bumpy road. I grew a whole extra head!' },
+      { speaker: 'player', name: 'MANOJ', text: "Your second head has the price tag still on it. Rs. 40. Even Chelsea's transfers look more convincing!" },
+      { speaker: 'boss', name: 'THE REAL GODZILLA (?)', text: '*flaps cardboard jaw* ...Hello. I am the other head. I am VERY real and VERY tall. Please do not look at the tape.' },
+      { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: "FINE! My brother is busy stomping Tokyo and left me on 'seen'! But a two-headed Godzilla is an UPGRADE—and Mustang belongs to QUESADILLA!" },
+      { speaker: 'player', name: 'MANOJ', text: "Two heads, one tiny squad. Kick-off time—YOU'LL NEVER WALK ALONE, but you WILL walk home crying!" },
     ],
   },
   khukuri: {
@@ -365,19 +380,25 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'boss', name: 'QUESADILLA', text: "But height is just a number! Heart is what makes the King of the Monsters—and I'm still going to stomp you flat!" },
     ],
     stage5BossDialogue: [
-      { speaker: 'player', name: 'ABHAS', text: 'Two heads?! Good thing my Khukuri cuts double!' },
-      { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: 'ROAAAR! NO BLADE CAN PIERCE THE KING OF MUSTANG!' },
+      { speaker: 'boss', name: 'THE REAL GODZILLA (?)', text: 'ROOOAAR! I am the GIANT twin brother! My baby bro called me crying from Mustang. WHO DARES BULLY MY LITTLE QUESADILLA?!' },
+      { speaker: 'player', name: 'ABHAS', text: "The giant twin is... knee-height? I've parked my Bullet next to taller potholes than you!" },
+      { speaker: 'boss', name: 'THE REAL GODZILLA (?)', text: 'This is... a growth spurt! Happened on the bus up the Kali Gandaki. Very bumpy road. I grew a whole extra head!' },
+      { speaker: 'player', name: 'ABHAS', text: "Your second head is held on with tape AND a rubber band. Even my Bullet's broken mirror is fixed better than that!" },
+      { speaker: 'boss', name: 'THE REAL GODZILLA (?)', text: '*flaps cardboard jaw* ...Hello. I am the other head. I am VERY real and VERY tall. Please do not look at the tape.' },
+      { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: "FINE! My brother is busy stomping Tokyo and left me on 'seen'! But a two-headed Godzilla is an UPGRADE—and Mustang belongs to QUESADILLA!" },
+      { speaker: 'player', name: 'ABHAS', text: 'Good. My Khukuri was getting bored. Cardboard first, dorsal plates second!' },
     ],
   },
 };
 
 export function getQuesadillaConfessionDialogue(heroName: string): CharacterDialogueLine[] {
   return [
-    { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: 'GAAAH... STOP! YOU WIN, MORTAL! MY TWO HEADS CANNOT TAKE ANOTHER HIT!' },
-    { speaker: 'player', name: heroName, text: 'Wait—you can talk normally?! Why were you guarding Mustang?!' },
-    { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: 'I AM NOT THE REAL MASTERMIND! BENEATH THIS MOUNTAIN LIES A HIDDEN ICY UNDERGROUND CAVE!' },
-    { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: 'INSIDE IS "BROCCOLI"—THE EX-PRIME MINISTER OF NEPAL WHO FLED WHEN CITIZENS PROTESTED AGAINST HIM!' },
-    { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: 'HE HAS BEEN HARNESSING AN ANCIENT HIMALAYAN POWER IN THAT CAVE TO RULE THE WORLD! I AM OUTTA HERE!' },
+    { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: "GAAAH! STOP! NOT THE CARDBOARD HEAD! That took me three hours and a whole roll of tape from the Jomsom hardware shop!" },
+    { speaker: 'player', name: heroName, text: "Forget the box. Why is a microwave-sized Godzilla guarding Mustang in the first place?!" },
+    { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: "Because I am NOT the real mastermind! Beneath this mountain lies a hidden, icy underground cave!" },
+    { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: 'Inside is "BROCCOLI"—the ex-Prime Minister of Nepal who fled when the citizens protested against him!' },
+    { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: "He has been harnessing an ancient Himalayan power down there to rule the world. He paid me in yak cheese. It was NOT worth it!" },
+    { speaker: 'boss', name: 'TWO-HEADED QUESADILLA', text: "And if my brother ever calls... tell him I won. Both heads. TACTICAL RETREAT NUMBER TWO! I AM OUTTA HERE!" },
   ];
 }
 
