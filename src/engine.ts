@@ -6980,7 +6980,7 @@ export class BeatEmUpEngine {
 
       const truckImg = this.sprites.get(truckFile);
       if (truckImg && tx + 900 > -450 && tx - 450 < this.viewW + 450) {
-        const uniformScale = this.isMobilePortrait ? 1.38 : 2.35;
+        const uniformScale = (this.isMobilePortrait ? 1.38 : 2.35) * 0.95;
         const dw = truckImg.width * uniformScale;
         const dh = truckImg.height * uniformScale;
         const xAlign =
@@ -7057,7 +7057,7 @@ export class BeatEmUpEngine {
       const truckImg = this.sprites.get(truckFile);
       if (truckImg && tx + 700 > -50 && tx - 350 < this.viewW + 100) {
         // Responsive uniform scale so truck fits cleanly inside both 1280px desktop and 540px mobile 9:16
-        const uniformScale = this.isMobilePortrait ? 1.38 : 2.35;
+        const uniformScale = (this.isMobilePortrait ? 1.38 : 2.35) * 0.95;
         const dw = truckImg.width * uniformScale;
         const dh = truckImg.height * uniformScale;
         const xAlign =
@@ -7106,7 +7106,7 @@ export class BeatEmUpEngine {
       const rFile = Math.floor(t * 16) % 2 === 0 ? 'police/police_rocket_01.png' : 'police/police_rocket_02.png';
       const rImg = this.sprites.get(rFile);
       if (rImg) {
-        const muzzleX = ps.truckX + (this.isMobilePortrait ? 65 : 110);
+        const muzzleX = ps.truckX + (this.isMobilePortrait ? 65 : 110) * 0.95;
         const midScreenX = ps.leftCamX + this.viewW * 0.72;
         const rocketEndX = ps.savedCamX + this.viewW * 0.55;
 
@@ -7119,14 +7119,14 @@ export class BeatEmUpEngine {
           leadRocketWorldX = midScreenX + (rocketEndX - midScreenX) * kBack;
         }
 
-        const rw = this.isMobilePortrait ? 126 : 210;
-        const rh = this.isMobilePortrait ? 30 : 50;
+        const rw = (this.isMobilePortrait ? 126 : 210) * 0.95;
+        const rh = (this.isMobilePortrait ? 30 : 50) * 0.95;
         const diveT = Math.max(0, Math.min(1, (t - 12.45) / 1.6));
         const diveAngle = diveT * 0.68;
         for (let r = 0; r < 3; r++) {
-          const rWorldX = leadRocketWorldX - r * (this.isMobilePortrait ? 70 : 115);
+          const rWorldX = leadRocketWorldX - r * (this.isMobilePortrait ? 70 : 115) * 0.95;
           const rx = rWorldX - this.cameraX - rw / 2;
-          const baseY = tz - (this.isMobilePortrait ? 145 : 245) + (r - 1) * (this.isMobilePortrait ? 30 : 48);
+          const baseY = tz - (this.isMobilePortrait ? 145 : 245) * 0.95 + (r - 1) * (this.isMobilePortrait ? 30 : 48) * 0.95;
           const rBounds = ps.isStage4Final ? this.getWalkableBounds(leadRocketWorldX) : { minY: this.laneTop, maxY: this.laneBottom };
           const groundTargetY = rBounds.minY + 80 + r * 45;
           const ry = baseY + (groundTargetY - baseY) * (diveT * diveT);
@@ -7158,7 +7158,7 @@ export class BeatEmUpEngine {
     for (const ex of ps.explosions) {
       const exX = ex.x - this.cameraX;
       const alpha = Math.max(0, Math.min(1, ex.life / ex.maxLife));
-      const radius = ex.r * (1.35 - alpha * 0.45);
+      const radius = ex.r * 0.95 * (1.35 - alpha * 0.45);
       if (glow) {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
@@ -7245,7 +7245,7 @@ export class BeatEmUpEngine {
       if (truckImg && tx + 700 > -50 && tx - 350 < this.viewW + 100 && streetOffsetY < this.viewH + 200) {
         ctx.save();
         ctx.translate(0, toStreetDeltaY);
-        const uniformScale = this.isMobilePortrait ? 1.38 : 2.35;
+        const uniformScale = (this.isMobilePortrait ? 1.38 : 2.35) * 0.95;
         const dw = truckImg.width * uniformScale;
         const dh = truckImg.height * uniformScale;
         const xAlign =
@@ -7295,10 +7295,10 @@ export class BeatEmUpEngine {
     const rFile = Math.floor(t * 16) % 2 === 0 ? 'police/police_rocket_01.png' : 'police/police_rocket_02.png';
     const rImg = this.sprites.get(rFile);
     if (rImg && t >= tLaunch && t < tBombard + 2.4) {
-      const rw = this.isMobilePortrait ? 126 : 210;
-      const rh = this.isMobilePortrait ? 30 : 50;
-      const muzzleX = ps.truckX + (this.isMobilePortrait ? 65 : 110);
-      const muzzleY = tz - (this.isMobilePortrait ? 145 : 245);
+      const rw = (this.isMobilePortrait ? 126 : 210) * 0.95;
+      const rh = (this.isMobilePortrait ? 30 : 50) * 0.95;
+      const muzzleX = ps.truckX + (this.isMobilePortrait ? 65 : 110) * 0.95;
+      const muzzleY = tz - (this.isMobilePortrait ? 145 : 245) * 0.95;
       const midScreenX = ps.leftCamX + this.viewW * 0.72;
       const rocketEndX = streetExitCamX + this.viewW * 0.55;
 
