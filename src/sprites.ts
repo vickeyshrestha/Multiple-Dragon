@@ -800,7 +800,7 @@ export class SpriteBank {
     }
   }
 
-  getEnemyFrame(type: EnemyType, state: EnemyState, animTime: number): string {
+  getEnemyFrame(type: EnemyType, state: EnemyState, animTime: number, dead = false, stateTimer = 0): string {
     if (type === 'broccoli') {
       switch (state) {
         case 'idle':
@@ -1032,7 +1032,9 @@ export class SpriteBank {
         case 'falling':
           return 'champa/champa_combat_06.png';
         case 'down':
-          return animTime < 0.55 ? 'champa/champa_combat_07.png' : 'champa/champa_combat_08.png';
+          // 07 = lying KO, 08 = kneeling get-up. Dead stays flat; alive kneels only for the final 0.45s before rising.
+          if (dead) return 'champa/champa_combat_07.png';
+          return stateTimer > 0.45 ? 'champa/champa_combat_07.png' : 'champa/champa_combat_08.png';
         default:
           return 'champa/champa_combat_01.png';
       }

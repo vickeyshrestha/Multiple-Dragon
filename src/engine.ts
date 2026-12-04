@@ -7914,7 +7914,7 @@ export class BeatEmUpEngine {
       return;
     }
 
-    const fname = this.sprites.getEnemyFrame(en.type, en.state, en.animTime);
+    const fname = this.sprites.getEnemyFrame(en.type, en.state, en.animTime, en.hp <= 0, en.stateTimer);
     const img = this.sprites.getClean(fname);
     if (!img) return;
     const isBoss = en.type === 'vickey' || en.type === 'rajesh';
