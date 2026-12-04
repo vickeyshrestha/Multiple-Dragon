@@ -8684,7 +8684,13 @@ export class BeatEmUpEngine {
                 ? 'champa/champa_combat_01.png'
                 : en.type === 'punk'
                   ? 'punk/punk_01.png'
-                  : 'enemy_01.png';
+                  : en.type === 'thug1'
+                    ? 'exp_29.png' // Olive Jacket: own standing frame (shorter source art than enemy_01)
+                    : en.type === 'thug2'
+                      ? 'exp_16.png' // Heavyweight Hoodie
+                      : en.type === 'thug3'
+                        ? 'enemy_07.png' // Black Leather Jacket
+                        : 'enemy_01.png';
       const fallbackScale =
         en.type === 'kala'
           ? 1.7
@@ -8696,7 +8702,11 @@ export class BeatEmUpEngine {
                 ? 1.0
                 : en.type === 'punk'
                   ? 1.12
-                  : 1.24;
+                  : en.type === 'thug1'
+                    ? 1.61
+                    : en.type === 'thug2'
+                      ? 1.36
+                      : 1.26;
       baseScale = this.sprites.getStandardHumanScale(refFrame, fallbackScale);
     }
     const scale = baseScale * ds;
