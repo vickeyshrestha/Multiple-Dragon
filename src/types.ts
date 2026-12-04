@@ -117,7 +117,20 @@ export interface Enemy extends Fighter {
   flankZ?: number;
   tacticTimer?: number;
   strafeDir?: 1 | -1;
+  // Streets-of-Rage style tactical layer (standard goons only)
+  aiTactic?: GoonTactic;
+  aiTacticTimer?: number;
+  retreatCooldown?: number;
+  retreatRollCooldown?: number;
+  retreatTargetX?: number;
+  retreatTargetZ?: number;
+  retreatChance?: number; // per-enemy personality: 0.25..0.35
+  holdDist?: number; // per-enemy CIRCLE_HOLD radius: 180..300
+  holdLaneZ?: number; // per-enemy vertical lane stagger while holding
+  holdTime?: number; // seconds spent passive in CIRCLE_HOLD
 }
+
+export type GoonTactic = 'APPROACH' | 'CIRCLE_HOLD' | 'BACKSTEP_RETREAT' | 'FLANK_BACKSTAB';
 
 export type ItemType = 'momo' | 'momo_plate' | 'tea' | 'tandoori' | 'rupee' | 'gold';
 

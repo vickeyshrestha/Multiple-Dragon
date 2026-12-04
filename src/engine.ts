@@ -12,7 +12,7 @@ import { Stage5World3D } from './stage5_3d';
 import { Stage123Mountains3D } from './mountains123_3d';
 import { ChitwanWorld3D } from './chitwan3d';
 import { GamePersistence } from './supabaseClient';
-import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoreChunk, GroundItem, HitSpark, ItemType, Player, SoccerBall } from './types';
+import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoonTactic, GoreChunk, GroundItem, HitSpark, ItemType, Player, SoccerBall } from './types';
 import { OnlineCoopManager, OnlinePlatform, OnlineStatePacket } from './onlineCoop';
 import { RetroWaterShader } from './waterShader';
 import { WeatherSystem } from './weather';
@@ -76,6 +76,13 @@ export interface GameCallbacks {
 }
 
 const MAX_ACTIVE_ENEMIES = 6;
+// Streets-of-Rage style goon AI tuning
+const PLAYER_WALK_SPEED = 290;
+const GOON_REPOSITION_SPEED_CAP = PLAYER_WALK_SPEED * 0.82; // retreat/reposition never outruns the player
+const GOON_ARENA_MARGIN = 60; // goons repositioning stay inside [cameraX + 60, cameraX + viewW - 60]
+const GOON_MAX_HOLD = 2.5; // max seconds a goon stays passive before it is promoted to an attack slot
+const GOON_BACKSTAB_RANGE = 360;
+const GOON_ATTACK_STATES = ['windup', 'punch', 'kick', 'baton', 'sweep', 'flying', 'slam', 'charge'];
 const NEWS_HELI_LINES = [
   'Who IS this big guy?!',
   'What is he doing at the Palace?!',
@@ -184,6 +191,8 @@ export class BeatEmUpEngine {
   private rafId = 0;
   private lastTs = 0;
   private elapsed = 0;
+  /** Per-player movement/combo tracking used by the goon tactical AI */
+  private goonAiTrack = new Map<string, { x: number; vx: number; wasSwinging: boolean; comboEndTimer: number }>();
   private cameraX = 0;
   public cameraY = 0;
   private waterShader = new RetroWaterShader();
@@ -4912,6 +4921,18 @@ export class BeatEmUpEngine {
       }
     }
 
+    // Track each player's horizontal velocity and combo endings for goon retreat decisions
+    for (const pl of aliveList) {
+      const t = this.goonAiTrack.get(pl.id) ?? { x: pl.x, vx: 0, wasSwinging: false, comboEndTimer: 0 };
+      const instVx = dt > 0 ? (pl.x - t.x) / dt : 0;
+      t.vx = t.vx * 0.8 + Math.max(-600, Math.min(600, instVx)) * 0.2;
+      t.x = pl.x;
+      const swinging = ['punch1', 'punch2', 'punch3', 'kick', 'special', 'airAttack', 'airPunch'].includes(pl.state);
+      t.comboEndTimer = t.wasSwinging && !swinging ? 0.35 : Math.max(0, t.comboEndTimer - dt);
+      t.wasSwinging = swinging;
+      this.goonAiTrack.set(pl.id, t);
+    }
+
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const en = this.enemies[i];
       const isBoss = en.type === 'vickey' || en.type === 'rajesh';
@@ -5246,7 +5267,7 @@ export class BeatEmUpEngine {
       // additional enemies enter a circling/taunting state at a safe distance until a slot opens.
       const slotHolders = this.enemies
         .filter((other) => other.hp > 0 && other.state !== 'down' && other.state !== 'falling' && other.targetPlayerId === p.id)
-        .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+        .sort((a, b) => this.goonSlotPriority(a, p) - this.goonSlotPriority(b, p));
       const hasAttackSlot = isBossApproach || slotHolders.indexOf(en) < 2;
       const activeAttackers = slotHolders.filter(
         (other) =>
@@ -5254,6 +5275,10 @@ export class BeatEmUpEngine {
           ['windup', 'punch', 'kick', 'baton', 'sweep', 'flying', 'slam', 'charge'].includes(other.state)
       ).length;
       const playerSwinging = ['punch1', 'punch2', 'punch3', 'kick', 'special'].includes(p.state);
+
+      // Streets-of-Rage tactical layer for standard goons (retreat / circle-hold / backstab).
+      // APPROACH falls through to the classic approach + attack logic below.
+      if (!isBossApproach && this.updateGoonTactic(en, p, i, dt, hasAttackSlot, desiredDist, dx, dz)) continue;
 
       // Quesadilla can also telegraph Fire Breath from mid-range
       if (isQuesadillaApproach && Math.abs(dx) > desiredDist && Math.abs(dx) <= 270 && Math.abs(dz) <= 44 && en.aiCooldown <= 0 && Math.random() < 0.028) {
@@ -5333,6 +5358,196 @@ export class BeatEmUpEngine {
           this.spawnRiverSplash(en.x, en.z, 2);
         }
       }
+    }
+  }
+
+  /** Lower = higher priority for one of the 2 attack slots per player. */
+  private goonSlotPriority(e: Enemy, p: Player): number {
+    let s = Math.hypot(e.x - p.x, e.z - p.z);
+    if (this.isBossType(e.type)) return s;
+    if (GOON_ATTACK_STATES.includes(e.state)) s -= 900; // never strip a slot mid-attack
+    if (e.aiTactic === 'BACKSTEP_RETREAT') s += 600; // retreating goons free their slot
+    const behind = (p.facing === 1 && e.x < p.x) || (p.facing === -1 && e.x > p.x);
+    if (behind && Math.abs(e.x - p.x) < GOON_BACKSTAB_RANGE) s -= 220; // blind-spot ambushers get first dibs
+    if ((e.holdTime ?? 0) > GOON_MAX_HOLD) s -= 500; // waited long enough: rotate in
+    if (e.aiTactic === 'APPROACH' || e.aiTactic === 'FLANK_BACKSTAB') s -= 120; // stickiness, avoids slot flip-flop
+    return s;
+  }
+
+  /**
+   * Streets-of-Rage style tactical state machine for standard goons.
+   * Returns true when it fully handled this frame's movement/attack; false hands off to the classic APPROACH logic.
+   */
+  private updateGoonTactic(
+    en: Enemy,
+    p: Player,
+    i: number,
+    dt: number,
+    hasAttackSlot: boolean,
+    desiredDist: number,
+    dx: number,
+    dz: number
+  ): boolean {
+    if (en.retreatChance === undefined) {
+      en.retreatChance = 0.25 + Math.random() * 0.1;
+      en.holdDist = 180 + Math.random() * 120;
+      en.holdLaneZ = (Math.random() - 0.5) * 70;
+      en.retreatCooldown = 1.5 + Math.random() * 2;
+    }
+    en.retreatCooldown = Math.max(0, (en.retreatCooldown ?? 0) - dt);
+    en.retreatRollCooldown = Math.max(0, (en.retreatRollCooldown ?? 0) - dt);
+    en.aiTacticTimer = (en.aiTacticTimer ?? 0) - dt;
+
+    const camMin = this.cameraX + GOON_ARENA_MARGIN;
+    const camMax = this.cameraX + this.viewW - GOON_ARENA_MARGIN;
+    const onScreen = en.x >= camMin && en.x <= camMax;
+    const playerVulnerable = p.hp > 0 && p.state !== 'down' && p.state !== 'falling';
+    const behindPlayer = (p.facing === 1 && en.x < p.x) || (p.facing === -1 && en.x > p.x);
+    let tactic: GoonTactic = en.aiTactic ?? 'APPROACH';
+
+    // 2. FLANK_BACKSTAB: player faces away and we're in mid-range -> immediate blind-spot ambush (slot-capped)
+    if (playerVulnerable && behindPlayer && Math.abs(dx) < GOON_BACKSTAB_RANGE && hasAttackSlot) {
+      if (tactic !== 'FLANK_BACKSTAB') {
+        tactic = 'FLANK_BACKSTAB';
+        en.aiTacticTimer = 2.4;
+      }
+    } else if (
+      tactic === 'FLANK_BACKSTAB' &&
+      (!playerVulnerable || !hasAttackSlot || en.aiTacticTimer <= 0 || (!behindPlayer && Math.abs(dx) > 150))
+    ) {
+      tactic = 'APPROACH';
+    }
+
+    // 1. BACKSTEP_RETREAT: random (~25-35%) reaction to an aggressive advance or a finished combo, on a 4-6s cooldown
+    if (
+      (tactic === 'APPROACH' || tactic === 'CIRCLE_HOLD') &&
+      playerVulnerable &&
+      onScreen &&
+      !behindPlayer &&
+      en.retreatCooldown <= 0 &&
+      en.retreatRollCooldown <= 0
+    ) {
+      const track = this.goonAiTrack.get(p.id);
+      const near = Math.abs(dx) < 210 && Math.abs(dz) < 60;
+      const advancingToward = !!track && near && track.vx * Math.sign(en.x - p.x) > 140;
+      const comboJustEnded = !!track && track.comboEndTimer > 0 && Math.abs(dx) < 170 && Math.abs(dz) < 50;
+      if (advancingToward || comboJustEnded) {
+        en.retreatRollCooldown = 1.1; // one roll per trigger, not per frame
+        if (Math.random() < (en.retreatChance ?? 0.3)) {
+          const away = en.x >= p.x ? 1 : -1;
+          const tx = Math.max(camMin, Math.min(camMax, en.x + away * (140 + Math.random() * 80)));
+          const zDir = en.z >= p.z ? 1 : -1;
+          // Cornered against the arena edge: compensate with a bigger vertical sidestep
+          const zShift = Math.abs(tx - en.x) < 70 ? 70 + Math.random() * 40 : 25 + Math.random() * 35;
+          const b = this.getWalkableBounds(tx);
+          en.retreatTargetX = tx;
+          en.retreatTargetZ = Math.max(b.minY + 12, Math.min(b.maxY - 10, en.z + zDir * zShift));
+          en.retreatCooldown = 4 + Math.random() * 2;
+          en.aiTacticTimer = 1.6;
+          tactic = 'BACKSTEP_RETREAT';
+        }
+      }
+    }
+
+    if (tactic === 'BACKSTEP_RETREAT' && (!playerVulnerable || en.aiTacticTimer <= 0)) {
+      tactic = 'APPROACH';
+    }
+
+    // 3. CIRCLE_HOLD for goons without one of the 2 attack slots
+    if (tactic === 'APPROACH' && !hasAttackSlot) tactic = 'CIRCLE_HOLD';
+    else if (tactic === 'CIRCLE_HOLD' && hasAttackSlot) tactic = 'APPROACH';
+
+    if (tactic === 'CIRCLE_HOLD') {
+      en.holdTime = (en.holdTime ?? 0) + dt;
+    } else if (tactic !== 'BACKSTEP_RETREAT' && Math.abs(dx) <= desiredDist + 30 && Math.abs(dz) <= 40) {
+      en.holdTime = 0; // engaged
+    }
+    en.aiTactic = tactic;
+
+    if (tactic === 'APPROACH') return false;
+
+    if (tactic === 'FLANK_BACKSTAB') {
+      if (Math.abs(dx) <= desiredDist + 6 && Math.abs(dz) <= 22 && en.aiCooldown <= 0.25) {
+        // Quick strike from behind; the shared windup -> punch/kick/whip pipeline picks the move
+        en.facing = dx >= 0 ? 1 : -1;
+        en.state = 'windup';
+        en.stateTimer = 0.12 + Math.random() * 0.08;
+        en.armor = 0;
+        en.animTime = 0;
+        en.aiCooldown = 0;
+        en.holdTime = 0;
+        en.aiTactic = 'APPROACH';
+        return true;
+      }
+      const blindX = p.x - p.facing * (desiredDist - 4);
+      this.moveGoonToward(en, blindX, p.z, en.speed * 1.12, dt, false);
+      return true;
+    }
+
+    if (tactic === 'BACKSTEP_RETREAT') {
+      const tx = Math.max(camMin, Math.min(camMax, en.retreatTargetX ?? en.x));
+      const tz = en.retreatTargetZ ?? en.z;
+      if (Math.abs(tx - en.x) < 10 && Math.abs(tz - en.z) < 10) {
+        en.aiTactic = hasAttackSlot ? 'APPROACH' : 'CIRCLE_HOLD';
+        en.aiCooldown = Math.max(en.aiCooldown, 0.25);
+        en.state = 'idle';
+        return true;
+      }
+      this.moveGoonToward(en, tx, tz, Math.min(en.speed * 1.05, GOON_REPOSITION_SPEED_CAP), dt, true);
+      return true;
+    }
+
+    // CIRCLE_HOLD: pace laterally at mid-range on a staggered depth lane, surrounding the player
+    const holdDist = en.holdDist ?? 240;
+    let side: 1 | -1 = en.flankSide ?? (en.x < p.x ? -1 : 1);
+    if ((side === 1 && p.x + holdDist > camMax) || (side === -1 && p.x - holdDist < camMin)) side = side === 1 ? -1 : 1;
+    const paceX = Math.sin(this.elapsed * 1.6 + i * 1.7) * 36;
+    const holdX = Math.max(camMin, Math.min(camMax, p.x + side * holdDist + paceX));
+    const holdZ = p.z + (en.holdLaneZ ?? 0) + Math.cos(this.elapsed * 1.3 + i) * 20;
+    this.moveGoonToward(en, holdX, holdZ, Math.min(en.speed * 0.72, GOON_REPOSITION_SPEED_CAP), dt, true);
+    return true;
+  }
+
+  /** Steps a goon toward a target with soft separation, walkable/arena clamping, and walk/idle state. */
+  private moveGoonToward(en: Enemy, tx: number, tz: number, speed: number, dt: number, clampToCamera: boolean): void {
+    const b = this.getWalkableBounds(en.x);
+    const targetZ = Math.max(b.minY + 12, Math.min(b.maxY - 10, tz));
+    const diffX = tx - en.x;
+    const diffZ = targetZ - en.z;
+    const stepX = Math.abs(diffX) > 6 ? Math.sign(diffX) : 0;
+    const stepZ = Math.abs(diffZ) > 8 ? Math.sign(diffZ) : 0;
+
+    let sepX = 0;
+    let sepZ = 0;
+    for (const other of this.enemies) {
+      if (other === en || other.hp <= 0 || other.state === 'down' || other.state === 'falling') continue;
+      const odx = en.x - other.x;
+      const odz = en.z - other.z;
+      if (Math.abs(odx) < 44 && Math.abs(odz) < 22) {
+        sepX += (odx >= 0 ? 1 : -1) * 58;
+        sepZ += (odz >= 0 ? 1 : -1) * 42;
+      }
+    }
+
+    const moveX = stepX * Math.min(speed, Math.abs(diffX) / Math.max(dt, 1e-4));
+    const moveZ = stepZ * Math.min(speed * 0.78, Math.abs(diffZ) / Math.max(dt, 1e-4));
+    en.x += (moveX + sepX) * dt;
+    if (clampToCamera) {
+      const camMin = this.cameraX + GOON_ARENA_MARGIN;
+      const camMax = this.cameraX + this.viewW - GOON_ARENA_MARGIN;
+      // Only clamp once inside the arena, so goons still walking in from off-screen are not teleported
+      if (en.x >= camMin - 4 && en.x <= camMax + 4) en.x = Math.max(camMin, Math.min(camMax, en.x));
+    }
+    const activeWalkWave = this.waves.find((w) => w.spawned && !w.cleared);
+    if (activeWalkWave) {
+      en.x = Math.max(activeWalkWave.lockX + 30, Math.min(activeWalkWave.lockX + this.viewW - 30, en.x));
+    }
+    const postBounds = this.getWalkableBounds(en.x);
+    en.z += (moveZ + sepZ) * dt;
+    en.z = Math.max(postBounds.minY + 12, Math.min(postBounds.maxY - 10, en.z));
+    en.state = stepX !== 0 || stepZ !== 0 ? 'walk' : 'idle';
+    if ((stepX !== 0 || stepZ !== 0) && this.isInChitwanRiver(en.x, en.z) && Math.random() < 0.14) {
+      this.spawnRiverSplash(en.x, en.z, 2);
     }
   }
 
