@@ -38,9 +38,6 @@ export class ChitwanWorld3D {
   private albedoTex: THREE.Texture | null = null;
   private bumpTex: THREE.Texture | null = null;
   private cloudTexs: THREE.Texture[] = [];
-  private albedoStripCanvas: HTMLCanvasElement;
-  private bumpStripCanvas: HTMLCanvasElement;
-  private puddleMaskCanvas: HTMLCanvasElement;
   private compositeRoadAlbedoTex: THREE.CanvasTexture | null = null;
   private compositeRoadBumpTex: THREE.CanvasTexture | null = null;
   private compositePuddleMaskTex: THREE.CanvasTexture | null = null;
@@ -114,35 +111,26 @@ export class ChitwanWorld3D {
     this.roadDirLight.position.set(500, 620, 480);
     this.roadScene.add(this.roadDirLight);
 
-    const makePermanentCanvasTex = (w: number, h: number, isSRGB: boolean, fill: string) => {
+    const makeCompositeTex = (wrapS: THREE.Wrapping, isSRGB: boolean, fill: string) => {
       const c = document.createElement('canvas');
-      c.width = w;
-      c.height = h;
+      c.width = 4;
+      c.height = 4;
       const g = c.getContext('2d')!;
       g.fillStyle = fill;
-      g.fillRect(0, 0, w, h);
+      g.fillRect(0, 0, 4, 4);
       const tex = new THREE.CanvasTexture(c);
-      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapS = wrapS;
       tex.wrapT = THREE.ClampToEdgeWrapping;
       tex.rotation = 0;
       tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       tex.generateMipmaps = true;
       tex.minFilter = THREE.LinearMipmapLinearFilter;
       tex.magFilter = THREE.LinearFilter;
-      tex.needsUpdate = true;
-      return { canvas: c, tex };
+      return tex;
     };
-    const albRes = makePermanentCanvasTex(2048, 256, true, '#8c6239');
-    this.albedoStripCanvas = albRes.canvas;
-    this.compositeRoadAlbedoTex = albRes.tex;
-
-    const bmpRes = makePermanentCanvasTex(2048, 256, false, '#808080');
-    this.bumpStripCanvas = bmpRes.canvas;
-    this.compositeRoadBumpTex = bmpRes.tex;
-
-    const mskRes = makePermanentCanvasTex(1024, 128, false, '#000000');
-    this.puddleMaskCanvas = mskRes.canvas;
-    this.compositePuddleMaskTex = mskRes.tex;
+    this.compositeRoadAlbedoTex = makeCompositeTex(THREE.RepeatWrapping, true, '#8c6239');
+    this.compositeRoadBumpTex = makeCompositeTex(THREE.RepeatWrapping, false, '#808080');
+    this.compositePuddleMaskTex = makeCompositeTex(THREE.RepeatWrapping, false, '#000000');
 
     const roadNames = [
       ['chitwan_road_albedo.png', 'chitwan_road_bump.png'],
@@ -194,16 +182,20 @@ export class ChitwanWorld3D {
     if (this.disposed) return;
     if (this.rawRoadAlbedos.some((im) => !im) || this.rawRoadBumps.some((im) => !im)) return;
 
-    const stepW = 512;
-    const overlapPx = 90;
-    const tileW = stepW + overlapPx; // 602
+    const tileW = 580;
     const tileH = 256;
-    const stripW = stepW * 4; // 2048 (exact Power-Of-Two for WebGL1/WebGL2)
+    const overlapPx = 90;
+    const stepW = tileW - overlapPx; // 490
+    const stripW = stepW * 4; // 1960 (< 2048 max texture size on older Android)
 
-    const blendOntoStrip = (imgs: HTMLImageElement[], strip: HTMLCanvasElement): void => {
+    const blendOntoStrip = (imgs: HTMLImageElement[]): HTMLCanvasElement => {
+      const strip = document.createElement('canvas');
+      strip.width = stripW;
+      strip.height = tileH;
       const sctx = strip.getContext('2d')!;
       sctx.globalAlpha = 1.0;
 
+      // Scratch canvas for a single tile with a 0 -> 1 alpha ramp on its left 90px edge
       const tileC = document.createElement('canvas');
       tileC.width = tileW;
       tileC.height = tileH;
@@ -232,14 +224,13 @@ export class ChitwanWorld3D {
         sctx.drawImage(tileC, destX, 0);
       };
 
+      // Overlap tiles 1, 2, 3 onto the right 90px of the previous tile
       drawFeatheredTile(imgs[1], stepW);
       drawFeatheredTile(imgs[2], stepW * 2);
       drawFeatheredTile(imgs[3], stepW * 3);
 
-      // Wrap tile 3's right 90px onto x=0 using natural image coordinates, then feather tile 0 over it
-      const src3X = Math.round((imgs[3].width * (tileW - overlapPx)) / tileW);
-      const src3W = imgs[3].width - src3X;
-      sctx.drawImage(imgs[3], src3X, 0, src3W, imgs[3].height, 0, 0, overlapPx, tileH);
+      // Wrap tile 3's right overhang (stripW..stripW+overlapPx) onto x=0, then feather tile 0 over it
+      sctx.drawImage(imgs[3], tileW - overlapPx, 0, overlapPx, tileH, 0, 0, overlapPx, tileH);
       drawFeatheredTile(imgs[0], 0);
 
       // Guarantee 100% opaque pixels across the entire strip
@@ -247,20 +238,30 @@ export class ChitwanWorld3D {
       const d = id.data;
       for (let i = 3; i < d.length; i += 4) d[i] = 255;
       sctx.putImageData(id, 0, 0);
+      return strip;
     };
 
-    blendOntoStrip(this.rawRoadAlbedos as HTMLImageElement[], this.albedoStripCanvas);
-    blendOntoStrip(this.rawRoadBumps as HTMLImageElement[], this.bumpStripCanvas);
+    const albedoStrip = blendOntoStrip(this.rawRoadAlbedos as HTMLImageElement[]);
+    const bumpStrip = blendOntoStrip(this.rawRoadBumps as HTMLImageElement[]);
 
-    if (this.compositeRoadAlbedoTex) this.compositeRoadAlbedoTex.needsUpdate = true;
-    if (this.compositeRoadBumpTex) this.compositeRoadBumpTex.needsUpdate = true;
+    if (this.compositeRoadAlbedoTex) {
+      this.compositeRoadAlbedoTex.image = albedoStrip;
+      this.compositeRoadAlbedoTex.needsUpdate = true;
+    }
+    if (this.compositeRoadBumpTex) {
+      this.compositeRoadBumpTex.image = bumpStrip;
+      this.compositeRoadBumpTex.needsUpdate = true;
+    }
 
-    // Generate 1:1 puddle mask directly onto permanent puddleMaskCanvas (1024x128)
+    // Generate 1:1 puddle mask from the composite albedo strip
     if (this.compositePuddleMaskTex) {
-      const mw = this.puddleMaskCanvas.width;
-      const mh = this.puddleMaskCanvas.height;
-      const mctx = this.puddleMaskCanvas.getContext('2d')!;
-      mctx.drawImage(this.albedoStripCanvas, 0, 0, mw, mh);
+      const mw = Math.round(stripW * 0.5);
+      const mh = Math.round(tileH * 0.5);
+      const mc = document.createElement('canvas');
+      mc.width = mw;
+      mc.height = mh;
+      const mctx = mc.getContext('2d')!;
+      mctx.drawImage(albedoStrip, 0, 0, mw, mh);
       const id = mctx.getImageData(0, 0, mw, mh);
       const d = id.data;
       const raw = new Uint8Array(mw * mh);
@@ -313,6 +314,7 @@ export class ChitwanWorld3D {
         }
       }
       mctx.putImageData(new ImageData(out, mw, mh), 0, 0);
+      this.compositePuddleMaskTex.image = mc;
       this.compositePuddleMaskTex.needsUpdate = true;
     }
   }
