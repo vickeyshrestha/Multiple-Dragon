@@ -27,6 +27,7 @@ export type EnemyType =
   | 'kala'
   | 'rekha'
   | 'kalyani'
+  | 'champa'
   | 'vickey'
   | 'rajesh'
   | 'quesadilla1'

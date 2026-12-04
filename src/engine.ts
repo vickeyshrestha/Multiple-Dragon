@@ -1045,9 +1045,11 @@ export class BeatEmUpEngine {
                 ? 'kalyani/kalyani_01.png'
                 : type === 'rekha'
                   ? 'rekha/rekha_01.png'
-                  : type === 'punk'
-                    ? 'punk/punk_01.png'
-                    : 'enemy_01.png',
+                  : type === 'champa'
+                    ? 'champa/champa_combat_01.png'
+                    : type === 'punk'
+                      ? 'punk/punk_01.png'
+                      : 'enemy_01.png',
             1.24
           );
       return img.width * scale * 0.5;
@@ -4748,7 +4750,7 @@ export class BeatEmUpEngine {
   }
 
   private spawnWaveEnemies(wave: WaveZone): void {
-    const types: EnemyType[] = ['thug1', 'thug2', 'thug3', 'punk', 'kala', 'rekha', 'kalyani'];
+    const types: EnemyType[] = ['thug1', 'thug2', 'thug3', 'punk', 'kala', 'rekha', 'kalyani', 'champa'];
     const nPlayers = this.getActivePlayerCount();
     const enemyMult = nPlayers === 1 ? 1 : (nPlayers - 1) * 2;
     const maxCap = nPlayers > 1 ? 18 : MAX_ACTIVE_ENEMIES + 2;
@@ -4775,7 +4777,7 @@ export class BeatEmUpEngine {
       const bossSpawnX = spawnRight + bossHalfW + 40;
       this.enemies.push(this.createEnemy(bossType, bossSpawnX, this.getWalkableBounds(bossSpawnX).minY + 125));
       // Always spawn 2 of Kala, Kalyani, or Rekha off-screen during the boss fight
-      const ladyVillains: EnemyType[] = (['kala', 'kalyani', 'rekha'] as EnemyType[]).sort(() => Math.random() - 0.5);
+      const ladyVillains: EnemyType[] = (['kala', 'kalyani', 'rekha', 'champa'] as EnemyType[]).sort(() => Math.random() - 0.5);
       for (let i = 0; i < Math.min(2, count - 1); i++) {
         const lt = ladyVillains[i % ladyVillains.length];
         const lHalfW = this.getEnemyHalfWidth(lt);
@@ -4855,6 +4857,7 @@ export class BeatEmUpEngine {
       kala: { name: 'KALA', hp: 105, dmg: 12, spd: 160, score: 340 },
       rekha: { name: 'REKHA', hp: 110, dmg: 13, spd: 165, score: 360 },
       kalyani: { name: 'KALYANI', hp: 108, dmg: 13, spd: 162, score: 355 },
+      champa: { name: 'CHATPATE CHAMPA', hp: 112, dmg: 13, spd: 168, score: 365 },
       vickey: { name: 'VICKEY SHRESTHA', hp: 1240, dmg: 44, spd: 175, score: 5000 },
       rajesh: { name: 'RAJESH HAMAL', hp: 2400, dmg: 54, spd: 205, score: 8000 },
       quesadilla1: { name: 'QUESADILLA', hp: 2400, dmg: 60, spd: 175, score: 10000 },
@@ -4862,7 +4865,7 @@ export class BeatEmUpEngine {
       broccoli: { name: 'BROCCOLI', hp: 2800, dmg: 65, spd: 215, score: 25000 },
     };
     const c = configs[type];
-    const isAgileLady = type === 'kala' || type === 'rekha' || type === 'kalyani';
+    const isAgileLady = type === 'kala' || type === 'rekha' || type === 'kalyani' || type === 'champa';
     const isBoss = this.isBossType(type);
     const nPlayers = this.getActivePlayerCount();
     const bossHpMult = isBoss && nPlayers > 1 ? (nPlayers - 1) * 2 : 1;
@@ -4965,7 +4968,7 @@ export class BeatEmUpEngine {
         en.strafeDir = Math.random() < 0.5 ? 1 : -1;
         en.tacticTimer = 1.4 + Math.random() * 1.4;
       }
-      const isAgileLady = en.type === 'kala' || en.type === 'rekha' || en.type === 'kalyani';
+      const isAgileLady = en.type === 'kala' || en.type === 'rekha' || en.type === 'kalyani' || en.type === 'champa';
       en.animTime += dt;
       if (en.hitFlash > 0) en.hitFlash -= dt;
       if (en.aiCooldown > 0) en.aiCooldown -= dt;
@@ -7928,9 +7931,11 @@ export class BeatEmUpEngine {
             ? 'kalyani/kalyani_01.png'
             : en.type === 'rekha'
               ? 'rekha/rekha_01.png'
-              : en.type === 'punk'
-                ? 'punk/punk_01.png'
-                : 'enemy_01.png';
+              : en.type === 'champa'
+                ? 'champa/champa_combat_01.png'
+                : en.type === 'punk'
+                  ? 'punk/punk_01.png'
+                  : 'enemy_01.png';
       const fallbackScale =
         en.type === 'kala'
           ? 1.7
@@ -7938,9 +7943,11 @@ export class BeatEmUpEngine {
             ? 1.35
             : en.type === 'rekha'
               ? 1.34
-              : en.type === 'punk'
-                ? 1.12
-                : 1.24;
+              : en.type === 'champa'
+                ? 1.0
+                : en.type === 'punk'
+                  ? 1.12
+                  : 1.24;
       baseScale = this.sprites.getStandardHumanScale(refFrame, fallbackScale);
     }
     const scale = baseScale * ds;

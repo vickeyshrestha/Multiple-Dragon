@@ -354,6 +354,8 @@ export class SpriteBank {
     for (let i = 1; i <= 31; i++) files.push(`kala/kala_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 25; i++) files.push(`kalyani/kalyani_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 27; i++) files.push(`rekha/rekha_${String(i).padStart(2, '0')}.png`);
+    for (let i = 1; i <= 6; i++) files.push(`champa/champa_walk_${String(i).padStart(2, '0')}.png`);
+    for (let i = 1; i <= 8; i++) files.push(`champa/champa_combat_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 31; i++) files.push(`rajesh/rajesh_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 9; i++) files.push(`vickey_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 9; i++) files.push(`enemy_${String(i).padStart(2, '0')}.png`);
@@ -997,6 +999,42 @@ export class SpriteBank {
           return animTime < 0.35 ? 'rekha/rekha_26.png' : 'rekha/rekha_27.png';
         default:
           return 'rekha/rekha_01.png';
+      }
+    }
+
+    if (type === 'champa') {
+      switch (state) {
+        case 'idle':
+        case 'windup':
+          return 'champa/champa_combat_01.png';
+        case 'walk': {
+          const seq = [
+            'champa/champa_walk_01.png',
+            'champa/champa_walk_02.png',
+            'champa/champa_walk_03.png',
+            'champa/champa_walk_04.png',
+            'champa/champa_walk_05.png',
+            'champa/champa_walk_06.png',
+          ];
+          return seq[Math.floor(animTime * 9.5) % seq.length];
+        }
+        case 'punch':
+          return 'champa/champa_combat_02.png';
+        case 'kick':
+        case 'baton':
+        case 'sweep':
+          return 'champa/champa_combat_03.png';
+        case 'flying':
+        case 'charge':
+          return 'champa/champa_combat_04.png';
+        case 'hurt':
+          return 'champa/champa_combat_05.png';
+        case 'falling':
+          return 'champa/champa_combat_06.png';
+        case 'down':
+          return animTime < 0.55 ? 'champa/champa_combat_07.png' : 'champa/champa_combat_08.png';
+        default:
+          return 'champa/champa_combat_01.png';
       }
     }
 
