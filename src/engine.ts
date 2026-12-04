@@ -6113,18 +6113,6 @@ export class BeatEmUpEngine {
     return null;
   }
 
-  /** Every MAXIMUM feature enabled: unlocks the cinematic golden-hour wet-street pass. */
-  private isCinematicMax(): boolean {
-    return (
-      isMaxFeatureOn('globalIllumination') &&
-      isMaxFeatureOn('asphaltSheen') &&
-      isMaxFeatureOn('softShadows') &&
-      isMaxFeatureOn('refractiveRain') &&
-      isMaxFeatureOn('tessellation')
-    );
-  }
-
-  private bloomCanvas: HTMLCanvasElement | null = null;
   private cloudShadowCanvas: HTMLCanvasElement | null = null;
   /** Smoothed cloud-shadow strength / sharpness so weather changes fade instead of popping */
   private cloudShadowK = 0;
@@ -6205,138 +6193,6 @@ export class BeatEmUpEngine {
     ctx.globalCompositeOperation = 'multiply';
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(oc, 0, 0, W, H);
-    ctx.restore();
-  }
-
-  /**
-   * Cinematic MAXIMUM (street stages): rain-soaked asphalt mirrors the shops, lamps and sky above the curb with
-   * rippling slices, plus a hot sun-glare streak running down the wet road toward the camera.
-   */
-  private drawCinematicWetStreet(): void {
-    const ctx = this.ctx;
-    const top = this.laneTop;
-    const h = Math.max(40, this.laneBottom - top);
-    const tr = ctx.getTransform();
-    const src = ctx.canvas;
-    const t = this.elapsed;
-    ctx.save();
-    const slice = 3;
-    for (let k = 0; k < h; k += slice) {
-      const srcY = top - k - slice;
-      if (srcY < 0) break;
-      const d = k / h;
-      const wob = Math.sin(k * 0.55 + t * 3.1) * (0.8 + d * 4) + Math.sin(k * 0.21 - t * 1.7) * d * 3;
-      ctx.globalAlpha = 0.34 * Math.pow(1 - d, 1.25) + 0.05;
-      ctx.drawImage(src, tr.e, tr.f + tr.d * srcY, tr.a * this.viewW, tr.d * slice, wob - 4, top + k, this.viewW + 8, slice);
-    }
-    ctx.globalAlpha = 1;
-    const sun = this.getSunScreenPos();
-    if (sun) {
-      // Sun glare: tall elongated hot streak on the wet asphalt below the sun, with twinkling sparkles
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.save();
-      ctx.translate(sun.x, top + h * 0.45);
-      ctx.scale(0.32, 1);
-      const glare = ctx.createRadialGradient(0, 0, 0, 0, 0, h * 0.75);
-      glare.addColorStop(0, 'rgba(255, 196, 110, 0.42)');
-      glare.addColorStop(0.5, 'rgba(255, 160, 70, 0.16)');
-      glare.addColorStop(1, 'rgba(255, 140, 60, 0)');
-      ctx.fillStyle = glare;
-      ctx.fillRect(-h, -h, h * 2, h * 2);
-      ctx.restore();
-      for (let i = 0; i < 90; i++) {
-        const sx = sun.x + (((i * 0.6180339) % 1) - 0.5) * this.viewW * 0.45;
-        const sy = top + 6 + ((i * 0.381966 * 7.1) % 1) * (h - 10);
-        const tw = Math.max(0, Math.sin(t * 4.2 + i * 1.9));
-        const near = Math.max(0, 1 - Math.abs(sx - sun.x) / (this.viewW * 0.24));
-        const a = tw * tw * tw * near;
-        if (a < 0.06) continue;
-        ctx.fillStyle = `rgba(255, 236, 190, ${a.toFixed(3)})`;
-        ctx.fillRect(sx, sy, 2, 2);
-      }
-    }
-    ctx.restore();
-  }
-
-  /**
-   * Cinematic MAXIMUM post pass over the whole frame: highlight bloom, golden-hour grade, backlit atmospheric
-   * haze with drifting ground mist, and a warm vignette.
-   */
-  private drawCinematicGrade(): void {
-    const ctx = this.ctx;
-    const W = this.viewW;
-    const H = this.viewH;
-    const t = this.elapsed;
-    const sun = this.getSunScreenPos() ?? { x: W * 0.72, y: H * 0.25 };
-    ctx.save();
-    // 1. Bloom: bright-pass at quarter resolution, blurred, screened back
-    if (typeof (ctx as CanvasRenderingContext2D & { filter?: string }).filter === 'string') {
-      this.bloomCanvas ??= document.createElement('canvas');
-      const bw = Math.max(64, Math.round(W / 4));
-      const bh = Math.max(36, Math.round(H / 4));
-      if (this.bloomCanvas.width !== bw || this.bloomCanvas.height !== bh) {
-        this.bloomCanvas.width = bw;
-        this.bloomCanvas.height = bh;
-      }
-      const bctx = this.bloomCanvas.getContext('2d');
-      if (bctx) {
-        bctx.clearRect(0, 0, bw, bh);
-        bctx.filter = 'brightness(0.7) contrast(2.4) saturate(1.4) blur(3px)';
-        bctx.drawImage(ctx.canvas, 0, 0, bw, bh);
-        bctx.filter = 'none';
-        ctx.globalCompositeOperation = 'screen';
-        ctx.globalAlpha = 0.5;
-        ctx.imageSmoothingEnabled = true;
-        ctx.drawImage(this.bloomCanvas, 0, 0, W, H);
-        ctx.globalAlpha = 1;
-      }
-    }
-    // 2. Golden-hour grade: warm soft-light wash, amber highlights, brown-gold shadows
-    ctx.globalCompositeOperation = 'soft-light';
-    const grade = ctx.createLinearGradient(0, 0, 0, H);
-    grade.addColorStop(0, 'rgba(255, 176, 84, 0.55)');
-    grade.addColorStop(0.55, 'rgba(255, 150, 70, 0.4)');
-    grade.addColorStop(1, 'rgba(120, 70, 30, 0.45)');
-    ctx.fillStyle = grade;
-    ctx.fillRect(0, 0, W, H);
-    // 3. Backlit atmospheric haze around the sun and along the horizon / curb line
-    ctx.globalCompositeOperation = 'screen';
-    const glow = ctx.createRadialGradient(sun.x, sun.y, 0, sun.x, sun.y, W * 0.55);
-    glow.addColorStop(0, 'rgba(255, 214, 140, 0.5)');
-    glow.addColorStop(0.35, 'rgba(255, 170, 90, 0.18)');
-    glow.addColorStop(1, 'rgba(255, 150, 70, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, W, H);
-    const hz = this.laneTop;
-    const band = ctx.createLinearGradient(0, hz - 140, 0, hz + 60);
-    band.addColorStop(0, 'rgba(255, 190, 120, 0)');
-    band.addColorStop(0.7, 'rgba(255, 190, 120, 0.2)');
-    band.addColorStop(1, 'rgba(255, 190, 120, 0)');
-    ctx.fillStyle = band;
-    ctx.fillRect(0, hz - 140, W, 200);
-    // Drifting ground mist wisps
-    for (let i = 0; i < 9; i++) {
-      const span = W + 500;
-      const mx = (((i * 337 + t * (14 + i * 3) - this.cameraX * 0.35) % span) + span) % span - 250;
-      const my = hz - 10 + ((i * 53) % 90);
-      const r = 150 + (i % 3) * 60;
-      ctx.save();
-      ctx.translate(mx, my);
-      ctx.scale(1, 0.32);
-      const m = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-      m.addColorStop(0, 'rgba(255, 218, 170, 0.13)');
-      m.addColorStop(1, 'rgba(255, 218, 170, 0)');
-      ctx.fillStyle = m;
-      ctx.fillRect(-r, -r, r * 2, r * 2);
-      ctx.restore();
-    }
-    // 4. Warm cinematic vignette
-    ctx.globalCompositeOperation = 'source-over';
-    const vig = ctx.createRadialGradient(W * 0.5, H * 0.48, Math.min(W, H) * 0.35, W * 0.5, H * 0.5, Math.max(W, H) * 0.75);
-    vig.addColorStop(0, 'rgba(20, 10, 4, 0)');
-    vig.addColorStop(1, 'rgba(20, 10, 4, 0.6)');
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, W, H);
     ctx.restore();
   }
 
@@ -7131,11 +6987,6 @@ export class BeatEmUpEngine {
       this.drawStreetTrash();
     }
 
-    const cinematic = this.isCinematicMax() && !this.epilogueTimer;
-    if (cinematic && (this.currentStage === 1 || this.currentStage === 2 || (this.currentStage === 3 && this.stage3Phase === 'street'))) {
-      this.drawCinematicWetStreet();
-    }
-
     // MAXIMUM tier (individually toggleable): sun-driven soft long shadows + GI grade below
     const shadowSun = isMaxFeatureOn('softShadows') ? this.getSunScreenPos() : null;
     const giSun = isMaxFeatureOn('globalIllumination') ? this.getSunScreenPos() : null;
@@ -7420,7 +7271,6 @@ export class BeatEmUpEngine {
     if (this.currentStage === 1 || this.currentStage === 2 || (this.currentStage === 3 && this.stage3Phase === 'street')) {
       renderForegroundStreetLamps(ctx, this.cameraX, this.elapsed, this.viewW, this.viewH, this.currentStage === 3 ? 2 : this.currentStage);
     }
-    if (cinematic) this.drawCinematicGrade();
 
     ctx.restore();
     this.drawArcadeHud();
