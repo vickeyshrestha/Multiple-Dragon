@@ -2672,9 +2672,13 @@ export class BeatEmUpEngine {
       this.cameraY = savedCamY;
     }
     const isStage4Final = this.currentStage === 4;
-    const leftCamX = savedCamX - 5600;
+    // Chitwan: always pan back up the slope to the flat top road (x <= 0), however far right the
+    // player is (Rajesh Hamal's arena sits below the slope at x > CHITWAN_SLOPE_END). A fixed
+    // savedCamX - 5600 offset stopped short on the lower river level there.
+    const leftCamX = isStage4Final ? Math.min(savedCamX - 5600, 0) : savedCamX - 5600;
     const stage3LeftCamX = isStage3Upper ? -5600 : leftCamX;
-    const z1Bounds = isStage4Final ? this.getWalkableBounds(200) : null;
+    // Truck parks at screen centre once the pan lands; its wheel baseline comes from the top-road elevation there
+    const z1Bounds = isStage4Final ? this.getWalkableBounds(leftCamX + this.viewW / 2) : null;
     const truckZ = z1Bounds
       ? (z1Bounds.minY + z1Bounds.maxY) * 0.5
       : this.laneTop + (this.laneBottom - this.laneTop) * 0.62;
@@ -7344,7 +7348,12 @@ export class BeatEmUpEngine {
         for (let r = 0; r < 3; r++) {
           const rWorldX = leadRocketWorldX - r * (this.isMobilePortrait ? 70 : 115) * 0.95;
           const rx = rWorldX - this.cameraX - rw / 2;
-          const baseY = tz - (this.isMobilePortrait ? 145 : 245) * 0.95 + (r - 1) * (this.isMobilePortrait ? 30 : 48) * 0.95;
+          // Chitwan: rockets follow the road's elevation down the slope toward the river arena
+          const slopeDrop = ps.isStage4Final
+            ? this.getWalkableBounds(leadRocketWorldX).minY - this.getWalkableBounds(ps.truckX).minY
+            : 0;
+          const baseY =
+            tz + slopeDrop - (this.isMobilePortrait ? 145 : 245) * 0.95 + (r - 1) * (this.isMobilePortrait ? 30 : 48) * 0.95;
           const rBounds = ps.isStage4Final ? this.getWalkableBounds(leadRocketWorldX) : { minY: this.laneTop, maxY: this.laneBottom };
           const groundTargetY = rBounds.minY + 80 + r * 45;
           const ry = baseY + (groundTargetY - baseY) * (diveT * diveT);
