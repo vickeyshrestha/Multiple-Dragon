@@ -6065,7 +6065,7 @@ export class BeatEmUpEngine {
     ctx.save();
     ctx.imageSmoothingEnabled = true;
     // Reflection: base fill (in case the mirror source is clipped), then mirrored slices with ripple wobble
-    ctx.fillStyle = kind === 'lake' ? '#0b3a5e' : '#0d4a44';
+    ctx.fillStyle = kind === 'lake' ? '#1d5f8e' : '#5fb4dc';
     ctx.fillRect(x, y, w, h);
     const slice = 2;
     for (let k = 0; k < h; k += slice) {
@@ -6075,13 +6075,16 @@ export class BeatEmUpEngine {
       const wob = Math.sin(k * 0.9 + time * 2.4) * (0.6 + depthK * 3.2) + Math.sin(k * 0.37 - time * 1.3) * depthK * 2;
       const sx = tr.a * x + tr.e;
       const sy = tr.d * srcY + tr.f;
-      ctx.globalAlpha = 0.85 - depthK * 0.45;
+      ctx.globalAlpha = 0.9 - depthK * 0.4;
       ctx.drawImage(src, sx, sy, tr.a * w, tr.d * slice, x - 4 + wob, y + k, w + 8, slice);
     }
     ctx.globalAlpha = 1;
     // Cool water tint over the reflection, then the shader surface
-    ctx.fillStyle = kind === 'lake' ? 'rgba(8, 47, 84, 0.28)' : 'rgba(6, 60, 52, 0.28)';
+    // Lift the reflection (night scenery is very dark) with a lighter blue screen wash instead of darkening it
+    ctx.globalCompositeOperation = 'screen';
+    ctx.fillStyle = kind === 'lake' ? 'rgba(46, 110, 170, 0.34)' : 'rgba(120, 190, 235, 0.4)';
     ctx.fillRect(x, y, w, h);
+    ctx.globalCompositeOperation = 'source-over';
     ctx.drawImage(this.distantWaterShader.canvas, x, y, w, h);
     ctx.restore();
     return true;

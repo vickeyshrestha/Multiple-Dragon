@@ -168,8 +168,8 @@ export class RetroWaterShader {
         float detail = mix(0.18, 1.0, smoothstep(0.0, 1.0, y));
         vec3 n = normalize(vec3(-hx * 40.0 * detail, -hy * 40.0 * detail, 1.0));
 
-        vec3 nearCol = lake ? vec3(0.05, 0.27, 0.46) : vec3(0.06, 0.36, 0.33);
-        vec3 farCol = lake ? vec3(0.10, 0.34, 0.52) : vec3(0.12, 0.42, 0.40);
+        vec3 nearCol = lake ? vec3(0.14, 0.42, 0.66) : vec3(0.30, 0.66, 0.86);
+        vec3 farCol = lake ? vec3(0.22, 0.52, 0.74) : vec3(0.52, 0.80, 0.94);
         vec3 col = mix(farCol, nearCol, y);
         col *= 0.86 + n.y * 1.6 + n.x * 0.4;
 
@@ -183,6 +183,8 @@ export class RetroWaterShader {
         // Fresnel: far water mirrors the scenery, near water shows its own colour
         float fres = mix(0.82, 0.32, smoothstep(0.0, 1.0, y)) + n.y * 0.6;
         float alpha = clamp(1.0 - fres, 0.12, 0.85);
+        // River: mostly its own light-blue colour so it reads as water against green jungle; lake: soft lift
+        alpha = lake ? max(alpha, 0.30) : clamp(alpha + 0.42, 0.55, 0.92);
         // Bright waterline at the far edge, soft dark lip at the near bank
         alpha = max(alpha, (1.0 - smoothstep(0.0, 0.06, y)) * 0.55);
         col = mix(col, vec3(0.85, 0.92, 1.0), (1.0 - smoothstep(0.0, 0.06, y)) * 0.5);
