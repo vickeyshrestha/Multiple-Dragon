@@ -1,9 +1,9 @@
 import { SoundEngine } from './audio';
-import { getGraphicsSettings } from './graphicsSettings';
+import { getGraphicsSettings, isMaximumGraphics } from './graphicsSettings';
 import { CHARACTER_STORIES, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue } from './characterStories';
 import { Foliage3DEngine } from './foliage3d';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, pollGamepad, vibrateGamepad } from './gamepad';
-import { drawSilhouetteShadow, getFireGlowTexture, SpriteBank } from './sprites';
+import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, SpriteBank } from './sprites';
 import { drawNepalAirlinesPlane, renderForegroundStreetLamps, renderKathmanduStage, WORLD_WIDTH } from './stageRenderer';
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
 import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
@@ -241,7 +241,12 @@ export class BeatEmUpEngine {
   private mountains123: Stage123Mountains3D | null = null;
   /** Neutral PBR asphalt street band for Stages 1-3 */
   private urbanRoad: UrbanRoad3D | null = null;
-  private readonly renderUrbanRoad = (camX: number): HTMLCanvasElement | null => this.urbanRoad?.render(camX) ?? null;
+  private readonly renderUrbanRoad = (camX: number): HTMLCanvasElement | null => {
+    if (!this.urbanRoad) return null;
+    const sun = isMaximumGraphics() ? this.getSunScreenPos() : null;
+    if (sun) this.urbanRoad.setLightSource(sun.x, 0xffd27d); // warm golden-amber sun sheen
+    return this.urbanRoad.render(camX);
+  };
   private chitwan3d: ChitwanWorld3D | null = null;
   private flyCameraMode = false;
   private oneHitKillMode = false;
@@ -6030,6 +6035,72 @@ export class BeatEmUpEngine {
     ctx.restore();
   }
 
+  /** Sun screen position per stage (matches each stage renderer's sun disc); null where no sun is shown. */
+  private getSunScreenPos(): { x: number; y: number } | null {
+    const st = this.currentStage;
+    if (st === 1) return { x: Math.min(this.viewW - 140, 920) - this.cameraX * 0.03, y: Math.max(150, this.laneTop - 195) };
+    if (st === 2 || (st === 3 && this.stage3Phase === 'street')) {
+      return { x: Math.min(this.viewW - 160, 860) - this.cameraX * 0.025, y: Math.max(135, this.laneTop - 210) };
+    }
+    if (st === 4) return { x: this.viewW * 0.78 - this.cameraX * 0.04, y: Math.max(46, this.laneTop * 0.24 - this.cameraY * 0.08) };
+    return null;
+  }
+
+  /** MAXIMUM: additive volumetric light shafts radiating from the sun across the sky & background silhouettes. */
+  private drawGodRays(sun: { x: number; y: number }): void {
+    const ctx = this.ctx;
+    let vis = 1;
+    if (this.currentStage === 4) vis = 1 - 0.85 * (this.chitwan3d?.getSunOcclusion() ?? 0); // 3D clouds dim the shafts
+    if (this.weather.preset === 'rain') vis *= 0.25;
+    else if (this.weather.preset === 'cloudy') vis *= 0.55;
+    if (vis <= 0.02) return;
+    const len = Math.hypot(this.viewW, this.viewH) * 1.1;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, this.viewW, this.laneTop + 10); // keep the playfield readable
+    ctx.clip();
+    ctx.globalCompositeOperation = 'lighter';
+    const N = 11;
+    for (let i = 0; i < N; i++) {
+      const a = Math.PI * (0.16 + (0.68 * i) / (N - 1)) + Math.sin(this.elapsed * 0.15 + i * 1.7) * 0.03;
+      const wv = Math.sin(this.elapsed * 0.4 + i * 2.3);
+      const w = 0.03 + 0.025 * wv * wv;
+      const g = ctx.createLinearGradient(sun.x, sun.y, sun.x + Math.cos(a) * len, sun.y + Math.sin(a) * len);
+      g.addColorStop(0, `rgba(255, 228, 165, ${(0.13 * vis).toFixed(3)})`);
+      g.addColorStop(0.45, `rgba(255, 210, 125, ${(0.05 * vis).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(255, 210, 125, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(sun.x, sun.y);
+      ctx.lineTo(sun.x + Math.cos(a - w) * len, sun.y + Math.sin(a - w) * len);
+      ctx.lineTo(sun.x + Math.cos(a + w) * len, sun.y + Math.sin(a + w) * len);
+      ctx.closePath();
+      ctx.fill();
+    }
+    const bloom = ctx.createRadialGradient(sun.x, sun.y, 0, sun.x, sun.y, 240);
+    bloom.addColorStop(0, `rgba(255, 240, 200, ${(0.24 * vis).toFixed(3)})`);
+    bloom.addColorStop(1, 'rgba(255, 240, 200, 0)');
+    ctx.fillStyle = bloom;
+    ctx.fillRect(sun.x - 240, sun.y - 240, 480, 480);
+    ctx.restore();
+  }
+
+  /** MAXIMUM: GI approximation for 2D sprites — warm sky fill from above, terrain-coloured bounce from below. */
+  private drawGlobalIlluminationGrade(): void {
+    const ctx = this.ctx;
+    const ground = this.currentStage === 4 ? 'rgba(96, 128, 64, 0.20)' : 'rgba(92, 82, 72, 0.18)';
+    ctx.save();
+    ctx.globalCompositeOperation = 'soft-light';
+    const g = ctx.createLinearGradient(0, 0, 0, this.viewH);
+    g.addColorStop(0, 'rgba(255, 214, 150, 0.22)');
+    g.addColorStop(0.55, 'rgba(255, 214, 150, 0)');
+    g.addColorStop(0.75, 'rgba(0, 0, 0, 0)');
+    g.addColorStop(1, ground);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, this.viewW, this.viewH);
+    ctx.restore();
+  }
+
   /** Chitwan stage clear: carry progress straight into the True Final Stage. */
   private finishChitwanStage(): void {
     const carryHp = Math.max(45, this.player.hp);
@@ -6712,6 +6783,14 @@ export class BeatEmUpEngine {
       this.drawStreetTrash();
     }
 
+    // MAXIMUM tier: volumetric sun god-rays over the sky/background + sun-driven dynamic shadow light
+    const maxSun = isMaximumGraphics() ? this.getSunScreenPos() : null;
+    if (maxSun) this.drawGodRays(maxSun);
+    {
+      const m0 = ctx.getTransform();
+      setDynamicShadowLight(maxSun ? { deviceX: maxSun.x * m0.a + m0.e, viewWDevice: this.viewW * m0.a } : null);
+    }
+
     // Apply vertical camera tracking:
     // - Stage 3 upper-floor Police Special anchors upper-floor entities to their Rooftop/Elevator world layer
     // - Stage 4 tracks sloped world Y via -this.cameraY
@@ -6980,6 +7059,7 @@ export class BeatEmUpEngine {
       }
       ctx.restore();
     }
+    if (maxSun) this.drawGlobalIlluminationGrade();
     this.weather.drawForegroundWeather(ctx);
     this.drawForegroundNewsHelicopter();
     this.drawUfoAbduction();

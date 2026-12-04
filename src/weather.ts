@@ -1,5 +1,6 @@
 // Procedural 2D Canvas WeatherSystem with 3D z-depth parallax (from BloodyRoarSudeshans)
-import { getGraphicsSettings } from './graphicsSettings';
+import { getGraphicsSettings, isMaximumGraphics } from './graphicsSettings';
+import { RainDrops3D, type RainDrop3DInput } from './rainDrops3d';
 
 export type WeatherPreset = 'sunny' | 'cloudy' | 'rain' | 'snow';
 
@@ -76,6 +77,9 @@ export class WeatherSystem {
   private clouds: CloudObj[] = [];
   private cloudStamps: { light: HTMLCanvasElement[]; dark: HTMLCanvasElement[] } = { light: [], dark: [] };
   private drops: DropObj[] = [];
+  /** MAXIMUM tier: instanced refractive 3D foreground rain (created lazily) */
+  private rain3d: RainDrops3D | null = null;
+  private rain3dInput: RainDrop3DInput[] = [];
   private splashes: SplashObj[] = [];
   private flakes: FlakeObj[] = [];
   private motes: MoteObj[] = [];
@@ -246,7 +250,7 @@ export class WeatherSystem {
     this.clouds.sort((a, b) => a.z - b.z);
 
     if (this.preset === 'rain') {
-      const dropCount = compact ? 75 : 135;
+      const dropCount = this.targetDropCount();
       for (let i = 0; i < dropCount; i++) {
         this.drops.push(this._makeDrop(true));
       }
@@ -373,6 +377,11 @@ export class WeatherSystem {
         }
       }
 
+      // MAXIMUM = 3x droplet density; adjust live when the graphics tier changes
+      const target = this.targetDropCount();
+      while (this.drops.length < target) this.drops.push(this._makeDrop(true));
+      if (this.drops.length > target) this.drops.length = target;
+
       const windSway = Math.sin(this.time * 0.015) * 0.9;
       for (let i = 0; i < this.drops.length; i++) {
         const d = this.drops[i];
@@ -450,6 +459,28 @@ export class WeatherSystem {
     ctx.globalAlpha = c.alpha;
     ctx.drawImage(stamp, c.x - drawW / 2, c.y - drawH * 0.35, drawW, drawH);
     ctx.restore();
+  }
+
+  private targetDropCount(): number {
+    const base = this.isCompactDevice() ? 75 : 135;
+    return isMaximumGraphics() ? base * 3 : base;
+  }
+
+  /** MAXIMUM: foreground drops as refractive 3D capsules in a single instanced draw call. Returns false to fall back. */
+  private drawRain3D(ctx: CanvasRenderingContext2D): boolean {
+    if (!isMaximumGraphics()) return false;
+    if (!this.rain3d) this.rain3d = new RainDrops3D();
+    const windSway = Math.sin(this.time * 0.015) * 0.9;
+    const input = this.rain3dInput;
+    input.length = 0;
+    for (const d of this.drops) {
+      if (d.z < 0.55) continue;
+      input.push({ x: d.x, y: d.y, len: d.len, z: d.z, dx: (d.vx + windSway * (0.6 + d.z * 0.6)) * (d.len / d.speed) });
+    }
+    const out = this.rain3d.render(input, ctx.canvas, this.width, this.height, 0xdbe7ff);
+    if (!out) return false;
+    ctx.drawImage(out, 0, 0, this.width, this.height);
+    return true;
   }
 
   private _drawRainLayer(ctx: CanvasRenderingContext2D, foreground: boolean): void {
@@ -635,7 +666,7 @@ export class WeatherSystem {
     if (!this.enabled) return;
 
     if (this.preset === 'rain') {
-      this._drawRainLayer(ctx, true);
+      if (!this.drawRain3D(ctx)) this._drawRainLayer(ctx, true);
       if (this.splashes.length) {
         ctx.save();
         ctx.lineWidth = 1.1;

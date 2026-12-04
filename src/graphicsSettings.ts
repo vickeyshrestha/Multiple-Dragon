@@ -1,4 +1,5 @@
-export type GraphicsPreset = 'HIGH' | 'LOW';
+/** HIGH is always the first-launch default; MAXIMUM is opt-in only (PC), behind a confirmation prompt. */
+export type GraphicsPreset = 'LOW' | 'HIGH' | 'MAXIMUM';
 export type ShadowQuality = 'REALISTIC' | 'SIMPLE';
 export type WeatherShaderQuality = 'HIGH' | 'LOW';
 export type ResolutionScaleMode = 'NATIVE' | 'PERFORMANCE';
@@ -27,7 +28,7 @@ function loadSettings(): GraphicsSettings {
     if (!raw) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(raw) as Partial<GraphicsSettings>;
     return {
-      preset: parsed.preset === 'LOW' ? 'LOW' : 'HIGH',
+      preset: parsed.preset === 'LOW' ? 'LOW' : parsed.preset === 'MAXIMUM' ? 'MAXIMUM' : 'HIGH',
       bloomAndLighting: typeof parsed.bloomAndLighting === 'boolean' ? parsed.bloomAndLighting : true,
       shadowQuality: parsed.shadowQuality === 'SIMPLE' ? 'SIMPLE' : 'REALISTIC',
       weatherAndShaders: parsed.weatherAndShaders === 'LOW' ? 'LOW' : 'HIGH',
@@ -56,8 +57,16 @@ export function getGraphicsSettings(): GraphicsSettings {
   return currentSettings;
 }
 
+/** True only when the user explicitly confirmed the MAXIMUM tier. */
+export function isMaximumGraphics(): boolean {
+  return currentSettings.preset === 'MAXIMUM';
+}
+
 export function applyGraphicsPreset(preset: GraphicsPreset): GraphicsSettings {
-  if (preset === 'LOW') {
+  if (preset === 'MAXIMUM') {
+    // MAXIMUM = HIGH sub-settings + the advanced MAXIMUM-only render features
+    currentSettings = { ...DEFAULT_SETTINGS, preset: 'MAXIMUM' };
+  } else if (preset === 'LOW') {
     currentSettings = {
       preset: 'LOW',
       bloomAndLighting: false,
@@ -82,7 +91,7 @@ export function updateGraphicsSettings(patch: Partial<Omit<GraphicsSettings, 'pr
     next.shadowQuality === 'SIMPLE' &&
     next.weatherAndShaders === 'LOW' &&
     next.resolutionScale === 'PERFORMANCE';
-  next.preset = allLow ? 'LOW' : 'HIGH';
+  next.preset = allLow ? 'LOW' : currentSettings.preset === 'MAXIMUM' ? 'MAXIMUM' : 'HIGH';
   currentSettings = next;
   saveSettings();
   return currentSettings;

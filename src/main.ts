@@ -1,6 +1,6 @@
 import './style.css';
 import { SoundEngine } from './audio';
-import { applyGraphicsPreset, getGraphicsSettings, updateGraphicsSettings } from './graphicsSettings';
+import { applyGraphicsPreset, getGraphicsSettings, updateGraphicsSettings, type GraphicsPreset } from './graphicsSettings';
 import { CHARACTER_STORIES, CharacterStory } from './characterStories';
 import pkg from '../package.json';
 import { BeatEmUpEngine } from './engine';
@@ -1080,6 +1080,32 @@ function renderDevModeScreen(): void {
   document.getElementById('btn-dev-back')?.addEventListener('click', () => renderMainMenuScreen());
 }
 
+/** Arcade confirmation modal shown before switching to the MAXIMUM graphics tier. */
+function showMaximumGraphicsWarning(onConfirm: () => void): void {
+  document.getElementById('gfx-max-warning')?.remove();
+  const modal = document.createElement('div');
+  modal.id = 'gfx-max-warning';
+  modal.style.cssText =
+    'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,0.72);backdrop-filter:blur(3px);';
+  modal.innerHTML = `
+    <div class="panel" style="max-width:460px;background:rgba(15,10,24,0.96);border:2px solid #f472b6;border-radius:10px;padding:18px 20px;text-align:center;box-shadow:0 0 24px rgba(244,114,182,0.45);">
+      <div class="arcade-title" style="font-size:16px;color:#f472b6;margin-bottom:10px;">MAXIMUM GRAPHICS</div>
+      <div style="color:#fde68a;font-size:11px;line-height:1.7;margin-bottom:16px;">Warning: Maximum is for PC use only and can slow down in Mobile devices</div>
+      <div style="display:flex;gap:10px;justify-content:center;">
+        <button id="gfx-max-confirm" class="arcade-btn" style="padding:7px 14px;font-size:10px;">ENABLE MAXIMUM</button>
+        <button id="gfx-max-cancel" class="arcade-btn secondary" style="padding:7px 14px;font-size:10px;">CANCEL</button>
+      </div>
+    </div>`;
+  document.body.appendChild(modal);
+  const close = () => modal.remove();
+  modal.querySelector('#gfx-max-cancel')?.addEventListener('click', close);
+  modal.querySelector('#gfx-max-confirm')?.addEventListener('click', () => {
+    close();
+    onConfirm();
+  });
+  (modal.querySelector('#gfx-max-cancel') as HTMLButtonElement | null)?.focus();
+}
+
 function renderOptionsScreen(_from2PMenu = false): void {
   clearPressEnterListener();
   const gfx = getGraphicsSettings();
@@ -1144,7 +1170,16 @@ function renderOptionsScreen(_from2PMenu = false): void {
           <div style="color:#38bdf8;font-weight:700;margin-bottom:2px;">GRAPHICS (FPS &amp; QUALITY):</div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <span style="color:#facc15;font-weight:700;">GRAPHICS PRESET:</span>
-            <button id="opt-gfx-preset" class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;border-color:${gfx.preset === 'HIGH' ? '#4ade80' : '#facc15'};color:${gfx.preset === 'HIGH' ? '#4ade80' : '#facc15'};">${gfx.preset === 'HIGH' ? 'HIGH (DEFAULT)' : 'LOW (PERFORMANCE BOOST)'}</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+              ${(['LOW', 'HIGH', 'MAXIMUM'] as const)
+                .map((pr) => {
+                  const active = gfx.preset === pr;
+                  const col = pr === 'MAXIMUM' ? '#f472b6' : pr === 'HIGH' ? '#4ade80' : '#facc15';
+                  const label = pr === 'HIGH' ? 'HIGH (DEFAULT)' : pr === 'LOW' ? 'LOW (FPS BOOST)' : 'MAXIMUM (PC)';
+                  return `<button data-gfx-preset="${pr}" class="arcade-btn secondary" style="padding:5px 10px;font-size:10px;border-color:${active ? col : '#475569'};color:${active ? col : '#94a3b8'};${active ? `box-shadow:0 0 8px ${col};` : ''}">${label}</button>`;
+                })
+                .join('')}
+            </div>
           </div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #1e293b;padding-top:6px;">
             <span style="color:#e2e8f0;font-weight:700;">BLOOM &amp; DYNAMIC LIGHTS:</span>
@@ -1228,10 +1263,18 @@ function renderOptionsScreen(_from2PMenu = false): void {
     void toggleFullscreen();
   });
 
-  document.getElementById('opt-gfx-preset')?.addEventListener('click', () => {
-    applyGraphicsPreset(getGraphicsSettings().preset === 'HIGH' ? 'LOW' : 'HIGH');
-    engine.applyGraphicsSettings();
-    renderOptionsScreen(false);
+  overlay.querySelectorAll<HTMLButtonElement>('[data-gfx-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const preset = btn.dataset.gfxPreset as GraphicsPreset;
+      if (preset === getGraphicsSettings().preset) return;
+      const commit = () => {
+        applyGraphicsPreset(preset);
+        engine.applyGraphicsSettings();
+        renderOptionsScreen(false);
+      };
+      if (preset === 'MAXIMUM') showMaximumGraphicsWarning(commit);
+      else commit();
+    });
   });
   document.getElementById('opt-gfx-bloom')?.addEventListener('click', () => {
     updateGraphicsSettings({ bloomAndLighting: !getGraphicsSettings().bloomAndLighting });

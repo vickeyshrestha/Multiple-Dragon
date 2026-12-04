@@ -1,5 +1,5 @@
 import { EnemyState, EnemyType, FighterId, PlayerState } from './types';
-import { getGraphicsSettings } from './graphicsSettings';
+import { getGraphicsSettings, isMaximumGraphics } from './graphicsSettings';
 
 export const STANDARD_HUMAN_HEIGHT = 184;
 
@@ -115,6 +115,16 @@ export interface SilhouetteShadowOptions {
 }
 
 /**
+ * MAXIMUM tier: active sun/moon position in canvas *device* pixels (set once per frame by the engine).
+ * When set, silhouette shadows compute their angle & length from each entity's distance to the light.
+ */
+let dynamicShadowLight: { deviceX: number; viewWDevice: number } | null = null;
+
+export function setDynamicShadowLight(light: { deviceX: number; viewWDevice: number } | null): void {
+  dynamicShadowLight = light;
+}
+
+/**
  * Draw a real-time ground-projected silhouette shadow anchored at (groundX, groundY).
  * Supports jump-height shrinking/fading and sloped terrain alignment.
  */
@@ -142,11 +152,25 @@ export function drawSilhouetteShadow(
   if (!sil) return;
   const facing = opts.facing ?? 1;
   const slopeRad = opts.slopeRad ?? 0;
-  const baseAlpha = opts.baseAlpha ?? 0.4;
-  const scaleY = opts.scaleY ?? -0.28;
-  const skewX = opts.skewX ?? -0.36;
+  let baseAlpha = opts.baseAlpha ?? 0.4;
+  let scaleY = opts.scaleY ?? -0.28;
+  let skewX = opts.skewX ?? -0.36;
   const footPadPx = opts.footPadPx ?? 0;
+  let soft = false;
+  if (dynamicShadowLight && isMaximumGraphics()) {
+    // Entity's on-screen X in device px (works inside any caller transform: flipped / scaled / translated)
+    const m = ctx.getTransform();
+    const entityDeviceX = m.a * groundX + m.c * groundY + m.e;
+    const nd = (entityDeviceX - dynamicShadowLight.deviceX) / Math.max(1, dynamicShadowLight.viewWDevice);
+    const and = Math.min(1.4, Math.abs(nd));
+    // Lean away from the light; lengthen with distance, shorten as the entity passes beneath it
+    skewX = -Math.sign(nd) * Math.min(1.7, and * 1.9) - 0.05;
+    scaleY = -(0.2 + Math.min(0.55, and * 0.62));
+    baseAlpha = 0.48 - Math.min(0.1, and * 0.12);
+    soft = true;
+  }
   ctx.save();
+  if (soft) ctx.filter = 'blur(2px)'; // feathered penumbra
   ctx.translate(groundX, groundY);
   if (slopeRad !== 0) {
     ctx.rotate(slopeRad);
