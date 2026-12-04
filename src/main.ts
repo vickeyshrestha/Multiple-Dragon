@@ -6,6 +6,7 @@ import pkg from '../package.json';
 import { BeatEmUpEngine } from './engine';
 import { DeviceChoice, getConnectedGamepads, pollGamepad } from './gamepad';
 import { SpriteBank } from './sprites';
+import { focusGraphicsPreview, mountGraphicsPreview } from './graphicsPreview';
 import { OnlineCoopManager, OnlinePool, OnlineRoomInfo, detectOnlinePlatform, generateRoomCode } from './onlineCoop';
 import { GamePersistence, getStoredPlayerName, setStoredPlayerName } from './supabaseClient';
 import { FighterId, HighScoreRow, SavedSession } from './types';
@@ -1187,15 +1188,15 @@ function renderOptionsScreen(_from2PMenu = false): void {
             .join('')}
         </div>
       </div>
-      <div style="${OPT_ROW_SEP}">
+      <div style="${OPT_ROW_SEP}" data-preview="globalIllumination">
         <span style="color:#e2e8f0;font-weight:700;">BLOOM &amp; DYNAMIC LIGHTS:</span>
         ${optToggleBtn('opt-gfx-bloom', gfx.bloomAndLighting)}
       </div>
-      <div style="${OPT_ROW_SEP}">
+      <div style="${OPT_ROW_SEP}" data-preview="softShadows">
         <span style="color:#e2e8f0;font-weight:700;">SHADOWS:</span>
         ${optToggleBtn('opt-gfx-shadow', gfx.shadowQuality === 'REALISTIC', 'REALISTIC', 'SIMPLE')}
       </div>
-      <div style="${OPT_ROW_SEP}">
+      <div style="${OPT_ROW_SEP}" data-preview="refractiveRain">
         <span style="color:#e2e8f0;font-weight:700;">WEATHER &amp; SHADERS:</span>
         ${optToggleBtn('opt-gfx-weather', gfx.weatherAndShaders === 'HIGH', 'HIGH', 'LOW')}
       </div>
@@ -1211,7 +1212,7 @@ function renderOptionsScreen(_from2PMenu = false): void {
             `<div style="color:#f472b6;font-weight:700;margin-bottom:2px;">MAXIMUM FEATURES (PC):</div>` +
               MAX_FEATURE_LABELS.map(
                 (f, i) => `
-              <div style="${i === 0 ? OPT_ROW : OPT_ROW_SEP}">
+              <div style="${i === 0 ? OPT_ROW : OPT_ROW_SEP}" data-preview="${f.key}">
                 <span style="color:#e2e8f0;font-weight:700;">${f.label}:</span>
                 ${optToggleBtn(`opt-max-${f.key}`, gfx.maxFeatures[f.key], 'ON', 'OFF', `data-max-feature="${f.key}"`)}
               </div>`
@@ -1219,7 +1220,17 @@ function renderOptionsScreen(_from2PMenu = false): void {
           )
         : '';
 
-    body = optCard('#facc15', display) + optCard('#38bdf8', quality) + maxFeatures;
+    body = `<div class="gfx-layout">
+        <div class="gfx-preview-col">
+          <div class="gfx-preview" id="gfx-preview">
+            <canvas width="800" height="450"></canvas>
+            <div class="gfx-preview-badge"></div>
+            <div class="gfx-preview-callout" style="opacity:0;"></div>
+            <div class="gfx-preview-label">LIVE VISUAL PREVIEW</div>
+          </div>
+        </div>
+        <div>${optCard('#facc15', display) + optCard('#38bdf8', quality) + maxFeatures}</div>
+      </div>`;
   } else {
     const pads = getConnectedGamepads();
     const padSummary =
@@ -1263,13 +1274,13 @@ function renderOptionsScreen(_from2PMenu = false): void {
 
   overlay.innerHTML = `
     <div class="press-start-bg">
-      <div class="panel" style="background:rgba(10,6,16,0.9);backdrop-filter:blur(6px);max-width:680px;max-height:90vh;display:flex;flex-direction:column;overflow:hidden;padding-bottom:14px;">
-        <div style="flex-shrink:0;">
+      <div class="panel options-panel${page === 'graphics' ? ' wide' : ''}">
+        <div class="options-head">
           <div class="arcade-title">${pageTitle}</div>
           <div class="subtitle">${pageSubtitle}</div>
         </div>
         <div class="options-scroll-body">${body}</div>
-        <div class="btn-row" style="flex-shrink:0;margin-top:10px;padding-top:10px;border-top:1px solid rgba(250,204,21,0.28);">
+        <div class="btn-row options-foot">
           ${page === 'controllers' ? '<button id="opt-refresh-pads" class="arcade-btn secondary">REFRESH CONTROLLERS</button>' : ''}
           <button id="opt-back" class="arcade-btn secondary">${page === 'menu' ? 'BACK' : '◀ CATEGORIES'}</button>
         </div>
@@ -1281,6 +1292,17 @@ function renderOptionsScreen(_from2PMenu = false): void {
     optionsPage = next;
     renderOptionsScreen(false);
   };
+  const previewRoot = document.getElementById('gfx-preview');
+  if (previewRoot) {
+    mountGraphicsPreview(previewRoot);
+    overlay.querySelectorAll<HTMLElement>('[data-preview]').forEach((row) => {
+      const key = row.dataset.preview as MaxFeatureKey;
+      const spot = () => focusGraphicsPreview(key);
+      row.addEventListener('mouseenter', spot);
+      row.addEventListener('focusin', spot);
+      row.addEventListener('click', () => focusGraphicsPreview(key, 3200), true);
+    });
+  }
   document.getElementById('opt-cat-audio')?.addEventListener('click', () => go('audio'));
   document.getElementById('opt-cat-graphics')?.addEventListener('click', () => go('graphics'));
   document.getElementById('opt-cat-controllers')?.addEventListener('click', () => go('controllers'));
