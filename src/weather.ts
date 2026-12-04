@@ -461,6 +461,20 @@ export class WeatherSystem {
     ctx.restore();
   }
 
+  /**
+   * Current lightning flash (0..1) with a natural double-flicker, plus the bolt's screen X.
+   * Used for the sky light-up here and for scene-wide lightning illumination in the engine.
+   */
+  public getLightningFlash(): { alpha: number; x: number } {
+    if (this.preset !== 'rain' || !this.enabled || this.lightningAlpha <= 0.01 || getGraphicsSettings().weatherAndShaders !== 'HIGH') {
+      return { alpha: 0, x: this.width * 0.5 };
+    }
+    const a = this.lightningAlpha;
+    // Return-stroke flicker: bright, brief dip, bright again, then decay
+    const flicker = a > 0.62 && a < 0.7 ? 0.35 : 1;
+    return { alpha: Math.min(1, a * flicker), x: this.lightningBolt[0]?.x ?? this.width * 0.5 };
+  }
+
   private targetDropCount(): number {
     const base = this.isCompactDevice() ? 75 : 135;
     return isMaxFeatureOn('refractiveRain') ? base * 3 : base;
@@ -559,9 +573,24 @@ export class WeatherSystem {
       ctx.fillStyle = 'rgba(18, 28, 46, 0.16)';
       ctx.fillRect(0, 0, this.width, this.height);
       if (this.lightningAlpha > 0.01 && getGraphicsSettings().weatherAndShaders === 'HIGH') {
-        const cappedAlpha = Math.min(0.12, Math.max(0.0, this.lightningAlpha * 0.11));
-        ctx.fillStyle = `rgba(207, 226, 255, ${cappedAlpha.toFixed(3)})`;
-        ctx.fillRect(0, 0, this.width, this.height);
+        // Whole sky lights up: bright blue-white wash strongest at the top, fading toward the horizon
+        const flash = this.getLightningFlash();
+        const skyH = Math.max(80, this.floorTopY);
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, skyH);
+        skyGrad.addColorStop(0, `rgba(214, 228, 255, ${(flash.alpha * 0.62).toFixed(3)})`);
+        skyGrad.addColorStop(0.7, `rgba(190, 210, 255, ${(flash.alpha * 0.32).toFixed(3)})`);
+        skyGrad.addColorStop(1, `rgba(170, 196, 245, ${(flash.alpha * 0.12).toFixed(3)})`);
+        ctx.globalCompositeOperation = 'screen';
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(0, 0, this.width, skyH);
+        // Hot glow around the bolt's origin in the clouds
+        const bx = this.lightningBolt[0]?.x ?? this.width * 0.5;
+        const glow = ctx.createRadialGradient(bx, 0, 0, bx, 0, skyH * 0.9);
+        glow.addColorStop(0, `rgba(240, 246, 255, ${(flash.alpha * 0.55).toFixed(3)})`);
+        glow.addColorStop(1, 'rgba(240, 246, 255, 0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, this.width, skyH);
+        ctx.globalCompositeOperation = 'source-over';
 
         if (this.lightningBolt.length > 1) {
           ctx.strokeStyle = `rgba(224, 242, 254, ${this.lightningAlpha})`;

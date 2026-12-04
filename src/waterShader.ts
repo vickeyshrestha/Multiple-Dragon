@@ -48,7 +48,7 @@ export class RetroWaterShader {
       uniform float u_shoreY1;
       uniform float u_shoreStartU;
       uniform float u_shoreEndU;
-      uniform float u_mode; // 0.0 = Stage 2 Pokhara, 1.0 = Stage 4 Chitwan
+      uniform float u_mode; // 0.0 = legacy retro, 1.0 = Chitwan river HQ, 2.0 = Pokhara/Phewa lake HQ
 
       float hash21(vec2 p) {
         p = fract(p * vec2(123.34, 456.21));
@@ -123,10 +123,11 @@ export class RetroWaterShader {
         float caustic = smoothstep(0.58, 0.82, noise(p * vec2(26.0, 46.0) + n.xy * 3.5 + vec2(t * 0.5, -t * 0.35)));
         bedCol += vec3(0.55, 0.62, 0.45) * caustic * (1.0 - depthMix) * 0.45;
 
-        // Depth-graded turquoise -> emerald -> deep teal absorption
-        vec3 shallowCol = vec3(0.12, 0.72, 0.68);
-        vec3 midCol = vec3(0.05, 0.50, 0.42);
-        vec3 deepCol = vec3(0.03, 0.24, 0.28);
+        // Depth-graded absorption: Chitwan turquoise -> emerald -> teal; Phewa Lake aqua -> lake blue -> deep navy
+        bool lake = u_mode > 1.5;
+        vec3 shallowCol = lake ? vec3(0.16, 0.66, 0.86) : vec3(0.12, 0.72, 0.68);
+        vec3 midCol = lake ? vec3(0.06, 0.40, 0.66) : vec3(0.05, 0.50, 0.42);
+        vec3 deepCol = lake ? vec3(0.03, 0.18, 0.36) : vec3(0.03, 0.24, 0.28);
         vec3 waterCol = depthMix < 0.5 ? mix(shallowCol, midCol, depthMix * 2.0) : mix(midCol, deepCol, depthMix * 2.0 - 1.0);
         vec3 col = mix(bedCol, waterCol, 0.30 + depthMix * 0.62);
 
@@ -276,13 +277,13 @@ export class RetroWaterShader {
     shoreY1: number,
     shoreStartU: number,
     shoreEndU: number,
-    mode: 0 | 1
+    mode: 0 | 1 | 2
   ): boolean {
     if (!this.gl || !this.program) return false;
     const gl = this.gl;
     // Chitwan renders at 640x360 for crisp detail; Pokhara keeps its retro 320x180 look
-    const w = mode === 1 ? 640 : 320;
-    const h = mode === 1 ? 360 : 180;
+    const w = mode >= 1 ? 640 : 320;
+    const h = mode >= 1 ? 360 : 180;
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;

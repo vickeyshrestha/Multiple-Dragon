@@ -6035,6 +6035,39 @@ export class BeatEmUpEngine {
     ctx.restore();
   }
 
+  /** Lightning strike lights the whole scene (characters, street, props) from the bolt's side. */
+  private drawLightningIllumination(): void {
+    const flash = this.weather.getLightningFlash();
+    if (flash.alpha <= 0.02) return;
+    const ctx = this.ctx;
+    const a = flash.alpha;
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    // Ambient cool-white fill over everything
+    ctx.fillStyle = `rgba(150, 175, 230, ${(a * 0.16).toFixed(3)})`;
+    ctx.fillRect(0, 0, this.viewW, this.viewH);
+    // Directional bounce: brightest under the bolt, falling off across the street
+    const r = Math.max(this.viewW, this.viewH) * 0.85;
+    const g = ctx.createRadialGradient(flash.x, this.laneTop, 0, flash.x, this.laneTop, r);
+    g.addColorStop(0, `rgba(215, 228, 255, ${(a * 0.3).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(215, 228, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, this.viewW, this.viewH);
+    ctx.restore();
+  }
+
+  /** Stages 2 & 3 (Pokhara lakeside street): high-resolution 640x360 Phewa Lake water along the bottom shore. */
+  private drawLakeshoreWater(): void {
+    const shoreY = (this.viewH - 54) / this.viewH;
+    if (this.waterShader.render(this.elapsed, this.cameraX / this.viewW, shoreY, shoreY, 0, 1, 2)) {
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(this.waterShader.canvas, 0, 0, this.viewW, this.viewH);
+      ctx.restore();
+    }
+  }
+
   /** Sun screen position per stage (matches each stage renderer's sun disc); null where no sun is shown. */
   private getSunScreenPos(): { x: number; y: number } | null {
     const st = this.currentStage;
@@ -6668,6 +6701,7 @@ export class BeatEmUpEngine {
             this.stage3Elevator.doorOpen,
             Boolean(this.waves[0]?.cleared && this.waves[1]?.cleared) && this.stage3Elevator.mode === 'none'
           );
+          this.drawLakeshoreWater();
         } else if (activePhase === 'elevator') {
           renderStage3Elevator(
             ctx,
@@ -6726,15 +6760,7 @@ export class BeatEmUpEngine {
       );
       this.weather.drawBackgroundWeather(ctx);
       this.drawPokharaPuddles();
-      if (this.currentStage === 2) {
-        const shoreY = (this.viewH - 54) / this.viewH;
-        if (this.waterShader.render(this.elapsed, this.cameraX / this.viewW, shoreY, shoreY, 0, 1, 0)) {
-          ctx.save();
-          ctx.imageSmoothingEnabled = false;
-          ctx.drawImage(this.waterShader.canvas, 0, 0, this.viewW, this.viewH);
-          ctx.restore();
-        }
-      }
+      if (this.currentStage === 2) this.drawLakeshoreWater();
     }
 
     if (this.currentStage !== 3 && !this.epilogueTimer && this.foliage3d.canvas.width > 0 && this.foliage3d.canvas.height > 0) {
@@ -7021,6 +7047,7 @@ export class BeatEmUpEngine {
       ctx.restore();
     }
     if (giSun) this.drawGlobalIlluminationGrade();
+    this.drawLightningIllumination();
     this.weather.drawForegroundWeather(ctx);
     this.drawForegroundNewsHelicopter();
     this.drawUfoAbduction();
