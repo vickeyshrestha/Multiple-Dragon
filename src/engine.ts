@@ -16,7 +16,6 @@ import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoonTactic, GoreChunk, GroundItem, HitSpark, ItemType, Player, SoccerBall } from './types';
 import { OnlineCoopManager, OnlinePlatform, OnlineStatePacket } from './onlineCoop';
 import { RetroWaterShader } from './waterShader';
-import { setWallStage } from './wallTextures';
 import { WeatherSystem } from './weather';
 
 interface ExtraPlayerSlot {
@@ -6607,7 +6606,6 @@ export class BeatEmUpEngine {
   }
 
   private render(): void {
-    setWallStage(this.currentStage);
     const ctx = this.ctx;
     if (this.broccoliEpilogueTimer > 0) {
       renderChitwanEpilogue(ctx, this.broccoliEpilogueTimer, this.viewW, this.viewH, this.sprites.get('props/ufo.png'), 'broccoli');

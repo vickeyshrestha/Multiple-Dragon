@@ -1,4 +1,3 @@
-import { fillTexturedWall } from './wallTextures';
 import { stampAdditiveGlow } from './sprites';
 
 export const STAGE5_WORLD_MAX = 13200;
@@ -413,11 +412,9 @@ export function renderStage5HimalayasMustang(
       if (hx + 340 < 0 || hx > viewW) continue;
       const hw = 270;
       const hh = 148;
-      // Mustang river-stone house wall (flat fill until the texture loads)
-      if (!fillTexturedWall(ctx, 'stone', hx, base - hh, hw, hh, { light: 'day' })) {
-        ctx.fillStyle = '#d6d3d1';
-        ctx.fillRect(hx, base - hh, hw, hh);
-      }
+      // Mud-brick & whitewashed stone wall
+      ctx.fillStyle = '#d6d3d1';
+      ctx.fillRect(hx, base - hh, hw, hh);
       ctx.fillStyle = '#78350f';
       ctx.fillRect(hx, base - hh - 12, hw, 14);
       // Red ochre monastery stripe & snow patch on flat roof

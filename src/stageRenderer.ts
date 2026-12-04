@@ -1,7 +1,6 @@
 // Renders the 2.5D Kathmandu & Narayanhiti Palace Stage 1 backdrop with multi-layer parallax & living NPCs
 import { GlowColorKey, stampAdditiveGlow } from './sprites';
 import { getGraphicsSettings } from './graphicsSettings';
-import { fillTexturedWall, wallTexForIndex, type WallTex } from './wallTextures';
 
 export const WORLD_WIDTH = 9600;
 
@@ -528,11 +527,8 @@ function drawPalaceDistrict(
     const sx = wallStart + wx;
     if (sx + 260 < 0 || sx > viewW) continue;
 
-    // Compound wall panel: textured, alternating left-to-right so neighbouring panels never match
-    if (!fillTexturedWall(ctx, wallTexForIndex(Math.round((wx + 6400) / 240), 1), sx, base - 110, 220, 110, { paint: '#b98f7a' })) {
-      ctx.fillStyle = '#b98f7a';
-      ctx.fillRect(sx, base - 110, 220, 110);
-    }
+    ctx.fillStyle = '#b98f7a';
+    ctx.fillRect(sx, base - 110, 220, 110);
     ctx.fillStyle = '#7c2d2a';
     ctx.fillRect(sx, base - 116, 220, 12);
     ctx.fillRect(sx, base - 24, 220, 24);
@@ -570,11 +566,11 @@ function drawPalaceDistrict(
     { x: 5350, name: 'THAMEL BOOKS', color: '#0f766e', awning: '#f59e0b' },
     { x: 6450, name: 'HIMALAYAN HERBS', color: '#166534', awning: '#ef4444' },
   ];
-  shops.forEach((sh, i) => {
+  for (const sh of shops) {
     const sx = sh.x - cameraX;
-    if (sx + 240 < 0 || sx > viewW) return;
-    drawNepaliShop(ctx, sx, base, sh.name, sh.color, sh.awning, time, false, wallTexForIndex(i));
-  });
+    if (sx + 240 < 0 || sx > viewW) continue;
+    drawNepaliShop(ctx, sx, base, sh.name, sh.color, sh.awning, time);
+  }
 
   // Living Background NPCs (sitting outside shops, dancing near temples, panicking/watching, traditional Newari men & women)
   const npcs: Array<{ x: number; kind: 'sit' | 'dance' | 'panic' | 'work' | 'newar_man' | 'newar_woman'; shirt: string }> = [
@@ -660,8 +656,7 @@ function drawNepaliShop(
   wallColor: string,
   awningColor: string,
   time: number,
-  isPokhara = false,
-  wallTex?: WallTex
+  isPokhara = false
 ): void {
   const w = 200;
   const h = 186;
@@ -679,18 +674,18 @@ function drawNepaliShop(
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
   ctx.fill();
 
-  // Main front shop building: seamless wall texture (flat colour + lines until it loads)
-  if (!wallTex || !fillTexturedWall(ctx, wallTex, x, base - h, w, h, { paint: wallColor })) {
-    ctx.fillStyle = wallColor;
-    ctx.fillRect(x, base - h, w, h);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-    ctx.lineWidth = 1;
-    for (let ly = base - h + 18; ly < base; ly += 18) {
-      ctx.beginPath();
-      ctx.moveTo(x, ly);
-      ctx.lineTo(x + w, ly);
-      ctx.stroke();
-    }
+  // Main front shop building
+  ctx.fillStyle = wallColor;
+  ctx.fillRect(x, base - h, w, h);
+
+  // Subtle brick/plaster texture lines
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.lineWidth = 1;
+  for (let ly = base - h + 18; ly < base; ly += 18) {
+    ctx.beginPath();
+    ctx.moveTo(x, ly);
+    ctx.lineTo(x + w, ly);
+    ctx.stroke();
   }
 
   // 3D cornice roof ledge & parapet
@@ -2206,11 +2201,11 @@ function drawPokharaLakeside(
     { x: 6350, w: 230, h: 115, sign: 'POKHARA BAKERY', wall: '#14532d', awning: '#fde047' },
     { x: 7150, w: 225, h: 116, sign: 'ANNAPURNA SOUVENIRS', wall: '#7c2d12', awning: '#38bdf8' },
   ];
-  shops.forEach((s, i) => {
+  for (const s of shops) {
     const sx = s.x - cameraX;
-    if (sx + s.w < -60 || sx > viewW + 60) return;
-    drawNepaliShop(ctx, sx, base, s.sign, s.wall, s.awning, time, true, wallTexForIndex(i));
-  });
+    if (sx + s.w < -60 || sx > viewW + 60) continue;
+    drawNepaliShop(ctx, sx, base, s.sign, s.wall, s.awning, time, true);
+  }
 
   // Ground-mounted Nepal National Flagpoles along Pokhara promenade (anchored with stone base)
   [180, 1280, 2480, 3920, 5120].forEach((fxWorld) => {

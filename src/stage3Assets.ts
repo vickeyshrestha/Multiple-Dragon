@@ -1,4 +1,3 @@
-import { fillTexturedWall } from './wallTextures';
 export function renderStage3StreetBuilding(
   ctx: CanvasRenderingContext2D,
   cameraX: number,
@@ -39,11 +38,8 @@ export function renderStage3StreetBuilding(
   facadeGrad.addColorStop(0, '#1e293b');
   facadeGrad.addColorStop(0.55, '#2b2440');
   facadeGrad.addColorStop(1, '#181424');
-  // River-stone facade: differs from the stucco / brick lakeside shops either side of it in Stage 3
-  if (!fillTexturedWall(ctx, 'stone', bx, topY, bw, bh, { light: 'night' })) {
-    ctx.fillStyle = facadeGrad;
-    ctx.fillRect(bx, topY, bw, bh);
-  }
+  ctx.fillStyle = facadeGrad;
+  ctx.fillRect(bx, topY, bw, bh);
   ctx.strokeStyle = '#64748b';
   ctx.lineWidth = 2;
   ctx.strokeRect(bx, topY, bw, bh);
