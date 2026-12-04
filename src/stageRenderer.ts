@@ -2147,6 +2147,122 @@ export function getDistantWaterRenderer(): DistantWaterRenderer | null {
   return distantWaterRenderer;
 }
 
+/**
+ * Animated Phewa Lake boats from public/sprites/props/pokhara_boats.png (built by scratch/process_boats.py from
+ * pokhara_boats_sheet.png: chroma-keyed, 3 rows x 4 frames, one locked crop per row so hulls never jitter).
+ */
+const BOAT_ROWS = [
+  { y: 0, h: 123, waterline: 0.854, len: 1.0 }, // traditional wooden doonga
+  { y: 123, h: 133, waterline: 0.895, len: 0.86 }, // red & blue rubber raft
+  { y: 256, h: 218, waterline: 0.972, len: 0.72 }, // white swan pedal boat
+] as const;
+const BOAT_FRAME_W = 300;
+let boatSheet: HTMLImageElement | null = null;
+const boatScratch = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+
+/** Deterministic lively mix of boats in both directions; depth 0 = far shore, 1 = near promenade. */
+const PHEWA_BOATS = [
+  { type: 0, depth: 0.15, dir: 1, speed: 9, seed: 0.05 },
+  { type: 2, depth: 0.3, dir: -1, speed: 6, seed: 0.33 },
+  { type: 1, depth: 0.45, dir: 1, speed: 14, seed: 0.61 },
+  { type: 0, depth: 0.62, dir: -1, speed: 11, seed: 0.18 },
+  { type: 2, depth: 0.78, dir: 1, speed: 7, seed: 0.84 },
+  { type: 1, depth: 0.9, dir: -1, speed: 16, seed: 0.47 },
+  { type: 0, depth: 0.38, dir: -1, speed: 8, seed: 0.72 },
+].sort((a, b) => a.depth - b.depth);
+
+function drawPhewaBoats(ctx: CanvasRenderingContext2D, cameraX: number, time: number, viewW: number, lakeTop: number, lakeH: number): void {
+  if (!boatSheet) {
+    boatSheet = new Image();
+    boatSheet.src = '/sprites/props/pokhara_boats.png';
+  }
+  const ready = boatSheet.complete && boatSheet.naturalWidth > 0 && boatScratch;
+  const span = viewW + 900;
+  // Far boats first so nearer ones overlap them
+  for (const bt of PHEWA_BOATS) {
+    const row = BOAT_ROWS[bt.type];
+    // Perspective: far boats are smaller, sit higher, move slower and parallax less
+    const scaleK = 0.55 + bt.depth * 0.45;
+    const dw = Math.round(80 * row.len * scaleK);
+    const dh = Math.round((dw * row.h) / BOAT_FRAME_W);
+    const parallax = 0.26 + bt.depth * 0.14;
+    const travel = bt.dir * bt.speed * scaleK * time;
+    const bx = ((((bt.seed * span + travel - cameraX * parallax) % span) + span) % span) - 450;
+    if (bx < -dw - 20 || bx > viewW + 20) continue;
+    const waterY = lakeTop + 14 + bt.depth * (lakeH - 22);
+    const phase = bt.seed * 17;
+    const bob = Math.sin(time * 2.1 + phase) * 1.5;
+    const tilt = Math.sin(time * 1.7 + phase + 0.8) * ((1.5 * Math.PI) / 180);
+
+    if (!ready) {
+      ctx.fillStyle = ['#b45309', '#ef4444', '#f8fafc'][bt.type];
+      ctx.fillRect(bx, waterY - 6 + bob, dw, 6);
+      continue;
+    }
+
+    // Compose the boat offscreen: frame, cool dusk tint, then waterline immersion (bottom ~11% of the hull sunk)
+    const frame = Math.floor(time * 4.5 + phase) % 4;
+    const oc = boatScratch!;
+    const pad = 4;
+    oc.width = dw + pad * 2;
+    oc.height = dh + pad * 2;
+    const o = oc.getContext('2d');
+    if (!o) continue;
+    o.imageSmoothingEnabled = true;
+    o.save();
+    if (bt.dir < 0) {
+      o.translate(oc.width, 0);
+      o.scale(-1, 1);
+    }
+    o.drawImage(boatSheet!, frame * BOAT_FRAME_W, row.y, BOAT_FRAME_W, row.h, pad, pad, dw, dh);
+    o.restore();
+    o.globalCompositeOperation = 'source-atop';
+    o.fillStyle = 'rgba(52, 78, 128, 0.22)'; // atmospheric distance + Phewa dusk cool blue blend
+    o.fillRect(0, 0, oc.width, oc.height);
+    const hullBottom = pad + dh * row.waterline;
+    const sinkY = hullBottom - dh * 0.11;
+    o.fillStyle = 'rgba(18, 78, 105, 0.42)';
+    o.fillRect(0, sinkY, oc.width, oc.height - sinkY);
+    o.globalCompositeOperation = 'destination-out';
+    const fade = o.createLinearGradient(0, sinkY, 0, hullBottom + 6);
+    fade.addColorStop(0, 'rgba(0, 0, 0, 0.35)');
+    fade.addColorStop(1, 'rgba(0, 0, 0, 1)');
+    o.fillStyle = fade;
+    o.fillRect(0, sinkY, oc.width, oc.height - sinkY);
+    o.globalCompositeOperation = 'source-over';
+
+    ctx.save();
+    // Pivot at the waterline centre so the pitch tilt rocks the hull on the surface
+    const sinkOffset = sinkY - pad; // frame-space y that sits on the water surface
+    ctx.translate(bx + dw / 2, waterY + bob);
+    ctx.rotate(tilt);
+
+    // Trailing V-wake ripples behind the stern
+    const stern = -bt.dir * dw * 0.48;
+    ctx.strokeStyle = 'rgba(226, 240, 250, 0.32)';
+    ctx.lineWidth = 1;
+    for (let w = 0; w < 3; w++) {
+      const ph = (time * 0.9 + w / 3 + bt.seed) % 1;
+      const back = stern - bt.dir * ph * dw * 0.55;
+      const spread = 1.5 + ph * dh * 0.28;
+      ctx.globalAlpha = (1 - ph) * 0.85;
+      ctx.beginPath();
+      ctx.moveTo(stern, 0);
+      ctx.lineTo(back, -spread * 0.5);
+      ctx.moveTo(stern, 1);
+      ctx.lineTo(back, spread);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // Soft contact ripple line under the hull
+    ctx.fillStyle = 'rgba(226, 240, 250, 0.18)';
+    ctx.fillRect(-dw * 0.42, 0.5, dw * 0.84, 1);
+
+    ctx.drawImage(oc, -dw / 2 - pad, -sinkOffset - pad);
+    ctx.restore();
+  }
+}
+
 function drawPhewaLakeAndLandmarks(
   ctx: CanvasRenderingContext2D,
   cameraX: number,
@@ -2266,23 +2382,8 @@ function drawPhewaLakeAndLandmarks(
     ctx.fill();
   }
 
-  // Colorful wooden Phewa boats bobbing on the lake
-  const boatColors = ['#ef4444', '#facc15', '#22c55e', '#38bdf8', '#f97316'];
-  for (let i = 0; i < 5; i++) {
-    const bx = ((i * 310 + 120 - cameraX * 0.45 + Math.sin(time * 0.6 + i) * 18) % (viewW + 160) + (viewW + 160)) % (viewW + 160) - 80;
-    const by = lakeTop + 34 + (i % 2) * 18 + Math.sin(time * 2.2 + i) * 2.5;
-    ctx.fillStyle = boatColors[i];
-    ctx.beginPath();
-    ctx.moveTo(bx - 22, by);
-    ctx.lineTo(bx + 22, by);
-    ctx.lineTo(bx + 14, by + 8);
-    ctx.lineTo(bx - 14, by + 8);
-    ctx.closePath();
-    ctx.fill();
-    // Boatman silhouette
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(bx - 3, by - 9, 6, 9);
-  }
+  // Phewa boats: animated sprite boats (wooden doonga, rubber raft, swan pedal boat), flat fallback until loaded
+  drawPhewaBoats(ctx, cameraX, time, viewW, lakeTop, lakeH);
 }
 
 function drawPokharaLakeside(
