@@ -1,6 +1,6 @@
 import { SoundEngine } from './audio';
 import { getGraphicsSettings, isMaxFeatureOn } from './graphicsSettings';
-import { CHARACTER_STORIES, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue } from './characterStories';
+import { CHARACTER_STORIES, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue, QUESADILLA_MINI_DEFEAT_DIALOGUE } from './characterStories';
 import { Foliage3DEngine } from './foliage3d';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, pollGamepad, vibrateGamepad } from './gamepad';
 import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, SpriteBank } from './sprites';
@@ -225,7 +225,7 @@ export class BeatEmUpEngine {
   private rajeshPortrait: HTMLImageElement;
   private soccerBalls: SoccerBall[] = [];
   private bossCutscene: {
-    mode: 'intro' | 'outro' | 'apology';
+    mode: 'intro' | 'outro' | 'apology' | 'miniOutro';
     step: number;
     animTime: number;
     popTime: number;
@@ -255,6 +255,7 @@ export class BeatEmUpEngine {
   private riverCrocs: ChitwanCroc[] = [];
   /** Boss drawn outside this.enemies during outro / exit cutscenes (Rajesh Hamal, Quesadilla mid-boss) */
   private cutsceneActor: Enemy | null = null;
+  private pendingMiniExitDone: (() => void) | null = null;
   /** Boss gets up (optional) then walks/sprints off the right edge, then onDone fires */
   private bossExit: { phase: 'getup' | 'run'; timer: number; getupDur: number; speed: number; animRate: number; onDone: () => void } | null = null;
   private crocHearts: Array<{ x: number; z: number; vx: number; life: number; maxLife: number }> = [];
@@ -1096,7 +1097,8 @@ export class BeatEmUpEngine {
     return targetBossH / Math.max(1, bVisH);
   }
 
-  private getBossDialogueLines(mode: 'intro' | 'outro' | 'apology') {
+  private getBossDialogueLines(mode: 'intro' | 'outro' | 'apology' | 'miniOutro') {
+    if (mode === 'miniOutro') return QUESADILLA_MINI_DEFEAT_DIALOGUE;
     const story = CHARACTER_STORIES[this.selectedFighter] ?? CHARACTER_STORIES.saroj;
     const heroName = story.displayName;
     if (mode === 'apology') {
@@ -1142,6 +1144,17 @@ export class BeatEmUpEngine {
         this.sound.playFightVoice();
         this.sound.playGoChime();
         this.sound.playSiren();
+      } else if (cs.mode === 'miniOutro') {
+        // Quesadilla finished his "tactical retreat" line: get up, sprint off right, then unlock the camera
+        this.bossCutscene = null;
+        const onDone = this.pendingMiniExitDone ?? (() => undefined);
+        this.pendingMiniExitDone = null;
+        if (this.cutsceneActor) {
+          this.bossExit = { phase: 'getup', timer: 0, getupDur: 1.0, speed: 380, animRate: 2.2, onDone };
+          this.sound.playWhoosh();
+        } else {
+          onDone();
+        }
       } else if (cs.mode === 'outro' && this.currentStage === 5) {
         this.bossCutscene = null;
         this.bossIntroPending = false;
@@ -3083,7 +3096,7 @@ export class BeatEmUpEngine {
             const q = this.enemies.find((e) => e.type === 'quesadilla1');
             this.enemies = [];
             if (q) {
-              // Quesadilla wakes up, then sprints off the right edge; camera stays locked until he is gone
+              // Defeat line first (he stays down), then he wakes up and sprints off right; camera stays locked until gone
               q.state = 'down';
               q.animTime = 0;
               q.yOffset = 0;
@@ -3091,8 +3104,8 @@ export class BeatEmUpEngine {
               q.vx = 0;
               q.hitFlash = 0;
               this.cutsceneActor = q;
-              this.bossExit = { phase: 'getup', timer: 0, getupDur: 1.0, speed: 380, animRate: 2.2, onDone: unlockAndContinue };
-              this.sound.playWhoosh();
+              this.pendingMiniExitDone = unlockAndContinue;
+              this.bossCutscene = { mode: 'miniOutro', step: 0, animTime: 0, popTime: 0 };
             } else {
               unlockAndContinue();
             }
@@ -6095,6 +6108,106 @@ export class BeatEmUpEngine {
     ctx.restore();
   }
 
+  /**
+   * Quesadilla's terrible "two-headed" disguise: a lopsided cardboard kaiju mask duct-taped / strung on
+   * beside his real head. Drawn in the sprite's local space (already translated, facing-flipped, KO-rotated).
+   */
+  private drawQuesadillaDisguise(frameFile: string, iw: number, ih: number, scale: number, animTime: number): void {
+    // Real-head centre per frame in source-image pixels (540x340 sprites, facing right)
+    const heads: Record<string, [number, number]> = {
+      'q_01.png': [372, 40],
+      'q_02.png': [386, 56],
+      'q_03.png': [420, 76],
+      'q_04.png': [378, 72],
+      'q_05.png': [322, 30],
+      'q_06.png': [388, 86],
+    };
+    const [hx, hy] = heads[frameFile] ?? heads['q_01.png'];
+    const ctx = this.ctx;
+    const px = (-iw / 2 + hx - 52) * scale;
+    const py = (-ih + hy - 8) * scale;
+    const s = scale;
+    const wobble = Math.sin(animTime * 7) * 0.06; // flops around because it is badly attached
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(-0.32 + wobble);
+
+    // String tied from the mask down around his neck
+    ctx.strokeStyle = 'rgba(236, 226, 196, 0.9)';
+    ctx.lineWidth = Math.max(1, 1.6 * s);
+    ctx.beginPath();
+    ctx.moveTo(-6 * s, 14 * s);
+    ctx.quadraticCurveTo(26 * s, 52 * s, 64 * s, 40 * s);
+    ctx.stroke();
+
+    // Cardboard kaiju head (lopsided snout)
+    ctx.fillStyle = '#9c7a4a';
+    ctx.strokeStyle = '#4a3418';
+    ctx.lineWidth = Math.max(1.2, 2.2 * s);
+    ctx.beginPath();
+    ctx.moveTo(-34 * s, -6 * s);
+    ctx.lineTo(-18 * s, -26 * s);
+    ctx.lineTo(4 * s, -30 * s);
+    ctx.lineTo(30 * s, -18 * s);
+    ctx.lineTo(44 * s, -6 * s);
+    ctx.lineTo(40 * s, 6 * s);
+    ctx.lineTo(10 * s, 12 * s);
+    ctx.lineTo(-26 * s, 16 * s);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Corrugated cardboard edge lines
+    ctx.strokeStyle = 'rgba(74, 52, 24, 0.45)';
+    ctx.lineWidth = Math.max(0.8, 1 * s);
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.moveTo((-20 + i * 14) * s, -22 * s);
+      ctx.lineTo((-24 + i * 14) * s, 10 * s);
+      ctx.stroke();
+    }
+    // Marker-drawn spikes on top
+    ctx.fillStyle = '#d9d2a0';
+    ctx.beginPath();
+    ctx.moveTo(-16 * s, -25 * s);
+    ctx.lineTo(-12 * s, -38 * s);
+    ctx.lineTo(-6 * s, -28 * s);
+    ctx.lineTo(0, -42 * s);
+    ctx.lineTo(6 * s, -29 * s);
+    ctx.closePath();
+    ctx.fill();
+    // Googly-ish drawn eye (slightly too big)
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(8 * s, -14 * s, 6.5 * s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#111111';
+    ctx.beginPath();
+    ctx.arc((9 + Math.sin(animTime * 9) * 2) * s, (-13 + Math.cos(animTime * 11) * 1.5) * s, 2.6 * s, 0, Math.PI * 2);
+    ctx.fill();
+    // Felt-tip zigzag teeth
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(1, 1.6 * s);
+    ctx.beginPath();
+    ctx.moveTo(14 * s, 4 * s);
+    for (let i = 1; i <= 6; i++) ctx.lineTo((14 + i * 4.5) * s, (i % 2 ? 9 : 3) * s);
+    ctx.stroke();
+    // Two strips of silver duct tape holding it onto his real head
+    ctx.fillStyle = 'rgba(176, 182, 190, 0.95)';
+    ctx.strokeStyle = 'rgba(90, 96, 104, 0.9)';
+    ctx.lineWidth = Math.max(0.8, 1 * s);
+    const tape = (x: number, y: number, w: number, h: number, r: number) => {
+      ctx.save();
+      ctx.translate(x * s, y * s);
+      ctx.rotate(r);
+      ctx.fillRect((-w / 2) * s, (-h / 2) * s, w * s, h * s);
+      ctx.strokeRect((-w / 2) * s, (-h / 2) * s, w * s, h * s);
+      ctx.restore();
+    };
+    tape(40, -10, 34, 9, 0.5);
+    tape(34, 8, 30, 8, -0.35);
+    ctx.restore();
+  }
+
   /** Chitwan stage clear: carry progress straight into the True Final Stage. */
   private finishChitwanStage(): void {
     const carryHp = Math.max(45, this.player.hp);
@@ -8381,7 +8494,8 @@ export class BeatEmUpEngine {
   private drawEnemy(en: Enemy): void {
     const ds = this.getDepthScale(en.z);
     if (en.type === 'quesadilla1' || en.type === 'quesadilla2') {
-      const folder = en.type === 'quesadilla2' ? 'quesadilla2' : 'quesadilla';
+      // Second encounter is the SAME Quesadilla (single-head sprites) wearing a taped-on fake second head
+      const folder = 'quesadilla';
       const frameFile =
         en.state === 'special'
           ? 'q_03.png'
@@ -8421,6 +8535,9 @@ export class BeatEmUpEngine {
         this.ctx.filter = 'brightness(2.0)';
       }
       this.ctx.drawImage(qImg, (-qImg.width * scale) / 2, -qImg.height * scale, qImg.width * scale, qImg.height * scale);
+      if (en.type === 'quesadilla2' && qImg instanceof HTMLImageElement) {
+        this.drawQuesadillaDisguise(frameFile, qImg.width, qImg.height, scale, en.animTime);
+      }
       this.ctx.restore();
 
       // Dynamic additive fire-breath bloom illuminating snow & fighters

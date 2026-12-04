@@ -32,6 +32,11 @@ export interface CharacterStory {
   stage5BossDialogue: CharacterDialogueLine[];
 }
 
+/** Quesadilla's line after losing the first (mid-stage) fight, right before he gets up and runs off. */
+export const QUESADILLA_MINI_DEFEAT_DIALOGUE: CharacterDialogueLine[] = [
+  { speaker: 'boss', name: 'QUESADILLA', text: "Ow, ow, my dorsal plates! Okay, tactical retreat! If my giant twin brother was here, you'd be finished... I'm telling him!" },
+];
+
 export const CHARACTER_STORIES: Record<string, CharacterStory> = {
   saroj: {
     id: 'saroj',
@@ -115,10 +120,10 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'player', name: 'SAROJ', text: 'Vickey Dai is training to join us?! Tell him we will save him a hot plate of momos!' },
     ],
     stage5MiniBossDialogue: [
-      { speaker: 'player', name: 'SAROJ', text: 'GODZILLAAA!! WHAT IS GODZILLA DOING ON A HIMALAYAN TRAIL?!' },
-      { speaker: 'player', name: 'SAROJ', text: 'I ONLY CAME FOR MUSTANG APPLES AND MY BOMBER JACKET, NOT A KAIJU!' },
-      { speaker: 'boss', name: 'QUESADILLA', text: 'SILENCE, MORTAL! My name is QUESADILLA—NOT Godzilla!' },
-      { speaker: 'boss', name: 'QUESADILLA', text: 'I am the REAL King of Monsters! I live in the harsh Himalayas, far away from Japan!' },
+      { speaker: 'player', name: 'SAROJ', text: "Wait a second... aren't you supposed to be 300 feet tall? Why do you look like a microwave-sized Godzilla?" },
+      { speaker: 'boss', name: 'QUESADILLA', text: 'Watch your mouth, mortals! I am the twin brother of the real Godzilla! We got separated in Kumbey ko Mela when we were kids!' },
+      { speaker: 'boss', name: 'QUESADILLA', text: 'I was born with midget deficiency so my height stopped growing... okay, stopped growing a LOT! My brother got the skyscrapers, and I got stuck with barstools!' },
+      { speaker: 'boss', name: 'QUESADILLA', text: "But height is just a number! Heart is what makes the King of the Monsters—and I'm still going to stomp you flat!" },
     ],
     stage5BossDialogue: [
       { speaker: 'player', name: 'SAROJ', text: 'WAIT A SECOND—WHY DOES QUESADILLA HAVE TWO HEADS NOW?!' },
@@ -195,9 +200,10 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'player', name: 'KIRAN', text: 'Vickey Dai is training to join the Dragons?! We will be ready for the next chapter!' },
     ],
     stage5MiniBossDialogue: [
-      { speaker: 'player', name: 'KIRAN', text: 'GODZILLAAA!! ARE YOU KIDDING ME?! EVEN MY BANGKOK COACH NEVER TRAINED ME FOR THIS!' },
-      { speaker: 'boss', name: 'QUESADILLA', text: 'ROAAAR! Foolish fighter—my name is QUESADILLA!' },
-      { speaker: 'boss', name: 'QUESADILLA', text: 'I am the REAL King of Monsters! I rule the harsh Himalayas, far away from Japan!' },
+      { speaker: 'player', name: 'KIRAN', text: "Wait a second... aren't you supposed to be 300 feet tall? Why do you look like a microwave-sized Godzilla?" },
+      { speaker: 'boss', name: 'QUESADILLA', text: 'Watch your mouth, mortals! I am the twin brother of the real Godzilla! We got separated in Kumbey ko Mela when we were kids!' },
+      { speaker: 'boss', name: 'QUESADILLA', text: 'I was born with midget deficiency so my height stopped growing... okay, stopped growing a LOT! My brother got the skyscrapers, and I got stuck with barstools!' },
+      { speaker: 'boss', name: 'QUESADILLA', text: "But height is just a number! Heart is what makes the King of the Monsters—and I'm still going to stomp you flat!" },
     ],
     stage5BossDialogue: [
       { speaker: 'player', name: 'KIRAN', text: 'Two heads?! Twice the targets for my Muay Thai knees!' },
@@ -273,9 +279,10 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'player', name: 'MANOJ', text: 'Vickey Dai in Liverpool red?! Best comeback since Istanbul!' },
     ],
     stage5MiniBossDialogue: [
-      { speaker: 'player', name: 'MANOJ', text: 'GODZILLAAA!! BRO, THIS IS WAY BIGGER THAN A SOCCER MATCH!' },
-      { speaker: 'boss', name: 'QUESADILLA', text: 'SILENCE! My name is QUESADILLA—the REAL King of Monsters!' },
-      { speaker: 'boss', name: 'QUESADILLA', text: 'I train in the harsh Himalayas, far away from Japan—and your football cannot dent my scales!' },
+      { speaker: 'player', name: 'MANOJ', text: "Wait a second... aren't you supposed to be 300 feet tall? Why do you look like a microwave-sized Godzilla?" },
+      { speaker: 'boss', name: 'QUESADILLA', text: 'Watch your mouth, mortals! I am the twin brother of the real Godzilla! We got separated in Kumbey ko Mela when we were kids!' },
+      { speaker: 'boss', name: 'QUESADILLA', text: 'I was born with midget deficiency so my height stopped growing... okay, stopped growing a LOT! My brother got the skyscrapers, and I got stuck with barstools!' },
+      { speaker: 'boss', name: 'QUESADILLA', text: "But height is just a number! Heart is what makes the King of the Monsters—and I'm still going to stomp you flat!" },
     ],
     stage5BossDialogue: [
       { speaker: 'player', name: 'MANOJ', text: 'TWO-HEADED QUESADILLA?! Still a better matchup than playing Chelsea!' },
@@ -352,9 +359,10 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'player', name: 'ABHAS', text: 'Tell Vickey Dai we will save him a pillion seat on the Bullet!' },
     ],
     stage5MiniBossDialogue: [
-      { speaker: 'player', name: 'ABHAS', text: 'GODZILLAAA!! HOW AM I SUPPOSED TO SLICE A GIANT MONSTER WITH A KHUKURI?!' },
-      { speaker: 'boss', name: 'QUESADILLA', text: 'INSOLENT HUMAN! My name is QUESADILLA—the REAL King of Monsters!' },
-      { speaker: 'boss', name: 'QUESADILLA', text: 'I dwell in the harsh Himalayas, far away from Japan! Taste my mountain flame!' },
+      { speaker: 'player', name: 'ABHAS', text: "Wait a second... aren't you supposed to be 300 feet tall? Why do you look like a microwave-sized Godzilla?" },
+      { speaker: 'boss', name: 'QUESADILLA', text: 'Watch your mouth, mortals! I am the twin brother of the real Godzilla! We got separated in Kumbey ko Mela when we were kids!' },
+      { speaker: 'boss', name: 'QUESADILLA', text: 'I was born with midget deficiency so my height stopped growing... okay, stopped growing a LOT! My brother got the skyscrapers, and I got stuck with barstools!' },
+      { speaker: 'boss', name: 'QUESADILLA', text: "But height is just a number! Heart is what makes the King of the Monsters—and I'm still going to stomp you flat!" },
     ],
     stage5BossDialogue: [
       { speaker: 'player', name: 'ABHAS', text: 'Two heads?! Good thing my Khukuri cuts double!' },
