@@ -6046,45 +6046,6 @@ export class BeatEmUpEngine {
     return null;
   }
 
-  /** MAXIMUM: additive volumetric light shafts radiating from the sun across the sky & background silhouettes. */
-  private drawGodRays(sun: { x: number; y: number }): void {
-    const ctx = this.ctx;
-    let vis = 1;
-    if (this.currentStage === 4) vis = 1 - 0.85 * (this.chitwan3d?.getSunOcclusion() ?? 0); // 3D clouds dim the shafts
-    if (this.weather.preset === 'rain') vis *= 0.25;
-    else if (this.weather.preset === 'cloudy') vis *= 0.55;
-    if (vis <= 0.02) return;
-    const len = Math.hypot(this.viewW, this.viewH) * 1.1;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, this.viewW, this.laneTop + 10); // keep the playfield readable
-    ctx.clip();
-    ctx.globalCompositeOperation = 'lighter';
-    const N = 11;
-    for (let i = 0; i < N; i++) {
-      const a = Math.PI * (0.16 + (0.68 * i) / (N - 1)) + Math.sin(this.elapsed * 0.15 + i * 1.7) * 0.03;
-      const wv = Math.sin(this.elapsed * 0.4 + i * 2.3);
-      const w = 0.03 + 0.025 * wv * wv;
-      const g = ctx.createLinearGradient(sun.x, sun.y, sun.x + Math.cos(a) * len, sun.y + Math.sin(a) * len);
-      g.addColorStop(0, `rgba(255, 228, 165, ${(0.13 * vis).toFixed(3)})`);
-      g.addColorStop(0.45, `rgba(255, 210, 125, ${(0.05 * vis).toFixed(3)})`);
-      g.addColorStop(1, 'rgba(255, 210, 125, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.moveTo(sun.x, sun.y);
-      ctx.lineTo(sun.x + Math.cos(a - w) * len, sun.y + Math.sin(a - w) * len);
-      ctx.lineTo(sun.x + Math.cos(a + w) * len, sun.y + Math.sin(a + w) * len);
-      ctx.closePath();
-      ctx.fill();
-    }
-    const bloom = ctx.createRadialGradient(sun.x, sun.y, 0, sun.x, sun.y, 240);
-    bloom.addColorStop(0, `rgba(255, 240, 200, ${(0.24 * vis).toFixed(3)})`);
-    bloom.addColorStop(1, 'rgba(255, 240, 200, 0)');
-    ctx.fillStyle = bloom;
-    ctx.fillRect(sun.x - 240, sun.y - 240, 480, 480);
-    ctx.restore();
-  }
-
   /** MAXIMUM: GI approximation for 2D sprites — warm sky fill from above, terrain-coloured bounce from below. */
   private drawGlobalIlluminationGrade(): void {
     const ctx = this.ctx;
@@ -6783,9 +6744,8 @@ export class BeatEmUpEngine {
       this.drawStreetTrash();
     }
 
-    // MAXIMUM tier: volumetric sun god-rays over the sky/background + sun-driven dynamic shadow light
+    // MAXIMUM tier: sun-driven dynamic shadow light (+ GI grade below)
     const maxSun = isMaximumGraphics() ? this.getSunScreenPos() : null;
-    if (maxSun) this.drawGodRays(maxSun);
     {
       const m0 = ctx.getTransform();
       setDynamicShadowLight(maxSun ? { deviceX: maxSun.x * m0.a + m0.e, viewWDevice: this.viewW * m0.a } : null);
