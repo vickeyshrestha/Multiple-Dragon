@@ -1,6 +1,7 @@
 // Renders the 2.5D Kathmandu & Narayanhiti Palace Stage 1 backdrop with multi-layer parallax & living NPCs
 import { GlowColorKey, stampAdditiveGlow } from './sprites';
 import { getGraphicsSettings } from './graphicsSettings';
+import { fillTexturedWall, wallTexForIndex, type WallTex } from './wallTextures';
 
 export const WORLD_WIDTH = 9600;
 
@@ -335,7 +336,7 @@ function drawKathmanduLandmarks(ctx: CanvasRenderingContext2D, cameraX: number, 
  * Stage 1 Newari bystanders (public/sprites/npcs_ktm, built by scratch/process_npcs.py from the two
  * kathmandu_newari_npcs sheets). Each strip = same-size frames with a locked foot/cut baseline. Full-body photo
  * NPCs stand on the sidewalk; the waist-up illustrated ones stand behind a waist-high stall counter / brick ledge
- * that hides the cut edge. Sized to match the classic cartoon bystanders (adults ~58px), kids ~0.65x adults.
+ * that hides the cut edge. ~15% taller than the classic cartoon bystanders (adults ~67px), kids ~0.65x adults.
  */
 type KtmNpcDef = {
   name: string;
@@ -352,14 +353,14 @@ type KtmNpcDef = {
 };
 const KTM_NPC_FH = 300;
 const KTM_NPCS: KtmNpcDef[] = [
-  { name: 'grandfather', x: 610, frames: 2, fw: 172, fullH: 55, visible: 1, srcFacing: 1 },
-  { name: 'chiya_vendor', x: 1060, frames: 2, fw: 313, fullH: 58, visible: 0.58, srcFacing: 1, counter: 'stall' },
-  { name: 'schoolgirl', x: 1760, frames: 2, fw: 105, fullH: 38, visible: 1, srcFacing: 1 },
-  { name: 'newari_woman', x: 2280, frames: 2, fw: 113, fullH: 58, visible: 1, srcFacing: 1 },
-  { name: 'grandmother', x: 3240, frames: 2, fw: 249, fullH: 54, visible: 0.62, srcFacing: 1, counter: 'ledge' },
-  { name: 'young_man', x: 3990, frames: 2, fw: 149, fullH: 59, visible: 1, srcFacing: -1 },
-  { name: 'young_woman', x: 4870, frames: 3, fw: 247, fullH: 57, visible: 0.6, srcFacing: 1, counter: 'ledge' },
-  { name: 'boy', x: 5560, frames: 2, fw: 267, fullH: 39, visible: 0.78, srcFacing: -1, counter: 'ledge' },
+  { name: 'grandfather', x: 610, frames: 2, fw: 172, fullH: 63, visible: 1, srcFacing: 1 },
+  { name: 'chiya_vendor', x: 1060, frames: 2, fw: 313, fullH: 67, visible: 0.58, srcFacing: 1, counter: 'stall' },
+  { name: 'schoolgirl', x: 1760, frames: 2, fw: 105, fullH: 44, visible: 1, srcFacing: 1 },
+  { name: 'newari_woman', x: 2280, frames: 2, fw: 113, fullH: 67, visible: 1, srcFacing: 1 },
+  { name: 'grandmother', x: 3240, frames: 2, fw: 249, fullH: 62, visible: 0.62, srcFacing: 1, counter: 'ledge' },
+  { name: 'young_man', x: 3990, frames: 2, fw: 149, fullH: 68, visible: 1, srcFacing: -1 },
+  { name: 'young_woman', x: 4870, frames: 3, fw: 247, fullH: 66, visible: 0.6, srcFacing: 1, counter: 'ledge' },
+  { name: 'boy', x: 5560, frames: 2, fw: 267, fullH: 45, visible: 0.78, srcFacing: -1, counter: 'ledge' },
 ];
 const ktmNpcImgs = new Map<string, HTMLImageElement>();
 let stageFocusX = 0;
@@ -527,8 +528,11 @@ function drawPalaceDistrict(
     const sx = wallStart + wx;
     if (sx + 260 < 0 || sx > viewW) continue;
 
-    ctx.fillStyle = '#b98f7a';
-    ctx.fillRect(sx, base - 110, 220, 110);
+    // Compound wall panel: textured, alternating left-to-right so neighbouring panels never match
+    if (!fillTexturedWall(ctx, wallTexForIndex(Math.round((wx + 6400) / 240), 1), sx, base - 110, 220, 110, { paint: '#b98f7a' })) {
+      ctx.fillStyle = '#b98f7a';
+      ctx.fillRect(sx, base - 110, 220, 110);
+    }
     ctx.fillStyle = '#7c2d2a';
     ctx.fillRect(sx, base - 116, 220, 12);
     ctx.fillRect(sx, base - 24, 220, 24);
@@ -566,11 +570,11 @@ function drawPalaceDistrict(
     { x: 5350, name: 'THAMEL BOOKS', color: '#0f766e', awning: '#f59e0b' },
     { x: 6450, name: 'HIMALAYAN HERBS', color: '#166534', awning: '#ef4444' },
   ];
-  for (const sh of shops) {
+  shops.forEach((sh, i) => {
     const sx = sh.x - cameraX;
-    if (sx + 240 < 0 || sx > viewW) continue;
-    drawNepaliShop(ctx, sx, base, sh.name, sh.color, sh.awning, time);
-  }
+    if (sx + 240 < 0 || sx > viewW) return;
+    drawNepaliShop(ctx, sx, base, sh.name, sh.color, sh.awning, time, false, wallTexForIndex(i));
+  });
 
   // Living Background NPCs (sitting outside shops, dancing near temples, panicking/watching, traditional Newari men & women)
   const npcs: Array<{ x: number; kind: 'sit' | 'dance' | 'panic' | 'work' | 'newar_man' | 'newar_woman'; shirt: string }> = [
@@ -656,7 +660,8 @@ function drawNepaliShop(
   wallColor: string,
   awningColor: string,
   time: number,
-  isPokhara = false
+  isPokhara = false,
+  wallTex?: WallTex
 ): void {
   const w = 200;
   const h = 186;
@@ -674,18 +679,18 @@ function drawNepaliShop(
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
   ctx.fill();
 
-  // Main front shop building
-  ctx.fillStyle = wallColor;
-  ctx.fillRect(x, base - h, w, h);
-
-  // Subtle brick/plaster texture lines
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-  ctx.lineWidth = 1;
-  for (let ly = base - h + 18; ly < base; ly += 18) {
-    ctx.beginPath();
-    ctx.moveTo(x, ly);
-    ctx.lineTo(x + w, ly);
-    ctx.stroke();
+  // Main front shop building: seamless wall texture (flat colour + lines until it loads)
+  if (!wallTex || !fillTexturedWall(ctx, wallTex, x, base - h, w, h, { paint: wallColor })) {
+    ctx.fillStyle = wallColor;
+    ctx.fillRect(x, base - h, w, h);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.lineWidth = 1;
+    for (let ly = base - h + 18; ly < base; ly += 18) {
+      ctx.beginPath();
+      ctx.moveTo(x, ly);
+      ctx.lineTo(x + w, ly);
+      ctx.stroke();
+    }
   }
 
   // 3D cornice roof ledge & parapet
@@ -2201,11 +2206,11 @@ function drawPokharaLakeside(
     { x: 6350, w: 230, h: 115, sign: 'POKHARA BAKERY', wall: '#14532d', awning: '#fde047' },
     { x: 7150, w: 225, h: 116, sign: 'ANNAPURNA SOUVENIRS', wall: '#7c2d12', awning: '#38bdf8' },
   ];
-  for (const s of shops) {
+  shops.forEach((s, i) => {
     const sx = s.x - cameraX;
-    if (sx + s.w < -60 || sx > viewW + 60) continue;
-    drawNepaliShop(ctx, sx, base, s.sign, s.wall, s.awning, time, true);
-  }
+    if (sx + s.w < -60 || sx > viewW + 60) return;
+    drawNepaliShop(ctx, sx, base, s.sign, s.wall, s.awning, time, true, wallTexForIndex(i));
+  });
 
   // Ground-mounted Nepal National Flagpoles along Pokhara promenade (anchored with stone base)
   [180, 1280, 2480, 3920, 5120].forEach((fxWorld) => {
