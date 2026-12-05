@@ -3056,31 +3056,49 @@ export class BeatEmUpEngine {
         : 380;
   }
 
-  /** Level 2 ~65% / Level 3 ~90% of max HP + launch; bosses take the police hit x1.2 / x1.5; mounted Bhim immune. */
-  private applySpecialVariantHit(en: Enemy, v: 2 | 3, p: Player): void {
-    if (en.hp <= 0 || this.isBhimMounted(en)) return;
+  /**
+   * Shared special-attack hit for every tier. Never kills: huge damage (LV1 50% / LV2 65% / LV3 90% of max HP,
+   * bosses take the police hit x1 / x1.2 / x1.5) but always leaves at least 1 HP and knocks the target down.
+   * Bhatbhate Bhim on his Harley is blasted off the bike (wipeout -> returns on foot).
+   */
+  private applySpecialVariantHit(en: Enemy, v: 1 | 2 | 3, p: Player): void {
+    if (en.hp <= 0) return;
+    const label = v === 3 ? 'AIRSTRIKE' : v === 2 ? 'BAZOOKA' : 'POLICE';
+    const pct = v === 3 ? 0.9 : v === 2 ? 0.65 : 0.5;
+    if (this.isBhimMounted(en)) {
+      const dmg = Math.ceil(en.maxHp * pct);
+      en.hp = Math.max(1, en.hp - dmg);
+      en.hitFlash = 0.45;
+      this.spawnBlood(en.x, en.z - 110, en.z, 1, 16);
+      this.spawnSpark(en.x, en.z - 150, `${label} -${dmg}!`, '#ef4444');
+      if (en.bhimPhase === 'BIKE_ATTACK') {
+        // Knocked off the Harley: same wipeout as the third jump kick
+        en.bikeHitsRemaining = 0;
+        en.bhimPhase = 'BIKE_ACCIDENT_SLIDE';
+        en.vx = 760;
+        en.bikeHitAnim = 0;
+        this.spawnSpark(en.x, en.z - 180, 'WIPEOUT!!', '#facc15');
+      }
+      return;
+    }
     const isBoss = this.isBossType(en.type);
     if (isBoss && en.state === 'down') return;
     const dmg = isBoss
-      ? Math.round(this.getPoliceBossDamage(en) * (v === 2 ? 1.2 : 1.5))
-      : Math.ceil(en.maxHp * (v === 2 ? 0.65 : 0.9));
-    en.hp = Math.max(0, en.hp - dmg);
+      ? Math.round(this.getPoliceBossDamage(en) * (v === 3 ? 1.5 : v === 2 ? 1.2 : 1))
+      : Math.ceil(en.maxHp * pct);
+    const before = en.hp;
+    en.hp = Math.max(1, en.hp - dmg);
     en.hitFlash = 0.45;
     en.armor = 0;
     en.hazardDodgeZ = undefined;
     en.state = 'falling';
     en.stateTimer = v === 3 ? 0.55 : 0.45;
     en.vx = v === 3 ? 260 : 220;
-    this.spawnGore(en.x, en.z - 80, en.z, v === 3 ? 16 : 10);
-    this.spawnBlood(en.x, en.z - 90, en.z, 1, v === 3 ? 30 : 20);
-    this.spawnBlood(en.x, en.z - 90, en.z, -1, v === 3 ? 20 : 14);
-    if (en.hp <= 0) {
-      p.koCount++;
-      p.score += en.scoreValue;
-      this.spawnSpark(en.x, en.z - 120, v === 3 ? 'AIRSTRIKE!' : 'BAZOOKA!', '#facc15');
-    } else {
-      this.spawnSpark(en.x, en.z - 140, `${v === 3 ? 'AIRSTRIKE' : 'BAZOOKA'} -${dmg}!`, '#ef4444');
-    }
+    this.spawnGore(en.x, en.z - 80, en.z, v === 3 ? 12 : 8);
+    this.spawnBlood(en.x, en.z - 90, en.z, 1, v === 3 ? 26 : 18);
+    this.spawnBlood(en.x, en.z - 90, en.z, -1, v === 3 ? 18 : 12);
+    this.spawnSpark(en.x, en.z - 140, `${label} -${before - en.hp}!`, '#ef4444');
+    p.score += Math.round(en.scoreValue * 0.25);
   }
 
   private specialSedanScale(z: number): number {
@@ -4454,53 +4472,9 @@ export class BeatEmUpEngine {
         this.queueCarpetChain(ps.savedCamX, ps.isStage4Final ?? false, true);
       }
 
+      // Every tier: very big damage + knockdown on all enemies, nobody is finished off by a special
       const p = this.player;
-      if (variant !== 1) {
-        // Level 2 (~65% max HP) / Level 3 (~90% max HP) + launch on every enemy on screen
-        for (const en of this.enemies) this.applySpecialVariantHit(en, variant, p);
-      } else {
-      // Instant-KO all non-boss enemies, and deal capped damage to Boss Vickey / Final Boss Rajesh Hamal!
-      for (const en of this.enemies) {
-        if (en.hp <= 0 || this.isBhimMounted(en)) continue;
-        const isBoss = this.isBossType(en.type);
-        if (isBoss && en.state === 'down') continue;
-        this.spawnGore(en.x, en.z - 80, en.z, isBoss ? 18 : 14);
-        this.spawnBlood(en.x, en.z - 90, en.z, 1, 32);
-        this.spawnBlood(en.x, en.z - 90, en.z, -1, 24);
-        if (!isBoss) {
-          en.hp = 0;
-          en.state = 'falling';
-          en.stateTimer = 0.35;
-          en.vx = 180;
-          p.koCount++;
-          p.score += en.scoreValue;
-          this.bloodPools.push({
-            x: en.x + 35,
-            z: en.z + 2,
-            rx: 10,
-            ry: 5,
-            maxRx: 54,
-            maxRy: 19,
-            life: 9.0,
-            maxLife: 9.0,
-          });
-          this.spawnSpark(en.x, en.z - 120, 'OBLITERATED!', '#facc15');
-        } else {
-          const bossDmg = this.getPoliceBossDamage(en);
-          en.hp = Math.max(0, en.hp - bossDmg);
-          en.hitFlash = 0.45;
-          en.armor = 0;
-          this.spawnSpark(en.x, en.z - 140, `BAZOOKA -${bossDmg}!`, '#ef4444');
-          en.state = 'falling';
-          en.stateTimer = 0.42;
-          en.vx = 210;
-          if (en.hp <= 0) {
-            p.koCount++;
-            p.score += en.scoreValue;
-          }
-        }
-      }
-      }
+      for (const en of this.enemies) this.applySpecialVariantHit(en, variant, p);
 
       // Smash crates on screen (special attack has no effect on the blocking car)
       for (let bi = this.breakables.length - 1; bi >= 0; bi--) {
@@ -4690,24 +4664,8 @@ export class BeatEmUpEngine {
         );
       }
       for (const en of this.enemies) {
-        if (en.hp <= 0 || en.state === 'down' || this.isBhimMounted(en)) continue;
-        const dmg = this.isBossType(en.type) ? Math.round(en.maxHp * 0.25) : en.maxHp;
-        en.hp = Math.max(0, en.hp - dmg);
-        en.hitFlash = 0.28;
-        en.armor = 0;
-        const pushDir: 1 | -1 = en.x >= this.player.x ? 1 : -1;
-        en.state = 'falling';
-        en.stateTimer = 0.38;
-        en.vx = pushDir * 240;
-        this.spawnBlood(en.x, en.z - 90, en.z, pushDir, en.hp <= 0 ? 30 : 18);
-        this.spawnGore(en.x, en.z - 95, en.z, en.hp <= 0 ? 18 : 8);
-        if (en.hp <= 0) {
-          this.player.koCount++;
-          this.player.score += en.scoreValue;
-          this.spawnSpark(en.x, en.z - 120, 'OBLITERATED!', '#facc15');
-        } else {
-          this.spawnSpark(en.x, en.z - 120, `-${dmg}!`, '#f97316');
-        }
+        if (en.state === 'down' && !this.isBhimMounted(en)) continue;
+        this.applySpecialVariantHit(en, ps.variant ?? 1, this.player);
       }
     }
 
