@@ -104,6 +104,23 @@ export function getBlackSilhouette(img: HTMLImageElement | HTMLCanvasElement): H
   }
 }
 
+const softSilhouetteCache = new WeakMap<HTMLCanvasElement, { r: number; c: HTMLCanvasElement }>();
+/** Blurred copy of a silhouette in source pixels; radius bucketed so a sprite is blurred once, not every frame. */
+function getSoftSilhouette(sil: HTMLCanvasElement, radiusSrcPx: number): HTMLCanvasElement {
+  const r = Math.round(radiusSrcPx);
+  const hit = softSilhouetteCache.get(sil);
+  if (hit && hit.r === r) return hit.c;
+  const c = document.createElement('canvas');
+  c.width = sil.width;
+  c.height = sil.height;
+  const g = c.getContext('2d');
+  if (!g) return sil;
+  g.filter = `blur(${r}px)`;
+  g.drawImage(sil, 0, 0);
+  softSilhouetteCache.set(sil, { r, c });
+  return c;
+}
+
 export interface SilhouetteShadowOptions {
   facing?: 1 | -1;
   yOffset?: number;
@@ -169,8 +186,9 @@ export function drawSilhouetteShadow(
     baseAlpha = 0.48 - Math.min(0.1, and * 0.12);
     soft = true;
   }
+  // feathered penumbra: pre-blurred silhouette cached per sprite (a per-entity ctx.filter blur each frame is costly)
+  const shadowSrc = soft ? getSoftSilhouette(sil, Math.max(1, Math.min(6, (2 * sil.width) / Math.max(1, Math.abs(drawW))))) : sil;
   ctx.save();
-  if (soft) ctx.filter = 'blur(2px)'; // feathered penumbra
   ctx.translate(groundX, groundY);
   if (slopeRad !== 0) {
     ctx.rotate(slopeRad);
@@ -178,7 +196,7 @@ export function drawSilhouetteShadow(
   ctx.globalAlpha *= baseAlpha * jumpFactor;
   // Project onto the ground plane with horizontal shear & vertical flip-flatten
   ctx.transform(facing * jumpFactor, 0, skewX * jumpFactor, scaleY * jumpFactor, 0, 0);
-  ctx.drawImage(sil, -drawW / 2, -drawH + footPadPx, drawW, drawH);
+  ctx.drawImage(shadowSrc, -drawW / 2, -drawH + footPadPx, drawW, drawH);
   ctx.restore();
 }
 

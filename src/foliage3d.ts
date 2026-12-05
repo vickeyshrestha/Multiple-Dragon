@@ -1,4 +1,53 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+/**
+ * Performance: bake every static mesh under `group` (not under one of the `animated` sub-groups) into ONE mesh per
+ * material, in the group's local space. A 3D tree drops from ~75 draw calls to ~8 with an identical look, because
+ * only root / upper / crown sway as rigid groups.
+ */
+function mergeStaticChildren(group: THREE.Object3D, animated: Set<THREE.Object3D>): void {
+  group.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const victims: THREE.Mesh[] = [];
+  const walk = (o: THREE.Object3D): void => {
+    for (const c of o.children) {
+      if (animated.has(c)) continue;
+      if ((c as THREE.Mesh).isMesh) {
+        const m = c as THREE.Mesh;
+        const mat = m.material as THREE.Material;
+        let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
+        if (!g.attributes.normal) g.computeVertexNormals();
+        g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+        if (!byMat.has(mat)) byMat.set(mat, []);
+        byMat.get(mat)!.push(g);
+        victims.push(m);
+      }
+      walk(c);
+    }
+  };
+  walk(group);
+  if (victims.length < 2) return;
+  for (const m of victims) m.parent?.remove(m);
+  // drop now-empty helper groups (e.g. branch pivots)
+  const prune = (o: THREE.Object3D): void => {
+    for (const c of [...o.children]) {
+      if (animated.has(c)) continue;
+      prune(c);
+      if (!(c as THREE.Mesh).isMesh && c.children.length === 0) o.remove(c);
+    }
+  };
+  prune(group);
+  for (const [mat, geos] of byMat) {
+    const merged = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    if (!merged) continue;
+    merged.computeBoundingSphere();
+    group.add(new THREE.Mesh(merged, mat));
+  }
+}
 import { getGraphicsSettings } from './graphicsSettings';
 
 interface TreeNode {
@@ -368,6 +417,10 @@ export class Foliage3DEngine {
       crown.add(leaf);
     }
 
+    const animated = new Set<THREE.Object3D>([upper, crown]);
+    mergeStaticChildren(crown, animated);
+    mergeStaticChildren(upper, animated);
+    mergeStaticChildren(root, animated);
     return { root, upper, crown, worldX, baseY, phase, height };
   }
 
@@ -415,6 +468,7 @@ export class Foliage3DEngine {
       head.add(petal);
     }
 
+    mergeStaticChildren(stem, new Set([stem]));
     return { root, stem, worldX, phase };
   }
 
@@ -494,7 +548,9 @@ export class Foliage3DEngine {
     // Animate visible 3D trees & spawn sparse falling leaves
     const visibleTrees: TreeNode[] = [];
     for (const tr of this.trees) {
-      if (tr.worldX < cameraX - 200 || tr.worldX > cameraX + this.viewW + 200) continue;
+      const inView = !(tr.worldX < cameraX - 200 || tr.worldX > cameraX + this.viewW + 200);
+      tr.root.visible = inView; // off-screen trees cost no matrix updates or draw calls
+      if (!inView) continue;
       visibleTrees.push(tr);
       const sway = Math.sin(this.elapsed * (isStorm ? 5.2 : 1.9) + tr.phase) * (isStorm ? 0.095 : 0.025);
       const lean = -windDir * windStrength * 0.075;
@@ -504,7 +560,9 @@ export class Foliage3DEngine {
     }
 
     for (const fl of this.flowers) {
-      if (fl.worldX < cameraX - 80 || fl.worldX > cameraX + this.viewW + 80) continue;
+      const inView = !(fl.worldX < cameraX - 80 || fl.worldX > cameraX + this.viewW + 80);
+      fl.root.visible = inView;
+      if (!inView) continue;
       const sway = Math.sin(this.elapsed * (isStorm ? 7.5 : 2.6) + fl.phase) * (isStorm ? 0.24 : 0.07);
       fl.stem.rotation.z = -windDir * windStrength * 0.16 + sway;
       fl.stem.rotation.x = Math.cos(this.elapsed * 2.1 + fl.phase) * (isStorm ? 0.12 : 0.03);

@@ -1507,8 +1507,7 @@ function drawNarayanhitiPalace(
     ctx.save();
     ctx.fillStyle = 'rgba(20, 12, 16, 0.35)';
     ctx.fillRect(px - 12, base - 10, dw + 24, 14);
-    ctx.filter = 'brightness(0.88) sepia(0.14) saturate(0.95)';
-    ctx.drawImage(palaceImg, px, py, dw, dh);
+    ctx.drawImage(getPalaceTinted(palaceImg), px, py, dw, dh); // dusk tint baked once (no per-frame ctx.filter)
     ctx.restore();
 
     // Warm sunset rim glow along palace base to blend with sidewalk
@@ -2071,6 +2070,19 @@ export type DistantWaterRenderer = (
 
 let distantWaterRenderer: DistantWaterRenderer | null = null;
 /** Engine registers the WebGL distant-water renderer used for background lakes / rivers (Stages 2-4). */
+let palaceTinted: { src: string; c: HTMLCanvasElement } | null = null;
+function getPalaceTinted(img: HTMLImageElement): CanvasImageSource {
+  if (palaceTinted && palaceTinted.src === img.src) return palaceTinted.c;
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  const g = c.getContext('2d')!;
+  g.filter = 'brightness(0.88) sepia(0.14) saturate(0.95)';
+  g.drawImage(img, 0, 0);
+  palaceTinted = { src: img.src, c };
+  return c;
+}
+
 export function setDistantWaterRenderer(fn: DistantWaterRenderer | null): void {
   distantWaterRenderer = fn;
 }

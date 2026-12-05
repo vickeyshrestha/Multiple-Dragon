@@ -374,7 +374,7 @@ export class WeatherSystem {
         }
       }
 
-      // MAXIMUM = 3x droplet density; adjust live when the graphics tier changes
+      // Live drop count follows the adaptive particle budget
       const target = this.targetDropCount();
       while (this.drops.length < target) this.drops.push(this._makeDrop(true));
       if (this.drops.length > target) this.drops.length = target;
@@ -458,8 +458,14 @@ export class WeatherSystem {
     ctx.restore();
   }
 
+  /** 1 = full particle count; the engine lowers it (min 0.45) while frames run over the 60 FPS budget. */
+  private particleBudget = 1;
+  public setParticleBudget(k: number): void {
+    this.particleBudget = Math.max(0.45, Math.min(1, k));
+  }
+
   private targetDropCount(): number {
-    const base = this.isCompactDevice() ? 75 : 135;
+    const base = Math.round((this.isCompactDevice() ? 75 : 135) * this.particleBudget);
     return base; // regular HIGH drops on every preset (MAXIMUM refractive rain removed for performance)
   }
 

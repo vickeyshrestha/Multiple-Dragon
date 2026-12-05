@@ -165,6 +165,11 @@ interface BlastFx {
   grow: number;
 }
 
+/** Enemy states that count as an active attack (attack-slot bookkeeping). */
+const ATTACKING_STATES: ReadonlySet<string> = new Set(['windup', 'punch', 'kick', 'baton', 'sweep', 'flying', 'slam', 'charge']);
+
+const BLOOD_PALETTE = ['#dc2626', '#991b1b', '#ef4444', '#7f1d1d'];
+
 export class BeatEmUpEngine {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -419,6 +424,13 @@ export class BeatEmUpEngine {
   private blastFx: BlastFx[] = [];
   private attackTokenCache = new Map<string, Set<Enemy>>();
   private silhouetteCache = new Map<string, HTMLCanvasElement>();
+  /** Static images pre-baked through a canvas filter once (ctx.filter per frame is expensive). */
+  private filteredImageCache = new Map<string, HTMLCanvasElement>();
+  /** Smoothed real frame time (ms) and the particle budget derived from it (1 = full, down to 0.45 under load). */
+  private frameTimeAvg = 16.6;
+  private particleBudget = 1;
+  /** Phewa / river reflection: one snapshot of the scenery above the water per frame. */
+  private waterMirrorCanvas: HTMLCanvasElement | null = null;
   /** Special-vehicle lighting: cached sun rim masks + two reusable scratch canvases (reflection / specular). */
   private vehRimCache = new Map<string, HTMLCanvasElement>();
   private vehReflCanvas: HTMLCanvasElement | null = null;
@@ -2784,6 +2796,13 @@ export class BeatEmUpEngine {
     if (!this.running) return;
     const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
     this.lastTs = ts;
+    // Adaptive particle budget: smoothed frame time over the 16.6 ms (60 FPS) budget trims weather / blood particles
+    if (dt > 0) {
+      this.frameTimeAvg += (dt * 1000 - this.frameTimeAvg) * 0.05;
+      const target = this.frameTimeAvg > 18.5 ? Math.max(0.45, 16.6 / this.frameTimeAvg) : 1;
+      this.particleBudget += (target - this.particleBudget) * 0.02;
+      this.weather.setParticleBudget(this.particleBudget);
+    }
 
     try {
       if (this.onlineRole === 'guest') {
@@ -3430,6 +3449,29 @@ export class BeatEmUpEngine {
     ctx.globalCompositeOperation = 'lighter';
     ctx.drawImage(c, left, top, dw, dh);
     ctx.restore();
+  }
+
+  /** Blood pools are capped at 25: the oldest one is recycled so long fights never pile up draw calls. */
+  private addBloodPool(pool: (typeof this.bloodPools)[number]): void {
+    if (this.bloodPools.length >= 25) this.bloodPools.shift();
+    this.bloodPools.push(pool);
+  }
+
+  /** `img` drawn once through `filter` into a cached canvas: same look as ctx.filter, none of the per-frame cost. */
+  private getFilteredImage(img: HTMLImageElement, filter: string): CanvasImageSource {
+    const key = `${img.src}|${filter}`;
+    let c = this.filteredImageCache.get(key);
+    if (!c) {
+      if (!img.naturalWidth) return img;
+      c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const g = c.getContext('2d')!;
+      g.filter = filter;
+      g.drawImage(img, 0, 0);
+      this.filteredImageCache.set(key, c);
+    }
+    return c;
   }
 
   /** Black silhouette of a sprite (cached) for projected shadows. */
@@ -6036,7 +6078,7 @@ export class BeatEmUpEngine {
       const bloodAmount = isKhukuriSlash ? (heavy ? 28 : 20) : heavy ? 18 : 11;
       this.spawnBlood((p.x + en.x) / 2, en.z - 105 + en.yOffset, en.z, dx >= 0 ? 1 : -1, bloodAmount);
       if (isKhukuriSlash && en.hp > 0) {
-        this.bloodPools.push({
+        this.addBloodPool({
           x: en.x + (dx >= 0 ? 22 : -22),
           z: en.z + 2,
           rx: 5,
@@ -6058,7 +6100,7 @@ export class BeatEmUpEngine {
         this.sound.playKO();
         if (en.type !== 'mahanayak') {
           // Resident Evil-style expanding blood pool on death
-          this.bloodPools.push({
+          this.addBloodPool({
             x: en.x + (dx >= 0 ? 45 : -45),
             z: en.z + 2,
             rx: 6,
@@ -6317,7 +6359,8 @@ export class BeatEmUpEngine {
         return;
       }
 
-      const aliveCount = this.enemies.filter((e) => e.hp > 0 || e.state !== 'down').length;
+      let aliveCount = 0;
+      for (const e of this.enemies) if (e.hp > 0 || e.state !== 'down') aliveCount++;
       if (aliveCount === 0) {
         activeWave.cleared = true;
         this.saveCheckpoint(activeWave.lockX + 120);
@@ -7112,15 +7155,13 @@ export class BeatEmUpEngine {
       const flankSide = en.flankSide ?? (en.x < p.x ? -1 : 1);
       // Attack Slot System: max 2 enemies hold active attack slots per player (left & right flanks);
       // additional enemies enter a circling/taunting state at a safe distance until a slot opens.
-      const slotHolders = this.enemies.filter(
-        (other) => other.hp > 0 && other.state !== 'down' && other.state !== 'falling' && other.targetPlayerId === p.id
-      );
       const hasAttackSlot = isBossApproach || this.getAttackTokens(p).has(en);
-      const activeAttackers = slotHolders.filter(
-        (other) =>
-          other !== en &&
-          ['windup', 'punch', 'kick', 'baton', 'sweep', 'flying', 'slam', 'charge'].includes(other.state)
-      ).length;
+      // allocation-free count (this runs per enemy, per frame)
+      let activeAttackers = 0;
+      for (const other of this.enemies) {
+        if (other === en || other.hp <= 0 || other.targetPlayerId !== p.id) continue;
+        if (ATTACKING_STATES.has(other.state)) activeAttackers++;
+      }
       const playerSwinging = ['punch1', 'punch2', 'punch3', 'kick', 'special'].includes(p.state);
 
       // Streets-of-Rage tactical layer for standard goons (retreat / circle-hold / backstab).
@@ -8254,22 +8295,35 @@ export class BeatEmUpEngine {
     const resH = Math.max(16, Math.min(160, Math.round(h * 1.5)));
     if (!this.distantWaterShader.render(time, parallaxCamX / Math.max(1, w), 0, 0, 0, 1, kind === 'lake' ? 3 : 4, { w: resW, h: resH })) return false;
     const tr = ctx.getTransform();
-    const src = ctx.canvas;
     ctx.save();
     ctx.imageSmoothingEnabled = true;
     // Reflection: base fill (in case the mirror source is clipped), then mirrored slices with ripple wobble
     ctx.fillStyle = kind === 'lake' ? '#1d5f8e' : '#5fb4dc';
     ctx.fillRect(x, y, w, h);
+    // Snapshot the band above the water ONCE (drawing a canvas onto itself copies the whole canvas per call)
+    const bandTop = Math.max(0, y - h);
+    const bandH = y - bandTop;
+    const sx = tr.a * x + tr.e;
+    const sy0 = tr.d * bandTop + tr.f;
+    const snapW = Math.max(1, Math.round(tr.a * w));
+    const snapH = Math.max(1, Math.round(tr.d * bandH));
+    let snap = this.waterMirrorCanvas;
+    if (!snap) snap = this.waterMirrorCanvas = document.createElement('canvas');
+    if (snap.width !== snapW || snap.height !== snapH) {
+      snap.width = snapW;
+      snap.height = snapH;
+    }
+    const sg = snap.getContext('2d')!;
+    sg.clearRect(0, 0, snapW, snapH);
+    if (bandH > 0) sg.drawImage(ctx.canvas, sx, sy0, snapW, snapH, 0, 0, snapW, snapH);
     const slice = 2;
     for (let k = 0; k < h; k += slice) {
       const srcY = y - k - slice;
       if (srcY < 0) break;
       const depthK = k / h;
       const wob = Math.sin(k * 0.9 + time * 2.4) * (0.6 + depthK * 3.2) + Math.sin(k * 0.37 - time * 1.3) * depthK * 2;
-      const sx = tr.a * x + tr.e;
-      const sy = tr.d * srcY + tr.f;
       ctx.globalAlpha = 0.9 - depthK * 0.4;
-      ctx.drawImage(src, sx, sy, tr.a * w, tr.d * slice, x - 4 + wob, y + k, w + 8, slice);
+      ctx.drawImage(snap, 0, tr.d * (srcY - bandTop), snapW, tr.d * slice, x - 4 + wob, y + k, w + 8, slice);
     }
     ctx.globalAlpha = 1;
     // Cool water tint over the reflection, then the shader surface
@@ -8778,7 +8832,9 @@ export class BeatEmUpEngine {
   }
 
   private spawnBlood(x: number, y: number, z: number, dir: 1 | -1, count: number): void {
-    const palette = ['#dc2626', '#991b1b', '#ef4444', '#7f1d1d'];
+    const palette = BLOOD_PALETTE;
+    count = Math.max(1, Math.round(count * this.particleBudget));
+    if (this.blood.length > 220) return; // hard ceiling on live blood droplets
     for (let i = 0; i < count; i++) {
       const spread = (Math.random() - 0.25) * 220;
       this.blood.push({
@@ -9226,6 +9282,7 @@ export class BeatEmUpEngine {
     // Resident Evil-style expanding blood pools on the street
     for (const pool of this.bloodPools) {
       const px = pool.x - this.cameraX;
+      if (px + pool.rx < -20 || px - pool.rx > this.viewW + 20) continue;
       ctx.save();
       ctx.globalAlpha = Math.max(0, Math.min(0.88, pool.life / 1.5));
       const grad = ctx.createRadialGradient(px, pool.z, 2, px, pool.z, pool.rx);
@@ -9244,6 +9301,7 @@ export class BeatEmUpEngine {
     // Organic meat & bone gibs (no blocky rectangles)
     for (const g of this.gore) {
       const gx = g.x - this.cameraX;
+      if (gx < -60 || gx > this.viewW + 60) continue;
       ctx.save();
       ctx.globalAlpha = Math.max(0, Math.min(1, g.life / 0.6));
       ctx.translate(gx, g.y);
@@ -9409,6 +9467,7 @@ export class BeatEmUpEngine {
     // Organic meat & bone gibs (no blocky rectangles)
     for (const g of this.gore) {
       const gx = g.x - this.cameraX;
+      if (gx < -60 || gx > this.viewW + 60) continue;
       ctx.save();
       ctx.globalAlpha = Math.max(0, Math.min(1, g.life / 0.6));
       ctx.translate(gx, g.y);
@@ -11159,8 +11218,12 @@ export class BeatEmUpEngine {
       }
     }
 
-    const paperCount = this.streetTrash.filter((t) => t.kind === 'paper').length;
-    const canCount = this.streetTrash.filter((t) => t.kind === 'can').length;
+    let paperCount = 0;
+    let canCount = 0;
+    for (const t of this.streetTrash) {
+      if (t.kind === 'paper') paperCount++;
+      else if (t.kind === 'can') canCount++;
+    }
     if (paperCount < 8 && Math.random() < dt * (isStorm ? 2.8 : 1.5)) {
       const colors = ['#f8fafc', '#f1f5f9', '#fef3c7', '#e2e8f0'];
       this.streetTrash.push({
@@ -12252,13 +12315,11 @@ export class BeatEmUpEngine {
       ctx.fill();
 
       ctx.globalAlpha = isPokhara ? 0.72 : 0.66;
-      if (!this.isMobilePortrait) {
-        ctx.filter = isPokhara
-          ? 'brightness(0.82) saturate(0.82)'
-          : 'brightness(0.76) sepia(0.32) hue-rotate(-14deg) saturate(0.78)';
-      }
-      ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
-      if (!this.isMobilePortrait) ctx.filter = 'none';
+      // filter baked once per image (was a per-frame ctx.filter)
+      const puddleSrc = this.isMobilePortrait
+        ? img
+        : this.getFilteredImage(img, isPokhara ? 'brightness(0.82) saturate(0.82)' : 'brightness(0.76) sepia(0.32) hue-rotate(-14deg) saturate(0.78)');
+      ctx.drawImage(puddleSrc, -dw / 2, -dh / 2, dw, dh);
 
       // Warm dusk sky tint on Kathmandu puddles so cool water blends naturally with sunset street
       if (!isPokhara) {
