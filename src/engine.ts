@@ -362,7 +362,7 @@ export class BeatEmUpEngine {
     missileSoundPlayed: boolean;
     bombardTriggered: boolean;
     bombardSpawnAcc: number;
-    explosions: Array<{ x: number; y: number; r: number; life: number; maxLife: number }>;
+    explosions: Array<{ x: number; y: number; r: number; life: number; maxLife: number; style?: 2 }>;
     isStage3Upper?: boolean;
     isStage4Final?: boolean;
     savedCamY?: number;
@@ -380,6 +380,11 @@ export class BeatEmUpEngine {
     skyColor?: string;
     sfx?: Set<string>;
     pillars?: Array<{ x: number; z: number; life: number; max: number; seed: number }>;
+    /** Level 2 bombardment: ground shockwave rings, flying debris, white flash, outward blast ripple */
+    rings?: Array<{ x: number; y: number; life: number; max: number; maxR: number }>;
+    debris?: Array<{ x: number; y: number; vx: number; vy: number; life: number; rot: number; vr: number; size: number; hot: boolean }>;
+    flash?: number;
+    chainStep?: number;
   } | null = null;
 
   constructor(
@@ -3002,6 +3007,10 @@ export class BeatEmUpEngine {
       skyColor: tier === 3 && !isStage3Upper ? this.sampleSkyColor() : undefined,
       sfx: new Set(),
       pillars: [],
+      rings: [],
+      debris: [],
+      flash: 0,
+      chainStep: 0,
     };
   }
 
@@ -3047,11 +3056,11 @@ export class BeatEmUpEngine {
   }
 
   private specialSedanScale(z: number): number {
-    return (this.isMobilePortrait ? 0.78 : 1.15) * this.getDepthScale(z);
+    return (this.isMobilePortrait ? 0.975 : 1.44) * this.getDepthScale(z);
   }
 
   private specialJetScale(): number {
-    return this.isMobilePortrait ? 0.85 : 1.3;
+    return this.isMobilePortrait ? 1.06 : 1.625;
   }
 
   /** r = seconds since the vehicle starts arriving (Level 1 timeline: arrival 4.0s, ammo out at +2.45s). */
@@ -3060,8 +3069,7 @@ export class BeatEmUpEngine {
     if (r < 1.55) return 'l2_brake';
     if (r < 2.45) return 'l2_aim';
     if (r < 2.8) return 'l2_fire';
-    if (r < 4.6) return 'l2_duck';
-    return 'l2_exit';
+    return 'l2_duck'; // stays parked: officer reloads behind cover
   }
 
   private specialSedanMuzzle(tx: number, tz: number): { x: number; y: number } {
@@ -3081,14 +3089,15 @@ export class BeatEmUpEngine {
       const k = r / 1.2;
       return { x: from + (hold - from) * (1 - Math.pow(1 - k, 3)), y: baseY, frame: 'l3_entry' };
     }
-    if (r < 3.0) {
-      const frame = r < 1.5 ? 'l3_entry' : r < 2.0 ? 'l3_lock' : r < 2.45 ? 'l3_salvo' : 'l3_barrage';
+    const LEAVE = 5.05; // flies off 1s before the hanging missiles start to move (r = 6.05)
+    if (r < LEAVE) {
+      const frame = r < 1.5 ? 'l3_entry' : r < 2.0 ? 'l3_lock' : r < 2.45 ? 'l3_salvo' : r < 3.0 ? 'l3_barrage' : 'l3_entry';
       return { x: hold + (r - 1.2) * 35, y: baseY, frame };
     }
-    const c = r - 3.0;
+    const c = r - LEAVE;
     if (c > 1.8) return null;
     return {
-      x: hold + 63 + 380 * c + 700 * c * c,
+      x: hold + (LEAVE - 1.2) * 35 + 380 * c + 700 * c * c,
       y: baseY - (150 * c + 620 * c * c),
       frame: c < 0.35 ? 'l3_climb' : 'l3_exit',
     };
@@ -3102,7 +3111,7 @@ export class BeatEmUpEngine {
     const sc = this.specialSedanScale(tz);
     const dw = img.width * sc;
     const dh = img.height * sc;
-    const moving = r < 0.85 || r >= 4.6;
+    const moving = r < 0.85;
     const bob = moving && Math.floor(r * 12) % 2 === 1 ? -1.5 * ds : 0;
     const shake = r >= 2.45 && r < 2.8 ? (Math.random() - 0.5) * 4 : 0;
     drawSilhouetteShadow(ctx, img, tx, tz, dw, dh, {
@@ -3123,7 +3132,7 @@ export class BeatEmUpEngine {
     ctx.fill();
     ctx.restore();
     if (r >= 2.45 && r < 2.8) this.drawBazookaFireBloomAndLight(tx, tz, dw, dh);
-    if (r >= 1.6 && r < 4.6) {
+    if (r >= 1.6 && r < 6.05) {
       this.drawSpecialSpeech(tx + 30, tz + 3 * ds - dh - 22, 'NEPAL POLICE!', 'FIRE IN THE HOLE!', '#1e3a8a');
     }
   }
@@ -3902,6 +3911,27 @@ export class BeatEmUpEngine {
       ps.explosions[i].life -= dt;
       if (ps.explosions[i].life <= 0) ps.explosions.splice(i, 1);
     }
+    if (ps.rings) {
+      for (let i = ps.rings.length - 1; i >= 0; i--) {
+        ps.rings[i].life -= dt;
+        if (ps.rings[i].life <= 0) ps.rings.splice(i, 1);
+      }
+    }
+    if (ps.debris) {
+      for (let i = ps.debris.length - 1; i >= 0; i--) {
+        const d = ps.debris[i];
+        d.life -= dt;
+        if (d.life <= 0) {
+          ps.debris.splice(i, 1);
+          continue;
+        }
+        d.vy += 1500 * dt;
+        d.x += d.vx * dt;
+        d.y += d.vy * dt;
+        d.rot += d.vr * dt;
+      }
+    }
+    if (ps.flash) ps.flash = Math.max(0, ps.flash - dt);
     if (ps.pillars) {
       for (let i = ps.pillars.length - 1; i >= 0; i--) {
         ps.pillars[i].life -= dt;
@@ -3988,16 +4018,7 @@ export class BeatEmUpEngine {
           this.screenShake = 8;
         }
       }
-      // Level 2: the sedan peels off to the right after the shot (the rocket stays hanging on screen)
-      if (variant === 2 && tt >= 8.6) {
-        const c = tt - 8.6;
-        ps.truckX = centerTruckX + 0.5 * 1900 * c * c;
-        if (once('peel')) {
-          this.sound.playTireScreech();
-          this.sound.playPoliceEngine(1.0);
-        }
-      }
-      if (variant === 3 && tt >= 7.0 && once('climb')) this.sound.playJetRoar(1.8);
+      if (variant === 3 && tt >= 9.05 && once('climb')) this.sound.playJetRoar(1.8);
       return;
     }
 
@@ -4006,7 +4027,6 @@ export class BeatEmUpEngine {
       ps.missileSoundPlayed = true;
       this.sound.playMissileIncoming(4.0);
     }
-    if (variant === 2) ps.truckX = this.cameraX + this.viewW * 3; // long gone
 
     const kBack = Math.min(1, (tt - 10.05) / 4.0);
     if (variant === 3) {
@@ -4030,8 +4050,26 @@ export class BeatEmUpEngine {
         this.cameraY = this.getWalkableBounds(ps.savedCamX).minY - this.laneTop;
       }
       ps.bombardSpawnAcc += dt;
-      const every = variant === 3 ? 0.1 : 0.14;
-      if (ps.bombardSpawnAcc >= every && tt < 16.9) {
+      const every = variant === 3 ? 0.1 : variant === 2 ? 0.12 : 0.14;
+      if (variant === 2) {
+        // Level 2: blast ripples marching outward from the rocket's impact point, wave after wave
+        if (ps.bombardSpawnAcc >= every && tt < 16.9) {
+          ps.bombardSpawnAcc = 0;
+          ps.chainStep = (ps.chainStep ?? 0) + 1;
+          const k = ((ps.chainStep - 1) % 7) + 1;
+          const cx = ps.savedCamX + this.viewW * 0.55;
+          this.screenShake = 12;
+          this.sound.playSlam();
+          for (const side of [-1, 1]) {
+            const ex = cx + side * k * 95;
+            if (ex < ps.savedCamX - 40 || ex > ps.savedCamX + this.viewW + 40) continue;
+            const eb = ps.isStage4Final ? this.getWalkableBounds(ex) : { minY: this.laneTop, maxY: this.laneBottom };
+            const ey = eb.minY + 24 + Math.random() * Math.max(60, eb.maxY - eb.minY - 40);
+            ps.explosions.push({ x: ex, y: ey, r: 66 + Math.random() * 30, life: 0.7, maxLife: 0.7, style: 2 });
+            ps.rings?.push({ x: ex, y: ey, life: 0.45, max: 0.45, maxR: 150 });
+          }
+        }
+      } else if (ps.bombardSpawnAcc >= every && tt < 16.9) {
         ps.bombardSpawnAcc = 0;
         this.screenShake = variant === 3 ? 18 : 14;
         this.sound.playSlam();
@@ -4059,8 +4097,35 @@ export class BeatEmUpEngine {
       if (variant !== 1) this.sound.playBigExplosion(1);
       if (variant === 3) this.hitStop = Math.max(this.hitStop, 0.14);
 
+      if (variant === 2) {
+        // One huge white-hot detonation where the rocket lands: flash, double shockwave, shrapnel
+        const cx = ps.savedCamX + this.viewW * 0.55;
+        const cb = ps.isStage4Final ? this.getWalkableBounds(cx) : { minY: this.laneTop, maxY: this.laneBottom };
+        const cy = (cb.minY + cb.maxY) * 0.5;
+        ps.flash = 0.32;
+        ps.explosions.push({ x: cx, y: cy, r: 250, life: 1.15, maxLife: 1.15, style: 2 });
+        ps.explosions.push({ x: cx - 70, y: cy + 30, r: 140, life: 0.9, maxLife: 0.9, style: 2 });
+        ps.explosions.push({ x: cx + 80, y: cy - 20, r: 140, life: 0.95, maxLife: 0.95, style: 2 });
+        ps.rings?.push({ x: cx, y: cy, life: 0.75, max: 0.75, maxR: 820 });
+        ps.rings?.push({ x: cx, y: cy, life: 1.05, max: 1.05, maxR: 560 });
+        for (let i = 0; i < 46; i++) {
+          const a = -Math.PI * (0.08 + Math.random() * 0.84);
+          const sp = 380 + Math.random() * 720;
+          ps.debris?.push({
+            x: cx + (Math.random() - 0.5) * 60,
+            y: cy - 20,
+            vx: Math.cos(a) * sp,
+            vy: Math.sin(a) * sp,
+            life: 0.9 + Math.random() * 0.8,
+            rot: Math.random() * 6,
+            vr: (Math.random() - 0.5) * 18,
+            size: 4 + Math.random() * 9,
+            hot: Math.random() < 0.4,
+          });
+        }
+      }
       // Initial salvo of ground fireballs
-      const salvo = variant === 3 ? 16 : 12;
+      const salvo = variant === 3 ? 16 : variant === 2 ? 0 : 12;
       for (let i = 0; i < salvo; i++) {
         const ex = ps.savedCamX + 60 + ((i * 97) % Math.max(200, this.viewW - 100));
         const eb = ps.isStage4Final ? this.getWalkableBounds(ex) : { minY: this.laneTop, maxY: this.laneBottom };
@@ -9155,6 +9220,29 @@ export class BeatEmUpEngine {
         ctx.globalAlpha = 1;
         ctx.restore();
       }
+      if (ex.style === 2) {
+        // Level 2 look: white-hot core, pale-blue shock glow, amber edge, heavy dark smoke cap
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.55;
+        ctx.fillStyle = '#1f2125';
+        ctx.beginPath();
+        ctx.arc(exX, ex.y - 24 - radius * 0.45, radius * (1.05 + (1 - alpha) * 0.4), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = alpha;
+        const g2 = ctx.createRadialGradient(exX, ex.y - 24, 2, exX, ex.y - 24, radius);
+        g2.addColorStop(0, '#ffffff');
+        g2.addColorStop(0.2, '#e0f2fe');
+        g2.addColorStop(0.42, '#fbbf24');
+        g2.addColorStop(0.7, '#ea580c');
+        g2.addColorStop(1, 'rgba(40, 20, 10, 0)');
+        ctx.fillStyle = g2;
+        ctx.beginPath();
+        ctx.arc(exX, ex.y - 24, radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      }
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = alpha;
@@ -9173,6 +9261,46 @@ export class BeatEmUpEngine {
         ctx.globalAlpha = alpha * 0.65;
         ctx.drawImage(smokeImg, exX - radius * 0.7, ex.y - radius * 1.1, radius * 1.4, radius * 1.4);
       }
+      ctx.restore();
+    }
+
+    if (ps.rings && ps.rings.length > 0) {
+      ctx.save();
+      for (const rg of ps.rings) {
+        const k = 1 - rg.life / rg.max;
+        const rr = rg.maxR * (1 - Math.pow(1 - k, 3));
+        ctx.globalAlpha = Math.max(0, 1 - k);
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 7 * (1 - k) + 1;
+        ctx.beginPath();
+        ctx.ellipse(rg.x - this.cameraX, rg.y, rr, rr * 0.3, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 3 * (1 - k) + 0.5;
+        ctx.beginPath();
+        ctx.ellipse(rg.x - this.cameraX, rg.y, rr * 0.92, rr * 0.27, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    if (ps.debris && ps.debris.length > 0) {
+      ctx.save();
+      for (const d of ps.debris) {
+        ctx.globalAlpha = Math.min(1, d.life * 2);
+        ctx.fillStyle = d.hot ? '#fdba74' : '#3f3f46';
+        ctx.save();
+        ctx.translate(d.x - this.cameraX, d.y);
+        ctx.rotate(d.rot);
+        ctx.fillRect(-d.size / 2, -d.size / 3, d.size, d.size * 0.66);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    if (ps.flash && ps.flash > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.8, (ps.flash / 0.32) * 0.8);
+      ctx.fillStyle = '#fffbeb';
+      ctx.fillRect(-50, -this.viewH, this.viewW + 100, this.viewH * 3);
       ctx.restore();
     }
 
