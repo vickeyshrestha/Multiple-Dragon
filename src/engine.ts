@@ -1753,6 +1753,9 @@ export class BeatEmUpEngine {
     this.caveExtraction = null;
     this.caveFinalTimer = 0;
     this.caveFinalChars = 0;
+    this.kingPakodaLeave = null;
+    this.kingPakodaOnScreen = 0;
+    this.kingPakodaLastT = -1;
     this.noBackupBannerTimer = 0;
     this.stage5World3d?.exitIcyCave();
     this.snowFootprints = [];
@@ -6951,6 +6954,21 @@ export class BeatEmUpEngine {
   private static readonly KING_PAKODA_TORSO = { x: 181.6, y: 196.9 };
   private kingPakodaFrames: { w: number; canvases: HTMLCanvasElement[] } | null = null;
   private readonly drawKingPakodaBackdrop = (): void => this.drawKingPakoda();
+  /** Set the moment Vickey falls: King Pakoda flies off to the left (the UFO swoops in from the upper right). */
+  private kingPakodaLeave: { t0: number; x: number; y: number } | null = null;
+  /** Seconds King Pakoda has actually been on screen (the airport intro doesn't count), for the one-time bubble. */
+  private kingPakodaOnScreen = 0;
+  private kingPakodaLastT = -1;
+
+  private isStage1BossDefeated(): boolean {
+    return (
+      !!this.bossTransform ||
+      !!this.bossDeadAlienPos ||
+      !!this.ufoAbduction ||
+      this.bossCutscene?.mode === 'outro' ||
+      this.enemies.some((e) => e.type === 'vickey' && e.hp <= 0)
+    );
+  }
 
   /** Frames pre-scaled + mist-tinted once into offscreen canvases (no per-frame filters or pixel reads). */
   private getKingPakodaFrames(drawW: number): HTMLCanvasElement[] | null {
@@ -6984,13 +7002,33 @@ export class BeatEmUpEngine {
     if (!frames) return;
     const ctx = this.ctx;
     const t = this.elapsed;
-    const FPS = 11;
-    const cyc = (t * FPS) % 8;
-    const frame = Math.floor(cyc);
+    if (this.kingPakodaLastT >= 0) this.kingPakodaOnScreen += Math.max(0, Math.min(0.1, t - this.kingPakodaLastT));
+    this.kingPakodaLastT = t;
     // Ultra-slow deep-horizon drift across the whole stage (never leaves the screen) + a lazy patrol sway
     const prog = Math.max(0, Math.min(1, this.cameraX / Math.max(1, WORLD_WIDTH - this.viewW)));
-    const baseX = this.viewW * (0.74 - prog * 0.4) + Math.sin(t * 0.23) * this.viewW * 0.05;
-    const baseY = Math.max(this.laneTop * 0.42, this.isMobilePortrait ? 190 : 150) + Math.sin(t * 0.31) * 6;
+    let baseX = this.viewW * (0.74 - prog * 0.4) + Math.sin(t * 0.23) * this.viewW * 0.05;
+    let baseY = Math.max(this.laneTop * 0.42, this.isMobilePortrait ? 190 : 150) + Math.sin(t * 0.31) * 6;
+
+    // Vickey defeated: fly away to the LEFT and up, opposite the UFO's upper-right approach
+    if (!this.kingPakodaLeave && this.isStage1BossDefeated()) this.kingPakodaLeave = { t0: t, x: baseX, y: baseY };
+    const leave = this.kingPakodaLeave;
+    let alpha = 0.88;
+    let FPS = 11;
+    if (leave) {
+      const LEAVE_DUR = 2.6;
+      const lp = Math.max(0, (t - leave.t0) / LEAVE_DUR);
+      if (lp >= 1) return;
+      const ease = lp * lp;
+      const s0 = frames[0].width / 300;
+      const offLeft = -BeatEmUpEngine.KING_PAKODA_TORSO.x * s0 - 40; // mirrored: his far edge sits torsoX*s right of the torso
+      baseX = leave.x + (offLeft - leave.x) * ease;
+      baseY = leave.y - (this.isMobilePortrait ? 70 : 90) * ease;
+      FPS = 16; // harder wingbeats for the getaway
+      alpha = 0.88 * (lp > 0.8 ? (1 - lp) / 0.2 : 1);
+    }
+
+    const cyc = (t * FPS) % 8;
+    const frame = Math.floor(cyc);
     // Wingbeat-synced lift: rises on the downstroke (frames 5-7), sinks while the wings come up
     const lift = -Math.sin(((cyc - 4.5) / 8) * Math.PI * 2) * 5;
     const c = frames[frame];
@@ -6998,14 +7036,20 @@ export class BeatEmUpEngine {
     const left = baseX - BeatEmUpEngine.KING_PAKODA_TORSO.x * s;
     const top = baseY + lift - BeatEmUpEngine.KING_PAKODA_TORSO.y * s;
     ctx.save();
-    ctx.globalAlpha = 0.88;
-    ctx.drawImage(c, left, top);
+    ctx.globalAlpha = alpha;
+    if (leave) {
+      // mirrored around his torso so the heads lead the way left
+      ctx.translate(baseX, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(c, -BeatEmUpEngine.KING_PAKODA_TORSO.x * s, top);
+    } else {
+      ctx.drawImage(c, left, top);
+    }
     ctx.restore();
 
-    // Arcade comic speech bubble on a loop: 7s shown, 6s hidden (first one right at the start of the stage)
-    const period = 13;
-    const bt = (t + 11) % period;
-    if (bt < 7) {
+    // Arcade comic speech bubble: said ONCE, early in the stage (7s), never repeated
+    const bt = this.kingPakodaOnScreen - 1.0;
+    if (!leave && bt >= 0 && bt < 7) {
       const pop = Math.min(1, bt / 0.18);
       const fade = bt > 6.6 ? Math.max(0, (7 - bt) / 0.4) : 1;
       this.drawKingPakodaBubble(left + c.width * 0.5, top + c.height * 0.22, left, left + c.width, compact, pop, fade);
