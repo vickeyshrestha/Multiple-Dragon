@@ -159,3 +159,21 @@ export function onGraphicsSettingsChange(cb: (s: GraphicsSettings) => void): () 
   listeners.add(cb);
   return () => listeners.delete(cb);
 }
+
+/** Phones / tablets (coarse pointer or mobile UA). */
+export function isTouchDevice(): boolean {
+  try {
+    return window.matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Pixel ratio for the Three.js layers. They are composited into the 1x game canvas, so on touch devices anything
+ * above 1x is pure GPU cost (slower frames = laggy-feeling controls); desktops keep up to 1.5x supersampling.
+ */
+export function webglPixelRatio(): number {
+  if (getGraphicsSettings().resolutionScale === 'PERFORMANCE' || isTouchDevice()) return 1;
+  return Math.min(window.devicePixelRatio || 1, 1.5);
+}

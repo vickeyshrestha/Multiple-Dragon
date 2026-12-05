@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getGraphicsSettings, isMaxFeatureOn } from './graphicsSettings';
+import { isMaxFeatureOn, webglPixelRatio } from './graphicsSettings';
 
 /** Albedo image aspect (2048x869) used until the texture finishes loading. */
 const DEFAULT_TEX_ASPECT = 2048 / 869;
@@ -201,7 +201,7 @@ export class UrbanRoad3D {
     if (bandH === this.bandH && viewW === this.viewW) return;
     this.viewW = viewW;
     this.bandH = bandH;
-    this.renderer.setPixelRatio(getGraphicsSettings().resolutionScale === 'PERFORMANCE' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setPixelRatio(webglPixelRatio());
     this.renderer.setSize(viewW, bandH, false);
 
     this.camera.left = 0;
@@ -241,7 +241,7 @@ export class UrbanRoad3D {
       this.resize(w, h, 0); // viewH - laneTop == previous band height
       return;
     }
-    this.renderer.setPixelRatio(getGraphicsSettings().resolutionScale === 'PERFORMANCE' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setPixelRatio(webglPixelRatio());
     this.renderer.setSize(this.viewW, this.bandH, false);
   }
 

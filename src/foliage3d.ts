@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { webglPixelRatio } from './graphicsSettings';
 
 /**
  * Performance: bake every static mesh under `group` (not under one of the `animated` sub-groups) into ONE mesh per
@@ -48,7 +49,6 @@ function mergeStaticChildren(group: THREE.Object3D, animated: Set<THREE.Object3D
     group.add(new THREE.Mesh(merged, mat));
   }
 }
-import { getGraphicsSettings } from './graphicsSettings';
 
 interface TreeNode {
   root: THREE.Group;
@@ -142,7 +142,7 @@ export class Foliage3DEngine {
         powerPreference: 'high-performance',
       });
       this.renderer.setClearColor(0x000000, 0);
-      this.renderer.setPixelRatio(getGraphicsSettings().resolutionScale === 'PERFORMANCE' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+      this.renderer.setPixelRatio(webglPixelRatio());
     } catch {
       this.renderer = null;
     }
@@ -183,7 +183,7 @@ export class Foliage3DEngine {
 
   public applyGraphicsSettings(): void {
     if (!this.renderer) return;
-    this.renderer.setPixelRatio(getGraphicsSettings().resolutionScale === 'PERFORMANCE' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setPixelRatio(webglPixelRatio());
     this.renderer.setSize(this.viewW, this.viewH, false);
   }
 

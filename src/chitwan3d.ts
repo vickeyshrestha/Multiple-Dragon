@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getGraphicsSettings, isMaxFeatureOn } from './graphicsSettings';
+import { getGraphicsSettings, isMaxFeatureOn, webglPixelRatio } from './graphicsSettings';
 import { CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, getChitwanWalkableBounds } from './stage4Assets';
 
 interface CloudCluster3D {
@@ -152,7 +152,7 @@ export class ChitwanWorld3D {
       });
       this.renderer.setClearColor(0x000000, 0);
       this.renderer.setPixelRatio(
-        getGraphicsSettings().resolutionScale === 'PERFORMANCE' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)
+        webglPixelRatio()
       );
     } catch {
       this.renderer = null;
@@ -312,7 +312,7 @@ export class ChitwanWorld3D {
     this.roadCamera.updateProjectionMatrix();
     if (this.renderer) {
       this.renderer.setPixelRatio(
-        getGraphicsSettings().resolutionScale === 'PERFORMANCE' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)
+        webglPixelRatio()
       );
       this.renderer.setSize(this.viewW, this.viewH, false);
     }
@@ -331,7 +331,7 @@ export class ChitwanWorld3D {
       this.rebuild();
     }
     this.renderer.setPixelRatio(
-      getGraphicsSettings().resolutionScale === 'PERFORMANCE' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)
+      webglPixelRatio()
     );
     this.renderer.setSize(this.viewW, this.viewH, false);
   }

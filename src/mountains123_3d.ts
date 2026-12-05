@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getGraphicsSettings } from './graphicsSettings';
+import { getGraphicsSettings, webglPixelRatio } from './graphicsSettings';
 
 function ridgedNoise1D(x: number, seed: number): number {
   let sum = 0;
@@ -141,7 +141,7 @@ export class Stage123Mountains3D {
         powerPreference: 'high-performance',
       });
       this.renderer.setClearColor(0x000000, 0);
-      this.renderer.setPixelRatio(getGraphicsSettings().resolutionScale === 'PERFORMANCE' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+      this.renderer.setPixelRatio(webglPixelRatio());
     } catch {
       this.renderer = null;
     }
@@ -224,7 +224,7 @@ export class Stage123Mountains3D {
     this.camera.aspect = this.viewW / this.viewH;
     this.camera.updateProjectionMatrix();
     if (this.renderer) {
-      this.renderer.setPixelRatio(getGraphicsSettings().resolutionScale === 'PERFORMANCE' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+      this.renderer.setPixelRatio(webglPixelRatio());
       this.renderer.setSize(this.viewW, this.viewH, false);
     }
     if (changed && this.activeStage !== 0) {
@@ -788,7 +788,7 @@ export class Stage123Mountains3D {
 
   public applyGraphicsSettings(): void {
     if (!this.renderer) return;
-    this.renderer.setPixelRatio(getGraphicsSettings().resolutionScale === 'PERFORMANCE' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setPixelRatio(webglPixelRatio());
     this.renderer.setSize(this.viewW, this.viewH, false);
     this.applyBloomVisibility();
   }

@@ -2967,11 +2967,31 @@ export class BeatEmUpEngine {
     return false;
   }
 
+  /**
+   * Any airborne frame of a normal jump counts for an air attack: the old "> 10px up" rule turned a fast
+   * Jump->Kick tap (same or next frame, common on touch screens) into a grounded kick in mid-air, which
+   * can't hit Bhim's bike. Grounded combo states (e.g. Manoj's bicycle kick) keep their own attack.
+   */
+  private isAirborneForAirAttack(p: Player): boolean {
+    return p.yOffset < 0 && !['punch1', 'punch2', 'punch3', 'kick'].includes(p.state);
+  }
+
+  /** Pressed in the last few px before touching down: run it as a grounded attack the moment you land. */
+  private bufferLandingPress(p: Player, act: 'kick' | 'atk'): boolean {
+    if (p.vy > 0 && p.yOffset > -14 && p.state !== 'airAttack' && p.state !== 'airPunch') {
+      p.bufferedInput = act;
+      p.bufferTimer = 0.18;
+      return true;
+    }
+    return false;
+  }
+
   private handleKickPress(p: Player = this.player): void {
     if (['hurt', 'falling', 'down', 'recovery', 'special'].includes(p.state)) return;
     const fighter = this.getAllPlayerEntries().find((e) => e.p === p)?.fighter ?? this.selectedFighter;
 
-    if (p.yOffset < -10) {
+    if (this.isAirborneForAirAttack(p)) {
+      if (this.bufferLandingPress(p, 'kick')) return;
       if (p.state !== 'airAttack' && p.state !== 'airPunch') {
         p.state = 'airAttack';
         p.stateTimer = 0.36;
@@ -3034,7 +3054,8 @@ export class BeatEmUpEngine {
     if (this.handlePickupPress(p)) return;
     const fighter = this.getAllPlayerEntries().find((e) => e.p === p)?.fighter ?? this.selectedFighter;
 
-    if (p.yOffset < -10) {
+    if (this.isAirborneForAirAttack(p)) {
+      if (this.bufferLandingPress(p, 'atk')) return;
       if (p.state !== 'airAttack' && p.state !== 'airPunch') {
         p.state = 'airPunch';
         p.stateTimer = 0.36;

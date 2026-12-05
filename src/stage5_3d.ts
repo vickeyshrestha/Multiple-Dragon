@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START } from './stage5Assets';
-import { getGraphicsSettings } from './graphicsSettings';
+import { getGraphicsSettings, webglPixelRatio } from './graphicsSettings';
 
 interface PrayerFlag {
   mesh: THREE.Mesh;
@@ -149,7 +149,7 @@ export class Stage5World3D {
       });
       this.renderer.setClearColor(0x000000, 0);
       const gfx = getGraphicsSettings();
-      this.renderer.setPixelRatio(gfx.resolutionScale === 'PERFORMANCE' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+      this.renderer.setPixelRatio(webglPixelRatio());
       this.renderer.shadowMap.enabled = gfx.shadowQuality === 'REALISTIC';
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     } catch {
@@ -168,7 +168,7 @@ export class Stage5World3D {
     this.camera.updateProjectionMatrix();
     if (this.renderer) {
       const gfx = getGraphicsSettings();
-      this.renderer.setPixelRatio(gfx.resolutionScale === 'PERFORMANCE' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+      this.renderer.setPixelRatio(webglPixelRatio());
       this.renderer.shadowMap.enabled = gfx.shadowQuality === 'REALISTIC';
       this.renderer.setSize(this.viewW, this.viewH, false);
     }
@@ -180,7 +180,7 @@ export class Stage5World3D {
   public applyGraphicsSettings(): void {
     if (!this.renderer) return;
     const gfx = getGraphicsSettings();
-    this.renderer.setPixelRatio(gfx.resolutionScale === 'PERFORMANCE' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setPixelRatio(webglPixelRatio());
     this.renderer.shadowMap.enabled = gfx.shadowQuality === 'REALISTIC';
     this.renderer.setSize(this.viewW, this.viewH, false);
     this.snowSparkleUniform.value = gfx.weatherAndShaders === 'HIGH' ? 1.0 : 0.0;
