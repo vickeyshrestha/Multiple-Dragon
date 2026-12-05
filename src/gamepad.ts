@@ -16,6 +16,109 @@ export interface GamepadInput {
 }
 
 const prevButtonState: Record<number, boolean[]> = {};
+/** Per-pad result of the current frame: every caller in the same frame sees the same just-pressed edges
+ * (menus + game loop both polling used to steal Start / button presses from each other). */
+const frameCache: Record<number, { t: number; ts: number; res: GamepadInput }> = {};
+
+/** USB vendor / product ids from the browser's gamepad id string (Chrome, Edge, Electron, Firefox, Safari). */
+function parseVidPid(id: string): { vid: string; pid: string } | null {
+  const chrome = /vendor:\s*([0-9a-f]{4}).*product:\s*([0-9a-f]{4})/i.exec(id);
+  if (chrome) return { vid: chrome[1].toLowerCase(), pid: chrome[2].toLowerCase() };
+  const ff = /^([0-9a-f]{1,4})-([0-9a-f]{1,4})-/i.exec(id);
+  if (ff) return { vid: ff[1].toLowerCase().padStart(4, '0'), pid: ff[2].toLowerCase().padStart(4, '0') };
+  return null;
+}
+
+/**
+ * Human-readable hardware name for a controller, e.g. "Xbox Series X|S Controller", "PlayStation 5 DualSense",
+ * "Nintendo Switch Pro Controller", "Generic Plug & Play Gamepad".
+ * Note: on Windows every XInput pad reports itself as an Xbox 360 controller, so those read "Xbox Controller".
+ */
+export function controllerDisplayName(id: string): string {
+  const vp = parseVidPid(id);
+  const lower = id.toLowerCase();
+  if (vp) {
+    const { vid, pid } = vp;
+    if (vid === '054c') {
+      if (pid === '0ce6') return 'PlayStation 5 DualSense';
+      if (pid === '0df2') return 'PlayStation 5 DualSense Edge';
+      if (pid === '05c4' || pid === '09cc' || pid === '0ba0') return 'PlayStation 4 DualShock 4';
+      if (pid === '0268') return 'PlayStation 3 DualShock 3';
+      return 'PlayStation Controller';
+    }
+    if (vid === '045e') {
+      if (pid === '028e' || pid === '028f' || pid === '0719') return 'Xbox 360 Controller';
+      if (pid === '0b12' || pid === '0b13') return 'Xbox Series X|S Controller';
+      if (pid === '02e3' || pid === '0b00' || pid === '0b05' || pid === '0b22') return 'Xbox Elite Controller';
+      if (['02d1', '02dd', '02ea', '02e0', '02fd', '0b20', '0b21'].includes(pid)) return 'Xbox One Controller';
+      return 'Xbox Controller';
+    }
+    if (vid === '057e') {
+      if (pid === '2009') return 'Nintendo Switch Pro Controller';
+      if (pid === '2006') return 'Nintendo Joy-Con (L)';
+      if (pid === '2007') return 'Nintendo Joy-Con (R)';
+      if (pid === '200e') return 'Nintendo Joy-Con Pair';
+      return 'Nintendo Switch Controller';
+    }
+    if (vid === '2dc8') return '8BitDo Controller';
+    if (vid === '0f0d') return 'HORI Controller';
+    if (vid === '0e6f') return 'PDP Controller';
+    if (vid === '24c6' || vid === '20d6') return 'PowerA Controller';
+    if (vid === '046d') return 'Logitech Gamepad';
+    if (vid === '28de') return 'Steam Controller';
+    if (vid === '1532') return 'Razer Controller';
+    if (vid === '0738') return 'Mad Catz Controller';
+    if (vid === '2563' || vid === '0079' || vid === '0810' || vid === '0583' || vid === '11ff' || vid === '081f') {
+      return 'Generic Plug & Play Gamepad';
+    }
+  }
+  if (/dualsense/.test(lower)) return 'PlayStation 5 DualSense';
+  if (/dualshock|ps4/.test(lower)) return 'PlayStation 4 DualShock 4';
+  if (/sony|playstation|wireless controller/.test(lower)) return 'PlayStation Controller';
+  if (/pro controller/.test(lower)) return 'Nintendo Switch Pro Controller';
+  if (/joy-?con/.test(lower)) return 'Nintendo Joy-Con';
+  if (/nintendo|switch/.test(lower)) return 'Nintendo Switch Controller';
+  if (/xbox series|xbox wireless/.test(lower)) return 'Xbox Series X|S Controller';
+  if (/xbox one/.test(lower)) return 'Xbox One Controller';
+  if (/xinput|xbox 360/.test(lower)) return 'Xbox Controller';
+  if (/xbox|microsoft/.test(lower)) return 'Xbox Controller';
+  if (/8bitdo/.test(lower)) return '8BitDo Controller';
+  if (/logitech/.test(lower)) return 'Logitech Gamepad';
+  // Fall back to the device's own product name when it has one
+  const own = id.replace(/\(.*?\)/g, '').replace(/^[0-9a-f]{1,4}-[0-9a-f]{1,4}-/i, '').trim();
+  if (own && !/^(usb )?(gamepad|joystick|controller|standard gamepad)$/i.test(own) && own.length <= 32) return own;
+  return 'Generic Plug & Play Gamepad';
+}
+
+/** Compact label for HUD cards (<= ~11 chars). */
+export function controllerShortName(id: string): string {
+  const n = controllerDisplayName(id);
+  if (n.startsWith('PlayStation 5')) return 'DUALSENSE';
+  if (n.startsWith('PlayStation 4')) return 'DUALSHOCK 4';
+  if (n.startsWith('PlayStation 3')) return 'DUALSHOCK 3';
+  if (n.startsWith('PlayStation')) return 'PLAYSTATION';
+  if (n.startsWith('Xbox Series')) return 'XBOX SERIES';
+  if (n.startsWith('Xbox One')) return 'XBOX ONE';
+  if (n.startsWith('Xbox Elite')) return 'XBOX ELITE';
+  if (n.startsWith('Xbox 360')) return 'XBOX 360';
+  if (n.startsWith('Xbox')) return 'XBOX';
+  if (n.includes('Joy-Con')) return 'JOY-CON';
+  if (n.startsWith('Nintendo')) return 'SWITCH PRO';
+  if (n.startsWith('Generic')) return 'GENERIC';
+  return n.split(' ')[0].toUpperCase().slice(0, 11);
+}
+
+/** Hardware name of whatever is plugged into a pad slot right now (null = nothing connected). */
+export function padHardwareName(index: number): string | null {
+  if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
+  const gp = navigator.getGamepads()[index];
+  return gp && gp.connected ? controllerDisplayName(gp.id) : null;
+}
+export function padShortName(index: number): string | null {
+  if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
+  const gp = navigator.getGamepads()[index];
+  return gp && gp.connected ? controllerShortName(gp.id) : null;
+}
 
 export function detectControllerBrand(id: string): ControllerBrand {
   if (/xbox|045e|microsoft|xinput/i.test(id)) {
@@ -27,14 +130,14 @@ export function detectControllerBrand(id: string): ControllerBrand {
   return 'xbox';
 }
 
-export function getConnectedGamepads(): Array<{ index: number; id: string; brand: ControllerBrand }> {
+export function getConnectedGamepads(): Array<{ index: number; id: string; brand: ControllerBrand; name: string }> {
   if (typeof navigator === 'undefined' || !navigator.getGamepads) return [];
   const pads = navigator.getGamepads();
-  const list: Array<{ index: number; id: string; brand: ControllerBrand }> = [];
+  const list: Array<{ index: number; id: string; brand: ControllerBrand; name: string }> = [];
   for (let i = 0; i < pads.length; i++) {
     const gp = pads[i];
     if (gp && gp.connected) {
-      list.push({ index: i, id: gp.id, brand: detectControllerBrand(gp.id) });
+      list.push({ index: i, id: gp.id, brand: detectControllerBrand(gp.id), name: controllerDisplayName(gp.id) });
     }
   }
   return list;
@@ -58,8 +161,12 @@ export function pollGamepad(index: number): GamepadInput {
   const gp = navigator.getGamepads()[index];
   if (!gp || !gp.connected) {
     delete prevButtonState[index];
+    delete frameCache[index];
     return empty;
   }
+  const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const cached = frameCache[index];
+  if (cached && nowMs - cached.t < 4) return cached.res; // same frame: identical edges for every caller
 
   const prev = prevButtonState[index] ?? [];
   const cur = gp.buttons.map((b) => Boolean(b && (b.pressed || b.value > 0.5)));
@@ -97,10 +204,10 @@ export function pollGamepad(index: number): GamepadInput {
   const anyBtn = cur.some(Boolean);
   const anyActive = anyBtn || mx !== 0 || mz !== 0;
 
-  return {
+  const res: GamepadInput = {
     connected: true,
     brand: detectControllerBrand(gp.id),
-    name: gp.id,
+    name: controllerDisplayName(gp.id),
     mx,
     mz,
     punchPressed,
@@ -110,6 +217,8 @@ export function pollGamepad(index: number): GamepadInput {
     startPressed,
     anyActive,
   };
+  frameCache[index] = { t: nowMs, ts: gp.timestamp, res };
+  return res;
 }
 
 export function drawGamepadButtonIcon(

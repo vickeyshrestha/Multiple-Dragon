@@ -636,6 +636,63 @@ export class SoundEngine {
     lfo.stop(now + dur + 0.05);
   }
 
+  /** Airliner main-gear touchdown: two short rubber chirps. */
+  playTireChirp(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    for (const [dt, f0, g0] of [[0, 1900, 0.13], [0.11, 1750, 0.09]] as const) {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f0, now + dt);
+      o.frequency.exponentialRampToValueAtTime(f0 * 0.62, now + dt + 0.16);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1600;
+      bp.Q.value = 3;
+      g.gain.setValueAtTime(0.0001, now + dt);
+      g.gain.exponentialRampToValueAtTime(g0, now + dt + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dt + 0.17);
+      o.connect(bp);
+      bp.connect(g);
+      g.connect(ctx.destination);
+      o.start(now + dt);
+      o.stop(now + dt + 0.2);
+    }
+  }
+
+  /** Reverse thrust / reverse-pitch props after touchdown: a rising-then-fading broadband roar. */
+  playReverseThrust(dur = 2): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      last = last * 0.92 + (Math.random() * 2 - 1) * 0.08;
+      d[i] = last * 3.2;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(380, now);
+    lp.frequency.linearRampToValueAtTime(1400, now + dur * 0.3);
+    lp.frequency.linearRampToValueAtTime(300, now + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.32, now + dur * 0.25);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + dur + 0.05);
+  }
+
   /** Capture flash at the UFO: bright rising zap. */
   playCaptureZap(): void {
     const ctx = this.ensureCtx();

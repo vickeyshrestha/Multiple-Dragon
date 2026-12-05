@@ -2,9 +2,10 @@ import { SoundEngine } from './audio';
 import { getGraphicsSettings, isMaxFeatureOn, applyGraphicsPreset, updateGraphicsSettings, setMaxFeature, MAX_FEATURE_LABELS, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
 import { CHARACTER_STORIES, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue, QUESADILLA_MINI_DEFEAT_DIALOGUE } from './characterStories';
 import { Foliage3DEngine } from './foliage3d';
-import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, pollGamepad, vibrateGamepad } from './gamepad';
+import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
 import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, SpriteBank } from './sprites';
-import { drawNepalAirlinesPlane, pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, setDistantWaterRenderer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
+import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
+import { pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, setDistantWaterRenderer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
 import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
 import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START, getQuesadillaCanvas, getStage5WalkableBounds, renderStage5EndingCutscene, renderStage5HimalayasMustang } from './stage5Assets';
@@ -218,6 +219,8 @@ export class BeatEmUpEngine {
     if (this.extraPlayers[0]) this.extraPlayers[0].fighter = val;
   }
   public p1Device: DeviceChoice = 'any';
+  /** Pad last used to drive the menus (null = keyboard / mouse), so AUTO P1 starts on that device. */
+  public menuLastPadIndex: number | null = null;
   public p2Device: DeviceChoice = 'gamepad0';
   public p1ActiveBrand: 'keyboard' | ControllerBrand = 'keyboard';
   public get p2ActiveBrand(): 'keyboard' | ControllerBrand {
@@ -399,7 +402,11 @@ export class BeatEmUpEngine {
   private bossOutroPendingPos: { x: number; z: number; facing: 1 | -1 } | null = null;
   private bossTransform: { x: number; z: number; facing: 1 | -1; timer: number; duration: number; sparkAcc: number } | null = null;
   private bossDeadAlienPos: { x: number; z: number; facing: 1 | -1; lingerTimer: number } | null = null;
-  private stageIntroCutscene: { stage: 1 | 2 | 3 | 4 | 5; timer: number; duration: number } | null = null;
+  private stageIntroCutscene: { stage: 1 | 2 | 3 | 4 | 5; timer: number; duration: number; airline: AirlineId; touchFx: boolean } | null = null;
+  /** Arrival landing timeline (s): main-gear touchdown, then nose-down +0.45s, rollout frame, full stop. */
+  private static readonly LAND_T1 = 2.4;
+  /** King Pakoda + his bubble, fed to the sky traffic as no-fly boxes (screen space). */
+  private kpSkyRects: SkyRect[] = [];
   private newsHeliSpeech = { lineIdx: 0, showTimer: 3.4, hideTimer: 0 };
   private newsChannel: { name: string; color: string } = { name: 'KANTIPUR TV', color: '#dc2626' };
   private respawnDropPending = false;
@@ -521,6 +528,7 @@ export class BeatEmUpEngine {
     if (!context) throw new Error('Canvas 2D context unavailable');
     this.ctx = context;
     this.sprites = sprites;
+    setSkyImageSource((name) => this.sprites.get(name));
     this.sound = sound;
     this.persistence = persistence;
     this.callbacks = callbacks;
@@ -702,7 +710,10 @@ export class BeatEmUpEngine {
       ...this.extraPlayers.map((e) => (e.id === 'player2' ? 2 : e.id === 'player3' ? 3 : 4)),
       ...this.pendingJoins.map((pj) => pj.slotNum),
     ]);
-    const desiredNum = ([2, 3, 4] as const).find((n) => this.slotDevices[n - 2] === device && !takenNums.has(n));
+    // Preferred: the slot this device is assigned to in Options; otherwise the lowest free slot (any pad can drop in)
+    const desiredNum =
+      ([2, 3, 4] as const).find((n) => this.slotDevices[n - 2] === device && !takenNums.has(n)) ??
+      ([2, 3, 4] as const).find((n) => !takenNums.has(n));
     if (!desiredNum) return;
     const slotNum: 2 | 3 | 4 = desiredNum;
 
@@ -710,6 +721,7 @@ export class BeatEmUpEngine {
     if (avail.length === 0) return;
 
     if (this.p1Device === 'any') {
+      if (device === 'keyboard' && this.p1ActiveBrand === 'keyboard') return; // the keyboard already plays P1
       if (device === 'keyboard') {
         this.p1Device = (`gamepad${this.p1ActivePadIndex}`) as DeviceChoice;
       } else if (this.p1ActiveBrand === 'keyboard') {
@@ -839,7 +851,7 @@ export class BeatEmUpEngine {
       { id: 'filter', label: gfxLbl },
       { id: 'graphics', label: 'GRAPHICS ▸' },
       { id: 'screen', label: screenLbl },
-      { id: 'p1', label: `P1: ${this.formatDeviceLabel(devs[0])}` },
+      { id: 'p1', label: `P1: ${this.formatDeviceLabel(this.p1Device)}` },
       { id: 'p2', label: `P2: ${this.formatDeviceLabel(devs[1])}` },
       { id: 'p3', label: `P3: ${this.formatDeviceLabel(devs[2])}` },
       { id: 'p4', label: `P4: ${this.formatDeviceLabel(devs[3])}` },
@@ -1019,17 +1031,17 @@ export class BeatEmUpEngine {
 
   private formatDeviceLabel(dev: DeviceChoice): string {
     if (dev === 'keyboard') return 'KEYBOARD';
-    if (dev === 'gamepad0') return 'CONTROLLER 1';
-    if (dev === 'gamepad1') return 'CONTROLLER 2';
-    if (dev === 'gamepad2') return 'CONTROLLER 3';
-    if (dev === 'gamepad3') return 'CONTROLLER 4';
-    return 'KEYBOARD';
+    if (dev === 'any') return 'AUTO';
+    const idx = Number(dev.slice(7)) || 0;
+    const name = padShortName(idx);
+    return name ? `${name} (#${idx + 1})` : `PAD #${idx + 1} (NONE)`;
   }
 
   private cyclePlayerDevice(slotIdx: 1 | 2 | 3 | 4, dir: 1 | -1 = 1): void {
-    const order: DeviceChoice[] = ['keyboard', 'gamepad0', 'gamepad1', 'gamepad2', 'gamepad3'];
+    const order: DeviceChoice[] =
+      slotIdx === 1 ? ['any', 'keyboard', 'gamepad0', 'gamepad1', 'gamepad2', 'gamepad3'] : ['keyboard', 'gamepad0', 'gamepad1', 'gamepad2', 'gamepad3'];
     const arr: [DeviceChoice, DeviceChoice, DeviceChoice, DeviceChoice] = [
-      this.p1Device === 'any' ? 'keyboard' : this.p1Device,
+      this.p1Device,
       this.slotDevices[0] ?? 'gamepad0',
       this.slotDevices[1] ?? 'gamepad1',
       this.slotDevices[2] ?? 'gamepad2',
@@ -1044,7 +1056,8 @@ export class BeatEmUpEngine {
     arr[slotIdx - 1] = nextDev;
 
     this.p1Device = arr[0];
-    this.p1ActiveBrand = arr[0] === 'keyboard' ? 'keyboard' : 'xbox';
+    this.p1ActiveBrand = arr[0] === 'keyboard' || arr[0] === 'any' ? 'keyboard' : 'xbox';
+    if (arr[0].startsWith('gamepad')) this.p1ActivePadIndex = Number(arr[0].slice(7)) || 0;
     this.slotDevices = [arr[1], arr[2], arr[3]];
 
     // Update any already-joined local co-op players immediately
@@ -1634,7 +1647,8 @@ export class BeatEmUpEngine {
     const slotColors = ['#38bdf8', '#4ade80', '#f472b6'];
 
     if (options && !this.isMobilePortrait) {
-      this.p1Device = options.p1Device && options.p1Device !== 'any' ? options.p1Device : 'keyboard';
+      // 'any' = AUTO: P1 is whoever plays first (keyboard or any pad); other devices join as P2-P4 with Start
+      this.p1Device = options.p1Device ?? 'any';
       const configs: Array<{ fighter: FighterId; device: DeviceChoice }> = options.extraConfigs
         ? options.extraConfigs
         : options.twoPlayer
@@ -1685,6 +1699,14 @@ export class BeatEmUpEngine {
     }
 
     this.p1ActiveBrand = this.p1Device.startsWith('gamepad') ? 'xbox' : 'keyboard';
+    if (this.p1Device.startsWith('gamepad')) this.p1ActivePadIndex = Number(this.p1Device.slice(7)) || 0;
+    if (this.p1Device === 'any' && this.menuLastPadIndex !== null) {
+      const mp = navigator.getGamepads?.()[this.menuLastPadIndex];
+      if (mp && mp.connected) {
+        this.p1ActiveBrand = /sony|playstation|dualsense|dualshock|054c/i.test(mp.id) ? 'playstation' : 'xbox';
+        this.p1ActivePadIndex = this.menuLastPadIndex;
+      }
+    }
     this.p1TargetEnemy = null;
     this.cameraX = Math.max(0, startX - 240);
     this.cameraY = 0;
@@ -1771,7 +1793,12 @@ export class BeatEmUpEngine {
     this.respawnDropPending = false;
     this.groundShakeTimer = 0;
     this.stageTransitionTimer = 0;
-    this.stageIntroCutscene = !this.flyCameraMode && !options?.startInIcyCave && startX <= 200 ? { stage, timer: 0, duration: 5.2 } : null;
+    // First arrival (Stage 1) is always the Nepal Airlines A350; later arrivals are Yeti Airlines or Buddha Air
+    const arrivalAirline: AirlineId = stage === 1 ? 'nepal_airlines_a350' : Math.random() < 0.5 ? 'yeti_airlines' : 'buddha_air';
+    this.stageIntroCutscene =
+      !this.flyCameraMode && !options?.startInIcyCave && startX <= 200
+        ? { stage, timer: 0, duration: 6.0, airline: arrivalAirline, touchFx: false }
+        : null;
     const channels = [
       { name: 'KANTIPUR TV', color: '#dc2626' },
       { name: 'AP1 HD', color: '#2563eb' },
@@ -2490,7 +2517,33 @@ export class BeatEmUpEngine {
     let gp1Idx = 0;
     if (this.p1Device === 'any') {
       const assignedPads = new Set(this.extraPlayers.map((s) => padIndexOf(s.device)).filter((i) => i >= 0));
-      const freeActive = pads.findIndex((p, idx) => p.connected && p.anyActive && !assignedPads.has(idx));
+      for (const pj of this.pendingJoins) {
+        const pi = padIndexOf(pj.device);
+        if (pi >= 0) assignedPads.add(pi);
+      }
+      const ownPad = this.p1ActiveBrand !== 'keyboard' ? this.p1ActivePadIndex : -1;
+      const freeActive =
+        ownPad >= 0 && pads[ownPad]?.connected && !assignedPads.has(ownPad)
+          ? ownPad
+          : pads.findIndex((p, idx) => p.connected && p.anyActive && !p.startPressed && !assignedPads.has(idx));
+      if (this.p1ActiveBrand === 'keyboard') {
+        // P1 on the keyboard: a pad pressing Start drops in as the next player instead of taking over P1
+        const joinIdx = pads.findIndex((p, idx) => p.connected && p.startPressed && !assignedPads.has(idx));
+        if (
+          joinIdx >= 0 &&
+          this.extraPlayers.length + this.pendingJoins.length < 3 &&
+          !this.paused &&
+          !this.stageIntroCutscene &&
+          !this.bossCutscene &&
+          !this.bossIntroPending &&
+          !this.ufoAbduction &&
+          !this.flyCameraMode
+        ) {
+          this.joinPlayer2('gamepad', joinIdx, pads[joinIdx].brand);
+          this.latestP1Gp = null;
+          return;
+        }
+      }
       if (freeActive >= 0) {
         gp1 = pads[freeActive];
         gp1Idx = freeActive;
@@ -2889,7 +2942,8 @@ export class BeatEmUpEngine {
 
   private loop(ts: number): void {
     if (!this.running) return;
-    const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
+    // rAF timestamps can trail the performance.now() taken when a stage starts: never step time backwards
+    const dt = Math.max(0, Math.min(0.05, (ts - this.lastTs) / 1000));
     this.lastTs = ts;
     // Adaptive particle budget: smoothed frame time over the 16.6 ms (60 FPS) budget trims weather / blood particles
     if (dt > 0) {
@@ -4608,6 +4662,13 @@ export class BeatEmUpEngine {
 
     if (this.stageIntroCutscene) {
       this.stageIntroCutscene.timer += dt;
+      const sic = this.stageIntroCutscene;
+      if (!sic.touchFx && sic.timer >= BeatEmUpEngine.LAND_T1) {
+        // main gear kiss: tire chirp + reverse thrust roar
+        sic.touchFx = true;
+        this.sound.playTireChirp();
+        this.sound.playReverseThrust(sic.airline === 'nepal_airlines_a350' ? 2.3 : 1.9);
+      }
       if (this.stageIntroCutscene.timer >= this.stageIntroCutscene.duration) {
         this.stageIntroCutscene = null;
       }
@@ -7002,6 +7063,7 @@ export class BeatEmUpEngine {
     if (!frames) return;
     const ctx = this.ctx;
     const t = this.elapsed;
+    this.kpSkyRects = [];
     if (this.kingPakodaLastT >= 0) this.kingPakodaOnScreen += Math.max(0, Math.min(0.1, t - this.kingPakodaLastT));
     this.kingPakodaLastT = t;
     // Ultra-slow deep-horizon drift across the whole stage (never leaves the screen) + a lazy patrol sway
@@ -7027,14 +7089,16 @@ export class BeatEmUpEngine {
       alpha = 0.88 * (lp > 0.8 ? (1 - lp) / 0.2 : 1);
     }
 
-    const cyc = (t * FPS) % 8;
-    const frame = Math.floor(cyc);
+    const cyc = (((t * FPS) % 8) + 8) % 8; // elapsed can dip below 0 right after a stage starts
+    const frame = Math.min(7, Math.floor(cyc));
     // Wingbeat-synced lift: rises on the downstroke (frames 5-7), sinks while the wings come up
     const lift = -Math.sin(((cyc - 4.5) / 8) * Math.PI * 2) * 5;
     const c = frames[frame];
     const s = c.width / 300;
     const left = baseX - BeatEmUpEngine.KING_PAKODA_TORSO.x * s;
     const top = baseY + lift - BeatEmUpEngine.KING_PAKODA_TORSO.y * s;
+    // no-fly box for the sky traffic (planes / helicopters keep clear of him), trimmed to his wings + body
+    this.kpSkyRects.push({ x0: left + c.width * 0.06, y0: top + c.height * 0.2, x1: left + c.width * 0.94, y1: top + c.height * 0.98 });
     ctx.save();
     ctx.globalAlpha = alpha;
     if (leave) {
@@ -7070,6 +7134,7 @@ export class BeatEmUpEngine {
     const onLeft = spriteL + 20 - bw >= 8;
     const bx = onLeft ? spriteL + 20 - bw : Math.min(this.viewW - bw - 8, spriteR - 20);
     const by = Math.max(this.isMobilePortrait ? 100 : 128, headY - bh * 0.85);
+    this.kpSkyRects.push({ x0: bx - 4, y0: by - 4, x1: bx + bw + 4, y1: by + bh + 4 });
     ctx.globalAlpha = fade;
     ctx.translate(bx + bw / 2, by + bh / 2);
     const sc = 0.7 + 0.3 * pop + (pop < 1 ? Math.sin(pop * Math.PI) * 0.08 : 0);
@@ -9662,6 +9727,7 @@ export class BeatEmUpEngine {
         !this.policeSpecial &&
         this.tankState.fireTimer <= 1.0 &&
         this.tankState.fireTimer > 0;
+      setSkyAvoidRects(this.currentStage === 1 ? this.kpSkyRects : []);
       renderKathmanduStage(
         ctx,
         this.cameraX,
@@ -12001,12 +12067,11 @@ export class BeatEmUpEngine {
         ctx.fillText(`LV${pl.specialTier ?? 1} x${pl.specialUses}`, cx + 8, 68);
 
         const brand = slot ? slot.brand : this.p1ActiveBrand;
+        const padIdx = slot ? (slot.device.startsWith('gamepad') ? Number(slot.device.slice(7)) || 0 : -1) : this.p1ActivePadIndex;
         const devLabel =
-          brand === 'keyboard'
+          brand === 'keyboard' || padIdx < 0
             ? 'KB'
-            : brand === 'playstation'
-              ? 'PS'
-              : 'XBOX';
+            : padShortName(padIdx) ?? (brand === 'playstation' ? 'PS' : 'XBOX');
         ctx.fillStyle = '#94a3b8';
         ctx.textAlign = 'right';
         ctx.fillText(devLabel, cx + cardW - 8, 68);
@@ -14132,6 +14197,89 @@ export class BeatEmUpEngine {
     ctx.restore();
   }
 
+  /**
+   * Natural runway landing: curved easeOutQuad glide slope from the upper left (frame 2, landing light on the
+   * runway) -> main-gear kiss with smoke + 2px gear compression (frame 3) -> nose lowers 0.45s later (frame 4) ->
+   * rollout with drag/braking easing to a full stop (frame 5). Horizontal speed is continuous at touchdown.
+   */
+  private drawArrivalLanding(ctx: CanvasRenderingContext2D, airline: AirlineId, t: number, w: number, h: number, horizonY: number, compact: boolean): void {
+    const big = airline === 'nepal_airlines_a350';
+    const pw = (compact ? w * 0.6 : Math.min(470, w * 0.35)) * (big ? 1.1 : 1);
+    const runwayY = horizonY + 66;
+    const T1 = BeatEmUpEngine.LAND_T1;
+    const TN = T1 + 0.45;
+    const TR = TN + 0.55;
+    const TS = T1 + 2.8;
+    const xT = w * (compact ? 0.4 : 0.34);
+    const xS = w * (compact ? 0.58 : 0.57);
+    const rollDur = TS - T1;
+    const v1 = (3 * (xS - xT)) / rollDur; // rollout: x = xT + v1*T/3*(1-(1-s)^3), v(0)=v1, v(T)=0
+    const x0 = -pw * 0.62;
+    const v0 = Math.max(v1, (2 * (xT - x0)) / T1 - v1); // approach decelerates linearly v0 -> v1
+    const yStart = compact ? h * 0.16 : h * 0.1;
+    let x: number;
+    let wheelY: number;
+    let frame: number;
+    let angle = 0;
+    let bounce = 0;
+    if (t < T1) {
+      const p = t / T1;
+      x = x0 + v0 * t + 0.5 * ((v1 - v0) / T1) * t * t;
+      wheelY = yStart + (runwayY - yStart) * (1 - (1 - p) * (1 - p)); // easeOutQuad: sink rate bleeds off into the flare
+      frame = 2;
+      angle = 0.05 * (1 - p) - 0.015 * p;
+      // landing light washing the runway ahead
+      if (p > 0.25) {
+        const lx = x + pw * 0.72;
+        const a = Math.min(1, (p - 0.25) / 0.5) * 0.32;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.translate(lx, runwayY + 6);
+        ctx.scale(1, 0.16);
+        const lg = ctx.createRadialGradient(0, 0, 0, 0, 0, pw * 0.55);
+        lg.addColorStop(0, `rgba(255, 248, 210, ${a})`);
+        lg.addColorStop(1, 'rgba(255, 240, 200, 0)');
+        ctx.fillStyle = lg;
+        ctx.fillRect(-pw * 0.55, -pw * 0.55, pw * 1.1, pw * 1.1);
+        ctx.restore();
+      }
+    } else {
+      const s = Math.min(1, (t - T1) / rollDur);
+      x = xT + ((v1 * rollDur) / 3) * (1 - Math.pow(1 - s, 3));
+      wheelY = runwayY;
+      frame = t < TN ? 3 : t < TR ? 4 : 5;
+      bounce = t - T1 < 0.32 ? 2 * Math.sin(Math.PI * ((t - T1) / 0.32)) : 0; // gear compression cushion
+      if (t < TN) angle = 0.03 * ((t - T1) / 0.45); // nose lowering towards the nose-wheel touchdown
+    }
+    // shadow on the runway, tightening as the wheels near the ground
+    const alt = Math.max(0, runwayY - wheelY);
+    ctx.fillStyle = `rgba(0, 0, 0, ${0.28 * Math.max(0.15, 1 - alt / 260)})`;
+    ctx.beginPath();
+    ctx.ellipse(x + pw * 0.04, runwayY + 6, pw * 0.42 * (1 - Math.min(0.4, alt / 600)), 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const cy = wheelY - airlinerWheelDrop(airline, frame, pw) + bounce;
+    drawAirliner(ctx, airline, frame, x, cy, pw, 1, angle);
+
+    // white tire-smoke burst from the main gear (on top of the sprite's own puff)
+    const st = t - T1;
+    if (st >= 0 && st < 1.1) {
+      const gearX = x + pw * 0.03;
+      ctx.save();
+      for (let i = 0; i < 7; i++) {
+        const k = st / 1.1;
+        const px = gearX - i * pw * 0.035 - k * pw * (0.12 + i * 0.03);
+        const py = runwayY - 4 - k * (10 + i * 3);
+        const r = pw * (0.022 + i * 0.006) + k * pw * 0.05;
+        ctx.fillStyle = `rgba(241, 245, 249, ${(1 - k) * (0.55 - i * 0.05)})`;
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
   private renderStageIntroCutscene(ctx: CanvasRenderingContext2D, w: number, h: number, compact: boolean): void {
     const sc = this.stageIntroCutscene;
     if (!sc) return;
@@ -14243,31 +14391,7 @@ export class BeatEmUpEngine {
     );
     ctx.textAlign = 'left';
 
-    // Animated Descending & Landing Airplane (0..2.8s descend, 2.8..5.2s taxi)
-    const landP = Math.min(1, t / 2.8);
-    const easeLand = 1 - Math.pow(1 - landP, 2);
-    const taxiP = Math.max(0, (t - 2.8) / 2.4);
-    const planeX =
-      t < 2.8
-        ? -80 + (w * 0.52 + 80) * easeLand
-        : w * 0.52 + taxiP * (w * 0.42);
-    const planeY =
-      t < 2.8
-        ? horizonY - 190 + 235 * easeLand
-        : horizonY + 45;
-    const planeAngle = t < 2.8 ? 0.16 * (1 - landP) : 0;
-
-    drawNepalAirlinesPlane(ctx, planeX, planeY, 1.08, 1, planeAngle, true, t);
-
-    // Tire smoke puff right at touchdown (2.75s..3.5s)
-    if (t >= 2.75 && t <= 3.6) {
-      const sp = (t - 2.75) / 0.85;
-      ctx.fillStyle = `rgba(241, 245, 249, ${(1 - sp) * 0.7})`;
-      ctx.beginPath();
-      ctx.arc(planeX - 18 - sp * 35, horizonY + 62, 10 + sp * 18, 0, Math.PI * 2);
-      ctx.arc(planeX + 18 - sp * 20, horizonY + 62, 8 + sp * 14, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    this.drawArrivalLanding(ctx, sc.airline, t, w, h, horizonY, compact);
 
     // Bottom Story Card with Hero Portrait & Arrival Text
     const cardW = compact ? w - 28 : 740;

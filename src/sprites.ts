@@ -1,5 +1,6 @@
 import { EnemyState, EnemyType, FighterId, PlayerState } from './types';
 import { getGraphicsSettings, isMaxFeatureOn } from './graphicsSettings';
+import { SKY_SPRITE_FILES } from './skyTraffic';
 
 export const STANDARD_HUMAN_HEIGHT = 184;
 
@@ -635,6 +636,7 @@ export class SpriteBank {
       'chitwan/tharu_child_04.png',
     ];
     files.push(...propFiles);
+    files.push(...SKY_SPRITE_FILES); // airline flybys / landing frames + Pokhara balloons
 
     // Each sprite gets 3 tries (cache-busted retries); a file that still fails is skipped instead of
     // rejecting the whole load, which used to leave the game frozen on the "presents" screen.
@@ -1049,14 +1051,10 @@ export class SpriteBank {
           return seq[Math.floor(animTime * 4) % seq.length];
         }
         case 'walk': {
-          const seq = [
-            'kalyani/kalyani_03.png',
-            'kalyani/kalyani_04.png',
-            'kalyani/kalyani_05.png',
-            'kalyani/kalyani_06.png',
-            'kalyani/kalyani_07.png',
-          ];
-          return seq[Math.floor(animTime * 9) % seq.length];
+          // _06 / _07 in the source sheet face LEFT (the rest face right), which flipped her every stride:
+          // ping-pong the right-facing stride frames instead
+          const seq = ['kalyani/kalyani_03.png', 'kalyani/kalyani_04.png', 'kalyani/kalyani_05.png', 'kalyani/kalyani_04.png'];
+          return seq[Math.floor(animTime * 8) % seq.length];
         }
         case 'windup':
           return 'kalyani/kalyani_10.png';
@@ -1095,14 +1093,10 @@ export class SpriteBank {
           return seq[Math.floor(animTime * 4) % seq.length];
         }
         case 'walk': {
-          const seq = [
-            'rekha/rekha_03.png',
-            'rekha/rekha_04.png',
-            'rekha/rekha_05.png',
-            'rekha/rekha_06.png',
-            'rekha/rekha_07.png',
-          ];
-          return seq[Math.floor(animTime * 9) % seq.length];
+          // _06 / _07 in the source sheet face LEFT (the rest face right), which flipped her every stride:
+          // ping-pong the right-facing stride frames instead
+          const seq = ['rekha/rekha_03.png', 'rekha/rekha_04.png', 'rekha/rekha_05.png', 'rekha/rekha_04.png'];
+          return seq[Math.floor(animTime * 8) % seq.length];
         }
         case 'windup':
           return 'rekha/rekha_10.png';

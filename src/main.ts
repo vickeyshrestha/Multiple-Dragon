@@ -4,7 +4,7 @@ import { applyGraphicsPreset, getGraphicsSettings, MAX_FEATURE_LABELS, setMaxFea
 import { CHARACTER_STORIES, CharacterStory } from './characterStories';
 import pkg from '../package.json';
 import { BeatEmUpEngine } from './engine';
-import { DeviceChoice, getConnectedGamepads, pollGamepad } from './gamepad';
+import { DeviceChoice, getConnectedGamepads, padHardwareName, pollGamepad } from './gamepad';
 import { SpriteBank } from './sprites';
 import { focusGraphicsPreview, mountGraphicsPreview, type PreviewFeature } from './graphicsPreview';
 import { OnlineCoopManager, OnlinePool, OnlineRoomInfo, detectOnlinePlatform, generateRoomCode } from './onlineCoop';
@@ -346,15 +346,13 @@ let local2PEnabled = false;
 let multiplayerCount: 1 | 2 | 3 | 4 = 1;
 let userCustomizedDevices = false;
 
+// P1 defaults to AUTO: the keyboard or whichever controller is used first. Any other controller that presses
+// Start drops in as P2 / P3 / P4 (it used to hard-assign P1 to controller 1 whenever one was plugged in, so a
+// keyboard player's friend pressing Start took over Player 1).
 const detectStartupDevices = (): [DeviceChoice, DeviceChoice, DeviceChoice, DeviceChoice] => {
-  const allPads: DeviceChoice[] = ['gamepad0', 'gamepad1', 'gamepad2', 'gamepad3'];
-  const connected = getConnectedGamepads();
-  if (connected.length > 0) {
-    const p1Pad = (`gamepad${connected[0].index}`) as DeviceChoice;
-    const remainingPads = allPads.filter((p) => p !== p1Pad);
-    return [p1Pad, 'keyboard', remainingPads[0] ?? 'gamepad1', remainingPads[1] ?? 'gamepad2'];
-  }
-  return ['keyboard', 'gamepad0', 'gamepad1', 'gamepad2'];
+  const connected = getConnectedGamepads().map((g) => (`gamepad${g.index}`) as DeviceChoice);
+  const pads: DeviceChoice[] = [...connected, ...(['gamepad0', 'gamepad1', 'gamepad2', 'gamepad3'] as DeviceChoice[]).filter((p) => !connected.includes(p))];
+  return ['any', pads[0], pads[1], pads[2]];
 };
 
 let [p1DeviceChoice, p2DeviceChoice, p3DeviceChoice, p4DeviceChoice] = detectStartupDevices();
@@ -366,6 +364,12 @@ if (typeof window !== 'undefined') {
     if (document.getElementById('overlay')?.style.display !== 'none') {
       [p1DeviceChoice, p2DeviceChoice, p3DeviceChoice, p4DeviceChoice] = detectStartupDevices();
     }
+  });
+}
+if (typeof window !== 'undefined') {
+  // Keyboard used in the menus -> AUTO P1 starts on the keyboard
+  window.addEventListener('keydown', () => {
+    if (document.getElementById('overlay')?.style.display !== 'none') engine.menuLastPadIndex = null;
   });
 }
 let p2SelectedFighter: FighterId = 'kiran';
@@ -1314,20 +1318,23 @@ function renderOptionsScreen(_from2PMenu = false): void {
         : pads
             .map(
               (gp) =>
-                `<span style="color:${gp.brand === 'playstation' ? '#38bdf8' : '#4ade80'};margin-right:10px;">[${gp.index + 1}] ${gp.brand === 'playstation' ? 'PLAYSTATION' : 'XBOX / GENERIC'}</span>`
+                `<span style="color:${gp.brand === 'playstation' ? '#38bdf8' : '#4ade80'};margin-right:10px;">[${gp.index + 1}] ${escapeHtml(gp.name.toUpperCase())}</span>`
             )
             .join('');
-    const devSelectOptions = (sel: DeviceChoice): string => `
+    const padOpt = (i: number, sel: DeviceChoice): string => {
+      const v = (`gamepad${i}`) as DeviceChoice;
+      const hw = padHardwareName(i);
+      return `<option value="${v}" ${sel === v ? 'selected' : ''}>#${i + 1}: ${hw ? escapeHtml(hw.toUpperCase()) : 'NOT CONNECTED'}</option>`;
+    };
+    const devSelectOptions = (sel: DeviceChoice, allowAuto = false): string => `
+      ${allowAuto ? `<option value="any" ${sel === 'any' ? 'selected' : ''}>AUTO (KEYBOARD OR FIRST PAD USED)</option>` : ''}
       <option value="keyboard" ${sel === 'keyboard' ? 'selected' : ''}>KEYBOARD (ARROWS + Z/X/C/A)</option>
-      <option value="gamepad0" ${sel === 'gamepad0' ? 'selected' : ''}>CONTROLLER 1</option>
-      <option value="gamepad1" ${sel === 'gamepad1' ? 'selected' : ''}>CONTROLLER 2</option>
-      <option value="gamepad2" ${sel === 'gamepad2' ? 'selected' : ''}>CONTROLLER 3</option>
-      <option value="gamepad3" ${sel === 'gamepad3' ? 'selected' : ''}>CONTROLLER 4</option>
+      ${[0, 1, 2, 3].map((i) => padOpt(i, sel)).join('')}
     `;
     const playerRow = (n: 1 | 2 | 3 | 4, col: string, sel: DeviceChoice) => `
       <div style="${n === 1 ? OPT_ROW : OPT_ROW_SEP}">
         <span style="color:${col};font-weight:700;">PLAYER ${n}:</span>
-        <select id="opt-p${n}-dev" style="${OPT_SELECT}">${devSelectOptions(sel)}</select>
+        <select id="opt-p${n}-dev" style="${OPT_SELECT}">${devSelectOptions(sel, n === 1)}</select>
       </div>`;
     body =
       `<div style="background:rgba(15,23,42,0.8);border:1px solid #334155;border-radius:8px;padding:10px 12px;margin-bottom:10px;text-align:left;font-size:11px;line-height:1.5;">
@@ -3199,6 +3206,8 @@ async function boot(): Promise<void> {
         menuFocusIdx = 0;
       }
       const pads = [pollGamepad(0), pollGamepad(1), pollGamepad(2), pollGamepad(3)];
+      const activeIdx = pads.findIndex((p) => p.connected && p.anyActive);
+      if (activeIdx >= 0) engine.menuLastPadIndex = activeIdx; // AUTO P1 starts on the pad that drove the menus
       const g =
         pads.find((p) => p.connected && p.anyActive) ??
         pads.find((p) => p.connected) ??

@@ -1,4 +1,5 @@
 // Renders the 2.5D Kathmandu & Narayanhiti Palace Stage 1 backdrop with multi-layer parallax & living NPCs
+import { beginSkyFrame, drawSkyBalloons, drawSkyPlanes } from './skyTraffic';
 import { GlowColorKey, stampAdditiveGlow } from './sprites';
 import { getGraphicsSettings } from './graphicsSettings';
 import { fillTexturedWall, wallTexForIndex, type WallTex } from './wallTextures';
@@ -159,23 +160,10 @@ function drawSkyTrafficAndClouds(
     }
   }
 
-  // Nepal Airlines Jets (anchored in wide world sky space so camera pans never drag them)
-  const ktmPlanes = [
-    { speed: 52, phase: 0.15, yOff: 320, dir: 1 as const, scale: 0.56 },
-    { speed: 40, phase: 0.58, yOff: 235, dir: -1 as const, scale: 0.62 },
-  ];
-  const worldSkySpan = 5600;
-  for (let i = 0; i < ktmPlanes.length; i++) {
-    const pl = ktmPlanes[i];
-    const worldX = (((pl.dir * time * pl.speed + pl.phase * worldSkySpan) % worldSkySpan) + worldSkySpan) % worldSkySpan;
-    const cycle = Math.floor(Math.abs(time * pl.speed) / worldSkySpan);
-    const isFront = ((cycle + i) & 1) === 1;
-    if ((layer === 'front') !== isFront) continue;
-    const px = worldX - cameraX * 0.55;
-    if (px < -220 || px > viewW + 220) continue;
-    const py = Math.max(52, laneTop - pl.yOff);
-    drawNepalAirlinesPlane(ctx, px, py, pl.scale, pl.dir, -0.03, false, time);
-  }
+  // Airline flybys (Yeti / Buddha Air ATR-72s, Nepal Airlines A350) on the distant sky layer, in front of the
+  // peaks and behind the whole city; laid out once per frame with collision avoidance (King Pakoda included)
+  const sky = beginSkyFrame('ktm', time, cameraX, viewW, laneTop);
+  if (layer === 'front') drawSkyPlanes(ctx, 'ktm', time);
 
   // Patrolling Private Nepali Helicopters (Simrik Air & Air Dynasty, anchored in wide world sky space)
   const ktmHelis = [
@@ -188,11 +176,19 @@ function drawSkyTrafficAndClouds(
     const worldX = (((hl.dir * time * hl.speed + hl.offset) % heliSpan) + heliSpan) % heliSpan;
     const cycle = Math.floor(Math.abs(time * hl.speed) / heliSpan);
     const isFront = ((cycle + i) & 1) === 0;
-    if ((layer === 'front') !== isFront) continue;
     const hx = worldX - cameraX * 0.65;
     if (hx < -220 || hx > viewW + 220) continue;
-    const hy = Math.max(85, laneTop - hl.yOff + Math.sin(time * 2.5 + i) * 6);
-    drawNepaliHelicopter(ctx, hx, hy, isFront ? 0.72 : 0.58, hl.dir, hl.name, hl.c1, hl.c2, time);
+    const hs = isFront ? 0.72 : 0.58;
+    const hy0 = Math.max(85, laneTop - hl.yOff + Math.sin(time * 2.5 + i) * 6);
+    // never touches a plane or King Pakoda: box ~100x42 * scale centred a little behind the cabin
+    const hy = sky.place(`heli${i}`, hx - hl.dir * 10 * hs, hy0 - 4 * hs, 104 * hs, 44 * hs) + 4 * hs;
+    if ((layer === 'front') !== isFront) continue;
+    const ha = sky.alpha(`heli${i}`);
+    if (ha <= 0.02) continue;
+    ctx.save();
+    ctx.globalAlpha *= ha;
+    drawNepaliHelicopter(ctx, hx, hy, hs, hl.dir, hl.name, hl.c1, hl.c2, time);
+    ctx.restore();
   }
 }
 
@@ -1883,22 +1879,12 @@ function drawPokharaSky(
     }
   }
 
-  // Pokhara Airport Nepal Airlines Planes (anchored in wide world sky space so camera pans never drag them)
-  const planes = [
-    { speed: 56, phase: 0.1, yBase: 72, dir: 1 as const, scale: 0.56 },
-    { speed: 44, phase: 0.55, yBase: 124, dir: -1 as const, scale: 0.52 },
-  ];
-  const pokharaSkySpan = 5600;
-  for (let i = 0; i < planes.length; i++) {
-    const pl = planes[i];
-    const worldX = (((pl.dir * time * pl.speed + pl.phase * pokharaSkySpan) % pokharaSkySpan) + pokharaSkySpan) % pokharaSkySpan;
-    const cycle = Math.floor(Math.abs(time * pl.speed) / pokharaSkySpan);
-    const isFront = ((cycle + i) & 1) === 1;
-    if ((layer === 'front') !== isFront) continue;
-    const px = worldX - cameraX * 0.55;
-    if (px < -220 || px > viewW + 220) continue;
-    const py = Math.max(54, laneTop - 320 + pl.yBase + Math.sin(time * 1.4 + pl.phase) * 4);
-    drawNepalAirlinesPlane(ctx, px, py, isFront ? pl.scale * 1.12 : pl.scale, pl.dir, -0.02, false, time);
+  // Hot air balloons (4 designs, burner-driven buoyancy) + airline flybys on the distant sky layer: in front of
+  // Machhapuchhre / Annapurna, behind the lakeside. Balloons own their airspace; everything else flies around them.
+  const sky = beginSkyFrame('pkr', time, cameraX, viewW, laneTop);
+  if (layer === 'front') {
+    drawSkyBalloons(ctx, time);
+    drawSkyPlanes(ctx, 'pkr', time);
   }
 
   // Private Nepali Helicopters (Fishtail Air & Altitude Air, anchored in wide world sky space)
@@ -1912,11 +1898,18 @@ function drawPokharaSky(
     const worldX = (((hl.dir * time * hl.speed + hl.offset) % pHeliSpan) + pHeliSpan) % pHeliSpan;
     const cycle = Math.floor(Math.abs(time * hl.speed) / pHeliSpan);
     const isFront = ((cycle + i) & 1) === 0;
-    if ((layer === 'front') !== isFront) continue;
     const phx = worldX - cameraX * 0.65;
     if (phx < -220 || phx > viewW + 220) continue;
-    const phy = Math.max(95, laneTop - hl.yOff + Math.sin(time * 2.1 + i) * 7);
-    drawNepaliHelicopter(ctx, phx, phy, isFront ? 0.72 : 0.56, hl.dir, hl.name, hl.c1, hl.c2, time);
+    const hs = isFront ? 0.72 : 0.56;
+    const phy0 = Math.max(95, laneTop - hl.yOff + Math.sin(time * 2.1 + i) * 7);
+    const phy = sky.place(`heli${i}`, phx - hl.dir * 10 * hs, phy0 - 4 * hs, 104 * hs, 44 * hs) + 4 * hs;
+    if ((layer === 'front') !== isFront) continue;
+    const ha = sky.alpha(`heli${i}`);
+    if (ha <= 0.02) continue;
+    ctx.save();
+    ctx.globalAlpha *= ha;
+    drawNepaliHelicopter(ctx, phx, phy, hs, hl.dir, hl.name, hl.c1, hl.c2, time);
+    ctx.restore();
   }
 
   // Sarangkot Paragliders soaring across Pokhara sky (anchored in wide world sky space)
@@ -1929,86 +1922,21 @@ function drawPokharaSky(
   const gliderSpan = 5600;
   for (let i = 0; i < gliders.length; i++) {
     const gl = gliders[i];
-    if ((layer === 'front') !== gl.inFront) continue;
     const worldX = (((gl.dir * time * gl.speed + gl.phase * gliderSpan) % gliderSpan) + gliderSpan) % gliderSpan;
     const gx = worldX - cameraX * 0.45;
     if (gx < -140 || gx > viewW + 140) continue;
-    const gy = Math.max(76, laneTop - gl.yOff + Math.sin(time * 1.7 + i * 1.9) * 10);
-    drawPokharaParaglider(ctx, gx, gy, gl.scale, gl.dir, gl.c1, gl.c2, time + i);
-  }
-
-  // Hot Air Balloons with Boudha Stupa Wisdom Eyes (mixed front & back of mountains)
-  const balloons = [
-    { worldX: 480, yOff: 255, color: '#dc2626', stripe: '#facc15', bobPhase: 0.3, scale: 1.0, inFront: true },
-    { worldX: 1650, yOff: 280, color: '#2563eb', stripe: '#fef08a', bobPhase: 1.8, scale: 0.85, inFront: false },
-    { worldX: 2950, yOff: 245, color: '#059669', stripe: '#fde047', bobPhase: 3.1, scale: 1.05, inFront: true },
-    { worldX: 4250, yOff: 270, color: '#9333ea', stripe: '#facc15', bobPhase: 4.4, scale: 0.88, inFront: false },
-    { worldX: 5450, yOff: 260, color: '#ea580c', stripe: '#fef08a', bobPhase: 2.2, scale: 1.05, inFront: true },
-  ];
-  for (const b of balloons) {
-    if ((layer === 'front') !== b.inFront) continue;
-    const bx = b.worldX - cameraX * 0.28 + Math.sin(time * 0.5 + b.bobPhase) * 18;
-    if (bx < -80 || bx > viewW + 80) continue;
-    const by = Math.max(75, laneTop - b.yOff + Math.sin(time * 1.4 + b.bobPhase) * 10);
-
+    const gy0 = Math.max(76, laneTop - gl.yOff + Math.sin(time * 1.7 + i * 1.9) * 10);
+    // canopy + pilot box ~48x34 * scale, centred slightly above the pilot
+    const gy = sky.place(`glider${i}`, gx, gy0 - 7 * gl.scale, 50 * gl.scale, 36 * gl.scale) + 7 * gl.scale;
+    if ((layer === 'front') !== gl.inFront) continue;
+    const ga = sky.alpha(`glider${i}`);
+    if (ga <= 0.02) continue;
     ctx.save();
-    ctx.translate(bx, by);
-    ctx.scale(b.scale, b.scale);
-
-    // Balloon envelope
-    ctx.fillStyle = b.color;
-    ctx.beginPath();
-    ctx.arc(0, -10, 26, Math.PI, 0, false);
-    ctx.quadraticCurveTo(26, 12, 10, 24);
-    ctx.lineTo(-10, 24);
-    ctx.quadraticCurveTo(-26, 12, -26, -10);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Gold band for Boudha Stupa Wisdom Eyes
-    ctx.fillStyle = b.stripe;
-    ctx.fillRect(-23, -14, 46, 15);
-
-    // Boudha Stupa Wisdom Eyes + Third Eye + Nepali Curly Nose (1)
-    ctx.fillStyle = '#0f172a';
-    // Left & right eyes
-    ctx.beginPath();
-    ctx.ellipse(-9, -6, 5.5, 2.5, 0, 0, Math.PI * 2);
-    ctx.ellipse(9, -6, 5.5, 2.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(-9, -6, 1.8, 0, Math.PI * 2);
-    ctx.arc(9, -6, 1.8, 0, Math.PI * 2);
-    ctx.fill();
-    // Third eye
-    ctx.fillStyle = '#dc2626';
-    ctx.beginPath();
-    ctx.arc(0, -11, 2.2, 0, Math.PI * 2);
-    ctx.fill();
-    // Curly nose
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(0, -2, 2.4, Math.PI * 0.2, Math.PI * 1.6);
-    ctx.stroke();
-
-    // Ropes & basket
-    ctx.strokeStyle = '#d6d3d1';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(-8, 24);
-    ctx.lineTo(-6, 34);
-    ctx.moveTo(8, 24);
-    ctx.lineTo(6, 34);
-    ctx.stroke();
-    ctx.fillStyle = '#78350f';
-    ctx.fillRect(-8, 34, 16, 10);
+    ctx.globalAlpha *= ga;
+    drawPokharaParaglider(ctx, gx, gy, gl.scale, gl.dir, gl.c1, gl.c2, time + i);
     ctx.restore();
   }
+
 }
 
 function drawPokharaHimalayas(ctx: CanvasRenderingContext2D, scrollX: number, viewW: number, laneTop: number): void {
