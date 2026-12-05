@@ -6449,8 +6449,9 @@ export class BeatEmUpEngine {
     const on = Math.floor(this.elapsed * 6) % 2 === 0;
     const w = this.isMobilePortrait ? 250 : 300;
     const h = 62;
-    const x = 14;
-    const y = Math.round(this.isMobilePortrait ? this.laneTop - 150 : this.laneTop - 95);
+    // Anchored where the vehicle enters: right edge, just above the flashing lane chevrons
+    const x = this.viewW - w - 14;
+    const y = Math.round(this.laneBottom - 30 - 14 - 12 - h);
     ctx.save();
     ctx.globalAlpha = on ? 1 : 0.55;
     ctx.fillStyle = on ? 'rgba(185, 28, 28, 0.9)' : 'rgba(69, 10, 10, 0.85)';
