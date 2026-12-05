@@ -112,6 +112,11 @@ export interface Enemy extends Fighter {
   state: EnemyState;
   armor: number; // 0..1, boss has super armor during windup/slam
   aiCooldown: number;
+  /** Rekha / Kalyani mid-range leap: time to the next leap roll, and horizontal speed of the current leap. */
+  leapRollTimer?: number;
+  /** Stage 3 rooftop: set once the enemy has walked inside the walls (they are clamped from then on). */
+  inStage3Zone?: boolean;
+  leapSpeed?: number;
   attackHitPlayer: boolean;
   scoreValue: number;
   damage: number;

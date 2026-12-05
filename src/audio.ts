@@ -524,6 +524,25 @@ export class SoundEngine {
     this.playFilteredVoice('/audio/fight.mp3', 1.9);
   }
 
+  /** Arcade continue countdown tick: woody clock tock, sharper and higher for the last 3 seconds. */
+  playContinueTick(urgent = false): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.noiseBurst(ctx, now, 0.03, 'bandpass', urgent ? 3200 : 2200, 2000, urgent ? 0.3 : 0.22);
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'square';
+    o.frequency.setValueAtTime(urgent ? 1180 : 760, now);
+    o.frequency.exponentialRampToValueAtTime(urgent ? 880 : 520, now + 0.09);
+    g.gain.setValueAtTime(urgent ? 0.16 : 0.11, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.14);
+  }
+
   playGoChime(): void {
     const ctx = this.ensureCtx();
     if (!ctx) return;

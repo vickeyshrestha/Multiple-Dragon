@@ -118,6 +118,14 @@ type KtmVehicle = 'microbus' | 'maruti' | 'taxi';
 const KTM_VEHICLES: KtmVehicle[] = ['microbus', 'maruti', 'taxi'];
 const HAZARD_INTERVAL = 15;
 const HAZARD_WARN = 2.5;
+/** Enemy AI tempo multiplier (~13% faster reactions, attack cadence and evasion than the original tuning). */
+const AI_TEMPO = 1.13;
+/** Rekha / Kalyani: mid-range leap window (px) and the chance per ~0.5 s decision while inside it. */
+const LADY_LEAP_MIN = 140;
+const LADY_LEAP_MAX = 260;
+const LADY_LEAP_CHANCE = 0.38;
+/** World x of the Stage 1 end-of-level roadblock car (breakable 'sf_bonus_car'): traffic stops once it is in view. */
+const STAGE1_ROADBLOCK_X = 7910;
 const HAZARD_VEH_SCALE = 0.75;
 /** Half body length in stored sprite px (frames are padded so the body centre is the image centre). */
 const HAZARD_BODY_HALF: Record<KtmVehicle, number> = { microbus: 250, maruti: 232, taxi: 278 };
@@ -166,7 +174,7 @@ interface BlastFx {
 }
 
 /** Enemy states that count as an active attack (attack-slot bookkeeping). */
-const ATTACKING_STATES: ReadonlySet<string> = new Set(['windup', 'punch', 'kick', 'baton', 'sweep', 'flying', 'slam', 'charge']);
+const ATTACKING_STATES: ReadonlySet<string> = new Set(GOON_ATTACK_STATES);
 
 const BLOOD_PALETTE = ['#dc2626', '#991b1b', '#ef4444', '#7f1d1d'];
 
@@ -340,6 +348,9 @@ export class BeatEmUpEngine {
     animTime: 0,
     emitAcc: 0,
     hitIds: new Set<string>(),
+    /** -1 = bottom lane, right-to-left; +1 = top lane, left-to-right */
+    dir: -1 as 1 | -1,
+    laneZ: 0,
   };
   private hazardParticles: HazardParticle[] = [];
   private bhimDeferredWave: WaveZone | null = null;
@@ -705,7 +716,7 @@ export class BeatEmUpEngine {
     const spawnX = Math.max(this.cameraX + 55, Math.min(this.cameraX + this.viewW - 55, this.player.x - 50 * (pj.slotNum - 1)));
     const newPlayer = this.createPlayer(spawnX, 100, 5, 0, id);
     newPlayer.z = Math.min(this.laneBottom - 20, Math.max(this.laneTop + 20, this.player.z + 20 * (pj.slotNum - 1)));
-    newPlayer.specialUses = 2;
+    newPlayer.specialUses = 3; // a new challenger always starts with full specials
     newPlayer.invulnTimer = 2.0;
 
     this.extraPlayers.push({
@@ -1125,7 +1136,7 @@ export class BeatEmUpEngine {
           if (kbContPlayer) {
             const cont = this.slotContinues.get(kbContPlayer)!;
             if (cont.phase === 'countdown') {
-              if (code === 'Enter' || code === 'KeyZ' || code === 'Space') {
+              if (code === 'Enter' || code === 'KeyZ' || code === 'Space' || code === 'KeyC') {
                 cont.phase = 'hero_select';
                 this.sound.playGoChime();
                 return;
@@ -1223,7 +1234,8 @@ export class BeatEmUpEngine {
       const px = ((e.clientX - rect.left) / Math.max(1, rect.width)) * this.viewW;
       const py = ((e.clientY - rect.top) / Math.max(1, rect.height)) * this.viewH;
       const p1Cont = this.player.lives <= 0 ? this.slotContinues.get(this.player) : undefined;
-      if (p1Cont && px >= 12 && px <= 432 && py >= 12 && py <= 86) {
+      const soloCountdown = p1Cont?.phase === 'countdown' && this.getActivePlayerCount() === 1;
+      if (p1Cont && (soloCountdown || (px >= 12 && px <= 432 && py >= 12 && py <= 86))) {
         if (p1Cont.phase === 'countdown') {
           p1Cont.phase = 'hero_select';
           this.sound.playGoChime();
@@ -1559,7 +1571,7 @@ export class BeatEmUpEngine {
       configs.slice(0, 3).forEach((cfg, idx) => {
         const pl = this.createPlayer(Math.max(80, startX - 45 * (idx + 1)), 100, 5, 0, slotIds[idx]);
         pl.z = Math.min(this.laneBottom - 20, this.laneTop + 36 + idx * 44);
-        pl.specialUses = 2;
+        pl.specialUses = 3;
         this.extraPlayers.push({
           id: slotIds[idx],
           label: slotLabels[idx],
@@ -1585,7 +1597,7 @@ export class BeatEmUpEngine {
           prev.id
         );
         pl.z = Math.min(this.laneBottom - 20, this.laneTop + 36 + idx * 44);
-        pl.specialUses = isDead ? 0 : 2;
+        pl.specialUses = isDead ? 0 : 3;
         pl.specialTier = isDead ? 1 : prev.player.specialTier ?? 1;
         this.extraPlayers.push({
           ...prev,
@@ -2052,7 +2064,7 @@ export class BeatEmUpEngine {
     const spawnX = Math.max(this.cameraX + 55, Math.min(this.cameraX + this.viewW - 55, this.player.x - 45 * (slotNum - 1)));
     const newPlayer = this.createPlayer(spawnX, 100, 5, 0, slotIds[idx]);
     newPlayer.z = Math.min(this.laneBottom - 20, Math.max(this.laneTop + 20, this.player.z + 18 * (slotNum - 1)));
-    newPlayer.specialUses = 2;
+    newPlayer.specialUses = 3; // a new challenger always starts with full specials
     newPlayer.invulnTimer = 2.0;
 
     this.extraPlayers.push({
@@ -2837,7 +2849,10 @@ export class BeatEmUpEngine {
           }
           for (const [, cont] of this.slotContinues.entries()) {
             if (cont.phase === 'countdown') {
+              const secBefore = Math.floor(cont.timer);
               cont.timer -= dt;
+              const secAfter = Math.floor(cont.timer);
+              if (secAfter !== secBefore && secAfter >= 0) this.sound.playContinueTick(secAfter <= 3);
               if (cont.timer <= 0) {
                 cont.phase = 'game_over';
                 cont.timer = 0;
@@ -4809,6 +4824,7 @@ export class BeatEmUpEngine {
     this.updateKtmHazard(dt);
     this.updateWavesAndCamera();
     this.updateEnemies(dt);
+    this.clampStage3Enemies();
     this.updateSparksAndItems(dt);
     if (this.currentStage !== 3 && !this.epilogueTimer) {
       this.foliage3d.updateAndRender(
@@ -5842,6 +5858,8 @@ export class BeatEmUpEngine {
     if (['punch1', 'punch2', 'punch3', 'kick', 'airAttack', 'airPunch', 'special'].includes(p.state)) {
       if (!(checkFighter === 'striker' && ['kick', 'airAttack', 'airPunch'].includes(p.state))) {
         this.checkPlayerHits(p, checkFighter);
+      } else if (p.state === 'airAttack' || p.state === 'airPunch') {
+        this.checkAerialBikeHits(p);
       }
     }
   }
@@ -5897,6 +5915,29 @@ export class BeatEmUpEngine {
       if (x >= minX && x <= maxX && y >= minY && y <= maxY) return true;
     }
     return false;
+  }
+
+  /** Bhim's motorcycle hurtbox vs a player's attack: bike length + reach in x, generous depth (|dz| <= 46). */
+  private bikeHitInReach(p: Player, en: Enemy, reach: number, isSpecial: boolean): boolean {
+    if (Math.abs(en.z - p.z) > 46 + (isSpecial ? 24 : 0)) return false;
+    const bdx = en.x - p.x;
+    const half = BHIM_BIKE_HALF * this.getBhimScale() * this.getDepthScale(en.z);
+    return isSpecial ? Math.abs(bdx) <= reach + half : bdx * p.facing >= -half - 12 && bdx * p.facing <= reach + half + 12;
+  }
+
+  /**
+   * Manoj (striker) deals his kicks / aerials through the football, which ignores the mounted biker, so his
+   * jump punch / jump kick also gets a direct body check against Bhim's bike (same rules as every other hero).
+   */
+  private checkAerialBikeHits(p: Player): void {
+    const isP2 = p.id === 'player2';
+    for (const en of this.enemies) {
+      if (!this.isBhimMounted(en) || en.bhimPhase !== 'BIKE_ATTACK' || !en.bikeRunning) continue;
+      if (en.hp <= 0 || p.attackHitIds.has(en.id)) continue;
+      if (!this.bikeHitInReach(p, en, 92, false)) continue;
+      p.attackHitIds.add(en.id);
+      this.handleBhimBikeHit(p, en, true, isP2);
+    }
   }
 
   private checkPlayerHits(p: Player = this.player, fighter: FighterId = this.selectedFighter): void {
@@ -6018,14 +6059,11 @@ export class BeatEmUpEngine {
       if (en.state === 'down' || en.hp <= 0 || p.attackHitIds.has(en.id)) continue;
       if (Math.abs(en.z - p.z) > Z_HIT_TOLERANCE + (isSpecial ? 24 : 0)) continue;
       if (this.isBhimMounted(en)) {
-        // On the Harley only a Jump Kick connects; everything else clangs off the chrome
+        // On the Harley only aerial attacks (jump kick OR jump punch) connect; everything else clangs off the chrome
         if (en.bhimPhase !== 'BIKE_ATTACK' || !en.bikeRunning) continue;
-        const bdx = en.x - p.x;
-        const half = BHIM_BIKE_HALF * this.getBhimScale() * this.getDepthScale(en.z);
-        const inReach = isSpecial ? Math.abs(bdx) <= reach + half : bdx * p.facing >= -half && bdx * p.facing <= reach + half;
-        if (!inReach) continue;
+        if (!this.bikeHitInReach(p, en, reach, isSpecial)) continue;
         p.attackHitIds.add(en.id);
-        this.handleBhimBikeHit(p, en, p.state === 'airAttack', isP2);
+        this.handleBhimBikeHit(p, en, p.state === 'airAttack' || p.state === 'airPunch', isP2);
         continue;
       }
 
@@ -6138,7 +6176,7 @@ export class BeatEmUpEngine {
     };
     if (!isJumpKick) {
       this.sound.playMetalClang();
-      this.spawnSpark(en.x, en.z - 120, 'CLANG! JUMP KICK!', '#cbd5e1');
+      this.spawnSpark(en.x, en.z - 120, 'CLANG! JUMP ATTACK!', '#cbd5e1');
       for (let k = 0; k < 10; k++) {
         this.hazardParticles.push({
           x: (p.x + en.x) / 2,
@@ -6596,7 +6634,7 @@ export class BeatEmUpEngine {
     en.facing = 1;
     this.enemies.push(en);
     this.sound.playHarleyRev(1.6);
-    this.spawnSpark(this.cameraX + this.viewW / 2, this.laneTop - 30, 'BHATBHATE BHIM! JUMP KICK HIM!', '#f97316');
+    this.spawnSpark(this.cameraX + this.viewW / 2, this.laneTop - 30, 'BHATBHATE BHIM! JUMP ATTACK HIM!', '#f97316');
   }
 
   private spawnBhimOnFoot(x: number, z: number, dropFromRoof: boolean): void {
@@ -6780,6 +6818,34 @@ export class BeatEmUpEngine {
     };
   }
 
+  /** Stage 3 elevator / rooftop walls (same as the player clamp): no enemy walks or is knocked outside them. */
+  private stage3ZoneX(): { min: number; max: number } | null {
+    if (this.currentStage !== 3) return null;
+    if (this.stage3Phase === 'elevator') return { min: 2130, max: 2970 };
+    if (this.stage3Phase === 'rooftop') return { min: 3425, max: 4460 };
+    return null;
+  }
+
+  private clampStage3Enemies(): void {
+    const zone = this.stage3ZoneX();
+    if (!zone) return;
+    const elevator = this.stage3Phase === 'elevator';
+    const clampOne = (en: Enemy) => {
+      // Rooftop enemies walk in from off-screen: the walls apply once they are inside
+      if (!elevator && !en.inStage3Zone) {
+        if (en.x >= zone.min && en.x <= zone.max) en.inStage3Zone = true;
+        else return;
+      }
+      en.x = Math.max(zone.min, Math.min(zone.max, en.x));
+      if (en.yOffset >= 0 || elevator) {
+        const b = this.getWalkableBounds(en.x);
+        en.z = Math.max(b.minY + 12, Math.min(b.maxY - 10, en.z));
+      }
+    };
+    for (const en of this.enemies) clampOne(en);
+    for (const body of this.corpses) clampOne(body);
+  }
+
   private updateEnemies(dt: number): void {
     const aliveList = this.getAllPlayerEntries()
       .map((e) => e.p)
@@ -6948,7 +7014,7 @@ export class BeatEmUpEngine {
             this.leaveCorpse(en);
           } else {
             en.state = 'idle';
-            en.aiCooldown = 0.45;
+            en.aiCooldown = 0.45 / AI_TEMPO;
           }
         }
         continue;
@@ -7067,7 +7133,7 @@ export class BeatEmUpEngine {
           en.x += en.facing * 420 * dt;
           en.armor = 1;
         } else if (en.state === 'flying') {
-          en.x += en.facing * (en.type === 'broccoli' ? 320 : 245) * dt;
+          en.x += en.facing * (en.type === 'broccoli' ? 320 : en.leapSpeed ?? 245) * dt;
           const activeWave = this.waves.find((w) => w.spawned && !w.cleared);
           const eMinX = activeWave ? activeWave.lockX + 35 : this.cameraX + 25;
           const eMaxX = activeWave ? activeWave.lockX + this.viewW - 35 : (this.currentStage === 5 ? STAGE5_WORLD_MAX : this.currentStage === 4 ? CHITWAN_WORLD_MAX : WORLD_WIDTH) - 40;
@@ -7140,7 +7206,8 @@ export class BeatEmUpEngine {
           en.armor = 0;
           en.yOffset = 0;
           en.vy = 0;
-          en.aiCooldown = isQuesadilla ? 0.35 : en.type === 'mahanayak' ? 0.24 : en.type === 'vickey' ? 0.35 : isAgileLady ? 0.85 + Math.random() * 0.35 : 0.55;
+          en.aiCooldown = (isQuesadilla ? 0.35 : en.type === 'mahanayak' ? 0.24 : en.type === 'vickey' ? 0.35 : isAgileLady ? 0.85 + Math.random() * 0.35 : 0.55) / AI_TEMPO;
+          en.leapSpeed = undefined;
         }
         continue;
       }
@@ -7164,6 +7231,30 @@ export class BeatEmUpEngine {
       }
       const playerSwinging = ['punch1', 'punch2', 'punch3', 'kick', 'special'].includes(p.state);
 
+      // Rekha / Kalyani: frequent mid-range (140-260px) leaping attacks, ~38% per 0.5s decision
+      if (
+        (en.type === 'rekha' || en.type === 'kalyani') &&
+        Math.abs(dx) >= LADY_LEAP_MIN &&
+        Math.abs(dx) <= LADY_LEAP_MAX &&
+        Math.abs(dz) <= 40 &&
+        en.aiCooldown <= 0 &&
+        activeAttackers < 2 &&
+        (en.leapRollTimer = (en.leapRollTimer ?? 0) - dt) <= 0 &&
+        ((en.leapRollTimer = 0.5), Math.random() < LADY_LEAP_CHANCE)
+      ) {
+        // Flying kick (Rekha) / whip strike (Kalyani) leap timed to land on the player
+        en.facing = dx >= 0 ? 1 : -1;
+        en.state = 'flying';
+        en.stateTimer = 0.56;
+        en.vy = -440;
+        en.yOffset = -1;
+        en.armor = 0;
+        en.animTime = 0;
+        en.attackHitPlayer = false;
+        en.leapSpeed = Math.max(245, Math.min(400, (Math.abs(dx) - desiredDist * 0.6) / 0.5));
+        this.sound.playWhoosh();
+        continue;
+      }
       // Streets-of-Rage tactical layer for standard goons (retreat / circle-hold / backstab).
       // APPROACH falls through to the classic approach + attack logic below.
       if (!isBossApproach && this.updateGoonTactic(en, p, i, dt, hasAttackSlot, desiredDist, dx, dz)) continue;
@@ -7184,7 +7275,7 @@ export class BeatEmUpEngine {
         en.armor = en.type === 'mahanayak' ? 1 : 0;
         en.animTime = 0;
         en.attackHitPlayer = false;
-      } else if (!isBossApproach && !hasAttackSlot && playerSwinging && Math.abs(dx) < 88 && Math.abs(dz) < 28 && en.aiCooldown <= 0 && Math.random() < (isAgileLady ? 0.08 : 0.035)) {
+      } else if (!isBossApproach && !hasAttackSlot && playerSwinging && Math.abs(dx) < 88 && Math.abs(dz) < 28 && en.aiCooldown <= 0 && Math.random() < (isAgileLady ? 0.08 : 0.035) * AI_TEMPO) {
         // Smart defensive backstep / sidestep for non-slot enemies when player swings nearby
         en.aiCooldown = 0.48;
         en.strafeDir = en.z >= p.z ? 1 : -1;
@@ -7198,7 +7289,7 @@ export class BeatEmUpEngine {
           en.armor = 1;
           this.spawnSpark(en.x, en.z - 220, 'STOMP!', '#facc15');
         } else {
-          en.stateTimer = 0.2 + Math.random() * 0.15;
+          en.stateTimer = (0.2 + Math.random() * 0.15) / AI_TEMPO;
           en.armor = isQuesadillaApproach ? 0 : isBossApproach ? 1 : 0;
         }
         en.animTime = 0;
@@ -7312,9 +7403,9 @@ export class BeatEmUpEngine {
     if (en.holdDist === undefined) {
       en.holdDist = 180 + Math.random() * 100;
       en.holdLaneZ = 40 + Math.random() * 32; // magnitude; front-side holders stay outside the |dz| < 36 threat cone
-      en.tacticRollCooldown = 0.6 + Math.random() * 0.8;
+      en.tacticRollCooldown = (0.6 + Math.random() * 0.8) / AI_TEMPO;
     }
-    en.tacticRollCooldown = Math.max(0, (en.tacticRollCooldown ?? 0) - dt);
+    en.tacticRollCooldown = Math.max(0, (en.tacticRollCooldown ?? 0) - dt * AI_TEMPO);
     en.aiTacticTimer = (en.aiTacticTimer ?? 0) + dt; // time spent in the current tactic
     const wasHit = en.lastTacticHp !== undefined && en.hp < en.lastTacticHp;
     en.lastTacticHp = en.hp;
@@ -7491,7 +7582,8 @@ export class BeatEmUpEngine {
     let roomUp = p.z - zMin;
     let roomDown = zMax - p.z;
     const hazardLive = this.currentStage === 1 && this.ktmHazard.phase !== 'idle';
-    if (hazardLive && p.z + offset > this.laneBottom - 100) roomDown = -1; // incoming car in the bottom lane
+    if (hazardLive && this.ktmHazard.dir < 0 && p.z + offset > this.ktmHazard.laneZ - 86) roomDown = -1; // car in the bottom lane
+    if (hazardLive && this.ktmHazard.dir > 0 && p.z - offset < this.ktmHazard.laneZ + 86) roomUp = -1; // car in the top lane
     if (roomUp >= offset && roomDown >= offset) {
       // Both fit: keep to the side we're already on, with a little randomness
       return Math.random() < 0.75 ? (en.z >= p.z ? 1 : -1) : en.z >= p.z ? -1 : 1;
@@ -7630,7 +7722,7 @@ export class BeatEmUpEngine {
     p.vx = 0;
     p.vz = 0;
     p.invulnTimer = 3.2;
-    p.specialUses = Math.max(2, p.specialUses);
+    p.specialUses = 3; // continue = full special stock
     p.specialTier = 1; // continue = new life-cycle: escalation restarts at Level 1
     const ownerId = slot ? slot.id : 'player';
     if (chosen === 'striker') {
@@ -7657,7 +7749,7 @@ export class BeatEmUpEngine {
       pl.vx = 0;
       pl.vz = 0;
       pl.invulnTimer = 3.2;
-      pl.specialUses = Math.max(2, pl.specialUses);
+      pl.specialUses = 3;
       pl.specialTier = 1;
       if (isP2) this.p2RespawnDropPending = true;
       else this.respawnDropPending = true;
@@ -7777,7 +7869,18 @@ export class BeatEmUpEngine {
     }
   }
 
-  // ===================== Stage 1: Left Lane Vehicle Hazard =====================
+  // ===================== Stage 1: Two-Way Vehicle Hazard =====================
+  /** Depth (z) of a traffic lane: bottom lane drives right-to-left, top lane left-to-right. */
+  private hazardLaneZ(dir: 1 | -1): number {
+    if (dir < 0) return this.laneBottom - 14;
+    return this.getWalkableBounds(this.cameraX + this.viewW / 2).minY + 14;
+  }
+
+  /** The end-of-level roadblock car has entered the viewport: no new traffic, so nothing clips through it. */
+  private stage1RoadblockInView(): boolean {
+    return this.cameraX + this.viewW >= STAGE1_ROADBLOCK_X - this.getCarRenderMetrics().edgeOffset;
+  }
+
   private updateKtmHazard(dt: number): void {
     for (let i = this.hazardParticles.length - 1; i >= 0; i--) {
       const d = this.hazardParticles[i];
@@ -7797,8 +7900,12 @@ export class BeatEmUpEngine {
       return;
     }
     const paused =
-      Boolean(this.bossCutscene) || this.bossIntroPending || Boolean(this.policeSpecial) || this.bossOutroDelayTimer > 0 || Boolean(this.ufoAbduction);
-    const laneZ = this.laneBottom - 14;
+      Boolean(this.bossCutscene) ||
+      this.bossIntroPending ||
+      Boolean(this.policeSpecial) ||
+      this.bossOutroDelayTimer > 0 ||
+      Boolean(this.ufoAbduction) ||
+      this.stage1RoadblockInView();
 
     if (hz.phase !== 'driving') {
       if (paused) {
@@ -7813,13 +7920,18 @@ export class BeatEmUpEngine {
       if (hz.phase === 'idle' && hz.timer <= HAZARD_WARN) {
         hz.phase = 'warning';
         hz.vehicle = KTM_VEHICLES[Math.floor(Math.random() * KTM_VEHICLES.length)];
+        hz.dir = Math.random() < 0.5 ? 1 : -1; // random lane each pass
+        hz.laneZ = this.hazardLaneZ(hz.dir);
         this.sound.playCarHorn();
       }
       if (hz.phase === 'warning' && hz.timer <= 0) {
+        const laneZ = this.hazardLaneZ(hz.dir);
         const half = HAZARD_BODY_HALF[hz.vehicle] * HAZARD_VEH_SCALE * this.getDepthScale(laneZ);
         hz.phase = 'driving';
         hz.z = laneZ;
-        hz.x = this.cameraX + this.viewW + 150 + half; // front bumper enters at camera.x + viewW + 150
+        hz.laneZ = laneZ;
+        // front bumper enters 150px off-screen on the side it comes from
+        hz.x = hz.dir < 0 ? this.cameraX + this.viewW + 150 + half : this.cameraX - 150 - half;
         hz.speed = 450 + Math.random() * 100;
         hz.animTime = 0;
         hz.emitAcc = 0;
@@ -7829,20 +7941,20 @@ export class BeatEmUpEngine {
       }
     } else {
       hz.timer -= dt;
-      hz.x -= hz.speed * dt; // non-interruptible
+      hz.x += hz.dir * hz.speed * dt; // non-interruptible
       hz.animTime += dt;
       const ds = this.getDepthScale(hz.z);
       const half = HAZARD_BODY_HALF[hz.vehicle] * HAZARD_VEH_SCALE * ds;
 
-      // Rear-tyre dust spray (vehicle drives left, so the rear wheel is on the right)
+      // Rear-tyre dust spray (rear wheel trails the direction of travel)
       hz.emitAcc += dt * 85;
       while (hz.emitAcc >= 1) {
         hz.emitAcc -= 1;
         if (this.hazardParticles.length > 260) break;
         this.hazardParticles.push({
-          x: hz.x + half * 0.62 + Math.random() * 14,
+          x: hz.x - hz.dir * (half * 0.62 + Math.random() * 14),
           y: hz.z - 4 - Math.random() * 12 * ds,
-          vx: 40 + Math.random() * 170,
+          vx: -hz.dir * (40 + Math.random() * 170),
           vy: -18 - Math.random() * 55,
           life: 0.45 + Math.random() * 0.4,
           max: 0.85,
@@ -7860,9 +7972,9 @@ export class BeatEmUpEngine {
         if (!inBox(p.x, p.z)) continue;
         hz.hitIds.add(p.id);
         if (p.state === 'block') p.state = 'idle'; // you cannot block a microbus
-        this.damagePlayer(25, -1, true, p);
+        this.damagePlayer(25, hz.dir, true, p);
         if ((p.state as string) === 'falling') {
-          p.vx = -560;
+          p.vx = hz.dir * 560;
           p.vy = -360;
           p.stateTimer = 0.75;
         }
@@ -7880,10 +7992,10 @@ export class BeatEmUpEngine {
         en.hazardDodgeZ = undefined;
         en.state = 'falling';
         en.stateTimer = 0.7;
-        en.vx = -560;
+        en.vx = hz.dir * 560;
         en.vy = -320;
         en.yOffset = -1;
-        this.spawnBlood(en.x, en.z - 90, en.z, -1, 12);
+        this.spawnBlood(en.x, en.z - 90, en.z, hz.dir, 12);
         this.spawnSpark(en.x, en.z - 140, en.hp <= 0 ? 'ROADKILL!' : 'BEEP BEEP!', '#facc15');
         crashed = true;
       }
@@ -7891,7 +8003,7 @@ export class BeatEmUpEngine {
         this.sound.playCarCrash();
         this.screenShake = 14;
       }
-      if (hz.x + half < this.cameraX - 150) {
+      if (hz.dir < 0 ? hz.x + half < this.cameraX - 150 : hz.x - half > this.cameraX + this.viewW + 150) {
         hz.phase = 'idle';
         hz.timer = Math.max(hz.timer, HAZARD_WARN + 1);
       }
@@ -7903,8 +8015,9 @@ export class BeatEmUpEngine {
   private updateHazardDodge(): void {
     const hz = this.ktmHazard;
     const active = this.currentStage === 1 && hz.phase !== 'idle';
-    const laneZ = this.laneBottom - 14;
+    const laneZ = hz.phase === 'idle' ? this.hazardLaneZ(hz.dir) : hz.laneZ;
     const half = HAZARD_BODY_HALF[hz.vehicle] * HAZARD_VEH_SCALE * this.getDepthScale(laneZ);
+    const dir = hz.dir;
     for (const en of this.enemies) {
       if (!active || en.hp <= 0 || en.state === 'falling' || en.state === 'down') {
         en.hazardDodgeZ = undefined;
@@ -7913,11 +8026,15 @@ export class BeatEmUpEngine {
       let tArrive: number;
       let passed: boolean;
       if (hz.phase === 'warning') {
-        tArrive = Math.max(0, hz.timer) + Math.max(0, this.cameraX + this.viewW + 150 - en.x) / 500;
+        const entryX = dir < 0 ? this.cameraX + this.viewW + 150 : this.cameraX - 150;
+        tArrive = Math.max(0, hz.timer) + Math.max(0, (en.x - entryX) * dir) / 500;
         passed = false;
-      } else {
+      } else if (dir < 0) {
         tArrive = Math.max(0, hz.x - half - en.x) / hz.speed;
         passed = hz.x + half < en.x - 30;
+      } else {
+        tArrive = Math.max(0, en.x - (hz.x + half)) / hz.speed;
+        passed = hz.x - half > en.x + 30;
       }
       if (en.hazardDodgeZ !== undefined) {
         if (passed) {
@@ -7926,9 +8043,11 @@ export class BeatEmUpEngine {
         }
         continue;
       }
-      if (!passed && tArrive <= 2.0 && en.z > laneZ - 100 && en.yOffset >= 0) {
+      const inLane = dir < 0 ? en.z > laneZ - 100 : en.z < laneZ + 100;
+      if (!passed && tArrive <= 2.0 && inLane && en.yOffset >= 0) {
         const b = this.getWalkableBounds(en.x);
-        en.hazardDodgeZ = b.minY + 60 + Math.random() * 60;
+        // run vertically away from whichever lane is live
+        en.hazardDodgeZ = dir < 0 ? b.minY + 60 + Math.random() * 60 : b.maxY - 60 - Math.random() * 60;
         if (['windup', 'punch', 'kick', 'baton', 'sweep', 'charge', 'special', 'slam'].includes(en.state)) {
           en.state = 'walk';
         }
@@ -7955,7 +8074,14 @@ export class BeatEmUpEngine {
     const dw = img.width * sc;
     const dh = img.height * sc;
     const bob = frame === 1 ? -1.5 * ds : 0;
-    ctx.drawImage(img, sx - dw / 2, hz.z + 3 * ds - dh + bob, dw, dh);
+    if (hz.dir > 0) {
+      // top lane: mirrored to face right
+      ctx.translate(sx, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(img, -dw / 2, hz.z + 3 * ds - dh + bob, dw, dh);
+    } else {
+      ctx.drawImage(img, sx - dw / 2, hz.z + 3 * ds - dh + bob, dw, dh);
+    }
     ctx.restore();
   }
 
@@ -7984,9 +8110,11 @@ export class BeatEmUpEngine {
     const on = Math.floor(this.elapsed * 6) % 2 === 0;
     const w = this.isMobilePortrait ? 250 : 300;
     const h = 62;
-    // Anchored where the vehicle enters: right edge, just above the flashing lane chevrons
-    const x = this.viewW - w - 14;
-    const y = Math.round(this.laneBottom - 30 - 14 - 12 - h);
+    // Anchored where the vehicle enters: right edge above the bottom lane, or left edge below the top lane
+    const fromLeft = hz.dir > 0;
+    const laneY = hz.laneZ - 16;
+    const x = fromLeft ? 14 : this.viewW - w - 14;
+    const y = fromLeft ? Math.round(laneY + 14 + 12) : Math.round(this.laneBottom - 30 - 14 - 12 - h);
     ctx.save();
     ctx.globalAlpha = on ? 1 : 0.55;
     ctx.fillStyle = on ? 'rgba(185, 28, 28, 0.9)' : 'rgba(69, 10, 10, 0.85)';
@@ -8015,12 +8143,18 @@ export class BeatEmUpEngine {
     ctx.fillStyle = '#fde68a';
     ctx.font = 'bold 17px "Noto Sans Devanagari", "Mangal", sans-serif';
     ctx.fillText('गाडी आउँदैछ!', x + 60, y + 50);
-    // Flashing chevrons on the hazard lane at the right edge (where it will come from)
+    // Flashing chevrons on the live lane at the edge the vehicle will come from (pointing its way)
     if (on) {
-      const ly = this.laneBottom - 30;
+      const ly = fromLeft ? laneY : this.laneBottom - 30;
       ctx.fillStyle = 'rgba(250, 204, 21, 0.9)';
       for (let k = 0; k < 3; k++) {
-        const cx = this.viewW - 30 - k * 26;
+        const cx = fromLeft ? 30 + k * 26 : this.viewW - 30 - k * 26;
+        ctx.save();
+        if (fromLeft) {
+          ctx.translate(cx, 0);
+          ctx.scale(-1, 1);
+          ctx.translate(-cx, 0);
+        }
         ctx.beginPath();
         ctx.moveTo(cx, ly - 14);
         ctx.lineTo(cx - 14, ly);
@@ -8030,6 +8164,7 @@ export class BeatEmUpEngine {
         ctx.lineTo(cx + 6, ly - 14);
         ctx.closePath();
         ctx.fill();
+        ctx.restore();
       }
     }
     ctx.restore();
@@ -8062,7 +8197,6 @@ export class BeatEmUpEngine {
     const img = this.sprites.get(`bhim/${file}.png`);
     if (!img) return;
     // KO: lie flat, then blink out
-    if (en.hp <= 0 && en.state === 'down' && en.stateTimer < 1.0 && Math.floor(this.elapsed * 14) % 2 === 0) return;
     const scale = this.getBhimScale() * ds;
     const sx = en.x - this.cameraX;
     const sy = en.z + en.yOffset * ds;
@@ -11302,6 +11436,52 @@ export class BeatEmUpEngine {
     }
   }
 
+  /** Classic arcade CONTINUE? screen (1-player): huge 9..0 countdown dead-centre with a pulsing prompt. */
+  private drawArcadeContinueOverlay(cont: { timer: number }, isKb: boolean): void {
+    const ctx = this.ctx;
+    const w = this.viewW;
+    const h = this.viewH;
+    const cx = w / 2;
+    const cy = h / 2;
+    const sec = Math.max(0, Math.min(9, Math.floor(cont.timer)));
+    const frac = cont.timer - Math.floor(cont.timer); // 1 -> 0 within each second
+    const compact = w < 700;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.fillRect(0, 0, w, h);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    // CONTINUE?
+    ctx.font = `bold ${compact ? 26 : 44}px "Press Start 2P", monospace`;
+    ctx.lineWidth = compact ? 6 : 9;
+    ctx.strokeStyle = '#000000';
+    ctx.strokeText('CONTINUE?', cx, cy - (compact ? 120 : 170));
+    ctx.fillStyle = '#facc15';
+    ctx.fillText('CONTINUE?', cx, cy - (compact ? 120 : 170));
+    // Huge number: punches in at the start of each second
+    const pop = 1 + Math.max(0, frac - 0.75) * 1.6;
+    const size = Math.round((compact ? 120 : 190) * pop);
+    ctx.font = `bold ${size}px "Press Start 2P", monospace`;
+    ctx.lineWidth = compact ? 10 : 16;
+    ctx.strokeStyle = '#000000';
+    ctx.strokeText(String(sec), cx, cy + 6);
+    ctx.fillStyle = sec <= 3 ? '#ef4444' : '#ffffff';
+    ctx.shadowColor = sec <= 3 ? 'rgba(239, 68, 68, 0.8)' : 'rgba(56, 189, 248, 0.7)';
+    ctx.shadowBlur = 24;
+    ctx.fillText(String(sec), cx, cy + 6);
+    ctx.shadowBlur = 0;
+    // Prompt
+    if (Math.floor(this.elapsed * 2.5) % 2 === 0) {
+      ctx.font = `bold ${compact ? 10 : 16}px "Press Start 2P", monospace`;
+      ctx.lineWidth = 5;
+      const prompt = this.isMobilePortrait ? 'TAP TO CONTINUE' : isKb ? 'PRESS ENTER / JUMP TO CONTINUE' : 'PRESS START / JUMP TO CONTINUE';
+      ctx.strokeText(prompt, cx, cy + (compact ? 110 : 160));
+      ctx.fillStyle = '#4ade80';
+      ctx.fillText(prompt, cx, cy + (compact ? 110 : 160));
+    }
+    ctx.restore();
+  }
+
   private drawSlotContinueCard(
     ctx: CanvasRenderingContext2D,
     x: number,
@@ -11521,6 +11701,9 @@ export class BeatEmUpEngine {
       const p1Cont = p.lives <= 0 ? this.slotContinues.get(p) : undefined;
       if (p1Cont) {
         this.drawSlotContinueCard(ctx, 12, 12, hudW, 74, 'P1', '#facc15', this.p1ActiveBrand === 'keyboard', p1Cont);
+        if (p1Cont.phase === 'countdown' && this.getActivePlayerCount() === 1) {
+          this.drawArcadeContinueOverlay(p1Cont, this.p1ActiveBrand === 'keyboard');
+        }
       } else {
         ctx.fillStyle = 'rgba(12, 9, 20, 0.78)';
         ctx.fillRect(12, 12, hudW, 74);
