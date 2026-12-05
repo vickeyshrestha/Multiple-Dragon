@@ -16,6 +16,8 @@ type MusicKey =
   | 'quesadilla1'
   | 'quesadilla2'
   | 'ending';
+/** Global background-music loudness multiplier (+20%). */
+const BGM_GAIN = 1.2;
 const MUSIC: Record<MusicKey, { src: string; volume: number }> = {
   intro: { src: '/audio/music/intro.mp3', volume: 0.55 },
   stage1: { src: '/audio/music/stage1.mp3', volume: 0.45 },
@@ -126,7 +128,7 @@ export class SoundEngine {
   private track(key: MusicKey): HTMLAudioElement {
     let el = this.tracks.get(key);
     if (!el) {
-      el = this.createBgmTrack(MUSIC[key].src, MUSIC[key].volume);
+      el = this.createBgmTrack(MUSIC[key].src, Math.min(1, MUSIC[key].volume * BGM_GAIN));
       if (key !== 'intro') el.preload = 'metadata'; // stream on demand: 13 tracks are too much to prefetch on mobile
       this.tracks.set(key, el);
     }
