@@ -244,7 +244,7 @@ const overlay = document.getElementById('ui-overlay') as HTMLDivElement;
 let desktopFullscreenState = false;
 function isFullscreenActive(): boolean {
   if (window.desktopApp?.isDesktop) return desktopFullscreenState;
-  return Boolean(document.fullscreenElement || (document as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement);
+  return Boolean(document.fullscreenElement);
 }
 
 function syncFullscreenUi(): void {
@@ -259,99 +259,20 @@ function syncFullscreenUi(): void {
   if (fab) fab.textContent = active ? '✕ EXIT FS' : '⛶ FULLSCREEN';
 }
 
-function isTouchDevice(): boolean {
-  return window.matchMedia('(pointer: coarse)').matches;
-}
-
-type OrientationLockable = ScreenOrientation & { lock?: (o: string) => Promise<void>; unlock?: () => void };
-type FsElement = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
-type FsDocument = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => Promise<void> | void };
-
-async function requestPageFullscreen(): Promise<boolean> {
-  const el = document.documentElement as FsElement;
-  try {
-    if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
-    else if (el.webkitRequestFullscreen) await el.webkitRequestFullscreen();
-    else return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function exitPageFullscreen(): Promise<void> {
-  const d = document as FsDocument;
-  try {
-    if (document.exitFullscreen) await document.exitFullscreen();
-    else await d.webkitExitFullscreen?.();
-  } catch {
-    // already exited
-  }
-}
-
-/** Phones / tablets: browser fullscreen + lock to landscape (Android Chrome, iPad). iPhone Safari cannot lock, so we ask to rotate. */
-async function enterLandscapeFullscreen(): Promise<void> {
-  const ok = await requestPageFullscreen();
-  const orient = screen.orientation as OrientationLockable | undefined;
-  let locked = false;
-  if (ok && orient?.lock) {
-    try {
-      await orient.lock('landscape');
-      locked = true;
-    } catch {
-      locked = false;
-    }
-  }
-  if (!locked && window.innerWidth < window.innerHeight) {
-    showRotateHint();
-  }
-  syncFullscreenUi();
-  syncMobileLayout();
-}
-
-function showRotateHint(): void {
-  let hint = document.getElementById('rotate-hint');
-  if (!hint) {
-    hint = document.createElement('div');
-    hint.id = 'rotate-hint';
-    hint.className = 'rotate-hint';
-    hint.innerHTML = '<div class="rotate-icon">📱↻</div><div>ROTATE YOUR PHONE SIDEWAYS<br/>for landscape full screen</div>';
-    hint.addEventListener('click', () => hint?.remove());
-    document.body.appendChild(hint);
-  }
-  const onTurn = () => {
-    if (window.innerWidth > window.innerHeight) {
-      document.getElementById('rotate-hint')?.remove();
-      window.removeEventListener('resize', onTurn);
-    }
-  };
-  window.addEventListener('resize', onTurn);
-  setTimeout(() => document.getElementById('rotate-hint')?.remove(), 6000);
-}
-
-function syncMobileLayout(): void {
-  const landscape = isTouchDevice() && window.innerWidth > window.innerHeight;
-  document.body.classList.toggle('mobile-landscape', landscape);
-  const btn = document.getElementById('mobile-fs-btn');
-  if (btn) btn.textContent = isFullscreenActive() ? '✕' : landscape ? '⛶ FULLSCREEN' : '⛶ LANDSCAPE';
-}
-
 async function toggleFullscreen(): Promise<void> {
   if (window.desktopApp?.isDesktop) {
     return;
   }
-  if (!isFullscreenActive()) {
-    if (isTouchDevice()) {
-      await enterLandscapeFullscreen();
-      return;
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+    } else {
+      await document.exitFullscreen();
     }
-    await requestPageFullscreen();
-  } else {
-    (screen.orientation as OrientationLockable | undefined)?.unlock?.();
-    await exitPageFullscreen();
+  } catch {
+    // Ignore if browser blocks non-gesture fullscreen
   }
   syncFullscreenUi();
-  syncMobileLayout();
 }
 
 const sprites = new SpriteBank();
@@ -3055,32 +2976,7 @@ async function boot(): Promise<void> {
     }
   }
 
-  document.addEventListener('fullscreenchange', () => {
-    syncFullscreenUi();
-    syncMobileLayout();
-  });
-  document.addEventListener('webkitfullscreenchange', () => {
-    syncFullscreenUi();
-    syncMobileLayout();
-  });
-
-  // Mobile browsers: one-tap landscape full screen + overlay touch controls while playing sideways
-  if (isTouchDevice() && !window.desktopApp?.isDesktop && !document.getElementById('mobile-fs-btn')) {
-    const mBtn = document.createElement('button');
-    mBtn.id = 'mobile-fs-btn';
-    mBtn.className = 'mobile-fs-btn';
-    mBtn.type = 'button';
-    mBtn.addEventListener('click', () => {
-      void toggleFullscreen();
-    });
-    document.body.appendChild(mBtn);
-  }
-  syncMobileLayout();
-  window.addEventListener('resize', syncMobileLayout);
-  window.addEventListener('orientationchange', () => setTimeout(syncMobileLayout, 120));
-  setInterval(() => {
-    document.body.classList.toggle('in-game', engine.isPlaying);
-  }, 300);
+  document.addEventListener('fullscreenchange', () => syncFullscreenUi());
   window.addEventListener('keydown', (e) => {
     if (!window.desktopApp?.isDesktop && (e.key === 'F11' || (e.key === 'Enter' && e.altKey))) {
       e.preventDefault();
