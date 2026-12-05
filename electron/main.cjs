@@ -114,11 +114,69 @@ function startStaticServer(distDir) {
       fs.createReadStream(filePath).pipe(res);
     });
 
-    server.listen(0, '127.0.0.1', () => {
+    // Fixed port = fixed page origin, so localStorage (graphics settings, saves, name) survives every relaunch.
+    // If the port is taken, fall back to a random one (the userData mirror below still restores settings).
+    let triedFallback = false;
+    server.on('error', (err) => {
+      if (!triedFallback && err && err.code === 'EADDRINUSE') {
+        triedFallback = true;
+        server.listen(0, '127.0.0.1');
+      }
+    });
+    server.on('listening', () => {
       const addr = server.address();
       resolve({ server, port: addr.port });
     });
+    server.listen(FIXED_LOCAL_PORT, '127.0.0.1');
   });
+}
+
+// ===== Persistent settings mirror: every localStorage key is also kept in userData/saved-settings.json =====
+const FIXED_LOCAL_PORT = 47817;
+function savedSettingsPath() {
+  return path.join(app.getPath('userData'), 'saved-settings.json');
+}
+ipcMain.on('storage-load', (event) => {
+  try {
+    const data = JSON.parse(fs.readFileSync(savedSettingsPath(), 'utf8'));
+    event.returnValue = data && typeof data === 'object' ? data : {};
+  } catch {
+    event.returnValue = {};
+  }
+});
+function writeSavedSettings(data) {
+  try {
+    if (!data || typeof data !== 'object') return;
+    const file = savedSettingsPath();
+    const tmp = `${file}.tmp`;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify(data));
+    fs.renameSync(tmp, file);
+  } catch {
+    // Non-fatal: settings still live in localStorage
+  }
+}
+ipcMain.on('storage-save', (_event, data) => writeSavedSettings(data));
+ipcMain.on('app-version', (event) => {
+  event.returnValue = app.getVersion();
+});
+ipcMain.on('storage-save-sync', (event, data) => {
+  writeSavedSettings(data);
+  event.returnValue = true;
+});
+
+// ===== Always fullscreen (macOS uses simple fullscreen: no Space animation, no menu bar) =====
+function isWindowFullScreen(win) {
+  if (!win || win.isDestroyed()) return true;
+  return process.platform === 'darwin' ? win.isSimpleFullScreen() || win.isFullScreen() : win.isFullScreen();
+}
+function forceFullScreen(win) {
+  if (!win || win.isDestroyed()) return;
+  if (process.platform === 'darwin') {
+    if (!win.isSimpleFullScreen()) win.setSimpleFullScreen(true);
+  } else if (!win.isFullScreen()) {
+    win.setFullScreen(true);
+  }
 }
 
 let splashActive = false;
@@ -423,13 +481,11 @@ async function createWindow() {
   });
 
   mainWindow.once('ready-to-show', () => {
+    forceFullScreen(mainWindow);
     mainWindow.show();
-    mainWindow.setFullScreen(true);
-    setTimeout(() => {
-      if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFullScreen()) {
-        mainWindow.setFullScreen(true);
-      }
-    }, 150);
+    forceFullScreen(mainWindow);
+    setTimeout(() => forceFullScreen(mainWindow), 150);
+    setTimeout(() => forceFullScreen(mainWindow), 800);
     if (app.isPackaged && process.platform !== 'win32' && process.platform !== 'darwin') {
       setTimeout(() => {
         void checkLatestGitHubRelease(true);
@@ -442,18 +498,18 @@ async function createWindow() {
   });
   mainWindow.on('leave-full-screen', () => {
     // Keep native desktop app always in fullscreen
-    if (!mainWindow.isDestroyed()) {
-      mainWindow.setFullScreen(true);
-    }
-    mainWindow.webContents.send('fullscreen-changed', true);
+    forceFullScreen(mainWindow);
+    if (!mainWindow.isDestroyed()) mainWindow.webContents.send('fullscreen-changed', true);
   });
+  // Game page finished loading (after the update splash): make sure it is still fullscreen
+  mainWindow.webContents.on('did-finish-load', () => forceFullScreen(mainWindow));
+  mainWindow.on('restore', () => forceFullScreen(mainWindow));
+  mainWindow.on('unmaximize', () => forceFullScreen(mainWindow));
 
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (input.type === 'keyDown' && (input.key === 'F11' || (input.key === 'Enter' && input.alt))) {
       event.preventDefault();
-      if (!mainWindow.isDestroyed() && !mainWindow.isFullScreen()) {
-        mainWindow.setFullScreen(true);
-      }
+      forceFullScreen(mainWindow);
     }
   });
 
@@ -463,12 +519,12 @@ async function createWindow() {
 
 ipcMain.handle('toggle-fullscreen', () => {
   if (!mainWindow) return true;
-  mainWindow.setFullScreen(true);
+  forceFullScreen(mainWindow);
   return true;
 });
 
 ipcMain.handle('is-fullscreen', () => {
-  return mainWindow ? mainWindow.isFullScreen() : true;
+  return isWindowFullScreen(mainWindow);
 });
 
 ipcMain.handle('quit-app', () => {
