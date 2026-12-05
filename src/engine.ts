@@ -411,9 +411,35 @@ export class BeatEmUpEngine {
     sfx?: Set<string>;
     pillars?: Array<{ x: number; z: number; life: number; max: number; seed: number }>;
     chainStep?: number;
+    l1BlastSfxAcc?: number;
   } | null = null;
   private blastFx: BlastFx[] = [];
   private attackTokenCache = new Map<string, Set<Enemy>>();
+  /** Bazooka / Airstrike gibs from fx_blast_giblets.png: kind 0 meat, 1 bone, 2 splatter spray. */
+  private specialGibs: Array<{
+    kind: 0 | 1 | 2;
+    f: number;
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    rot: number;
+    vr: number;
+    size: number;
+    maxBounces: number;
+    bounces: number;
+    settled: boolean;
+    hold: number;
+    life: number;
+    maxLife: number;
+    trailAcc: number;
+  }> = [];
+  private gibTrail: Array<{ x: number; y: number; f: number; size: number; rot: number; life: number; maxLife: number }> = [];
+  private gibSplats: Array<{ x: number; z: number; rot: number; size: number }> = [];
+  private gibSceneKey = '';
+  /** Defeated goons stay lying on the street (render only; removed from all AI / wave logic). */
+  private corpses: Enemy[] = [];
   private blastSprites = new Map<string, HTMLCanvasElement>();
   private blastQueue: Array<{ at: number; x: number; y: number; tier: 1 | 2 | 3; scale: number; crater: 0 | 1 | 2; first: boolean }> = [];
   private blastClock = 0;
@@ -1586,7 +1612,11 @@ export class BeatEmUpEngine {
     this.nearItem = null;
     this.policeSpecial = null;
     this.permanentDecals = [];
+    this.corpses = [];
     this.sound.stopJetImpactLoop(0.05);
+    this.specialGibs = [];
+    this.gibTrail = [];
+    this.gibSplats = [];
     this.blastFx = [];
     this.blastQueue = [];
     this.screenFlash = 0;
@@ -3083,6 +3113,7 @@ export class BeatEmUpEngine {
       en.hp = Math.max(1, en.hp - dmg);
       en.hitFlash = 0.45;
       this.spawnBlood(en.x, en.z - 110, en.z, 1, 16);
+      if (v >= 2 && this.gibSpritesReady()) this.spawnSpecialGibs(en, 300);
       this.spawnSpark(en.x, en.z - 150, `${label} -${dmg}!`, '#ef4444');
       if (en.bhimPhase === 'BIKE_ATTACK') {
         // Knocked off the Harley: same wipeout as the third jump kick
@@ -3107,7 +3138,8 @@ export class BeatEmUpEngine {
     en.state = 'falling';
     en.stateTimer = v === 3 ? 0.55 : 0.45;
     en.vx = v === 3 ? 260 : 220;
-    this.spawnGore(en.x, en.z - 80, en.z, v === 3 ? 12 : 8);
+    if (v >= 2 && this.gibSpritesReady()) this.spawnSpecialGibs(en, en.vx);
+    else this.spawnGore(en.x, en.z - 80, en.z, v === 3 ? 12 : 8);
     this.spawnBlood(en.x, en.z - 90, en.z, 1, v === 3 ? 26 : 18);
     this.spawnBlood(en.x, en.z - 90, en.z, -1, v === 3 ? 18 : 12);
     this.spawnSpark(en.x, en.z - 140, `${label} -${before - en.hp}!`, '#ef4444');
@@ -3338,7 +3370,6 @@ export class BeatEmUpEngine {
         this.pushBlast({ k: BFX.SPARK, x, y: y - 10, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.55 + R() * 0.35, size: 2, g: 1600, floor: y + 6, c: 0 });
       }
       this.hPunch = Math.max(this.hPunch, 5);
-      this.sound.playConcussionThump();
       return;
     }
     if (tier === 2) {
@@ -3634,6 +3665,181 @@ export class BeatEmUpEngine {
       ctx.fillRect(-60, -this.viewH * 2, this.viewW + 120, this.viewH * 5);
     }
     ctx.restore();
+  }
+
+  /** True once the fx_blast_giblets sprites are loaded. */
+  /** Keeps a defeated goon's body on the ground in its knocked-down pose instead of vanishing. */
+  private leaveCorpse(en: Enemy): void {
+    if (this.isBossType(en.type) || this.isBhimMounted(en)) return; // bosses / the mounted biker have their own outros
+    en.state = 'down';
+    en.stateTimer = 0;
+    en.vx = 0;
+    en.vy = 0;
+    en.yOffset = 0;
+    en.hitFlash = 0;
+    this.corpses.push(en);
+    if (this.corpses.length > 48) this.corpses.shift();
+  }
+
+  private gibSpritesReady(): boolean {
+    const im = this.sprites.get('special/gib_0_0.png');
+    return !!im && im.naturalWidth > 0;
+  }
+
+  /**
+   * Bazooka / Airstrike gore outburst: 6-10 meat chunks, 4-6 bones and 10-15 splatter sprites from the hit entity's
+   * body centre, thrown in a wide radial arc biased by the blast force.
+   */
+  private spawnSpecialGibs(en: Enemy, impactForce: number): void {
+    const ds = this.getDepthScale(en.z);
+    const cy = en.z - 88 * ds; // body centre
+    const rr = (a: number, b: number) => a + Math.random() * (b - a);
+    const ri = (a: number, b: number) => Math.floor(rr(a, b + 1));
+    const b = this.getWalkableBounds(en.x);
+    const push = (kind: 0 | 1 | 2, count: number) => {
+      for (let n = 0; n < count; n++) {
+        const dir = Math.random() < 0.5 ? -1 : 1;
+        const splatter = kind === 2;
+        this.specialGibs.push({
+          kind,
+          f: Math.floor(Math.random() * 6),
+          x: en.x + rr(-14, 14) * ds,
+          y: cy + rr(-22, 22) * ds,
+          z: Math.max(b.minY + 8, Math.min(b.maxY - 6, en.z + rr(-26, 26))),
+          vx: dir * rr(120, 320) * (splatter ? 0.8 : 1) + impactForce * 0.4,
+          vy: rr(-450, -220) * (splatter ? 0.7 : 1),
+          rot: rr(0, Math.PI * 2),
+          vr: splatter ? rr(-1.5, 1.5) : rr(-8, 8),
+          size: splatter ? rr(28, 52) : kind === 1 ? rr(22, 40) : rr(22, 36),
+          maxBounces: Math.random() < 0.5 ? 1 : 2,
+          bounces: 0,
+          settled: false,
+          hold: 0,
+          life: splatter ? rr(0.45, 0.85) : 99,
+          maxLife: splatter ? 0 : 99,
+          trailAcc: 0,
+        });
+        const g = this.specialGibs[this.specialGibs.length - 1];
+        g.maxLife = g.life;
+      }
+    };
+    push(0, ri(6, 10));
+    push(1, ri(4, 6));
+    push(2, ri(10, 15));
+    // Hard cap so stacked airstrikes stay cheap
+    if (this.specialGibs.length > 420) this.specialGibs.splice(0, this.specialGibs.length - 420);
+  }
+
+  private updateSpecialGibs(dt: number): void {
+    const key = `${this.currentStage}:${this.stage3Phase}`;
+    if (key !== this.gibSceneKey) {
+      // Scene changed (stage or Stage 3 street/elevator/rooftop): clear everything
+      this.gibSceneKey = key;
+      this.specialGibs = [];
+      this.gibTrail = [];
+      this.gibSplats = [];
+      this.corpses = [];
+    }
+    const GRAV = 650;
+    const damp = Math.pow(0.98, dt * 60);
+    for (let i = this.specialGibs.length - 1; i >= 0; i--) {
+      const g = this.specialGibs[i];
+      if (g.kind === 2) {
+        // Splatter sprays: short ballistic burst, then gone
+        g.life -= dt;
+        g.vy += GRAV * 0.7 * dt;
+        g.vx *= damp;
+        g.x += g.vx * dt;
+        g.y += g.vy * dt;
+        g.rot += g.vr * dt;
+        if (g.life <= 0 || g.y > g.z + 6) this.specialGibs.splice(i, 1);
+        continue;
+      }
+      if (g.settled) {
+        g.hold += dt;
+        if (g.hold >= 4.5 + 1.5) this.specialGibs.splice(i, 1);
+        continue;
+      }
+      g.vy += GRAV * dt;
+      g.vx *= damp;
+      g.x += g.vx * dt;
+      g.y += g.vy * dt;
+      g.rot += g.vr * dt;
+      if (g.kind === 0) {
+        // Meat chunks leave a decaying trail of tiny blood flecks
+        g.trailAcc += dt;
+        if (g.trailAcc >= 0.035) {
+          g.trailAcc = 0;
+          this.gibTrail.push({ x: g.x, y: g.y, f: Math.random() < 0.5 ? 3 : 4, size: g.size * 0.38, rot: Math.random() * 6.28, life: 0.38, maxLife: 0.38 });
+        }
+      }
+      if (g.y >= g.z && g.vy > 0) {
+        g.y = g.z;
+        g.bounces++;
+        g.vy = -g.vy * 0.25;
+        g.vx *= 0.5;
+        g.vr *= 0.5;
+        if (this.gibSplats.length > 80) this.gibSplats.shift();
+        this.gibSplats.push({ x: g.x, z: g.z, rot: Math.random() * 6.28, size: g.size * (0.7 + Math.random() * 0.4) });
+        if (g.bounces >= g.maxBounces || Math.abs(g.vy) < 40) {
+          g.settled = true;
+          g.vx = 0;
+          g.vy = 0;
+          g.vr = 0;
+          g.y = g.z;
+        }
+      }
+    }
+    for (let i = this.gibTrail.length - 1; i >= 0; i--) {
+      const t = this.gibTrail[i];
+      t.life -= dt;
+      if (t.life <= 0) this.gibTrail.splice(i, 1);
+    }
+  }
+
+  private drawGibSprite(kind: number, f: number, x: number, y: number, size: number, rot: number, alpha: number, squashY = 1): void {
+    const im = this.sprites.get(`special/gib_${kind}_${f}.png`);
+    if (!im || !im.naturalWidth) return;
+    const ctx = this.ctx;
+    const s = size / Math.max(im.naturalWidth, im.naturalHeight);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, y);
+    if (squashY !== 1) ctx.scale(1, squashY);
+    ctx.rotate(rot);
+    ctx.drawImage(im, (-im.naturalWidth * s) / 2, (-im.naturalHeight * s) / 2, im.naturalWidth * s, im.naturalHeight * s);
+    ctx.restore();
+  }
+
+  /** ground = true: road layer (blood splat decals + settled gibs); false: airborne debris, sprays and trails. */
+  private drawSpecialGibs(ground: boolean): void {
+    if (this.specialGibs.length === 0 && this.gibSplats.length === 0 && this.gibTrail.length === 0) return;
+    const cx = this.cameraX;
+    const mob = this.isMobilePortrait ? 0.72 : 1;
+    if (ground) {
+      for (const sp of this.gibSplats) {
+        this.drawGibSprite(2, 2, sp.x - cx, sp.z, sp.size * mob * this.getDepthScale(sp.z), sp.rot, 0.82, 0.5);
+      }
+      for (const g of this.specialGibs) {
+        if (!g.settled) continue;
+        const a = g.hold < 4.5 ? 1 : Math.max(0, 1 - (g.hold - 4.5) / 1.5);
+        this.drawGibSprite(g.kind, g.f, g.x - cx, g.y - g.size * 0.18, g.size * mob * this.getDepthScale(g.z), g.rot, a);
+      }
+      return;
+    }
+    for (const t of this.gibTrail) {
+      this.drawGibSprite(2, t.f, t.x - cx, t.y, t.size * mob, t.rot, 0.75 * (t.life / t.maxLife));
+    }
+    for (const g of this.specialGibs) {
+      if (g.settled) continue;
+      const ds = this.getDepthScale(g.z) * mob;
+      if (g.kind === 2) {
+        const k = 1 - g.life / g.maxLife;
+        this.drawGibSprite(2, g.f, g.x - cx, g.y, g.size * ds * (0.7 + k * 0.6), g.rot, Math.min(1, (g.life / g.maxLife) * 1.6));
+      } else {
+        this.drawGibSprite(g.kind, g.f, g.x - cx, g.y, g.size * ds, g.rot, 1);
+      }
+    }
   }
 
   private applyItemPickup(item: GroundItem, p: Player = this.player): void {
@@ -4157,6 +4363,7 @@ export class BeatEmUpEngine {
       if (lps?.variant === 3 && lps.bombardTriggered) this.sound.startJetImpactLoop();
       else if (!lps) this.sound.stopJetImpactLoop();
       this.updateBlastFx(dt);
+      this.updateSpecialGibs(dt);
       this.updateSparksAndItems(dt);
       if (this.currentStage !== 3 && !this.epilogueTimer) {
         this.foliage3d.updateAndRender(
@@ -4171,6 +4378,7 @@ export class BeatEmUpEngine {
 
     this.sound.stopJetImpactLoop();
     this.updateBlastFx(dt);
+    this.updateSpecialGibs(dt);
     if (this.player.lives > 0) this.updatePlayer(dt, this.player, false, this.latestP1Gp);
     for (const slot of this.extraPlayers) {
       if (slot.player.lives > 0) this.updatePlayer(dt, slot.player, true, slot.latestGp, slot);
@@ -4396,7 +4604,7 @@ export class BeatEmUpEngine {
       if (variant === 3 && tt >= 5.5 && once('lock')) this.sound.playLockOn();
       if (tt >= 6.45 && tt - dt < 6.45) {
         if (variant === 1) {
-          this.sound.playSlam();
+          this.sound.playSedanMissileFire(); // same launch sound as Level 2
           this.screenShake = 12;
         } else if (variant === 2) {
           this.sound.playSedanMissileFire();
@@ -4461,8 +4669,13 @@ export class BeatEmUpEngine {
           this.queueCarpetChain(ps.savedCamX, ps.isStage4Final ?? false, false);
         }
       } else if (ps.bombardSpawnAcc >= 0.14 && tt < 16.9) {
-        // Level 1: tactical concussion / flash-smoke charges
+        // Level 1: tactical concussion / flash-smoke charges (Level 2 ground-blast sound, at Level 2's cadence)
         ps.bombardSpawnAcc = 0;
+        ps.l1BlastSfxAcc = (ps.l1BlastSfxAcc ?? 0) + 0.14;
+        if (ps.l1BlastSfxAcc >= 0.16 - 1e-6) {
+          ps.l1BlastSfxAcc -= 0.16;
+          this.sound.playBigExplosion(0.55);
+        }
         const ex = ps.savedCamX + 55 + Math.random() * Math.max(200, this.viewW - 110);
         const eb = ps.isStage4Final ? this.getWalkableBounds(ex) : { minY: this.laneTop, maxY: this.laneBottom };
         this.spawnBlast(1, ex, eb.minY + 18 + Math.random() * Math.max(80, eb.maxY - eb.minY - 30), 1);
@@ -4474,6 +4687,7 @@ export class BeatEmUpEngine {
       this.sound.playKO();
       if (variant === 1) {
         this.screenShake = Math.max(this.screenShake, 5);
+        this.sound.playBigExplosion(1.25); // same ground blast as Level 2
         for (let i = 0; i < 10; i++) {
           const ex = ps.savedCamX + 60 + ((i * 97) % Math.max(200, this.viewW - 100));
           const eb = ps.isStage4Final ? this.getWalkableBounds(ex) : { minY: this.laneTop, maxY: this.laneBottom };
@@ -4627,8 +4841,7 @@ export class BeatEmUpEngine {
       this.cameraY = 0;
       if (t >= tLaunch && t - dt < tLaunch) {
         if (ps.variant === 3) this.sound.playJetMissileFire();
-        else if (ps.variant === 2) this.sound.playSedanMissileFire();
-        else this.sound.playSlam();
+        else this.sound.playSedanMissileFire(); // Level 1 + 2 share the launch sound
         this.screenShake = 12;
       }
       return;
@@ -6356,6 +6569,7 @@ export class BeatEmUpEngine {
         if (en.stateTimer <= 0) {
           if (en.hp <= 0) {
             this.enemies.splice(i, 1);
+            this.leaveCorpse(en);
           } else {
             en.state = 'idle';
             en.aiCooldown = 0.45;
@@ -8692,6 +8906,8 @@ export class BeatEmUpEngine {
       ctx.restore();
     }
 
+    this.drawSpecialGibs(true); // road layer: splat decals + settled gibs
+
     // Organic meat & bone gibs (no blocky rectangles)
     for (const g of this.gore) {
       const gx = g.x - this.cameraX;
@@ -8741,6 +8957,10 @@ export class BeatEmUpEngine {
         drawables.push({ z: slot.player.z, draw: () => this.drawPlayer(slot.player, slot.fighter, true, slot.label, col) });
       }
     });
+    for (const body of this.corpses) {
+      if (body.x < this.cameraX - 260 || body.x > this.cameraX + this.viewW + 260) continue;
+      drawables.push({ z: body.z - 0.5, draw: () => this.drawEnemy(body) }); // living fighters at the same depth stand in front
+    }
     for (const en of this.enemies) {
       drawables.push({ z: en.z, draw: () => this.drawEnemy(en) });
     }
@@ -8850,6 +9070,8 @@ export class BeatEmUpEngine {
       ctx.fill();
       ctx.restore();
     }
+
+    this.drawSpecialGibs(false); // airborne bazooka / airstrike debris
 
     // Organic meat & bone gibs (no blocky rectangles)
     for (const g of this.gore) {
