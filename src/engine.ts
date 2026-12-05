@@ -411,7 +411,6 @@ export class BeatEmUpEngine {
     sfx?: Set<string>;
     pillars?: Array<{ x: number; z: number; life: number; max: number; seed: number }>;
     chainStep?: number;
-    l1BlastSfxAcc?: number;
   } | null = null;
   private blastFx: BlastFx[] = [];
   private attackTokenCache = new Map<string, Set<Enemy>>();
@@ -1613,7 +1612,7 @@ export class BeatEmUpEngine {
     this.policeSpecial = null;
     this.permanentDecals = [];
     this.corpses = [];
-    this.sound.stopJetImpactLoop(0.05);
+    this.sound.stopSpecialImpactLoop(0.05);
     this.specialGibs = [];
     this.gibTrail = [];
     this.gibSplats = [];
@@ -1915,7 +1914,7 @@ export class BeatEmUpEngine {
     this.running = false;
     cancelAnimationFrame(this.rafId);
     this.sound.stopMusic();
-    this.sound.stopJetImpactLoop(0.05);
+    this.sound.stopSpecialImpactLoop(0.05);
     if (this.stage5World3d) {
       this.stage5World3d.dispose();
       this.stage5World3d = null;
@@ -2781,7 +2780,7 @@ export class BeatEmUpEngine {
         this.render();
       } else {
         this.pollControllers();
-        if (this.paused || !this.running) this.sound.stopJetImpactLoop(0.15); // restarts on resume while bombarding
+        if (this.paused || !this.running) this.sound.stopSpecialImpactLoop(0.15); // restarts on resume while bombarding
         if (!this.paused) {
           if (this.onlineRole === 'host') {
             for (const slot of this.extraPlayers) {
@@ -4358,10 +4357,13 @@ export class BeatEmUpEngine {
 
     if (this.policeSpecial) {
       this.updatePoliceSpecial(dt);
-      // Level 3: jet missile impact sound loops from the first impact until the bombardment completes
+      // Ground impact sound loops from the first impact until the bombardment completes:
+      // Level 3 = jet missile impacts, Levels 1 & 2 = ground explosion
       const lps = this.policeSpecial as { variant?: number; bombardTriggered: boolean } | null;
-      if (lps?.variant === 3 && lps.bombardTriggered) this.sound.startJetImpactLoop();
-      else if (!lps) this.sound.stopJetImpactLoop();
+      if (lps?.bombardTriggered) {
+        this.sound.startSpecialImpactLoop(lps.variant === 3 ? '/audio/special_jet_impact.mp3' : '/audio/special_ground_explosion.mp3');
+      }
+      else if (!lps) this.sound.stopSpecialImpactLoop();
       this.updateBlastFx(dt);
       this.updateSpecialGibs(dt);
       this.updateSparksAndItems(dt);
@@ -4376,7 +4378,7 @@ export class BeatEmUpEngine {
       return;
     }
 
-    this.sound.stopJetImpactLoop();
+    this.sound.stopSpecialImpactLoop();
     this.updateBlastFx(dt);
     this.updateSpecialGibs(dt);
     if (this.player.lives > 0) this.updatePlayer(dt, this.player, false, this.latestP1Gp);
@@ -4654,7 +4656,6 @@ export class BeatEmUpEngine {
           const k = ((ps.chainStep - 1) % 6) + 1;
           const cx = ps.savedCamX + this.viewW * 0.55;
           this.screenShake = Math.max(this.screenShake, 10);
-          this.sound.playBigExplosion(0.55);
           for (const side of [-1, 1]) {
             const ex = cx + side * k * 105;
             if (ex < ps.savedCamX - 40 || ex > ps.savedCamX + this.viewW + 40) continue;
@@ -4669,13 +4670,8 @@ export class BeatEmUpEngine {
           this.queueCarpetChain(ps.savedCamX, ps.isStage4Final ?? false, false);
         }
       } else if (ps.bombardSpawnAcc >= 0.14 && tt < 16.9) {
-        // Level 1: tactical concussion / flash-smoke charges (Level 2 ground-blast sound, at Level 2's cadence)
+        // Level 1: tactical concussion / flash-smoke charges (sound: looped ground explosion)
         ps.bombardSpawnAcc = 0;
-        ps.l1BlastSfxAcc = (ps.l1BlastSfxAcc ?? 0) + 0.14;
-        if (ps.l1BlastSfxAcc >= 0.16 - 1e-6) {
-          ps.l1BlastSfxAcc -= 0.16;
-          this.sound.playBigExplosion(0.55);
-        }
         const ex = ps.savedCamX + 55 + Math.random() * Math.max(200, this.viewW - 110);
         const eb = ps.isStage4Final ? this.getWalkableBounds(ex) : { minY: this.laneTop, maxY: this.laneBottom };
         this.spawnBlast(1, ex, eb.minY + 18 + Math.random() * Math.max(80, eb.maxY - eb.minY - 30), 1);
@@ -4687,7 +4683,6 @@ export class BeatEmUpEngine {
       this.sound.playKO();
       if (variant === 1) {
         this.screenShake = Math.max(this.screenShake, 5);
-        this.sound.playBigExplosion(1.25); // same ground blast as Level 2
         for (let i = 0; i < 10; i++) {
           const ex = ps.savedCamX + 60 + ((i * 97) % Math.max(200, this.viewW - 100));
           const eb = ps.isStage4Final ? this.getWalkableBounds(ex) : { minY: this.laneTop, maxY: this.laneBottom };
@@ -4701,7 +4696,6 @@ export class BeatEmUpEngine {
         this.spawnBlast(2, cx, cy, 1.75);
         this.spawnBlast(2, cx - 90, cy + 28, 0.9);
         this.spawnBlast(2, cx + 95, cy - 18, 0.9);
-        this.sound.playBigExplosion(1.25);
         this.hitStop = Math.max(this.hitStop, 0.045);
         this.addCrater(cx, cy, 'crater_medium', 1.05, false);
       } else {
@@ -4880,7 +4874,7 @@ export class BeatEmUpEngine {
     if (ps.bombardSpawnAcc >= 0.14 && t < tBombard + 2.85) {
       ps.bombardSpawnAcc = 0;
       this.screenShake = 14;
-      this.sound.playSlam();
+      if (ps.variant === 3) this.sound.playSlam();
       const ex = ps.savedCamX + 55 + Math.random() * Math.max(200, this.viewW - 110);
       const eb = this.getWalkableBounds(ex);
       this.spawnBlast(ps.variant ?? 1, ex, eb.minY + 18 + Math.random() * Math.max(80, eb.maxY - eb.minY - 30), ps.variant === 2 ? 0.75 : 1);
@@ -4889,7 +4883,7 @@ export class BeatEmUpEngine {
     if (!ps.bombardTriggered) {
       ps.bombardTriggered = true;
       this.screenShake = 20;
-      this.sound.playSlam();
+      if (ps.variant === 3) this.sound.playSlam();
       this.sound.playKO();
       for (let i = 0; i < 10; i++) {
         this.spawnBlast(

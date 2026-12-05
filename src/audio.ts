@@ -393,6 +393,7 @@ export class SoundEngine {
       '/audio/special_jet_arrive.mp3',
       '/audio/special_jet_fire.mp3',
       '/audio/special_jet_impact.mp3',
+      '/audio/special_ground_explosion.mp3',
     ];
     for (const u of urls) {
       void this.getVoiceBuffer(u);
@@ -989,13 +990,15 @@ export class SoundEngine {
     this.playSfxBuffer('/audio/special_jet_fire.mp3', 1.0);
   }
 
-  /** Level 3 special: missile impacts on the ground, looped until the bombardment is over. Idempotent. */
-  startJetImpactLoop(): void {
+  /**
+   * Special-attack ground impact sound, looped until the bombardment is over. Idempotent.
+   * Level 3 = jet missile impacts; Levels 1 & 2 = ground explosion.
+   */
+  startSpecialImpactLoop(url: string): void {
     if (this.specialImpactLoop || this.specialImpactLoopWanted || this.muted) return;
     const ctx = this.ensureCtx();
     if (!ctx) return;
     this.specialImpactLoopWanted = true;
-    const url = '/audio/special_jet_impact.mp3';
     const begin = (buf: AudioBuffer) => {
       if (!this.specialImpactLoopWanted || this.specialImpactLoop || this.muted) return;
       const src = ctx.createBufferSource();
@@ -1013,8 +1016,8 @@ export class SoundEngine {
     else void this.getVoiceBuffer(url).then((b) => b && begin(b));
   }
 
-  /** Stops the jet impact loop with a short fade (lets the last blast ring out). */
-  stopJetImpactLoop(fadeSec = 0.6): void {
+  /** Stops the special impact loop with a short fade (lets the last blast ring out). */
+  stopSpecialImpactLoop(fadeSec = 0.6): void {
     this.specialImpactLoopWanted = false;
     const loop = this.specialImpactLoop;
     if (!loop) return;
