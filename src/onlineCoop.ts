@@ -48,6 +48,7 @@ export interface OnlinePlayerSnap {
   score: number;
   koCount: number;
   specialUses: number;
+  specialTier?: number;
   invulnTimer: number;
   hitFlash: number;
   soccerKickStep: number;

@@ -81,6 +81,7 @@ export interface Player extends Fighter {
   attackHitIds: Set<string>;
   specialCharge: number; // 0..100
   specialUses: number; // max 3 per stage
+  specialTier?: number; // 1..3: level of the NEXT special (police truck -> police bazooka sedan -> army F-16)
   soccerHitCombo: number; // 0..3 successful ball hits -> 4th is bicycle kick
   soccerKickStep: number; // 0..3 visual kick variant currently playing
   bufferedInput?: 'atk' | 'kick' | 'jmp' | 'spc' | null;

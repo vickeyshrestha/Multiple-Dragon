@@ -936,6 +936,127 @@ export class SoundEngine {
     noise.start(now);
   }
 
+  private noiseBurst(ctx: AudioContext, at: number, dur: number, type: BiquadFilterType, f0: number, f1: number, vol: number): void {
+    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.setValueAtTime(f0, at);
+    f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), at + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol, at);
+    g.gain.exponentialRampToValueAtTime(0.001, at + dur);
+    src.connect(f);
+    f.connect(g);
+    g.connect(ctx.destination);
+    src.start(at);
+    src.stop(at + dur + 0.02);
+  }
+
+  /** Shoulder-fired bazooka: sharp crack + whoosh of the back-blast + low thump. */
+  playBazookaFire(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.noiseBurst(ctx, now, 0.12, 'highpass', 2400, 900, 0.38);
+    this.noiseBurst(ctx, now + 0.02, 0.55, 'bandpass', 1600, 260, 0.3);
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(130, now);
+    o.frequency.exponentialRampToValueAtTime(38, now + 0.3);
+    g.gain.setValueAtTime(0.45, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.34);
+  }
+
+  /** Big ordnance blast: noise roar + sub drop. */
+  playBigExplosion(vol = 1): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.noiseBurst(ctx, now, 0.9, 'lowpass', 2200, 120, 0.42 * vol);
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(90, now);
+    o.frequency.exponentialRampToValueAtTime(28, now + 0.6);
+    g.gain.setValueAtTime(0.5 * vol, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.7);
+  }
+
+  /** Fighter-jet fly-by: rising turbine whine over a filtered roar that sweeps (doppler-ish). */
+  playJetRoar(duration = 2.6): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const len = Math.floor(ctx.sampleRate * duration);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(300, now);
+    lp.frequency.exponentialRampToValueAtTime(2600, now + duration * 0.45);
+    lp.frequency.exponentialRampToValueAtTime(380, now + duration);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.5, now + duration * 0.4);
+    g.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + duration + 0.02);
+    const w = ctx.createOscillator();
+    const wg = ctx.createGain();
+    w.type = 'sawtooth';
+    w.frequency.setValueAtTime(900, now);
+    w.frequency.linearRampToValueAtTime(1700, now + duration * 0.42);
+    w.frequency.exponentialRampToValueAtTime(520, now + duration);
+    wg.gain.setValueAtTime(0.0001, now);
+    wg.gain.exponentialRampToValueAtTime(0.045, now + duration * 0.4);
+    wg.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    w.connect(wg);
+    wg.connect(ctx.destination);
+    w.start(now);
+    w.stop(now + duration + 0.02);
+  }
+
+  /** Targeting-pod lock-on: rapid beeps rising into a solid tone. */
+  playLockOn(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 4; i++) {
+      const t = now + i * 0.055;
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'square';
+      o.frequency.setValueAtTime(i === 3 ? 1760 : 1320, t);
+      g.gain.setValueAtTime(0.07, t);
+      g.gain.setValueAtTime(0.07, t + (i === 3 ? 0.16 : 0.03));
+      g.gain.exponentialRampToValueAtTime(0.001, t + (i === 3 ? 0.2 : 0.045));
+      o.connect(g);
+      g.connect(ctx.destination);
+      o.start(t);
+      o.stop(t + 0.22);
+    }
+  }
+
   speakCopLine(text = 'Hello Dragons', pitch = 0.8, rate = 0.95): void {
     // On mobile iOS, speechSynthesis during active boss BGM pauses/ducks <audio> playback
     if (this.muted || (this.isMobile && this.bossMode) || typeof window === 'undefined' || !('speechSynthesis' in window)) return;

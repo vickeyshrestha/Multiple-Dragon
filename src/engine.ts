@@ -131,6 +131,61 @@ interface HazardParticle {
 /** Police Special pickup truck render scale (0.90 = 10% smaller than the original) */
 const POLICE_TRUCK_SCALE = 0.9;
 
+interface TierBlast {
+  x: number;
+  y: number;
+  r: number;
+  life: number;
+  max: number;
+}
+
+interface TierMissile {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  age: number;
+  delay: number;
+  dur: number;
+  target: Enemy | null;
+  groundZ: number;
+  done: boolean;
+}
+
+/** Escalating special Level 2 (police sedan bazooka) / Level 3 (Nepal Army F-16 airstrike). */
+interface TierSpecial {
+  level: 2 | 3;
+  owner: Player;
+  t: number;
+  cam0: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  frame: string;
+  once: Set<string>;
+  rocket: { x: number; y: number; active: boolean } | null;
+  hitIds: Set<string>;
+  missiles: TierMissile[];
+  targets: Enemy[];
+  tracers: Array<{ x0: number; y0: number; x1: number; y1: number; life: number }>;
+  tracerAcc: number;
+  blasts: TierBlast[];
+  pillars: Array<{ x: number; z: number; life: number; max: number; seed: number }>;
+  vehicleGone: boolean;
+}
+
+const SEDAN_SCALE = 1.15; // ts.x is the sedan's REAR edge; its centre is ts.x + 224 * scale
+const L2_DRIVE = 0.9;
+const L2_AIM = L2_DRIVE + 0.22;
+const L2_FIRE = L2_AIM + 0.28;
+const L2_DUCK = L2_FIRE + 0.2;
+const L3_ENTRY = 0.85;
+const L3_LOCK = L3_ENTRY + 0.2;
+const L3_SALVO = L3_LOCK + 0.22;
+const L3_BARRAGE = L3_SALVO + 0.28;
+
 export class BeatEmUpEngine {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -372,6 +427,8 @@ export class BeatEmUpEngine {
     stage3SpecialView?: 'fade_out_upper' | 'street' | 'rocket_up' | 'fade_to_upper' | 'restore';
     fadeAlpha?: number;
   } | null = null;
+  /** Level 2 (police sedan bazooka) / Level 3 (Nepal Army F-16) escalating specials. World keeps running. */
+  private tierSpecial: TierSpecial | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -486,6 +543,7 @@ export class BeatEmUpEngine {
       attackHitIds: new Set(),
       specialCharge: 100,
       specialUses: 3,
+      specialTier: 1,
       soccerHitCombo: 0,
       soccerKickStep: 0,
     };
@@ -1435,12 +1493,15 @@ export class BeatEmUpEngine {
     const prevP1GameOver = stage >= 2 && !options && this.player.lives <= 0;
     const prevExtras = stage >= 2 && !options ? [...this.extraPlayers] : [];
     const gameOverPlayers: Player[] = [];
+    // Stage-to-stage carry keeps the special escalation; New Game / stage select (options given) restarts at Level 1
+    const carryTier = stage >= 2 && !options && existingSessionId !== null && !prevP1GameOver ? this.player?.specialTier ?? 1 : 1;
     this.stop();
     this.currentStage = stage;
     this.callbacks.onStageReached?.(stage);
     this.selectedFighter = fighter;
     this.elapsed = 0;
     this.player = this.createPlayer(startX, prevP1GameOver ? 0 : hp, prevP1GameOver ? 0 : lives, score, 'player');
+    this.player.specialTier = carryTier;
     this.extraPlayers = [];
     if (options?.slotDevices && options.slotDevices.length > 0) {
       this.slotDevices = options.slotDevices;
@@ -1486,6 +1547,7 @@ export class BeatEmUpEngine {
         );
         pl.z = Math.min(this.laneBottom - 20, this.laneTop + 36 + idx * 44);
         pl.specialUses = isDead ? 0 : 2;
+        pl.specialTier = isDead ? 1 : prev.player.specialTier ?? 1;
         this.extraPlayers.push({
           ...prev,
           player: pl,
@@ -1531,6 +1593,7 @@ export class BeatEmUpEngine {
     this.gore = [];
     this.nearItem = null;
     this.policeSpecial = null;
+    this.tierSpecial = null;
     this.bossCutscene = null;
     this.bossIntroPending = false;
     this.bossOutroDelayTimer = 0;
@@ -2033,6 +2096,7 @@ export class BeatEmUpEngine {
       this.player.score = p1Snap.score;
       this.player.koCount = p1Snap.koCount;
       this.player.specialUses = p1Snap.specialUses;
+      this.player.specialTier = p1Snap.specialTier ?? 1;
       this.player.invulnTimer = p1Snap.invulnTimer;
       this.player.hitFlash = p1Snap.hitFlash;
       this.player.soccerKickStep = p1Snap.soccerKickStep;
@@ -2076,6 +2140,7 @@ export class BeatEmUpEngine {
       pObj.score = rp.score;
       pObj.koCount = rp.koCount;
       pObj.specialUses = rp.specialUses;
+      pObj.specialTier = rp.specialTier ?? 1;
       pObj.invulnTimer = rp.invulnTimer;
       pObj.hitFlash = rp.hitFlash;
       pObj.soccerKickStep = rp.soccerKickStep;
@@ -2182,6 +2247,7 @@ export class BeatEmUpEngine {
         score: this.player.score,
         koCount: this.player.koCount,
         specialUses: this.player.specialUses,
+        specialTier: this.player.specialTier ?? 1,
         invulnTimer: Number(this.player.invulnTimer.toFixed(2)),
         hitFlash: Number(this.player.hitFlash.toFixed(2)),
         soccerKickStep: this.player.soccerKickStep,
@@ -2205,6 +2271,7 @@ export class BeatEmUpEngine {
         score: ep.player.score,
         koCount: ep.player.koCount,
         specialUses: ep.player.specialUses,
+        specialTier: ep.player.specialTier ?? 1,
         invulnTimer: Number(ep.player.invulnTimer.toFixed(2)),
         hitFlash: Number(ep.player.hitFlash.toFixed(2)),
         soccerKickStep: ep.player.soccerKickStep,
@@ -2918,10 +2985,18 @@ export class BeatEmUpEngine {
       this.sound.playWhoosh();
       return;
     }
-    if (this.policeSpecial || p.specialUses <= 0) return;
+    if (this.policeSpecial || this.tierSpecial || p.specialUses <= 0) return;
     if (['hurt', 'falling', 'down', 'recovery'].includes(p.state)) return;
 
     p.specialUses--;
+    // Escalation: 1st = Police Truck, 2nd = Police bazooka sedan, 3rd = Army F-16, then the cycle repeats
+    const tier = p.specialTier ?? 1;
+    p.specialTier = tier >= 3 ? 1 : tier + 1;
+    const inStage3Upper = this.currentStage === 3 && (this.stage3Phase === 'elevator' || this.stage3Phase === 'rooftop');
+    if (tier === 3 || (tier === 2 && !inStage3Upper)) {
+      this.startTierSpecial(p, tier as 2 | 3);
+      return;
+    }
     p.invulnTimer = 0;
     // Freeze player & all enemies in exact current pose/position (even mid-air kick/jump!)
     this.sound.playPoliceWarning();
@@ -2975,6 +3050,506 @@ export class BeatEmUpEngine {
       stage3SpecialView: isStage3Upper ? 'fade_out_upper' : undefined,
       fadeAlpha: 0,
     };
+  }
+
+  private specialTierColor(p: Player): string {
+    const t = p.specialTier ?? 1;
+    return t === 3 ? '#fb923c' : t === 2 ? '#facc15' : '#38bdf8';
+  }
+
+  /** World Y for a fixed screen-space sky height: the world pass is translated by -cameraY outside Stage 3. */
+  private tierSkyY(screenY: number): number {
+    return screenY + (this.currentStage === 3 ? 0 : this.cameraY);
+  }
+
+  private tierRoadZ(x: number): number {
+    const b = this.getWalkableBounds(x);
+    return (b.minY + b.maxY) * 0.5;
+  }
+
+  private startTierSpecial(p: Player, level: 2 | 3): void {
+    const cam0 = this.cameraX;
+    const x = cam0 + (level === 2 ? -220 : -240);
+    this.tierSpecial = {
+      level,
+      owner: p,
+      t: 0,
+      cam0,
+      x,
+      y: level === 3 ? this.tierSkyY(this.laneTop * 0.34) : 0,
+      z: level === 2 ? this.tierRoadZ(x) : this.laneTop,
+      vx: 0,
+      vy: 0,
+      frame: level === 2 ? 'l2_drive' : 'l3_entry',
+      once: new Set(),
+      rocket: null,
+      hitIds: new Set(),
+      missiles: [],
+      targets: [],
+      tracers: [],
+      tracerAcc: 0,
+      blasts: [],
+      pillars: [],
+      vehicleGone: false,
+    };
+    // Heroes are covered while the backup does its job
+    for (const { p: pl } of this.getAllPlayerEntries()) {
+      if (pl.lives > 0 && pl.hp > 0) pl.invulnTimer = Math.max(pl.invulnTimer, level === 2 ? 2.4 : 2.6);
+    }
+    if (level === 2) {
+      this.sound.playSiren();
+      this.sound.playPoliceEngine(0.9);
+      this.spawnSpark(p.x, p.z - 160, 'SPECIAL LV.2 - POLICE BAZOOKA!', '#facc15');
+    } else {
+      this.sound.playJetRoar(2.8);
+      this.spawnSpark(p.x, p.z - 160, 'SPECIAL LV.3 - ARMY AIRSTRIKE!', '#fb923c');
+    }
+  }
+
+  private tierOnce(ts: TierSpecial, key: string): boolean {
+    if (ts.once.has(key)) return false;
+    ts.once.add(key);
+    return true;
+  }
+
+  /** Damage + launch one enemy. Level 2 ~65% max HP, Level 3 ~90%; bosses take a scaled-up Police-truck hit. */
+  private tierSpecialHit(en: Enemy, level: 2 | 3, owner: Player, dirX: number): boolean {
+    if (en.hp <= 0 || this.isBhimMounted(en)) return false;
+    const isBoss = this.isBossType(en.type);
+    if (isBoss && en.state === 'down') return false;
+    let dmg: number;
+    if (isBoss) {
+      const base =
+        en.type === 'rajesh'
+          ? en.maxHp * 0.15
+          : en.type === 'quesadilla1' || en.type === 'quesadilla2'
+            ? en.maxHp * 0.18
+            : 380;
+      dmg = Math.round(base * (level === 2 ? 1.2 : 1.5));
+    } else {
+      dmg = Math.ceil(en.maxHp * (level === 2 ? 0.65 : 0.9));
+    }
+    en.hp = Math.max(0, en.hp - dmg);
+    en.hitFlash = 0.45;
+    en.armor = 0;
+    en.hazardDodgeZ = undefined;
+    en.state = 'falling';
+    en.stateTimer = level === 3 ? 0.85 : 0.7;
+    en.vx = dirX * (level === 3 ? 380 : 470);
+    en.vy = level === 3 ? -480 : -380;
+    en.yOffset = Math.min(en.yOffset, -1);
+    this.spawnBlood(en.x, en.z - 90, en.z, dirX as 1 | -1, level === 3 ? 26 : 18);
+    if (en.hp <= 0) {
+      this.spawnGore(en.x, en.z - 80, en.z, level === 3 ? 14 : 10);
+      owner.koCount++;
+      owner.score += en.scoreValue;
+      this.spawnSpark(en.x, en.z - 140, level === 3 ? 'AIRSTRIKE!' : 'BAZOOKA!', '#facc15');
+    } else {
+      this.spawnSpark(en.x, en.z - 140, `-${dmg}`, '#ef4444');
+    }
+    return true;
+  }
+
+  private updateTierSpecial(dt: number): void {
+    const ts = this.tierSpecial;
+    if (!ts) return;
+    ts.t += dt;
+    for (let i = ts.blasts.length - 1; i >= 0; i--) {
+      ts.blasts[i].life -= dt;
+      if (ts.blasts[i].life <= 0) ts.blasts.splice(i, 1);
+    }
+    for (let i = ts.pillars.length - 1; i >= 0; i--) {
+      ts.pillars[i].life -= dt;
+      if (ts.pillars[i].life <= 0) ts.pillars.splice(i, 1);
+    }
+    for (let i = ts.tracers.length - 1; i >= 0; i--) {
+      ts.tracers[i].life -= dt;
+      if (ts.tracers[i].life <= 0) ts.tracers.splice(i, 1);
+    }
+    if (ts.level === 2) this.updateTierSedan(ts, dt);
+    else this.updateTierJet(ts, dt);
+    const busy = ts.blasts.length > 0 || ts.pillars.length > 0 || ts.tracers.length > 0;
+    const armed = ts.level === 2 ? Boolean(ts.rocket?.active) || !ts.once.has('fire') : ts.missiles.some((m) => !m.done);
+    if ((ts.vehicleGone && !armed && !busy) || ts.t > 12) this.tierSpecial = null;
+  }
+
+  private updateTierSedan(ts: TierSpecial, dt: number): void {
+    const t = ts.t;
+    const startX = ts.cam0 - 220;
+    const stopX = ts.cam0 + 150;
+    if (!ts.vehicleGone) ts.z = this.tierRoadZ(ts.x);
+    const ds = this.getDepthScale(ts.z);
+    const sc = SEDAN_SCALE * ds;
+    if (t < L2_DRIVE) {
+      const k = t / L2_DRIVE;
+      ts.x = startX + (stopX - startX) * (1 - Math.pow(1 - k, 3));
+      ts.frame = k > 0.68 ? 'l2_brake' : 'l2_drive';
+      if (k > 0.68 && this.tierOnce(ts, 'screech')) this.sound.playTireScreech();
+      if (k > 0.68) this.emitTierDust(ts.x + 284 * sc, ts.z, ds, 3, 1);
+    } else if (t < L2_AIM) {
+      ts.x = stopX;
+      ts.frame = 'l2_aim';
+    } else if (t < L2_FIRE) {
+      ts.frame = 'l2_fire';
+      if (this.tierOnce(ts, 'fire')) {
+        this.sound.playBazookaFire();
+        this.screenShake = Math.max(this.screenShake, 7);
+        // Muzzle sits at (348, 35) in the 448x181 sedan frame (drawn centred, bottom on the road)
+        ts.rocket = { x: ts.x + 348 * sc, y: ts.z + 3 * ds - (181 - 35) * sc, active: true };
+        for (let i = 0; i < 26 && this.hazardParticles.length < 300; i++) {
+          this.hazardParticles.push({
+            x: ts.x + 144 * sc - Math.random() * 30,
+            y: ts.z - 150 * sc + Math.random() * 20,
+            vx: -120 - Math.random() * 260,
+            vy: -30 - Math.random() * 60,
+            life: 0.5 + Math.random() * 0.5,
+            max: 1.0,
+            size: 3 + Math.floor(Math.random() * 3),
+            kind: 0,
+          });
+        }
+      }
+    } else if (t < L2_DUCK) {
+      ts.frame = 'l2_duck';
+    } else if (!ts.vehicleGone) {
+      ts.frame = 'l2_exit';
+      if (this.tierOnce(ts, 'peel')) {
+        this.sound.playTireScreech();
+        this.sound.playPoliceEngine(1.0);
+      }
+      ts.vx = Math.min(1150, ts.vx + 1900 * dt);
+      ts.x += ts.vx * dt;
+      this.emitTierDust(ts.x + 104 * sc, ts.z, ds, 4, -1);
+      if (ts.x > this.cameraX + this.viewW + 240) ts.vehicleGone = true;
+    }
+
+    const r = ts.rocket;
+    if (r && r.active) {
+      r.x += 950 * dt;
+      for (const en of this.enemies) {
+        if (ts.hitIds.has(en.id) || en.hp <= 0 || en.x > r.x) continue;
+        if (en.x < this.cameraX - 60) continue;
+        ts.hitIds.add(en.id);
+        if (!this.tierSpecialHit(en, 2, ts.owner, 1)) continue;
+        const by = en.z + Math.min(0, en.yOffset) - 70 * this.getDepthScale(en.z);
+        ts.blasts.push({ x: en.x, y: by, r: 95, life: 0.6, max: 0.6 });
+        ts.blasts.push({ x: en.x + 30, y: by + 30, r: 60, life: 0.45, max: 0.45 });
+        this.screenShake = Math.max(this.screenShake, 13);
+        this.sound.playBigExplosion(0.75);
+      }
+      if (r.x > this.cameraX + this.viewW + 120) r.active = false;
+    }
+  }
+
+  private emitTierDust(x: number, z: number, ds: number, n: number, dir: 1 | -1): void {
+    for (let i = 0; i < n && this.hazardParticles.length < 300; i++) {
+      this.hazardParticles.push({
+        x: x + Math.random() * 16,
+        y: z - 4 - Math.random() * 12 * ds,
+        vx: -dir * (40 + Math.random() * 170),
+        vy: -18 - Math.random() * 55,
+        life: 0.4 + Math.random() * 0.35,
+        max: 0.75,
+        size: 2 + Math.floor(Math.random() * 3),
+        kind: Math.random() < 0.5 ? 0 : 1,
+      });
+    }
+  }
+
+  private tierJetScale(): number {
+    return this.isMobilePortrait ? 0.82 : 1.15;
+  }
+
+  private updateTierJet(ts: TierSpecial, dt: number): void {
+    const t = ts.t;
+    const sc = this.tierJetScale();
+    const skyY = this.tierSkyY(this.laneTop * 0.34);
+    if (t < L3_ENTRY) {
+      const k = t / L3_ENTRY;
+      const x0 = ts.cam0 - 240;
+      const x1 = ts.cam0 + this.viewW * 0.35;
+      ts.x = x0 + (x1 - x0) * (1 - Math.pow(1 - k, 2));
+      ts.y = skyY;
+      ts.frame = 'l3_entry';
+    } else if (t < L3_BARRAGE) {
+      ts.x += 150 * dt;
+      ts.y = skyY;
+      if (t < L3_LOCK) {
+        ts.frame = 'l3_lock';
+        if (this.tierOnce(ts, 'lock')) {
+          this.sound.playLockOn();
+          ts.targets = this.enemies.filter(
+            (en) => en.hp > 0 && !this.isBhimMounted(en) && en.x >= this.cameraX - 40 && en.x <= this.cameraX + this.viewW + 40
+          );
+        }
+      } else if (t < L3_SALVO) {
+        ts.frame = 'l3_salvo';
+        if (this.tierOnce(ts, 'salvo')) {
+          this.sound.playMissileIncoming(0.7);
+          const launchX = ts.x + 30 * sc;
+          const launchY = ts.y + 40 * sc;
+          const aims: Array<{ target: Enemy | null; x: number; z: number }> = ts.targets.map((en) => ({ target: en, x: en.x, z: en.z }));
+          // Always a full salvo: spare missiles carpet the street around the targets
+          while (aims.length < 4) {
+            const x = this.cameraX + this.viewW * (0.3 + Math.random() * 0.6);
+            const b = this.getWalkableBounds(x);
+            aims.push({ target: null, x, z: b.minY + 20 + Math.random() * Math.max(40, b.maxY - b.minY - 40) });
+          }
+          aims.forEach((a, i) => {
+            ts.missiles.push({
+              x0: launchX,
+              y0: launchY,
+              x1: a.x,
+              y1: a.z - 40,
+              age: 0,
+              delay: i * 0.035,
+              dur: 0.36,
+              target: a.target,
+              groundZ: a.z,
+              done: false,
+            });
+          });
+        }
+      } else {
+        ts.frame = 'l3_barrage';
+        ts.tracerAcc += dt;
+        while (ts.tracerAcc >= 0.028) {
+          ts.tracerAcc -= 0.028;
+          const x = this.cameraX + this.viewW * (0.25 + Math.random() * 0.7);
+          const b = this.getWalkableBounds(x);
+          const z = b.minY + 10 + Math.random() * Math.max(30, b.maxY - b.minY - 20);
+          ts.tracers.push({ x0: ts.x + 120 * sc, y0: ts.y + 18 * sc, x1: x, y1: z, life: 0.12 });
+          ts.blasts.push({ x, y: z - 6, r: 16, life: 0.22, max: 0.22 });
+        }
+        this.screenShake = Math.max(this.screenShake, 6);
+      }
+    } else if (!ts.vehicleGone) {
+      if (this.tierOnce(ts, 'climb')) {
+        ts.vx = 420;
+        ts.vy = -120;
+      }
+      ts.frame = t < L3_BARRAGE + 0.3 ? 'l3_climb' : 'l3_exit';
+      ts.vx += 1000 * dt;
+      ts.vy -= 1300 * dt;
+      ts.x += ts.vx * dt;
+      ts.y += ts.vy * dt;
+      const screenY = ts.y - (this.currentStage === 3 ? 0 : this.cameraY);
+      if (screenY < -220 || ts.x > this.cameraX + this.viewW + 420) ts.vehicleGone = true;
+    }
+
+    for (const m of ts.missiles) {
+      if (m.done) continue;
+      m.age += dt;
+      if (m.target && m.target.hp > 0) {
+        m.x1 = m.target.x;
+        m.groundZ = m.target.z;
+        m.y1 = m.target.z + Math.min(0, m.target.yOffset) - 40;
+      }
+      if (m.age - m.delay < m.dur) continue;
+      m.done = true;
+      ts.blasts.push({ x: m.x1, y: m.y1, r: 120, life: 0.75, max: 0.75 });
+      ts.blasts.push({ x: m.x1 - 40, y: m.y1 + 25, r: 70, life: 0.55, max: 0.55 });
+      ts.blasts.push({ x: m.x1 + 45, y: m.y1 + 15, r: 70, life: 0.6, max: 0.6 });
+      ts.pillars.push({ x: m.x1, z: m.groundZ, life: 1.4, max: 1.4, seed: Math.random() * 10 });
+      this.screenShake = Math.max(this.screenShake, 22);
+      if (this.tierOnce(ts, 'hitstop')) this.hitStop = Math.max(this.hitStop, 0.12);
+      this.sound.playBigExplosion(1);
+      if (m.target && !ts.hitIds.has(m.target.id)) {
+        ts.hitIds.add(m.target.id);
+        this.tierSpecialHit(m.target, 3, ts.owner, m.target.x >= ts.x ? 1 : -1);
+      }
+    }
+  }
+
+  private drawTierSedan(ts: TierSpecial): void {
+    if (ts.vehicleGone) return;
+    const img = this.sprites.get(`special/${ts.frame}.png`);
+    if (!img) return;
+    const ctx = this.ctx;
+    const ds = this.getDepthScale(ts.z);
+    const sc = SEDAN_SCALE * ds;
+    const sx = ts.x + 224 * sc - this.cameraX;
+    const moving = ts.frame === 'l2_drive' || ts.frame === 'l2_exit';
+    const bob = moving && Math.floor(ts.t * 12) % 2 === 1 ? -1.5 * ds : 0;
+    const shake = ts.frame === 'l2_fire' ? (Math.random() - 0.5) * 4 : 0;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+    ctx.beginPath();
+    ctx.ellipse(sx, ts.z, 200 * sc, 12 * ds, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const dw = img.width * sc;
+    const dh = img.height * sc;
+    ctx.drawImage(img, sx - dw / 2 + shake, ts.z + 3 * ds - dh + bob, dw, dh);
+    // Light-bar strobe glow
+    const strobe = Math.floor(ts.t * 8) % 2 === 0;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = strobe ? 'rgba(239, 68, 68, 0.35)' : 'rgba(59, 130, 246, 0.35)';
+    ctx.beginPath();
+    ctx.arc(sx - dw / 2 + (strobe ? 200 : 224) * sc, ts.z + 3 * ds - dh + 8 * sc, 22 * sc, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawTierSpecialFx(ts: TierSpecial): void {
+    const ctx = this.ctx;
+    const cam = this.cameraX;
+    ctx.save();
+
+    // Fire pillars (Level 3 impacts)
+    for (const p of ts.pillars) {
+      const k = p.life / p.max;
+      const ds = this.getDepthScale(p.z);
+      const h = 190 * ds * Math.sqrt(k);
+      const w = 46 * ds * (0.6 + 0.4 * k);
+      const px = p.x - cam;
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 5; i++) {
+        const f = i / 5;
+        const wob = Math.sin(this.elapsed * 22 + p.seed + i * 1.7) * 7 * ds;
+        const g = ctx.createRadialGradient(px + wob, p.z - h * f, 2, px + wob, p.z - h * f, w * (1.1 - f * 0.6));
+        g.addColorStop(0, `rgba(255, 250, 210, ${0.75 * k})`);
+        g.addColorStop(0.45, `rgba(251, 146, 60, ${0.55 * k})`);
+        g.addColorStop(1, 'rgba(185, 28, 28, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(px + wob, p.z - h * f, w * (1.1 - f * 0.6), h * 0.32, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = `rgba(20, 12, 8, ${0.35 * k})`;
+      ctx.beginPath();
+      ctx.ellipse(px, p.z, w * 1.5, 10 * ds, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Lock-on reticles
+    if (ts.level === 3 && ts.t >= L3_ENTRY) {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 3;
+      for (const en of ts.targets) {
+        if (en.hp <= 0 || ts.hitIds.has(en.id)) continue;
+        const ds = this.getDepthScale(en.z);
+        const cx = en.x - cam;
+        const cy = en.z + Math.min(0, en.yOffset) - 85 * ds;
+        const s = (34 + Math.sin(this.elapsed * 18) * 4) * ds;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(this.elapsed * 3);
+        for (let q = 0; q < 4; q++) {
+          ctx.rotate(Math.PI / 2);
+          ctx.beginPath();
+          ctx.moveTo(s, s - 12 * ds);
+          ctx.lineTo(s, s);
+          ctx.lineTo(s - 12 * ds, s);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    // Cannon tracers
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineWidth = 2;
+    for (const tr of ts.tracers) {
+      ctx.strokeStyle = `rgba(253, 224, 71, ${Math.min(1, tr.life / 0.12)})`;
+      ctx.beginPath();
+      ctx.moveTo(tr.x0 - cam, tr.y0);
+      ctx.lineTo(tr.x1 - cam, tr.y1);
+      ctx.stroke();
+    }
+
+    // Missiles: diagonal, accelerating dive with a flame + smoke trail
+    for (const m of ts.missiles) {
+      if (m.done || m.age < m.delay) continue;
+      const k = Math.min(1, (m.age - m.delay) / m.dur);
+      const x = m.x0 + (m.x1 - m.x0) * k;
+      const y = m.y0 + (m.y1 - m.y0) * k * k;
+      const dx = m.x1 - m.x0;
+      const dy = (m.y1 - m.y0) * 2 * Math.max(0.05, k);
+      const ang = Math.atan2(dy, dx);
+      ctx.save();
+      ctx.translate(x - cam, y);
+      ctx.rotate(ang);
+      const tg = ctx.createLinearGradient(-90, 0, 0, 0);
+      tg.addColorStop(0, 'rgba(148, 163, 184, 0)');
+      tg.addColorStop(0.6, 'rgba(251, 146, 60, 0.55)');
+      tg.addColorStop(1, 'rgba(255, 247, 200, 0.95)');
+      ctx.fillStyle = tg;
+      ctx.fillRect(-90, -3, 90, 6);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(0, -3, 26, 6);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(18, -3, 3, 6);
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(2, -6, 5, 12);
+      ctx.restore();
+      ctx.globalCompositeOperation = 'lighter';
+    }
+
+    // Bazooka rocket (Level 2)
+    if (ts.rocket?.active) {
+      const rx = ts.rocket.x - cam;
+      const ry = ts.rocket.y;
+      const tg = ctx.createLinearGradient(rx - 120, 0, rx, 0);
+      tg.addColorStop(0, 'rgba(203, 213, 225, 0)');
+      tg.addColorStop(0.55, 'rgba(251, 146, 60, 0.6)');
+      tg.addColorStop(1, 'rgba(255, 250, 210, 1)');
+      ctx.fillStyle = tg;
+      ctx.fillRect(rx - 120, ry - 4, 120, 8);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = '#4b5320';
+      ctx.fillRect(rx, ry - 4, 30, 8);
+      ctx.fillStyle = '#d1d5db';
+      ctx.beginPath();
+      ctx.moveTo(rx + 30, ry - 4);
+      ctx.lineTo(rx + 42, ry);
+      ctx.lineTo(rx + 30, ry + 4);
+      ctx.fill();
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(rx + 22, ry - 4, 3, 8);
+    }
+
+    // Explosions
+    ctx.globalCompositeOperation = 'lighter';
+    for (const b of ts.blasts) {
+      const k = 1 - b.life / b.max; // 0 -> 1 over life
+      const r = b.r * (0.45 + 0.75 * Math.sqrt(k));
+      const a = Math.max(0, 1 - k);
+      const bx = b.x - cam;
+      const g = ctx.createRadialGradient(bx, b.y, 0, bx, b.y, r);
+      g.addColorStop(0, `rgba(255, 255, 235, ${a})`);
+      g.addColorStop(0.35, `rgba(253, 186, 116, ${0.9 * a})`);
+      g.addColorStop(0.7, `rgba(234, 88, 12, ${0.6 * a})`);
+      g.addColorStop(1, 'rgba(127, 29, 29, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(bx, b.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      if (b.r > 50) {
+        ctx.strokeStyle = `rgba(255, 237, 213, ${0.5 * a})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(bx, b.y, r * 1.25, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+
+    // F-16 in the upper sky layer, above everything in the world pass
+    if (ts.level === 3 && !ts.vehicleGone) {
+      const img = this.sprites.get(`special/${ts.frame}.png`);
+      if (img) {
+        const sc = this.tierJetScale();
+        const dw = img.width * sc;
+        const dh = img.height * sc;
+        const jx = ts.x - cam;
+        const jitter = ts.frame === 'l3_barrage' ? (Math.random() - 0.5) * 3 : 0;
+        ctx.drawImage(img, jx - dw / 2, ts.y - dh / 2 + jitter, dw, dh);
+      }
+    }
+    ctx.restore();
   }
 
   private applyItemPickup(item: GroundItem, p: Player = this.player): void {
@@ -3505,6 +4080,7 @@ export class BeatEmUpEngine {
       return;
     }
 
+    if (this.tierSpecial) this.updateTierSpecial(dt);
     if (this.player.lives > 0) this.updatePlayer(dt, this.player, false, this.latestP1Gp);
     for (const slot of this.extraPlayers) {
       if (slot.player.lives > 0) this.updatePlayer(dt, slot.player, true, slot.latestGp, slot);
@@ -6269,6 +6845,7 @@ export class BeatEmUpEngine {
     p.vz = 0;
     p.invulnTimer = 3.2;
     p.specialUses = Math.max(2, p.specialUses);
+    p.specialTier = 1; // continue = new life-cycle: escalation restarts at Level 1
     const ownerId = slot ? slot.id : 'player';
     if (chosen === 'striker') {
       if (!this.soccerBalls.some((b) => b.owner === ownerId)) {
@@ -6295,6 +6872,7 @@ export class BeatEmUpEngine {
       pl.vz = 0;
       pl.invulnTimer = 3.2;
       pl.specialUses = Math.max(2, pl.specialUses);
+      pl.specialTier = 1;
       if (isP2) this.p2RespawnDropPending = true;
       else this.respawnDropPending = true;
       this.spawnSpark(pl.x, pl.z - 130, 'CONTINUE!', '#22c55e');
@@ -6431,7 +7009,7 @@ export class BeatEmUpEngine {
       return;
     }
     const paused =
-      Boolean(this.bossCutscene) || this.bossIntroPending || Boolean(this.policeSpecial) || this.bossOutroDelayTimer > 0 || Boolean(this.ufoAbduction);
+      Boolean(this.bossCutscene) || this.bossIntroPending || Boolean(this.policeSpecial) || Boolean(this.tierSpecial) || this.bossOutroDelayTimer > 0 || Boolean(this.ufoAbduction);
     const laneZ = this.laneBottom - 14;
 
     if (hz.phase !== 'driving') {
@@ -8024,9 +8602,15 @@ export class BeatEmUpEngine {
       });
     }
 
+    if (this.tierSpecial?.level === 2) {
+      const ts = this.tierSpecial;
+      drawables.push({ z: ts.z, draw: () => this.drawTierSedan(ts) });
+    }
+
     drawables.sort((a, b) => a.z - b.z);
     drawables.forEach((d) => d.draw());
     this.drawHazardParticles();
+    if (this.tierSpecial) this.drawTierSpecialFx(this.tierSpecial);
 
     if (this.bossOutroPos || this.bossTransform || this.bossDeadAlienPos) {
       this.drawBossAlienTransform();
@@ -10070,8 +10654,8 @@ export class BeatEmUpEngine {
         ctx.fillStyle = '#cbd5e1';
         ctx.fillText(`KO:${pl.koCount}`, cx + 14 + barW, 46);
 
-        ctx.fillStyle = pl.specialUses > 0 ? '#38bdf8' : '#64748b';
-        ctx.fillText(`POL x${pl.specialUses}`, cx + 8, 68);
+        ctx.fillStyle = pl.specialUses > 0 ? this.specialTierColor(pl) : '#64748b';
+        ctx.fillText(`LV${pl.specialTier ?? 1} x${pl.specialUses}`, cx + 8, 68);
 
         const brand = slot ? slot.brand : this.p1ActiveBrand;
         const devLabel =
@@ -10131,8 +10715,8 @@ export class BeatEmUpEngine {
 
         // Police Special uses remaining (3 per stage)
         ctx.font = '10px "Press Start 2P", monospace';
-        ctx.fillStyle = p.specialUses > 0 ? '#38bdf8' : '#64748b';
-        ctx.fillText(`POLICE x${p.specialUses}`, 24, 75);
+        ctx.fillStyle = p.specialUses > 0 ? this.specialTierColor(p) : '#64748b';
+        ctx.fillText(`SP LV.${p.specialTier ?? 1} x${p.specialUses}`, 24, 75);
 
         ctx.font = '10px "Press Start 2P", monospace';
         ctx.fillStyle = '#cbd5e1';
@@ -10207,8 +10791,8 @@ export class BeatEmUpEngine {
           ctx.strokeRect(p2X + 12, 44, hpW, 14);
 
           ctx.font = '10px "Press Start 2P", monospace';
-          ctx.fillStyle = p2.specialUses > 0 ? '#38bdf8' : '#64748b';
-          ctx.fillText(`POLICE x${p2.specialUses}`, p2X + 12, 75);
+          ctx.fillStyle = p2.specialUses > 0 ? this.specialTierColor(p2) : '#64748b';
+          ctx.fillText(`SP LV.${p2.specialTier ?? 1} x${p2.specialUses}`, p2X + 12, 75);
           ctx.fillStyle = '#cbd5e1';
           ctx.fillText(`KO:${p2.koCount}`, p2X + 12 + hpW + 12, 56);
         }
