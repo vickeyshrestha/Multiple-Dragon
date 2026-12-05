@@ -393,6 +393,7 @@ export class SoundEngine {
       '/audio/special_jet_fire.mp3',
       '/audio/special_jet_impact.mp3',
       '/audio/special_ground_explosion.mp3',
+      '/audio/go_speech.mp3',
     ];
     for (const u of urls) {
       void this.getVoiceBuffer(u);
@@ -503,6 +504,13 @@ export class SoundEngine {
 
   playPickup(): void {
     this.playSfxBuffer('/audio/itemPick.wav', 0.95);
+  }
+
+  /** "GO!" prompt voice. Returns the clip length in seconds (estimate until it has loaded). */
+  playGoSpeech(): number {
+    const url = '/audio/go_speech.mp3';
+    this.playSfxBuffer(url, 1.15);
+    return this.voiceBuffers.get(url)?.duration ?? 1.2;
   }
 
   playStageClear(): void {

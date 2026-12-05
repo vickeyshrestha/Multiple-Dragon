@@ -274,6 +274,8 @@ export class BeatEmUpEngine {
   private crowdKnockdowns = new WeakSet<object>();
   private screenShake = 0;
   private goArrowTimer = 0;
+  /** GO prompt waiting for the player to move on: voice repeats after a 5s break until then. */
+  private goPrompt: { x: number; camX: number; stage: number; phase: string; next: number } | null = null;
   private bossBannerTimer = 0;
   private fightBannerTimer = 0;
   private heroThankTimer = 0;
@@ -1616,6 +1618,7 @@ export class BeatEmUpEngine {
     this.policeSpecial = null;
     this.permanentDecals = [];
     this.corpses = [];
+    this.goPrompt = null;
     this.sound.stopSpecialImpactLoop(0.05);
     this.specialGibs = [];
     this.gibTrail = [];
@@ -3671,6 +3674,44 @@ export class BeatEmUpEngine {
   }
 
   /** True once the fx_blast_giblets sprites are loaded. */
+  /** Shows the GO arrow and starts the repeating GO voice prompt. */
+  private startGoPrompt(): void {
+    this.goArrowTimer = 3.5;
+    const len = this.sound.playGoSpeech();
+    this.goPrompt = {
+      x: this.player.x,
+      camX: this.cameraX,
+      stage: this.currentStage,
+      phase: this.stage3Phase,
+      next: len + 5,
+    };
+  }
+
+  /** Repeats the GO voice (and re-flashes the arrow) after a 5s break until the player moves on. */
+  private updateGoPrompt(dt: number): void {
+    const g = this.goPrompt;
+    if (!g) return;
+    const movedOn =
+      Math.abs(this.player.x - g.x) > 160 ||
+      this.cameraX - g.camX > 80 ||
+      this.currentStage !== g.stage ||
+      this.stage3Phase !== g.phase ||
+      this.waves.some((w) => w.spawned && !w.cleared) ||
+      !!this.bossCutscene ||
+      !!this.stageIntroCutscene ||
+      !this.running;
+    if (movedOn) {
+      this.goPrompt = null;
+      return;
+    }
+    if (this.policeSpecial) return; // hold the countdown during a special cinematic
+    g.next -= dt / 1.3; // real seconds (simulation runs at 1.3x)
+    if (g.next <= 0) {
+      this.goArrowTimer = 3.5;
+      g.next = this.sound.playGoSpeech() + 5;
+    }
+  }
+
   /** Keeps a defeated goon's body on the ground in its knocked-down pose instead of vanishing. */
   private leaveCorpse(en: Enemy): void {
     if (this.isBossType(en.type) || this.isBhimMounted(en)) return; // bosses / the mounted biker have their own outros
@@ -3951,6 +3992,7 @@ export class BeatEmUpEngine {
       this.screenShake = Math.max(0, this.screenShake - dt * 28);
     }
     if (this.goArrowTimer > 0) this.goArrowTimer = Math.max(0, this.goArrowTimer - dt);
+    this.updateGoPrompt(dt);
     if (this.bossBannerTimer > 0) this.bossBannerTimer = Math.max(0, this.bossBannerTimer - dt);
     if (this.fightBannerTimer > 0) this.fightBannerTimer = Math.max(0, this.fightBannerTimer - dt);
     if (this.heroThankTimer > 0) this.heroThankTimer = Math.max(0, this.heroThankTimer - dt);
@@ -4178,7 +4220,7 @@ export class BeatEmUpEngine {
           if (isMiniQuesadilla) {
             const unlockAndContinue = () => {
               if (activeWave) activeWave.cleared = true;
-              this.goArrowTimer = 3.5;
+              this.startGoPrompt();
               this.sound.startMusic(5);
             };
             const q = this.enemies.find((e) => e.type === 'quesadilla1');
@@ -5631,7 +5673,7 @@ export class BeatEmUpEngine {
           p.lives += 1;
           p.hp = p.maxHp;
           this.spawnSpark(brk.x, brk.z - 125, '1UP + FULL HP!', '#22c55e');
-          this.goArrowTimer = 3.5;
+          this.startGoPrompt();
           this.sound.playPickup();
         }
         if (brk.dropType !== 'none') {
@@ -5997,7 +6039,7 @@ export class BeatEmUpEngine {
       if (aliveCount === 0) {
         activeWave.cleared = true;
         this.saveCheckpoint(activeWave.lockX + 120);
-        this.goArrowTimer = 3.5;
+        this.startGoPrompt();
       }
       return;
     }
