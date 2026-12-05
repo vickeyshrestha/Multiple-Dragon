@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image
 
 DEFAULT = ['public/sprites/exp_*.png', 'public/sprites/enemy_*.png', 'public/sprites/vickey_*.png',
-           'public/sprites/punk/*.png', 'public/sprites/police/*.png', 'public/sprites/rajesh/*.png',
+           'public/sprites/punk/*.png', 'public/sprites/police/*.png', 'public/sprites/mahanayak/*.png',
            'public/sprites/kala/*.png', 'public/sprites/kalyani/*.png', 'public/sprites/rekha/*.png',
            'public/sprites/champa/*.png', 'public/sprites/broccoli/*.png', 'public/sprites/quesadilla/*.png',
            'public/sprites/quesadilla2/*.png']

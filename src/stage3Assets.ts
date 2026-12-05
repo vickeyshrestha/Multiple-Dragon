@@ -191,7 +191,7 @@ export function renderStage3Elevator(
   bgNightImg?: HTMLImageElement,
   rooftopReveal = 0,
   showExitPrompt = false,
-  bossPortraits?: { rajesh?: HTMLImageElement; vickey?: HTMLImageElement }
+  bossPortraits?: { mahanayak?: HTMLImageElement; vickey?: HTMLImageElement }
 ): void {
   ctx.save();
   const humY = isAscending ? Math.sin(elapsed * 28) * 1.1 : 0;
@@ -360,7 +360,7 @@ export function renderStage3Elevator(
     ctx.stroke();
 
     // Framed Boss Portrait mounted flat in perspective on each side wall
-    const portraitImg = isLeft ? bossPortraits?.rajesh : bossPortraits?.vickey;
+    const portraitImg = isLeft ? bossPortraits?.mahanayak : bossPortraits?.vickey;
     const tCenter = 0.46;
     const px = outerX + (innerX - outerX) * tCenter;
     const wallTopAtP = winY * tCenter;

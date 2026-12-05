@@ -291,7 +291,7 @@ export class BeatEmUpEngine {
   private strikerPortrait: HTMLImageElement;
   private khukuriPortrait: HTMLImageElement;
   private vickeyPortrait: HTMLImageElement;
-  private rajeshPortrait: HTMLImageElement;
+  private mahanayakPortrait: HTMLImageElement;
   private soccerBalls: SoccerBall[] = [];
   private bossCutscene: {
     mode: 'intro' | 'outro' | 'apology' | 'miniOutro';
@@ -336,7 +336,7 @@ export class BeatEmUpEngine {
   private bhimDeferredWave: WaveZone | null = null;
   private hitStop = 0;
   private riverCrocs: ChitwanCroc[] = [];
-  /** Boss drawn outside this.enemies during outro / exit cutscenes (Rajesh Hamal, Quesadilla mid-boss) */
+  /** Boss drawn outside this.enemies during outro / exit cutscenes (Mahanayak, Quesadilla mid-boss) */
   private cutsceneActor: Enemy | null = null;
   private pendingMiniExitDone: (() => void) | null = null;
   /** Boss gets up (optional) then walks/sprints off the right edge, then onDone fires */
@@ -484,8 +484,8 @@ export class BeatEmUpEngine {
     this.khukuriPortrait.src = '/portraits/khukuri.jpg';
     this.vickeyPortrait = new Image();
     this.vickeyPortrait.src = '/portraits/vickey.jpg';
-    this.rajeshPortrait = new Image();
-    this.rajeshPortrait.src = '/portraits/rajesh.png';
+    this.mahanayakPortrait = new Image();
+    this.mahanayakPortrait.src = '/portraits/mahanayak.png';
 
     this.player = this.createPlayer(140, 100, 7, 0);
     this.initKeyListeners();
@@ -1337,7 +1337,7 @@ export class BeatEmUpEngine {
     const frame = this.sprites.getEnemyFrame(type, 'idle', 0);
     const img = this.sprites.get(frame);
     if (img) {
-      const isBoss = type === 'vickey' || type === 'rajesh';
+      const isBoss = type === 'vickey' || type === 'mahanayak';
       const scale = isBoss
         ? 1.42
         : this.sprites.getStandardHumanScale(
@@ -1356,16 +1356,16 @@ export class BeatEmUpEngine {
           );
       return img.width * scale * 0.5;
     }
-    return type === 'vickey' || type === 'rajesh' ? 110 : 65;
+    return type === 'vickey' || type === 'mahanayak' ? 110 : 65;
   }
 
   private isBossType(t: EnemyType): boolean {
-    return t === 'vickey' || t === 'rajesh' || t === 'quesadilla1' || t === 'quesadilla2' || t === 'broccoli';
+    return t === 'vickey' || t === 'mahanayak' || t === 'quesadilla1' || t === 'quesadilla2' || t === 'broccoli';
   }
 
   private getBroccoliBossScale(): number {
-    const rajeshImg = this.sprites.get('rajesh/rajesh_01.png');
-    const targetBossH = (rajeshImg ? this.sprites.getVisibleBounds(rajeshImg).visibleHeight : 175) * 1.42 * 2.0;
+    const mahanayakImg = this.sprites.get('mahanayak/mahanayak_01.png');
+    const targetBossH = (mahanayakImg ? this.sprites.getVisibleBounds(mahanayakImg).visibleHeight : 175) * 1.42 * 2.0;
     const bRefImg = this.sprites.get('broccoli/walk_01.png');
     const bVisH = bRefImg ? this.sprites.getVisibleBounds(bRefImg).visibleHeight : 280;
     return targetBossH / Math.max(1, bVisH);
@@ -1457,7 +1457,7 @@ export class BeatEmUpEngine {
           };
         }
       } else if (cs.mode === 'outro' && this.currentStage === 4) {
-        // No UFO apology / alien-departure epilogue after Chitwan: Rajesh walks off the right edge, then stage clear
+        // No UFO apology / alien-departure epilogue after Chitwan: Mahanayak walks off the right edge, then stage clear
         this.bossCutscene = null;
         this.bossIntroPending = false;
         this.sound.playGoChime();
@@ -1810,7 +1810,7 @@ export class BeatEmUpEngine {
         { id: 'croc_2', x: 18600, z: this.getWalkableBounds(18600).maxY - 45, facing: -1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: -1, minX: 17900, maxX: 19600 },
         { id: 'croc_3', x: 21000, z: midZ(21000, 10), facing: -1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: -1, minX: 20400, maxX: 21400 },
       ];
-      // 3-Zone Final Stage (24600px): Flat Street -> 20° Descending Bend (11400..13200) -> Lower Riverfront & Boss Rajesh Hamal
+      // 3-Zone Final Stage (24600px): Flat Street -> 20° Descending Bend (11400..13200) -> Lower Riverfront & Boss Mahanayak
       this.waves = [
         { triggerX: 320, lockX: 250, count: 4, spawned: false, cleared: false },
         { triggerX: 1700, lockX: 1600, count: 4, spawned: false, cleared: false },
@@ -3043,7 +3043,7 @@ export class BeatEmUpEngine {
     }
     const isStage4Final = this.currentStage === 4;
     // Chitwan: always pan back up the slope to the flat top road (x <= 0), however far right the
-    // player is (Rajesh Hamal's arena sits below the slope at x > CHITWAN_SLOPE_END). A fixed
+    // player is (Mahanayak's arena sits below the slope at x > CHITWAN_SLOPE_END). A fixed
     // savedCamX - 5600 offset stopped short on the lower river level there.
     const leftCamX = isStage4Final ? Math.min(savedCamX - 5600, 0) : savedCamX - 5600;
     const stage3LeftCamX = isStage3Upper ? -5600 : leftCamX;
@@ -3092,7 +3092,7 @@ export class BeatEmUpEngine {
 
   /** Police-truck (Level 1) boss damage; Level 2/3 scale it. */
   private getPoliceBossDamage(en: Enemy): number {
-    return en.type === 'rajesh'
+    return en.type === 'mahanayak'
       ? Math.round(en.maxHp * 0.15)
       : en.type === 'quesadilla1' || en.type === 'quesadilla2'
         ? Math.round(en.maxHp * 0.18)
@@ -4210,9 +4210,9 @@ export class BeatEmUpEngine {
         this.bossOutroPos.x = this.clampCutsceneX(this.bossOutroPos.x);
         this.bossOutroPendingPos = null;
         if (this.currentStage === 4) {
-          // Rajesh Hamal stands (brushing himself off) through his outro, then walks off right — no alien sequence
+          // Mahanayak stands (brushing himself off) through his outro, then walks off right — no alien sequence
           const pos = this.bossOutroPos;
-          const r = this.enemies.find((e) => e.type === 'rajesh') ?? this.createEnemy('rajesh', pos.x, pos.z);
+          const r = this.enemies.find((e) => e.type === 'mahanayak') ?? this.createEnemy('mahanayak', pos.x, pos.z);
           r.state = 'idle';
           r.animTime = 0;
           r.yOffset = 0;
@@ -4748,8 +4748,8 @@ export class BeatEmUpEngine {
         en.z = Math.max(fallB.minY + 12, Math.min(fallB.maxY - 10, en.z));
         en.stateTimer -= dt;
         if (en.stateTimer <= 0) {
-          if (en.type === 'rajesh' && en.hp <= 0) {
-            // Rajesh Hamal is never killed — he gets back up and brushes himself off
+          if (en.type === 'mahanayak' && en.hp <= 0) {
+            // Mahanayak is never killed — he gets back up and brushes himself off
             en.state = 'idle';
             en.yOffset = 0;
             en.vy = 0;
@@ -4912,8 +4912,8 @@ export class BeatEmUpEngine {
         en.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, en.z));
         en.stateTimer -= dt;
         if (en.stateTimer <= 0) {
-          if (en.type === 'rajesh' && en.hp <= 0) {
-            // Rajesh Hamal is never killed — he gets back up and brushes himself off
+          if (en.type === 'mahanayak' && en.hp <= 0) {
+            // Mahanayak is never killed — he gets back up and brushes himself off
             en.state = 'idle';
             en.yOffset = 0;
             en.vy = 0;
@@ -5182,7 +5182,7 @@ export class BeatEmUpEngine {
 
   private applyBallHitEnemy(ball: SoccerBall, p: Player, en: Enemy): void {
     ball.hitIds.add(en.id);
-    const isBoss = en.type === 'vickey' || en.type === 'rajesh';
+    const isBoss = en.type === 'vickey' || en.type === 'mahanayak';
     const isKnockdown = ball.isBicycle || ball.mode === 'spike' || ball.power >= 40;
     const hitDir: 1 | -1 = ball.vx >= 0 ? 1 : -1;
 
@@ -5722,7 +5722,7 @@ export class BeatEmUpEngine {
         p.koCount++;
         p.score += en.scoreValue;
         this.sound.playKO();
-        if (en.type !== 'rajesh') {
+        if (en.type !== 'mahanayak') {
           // Resident Evil-style expanding blood pool on death
           this.bloodPools.push({
             x: en.x + (dx >= 0 ? 45 : -45),
@@ -5972,7 +5972,7 @@ export class BeatEmUpEngine {
               this.spawnSpark(other.x, other.z - 110, 'KO!', '#facc15');
             }
           }
-          if ((!boss || boss.state === 'down' || (boss.type === 'rajesh' && boss.hp <= 0)) && this.bossOutroDelayTimer <= 0 && !this.bossCutscene) {
+          if ((!boss || boss.state === 'down' || (boss.type === 'mahanayak' && boss.hp <= 0)) && this.bossOutroDelayTimer <= 0 && !this.bossCutscene) {
             this.saveCheckpoint(activeWave.lockX + 120);
             this.bossOutroPendingPos = boss
               ? { x: this.clampCutsceneX(boss.x), z: boss.z, facing: boss.facing }
@@ -6270,7 +6270,7 @@ export class BeatEmUpEngine {
             ? 'quesadilla1'
             : 'quesadilla2'
           : this.currentStage === 4
-            ? 'rajesh'
+            ? 'mahanayak'
             : 'vickey';
       const { viewLeft: camLeft, viewRight: camRight } = this.getViewportWorldBounds();
       const spawnLeft = Math.min(camLeft, wave.lockX);
@@ -6278,7 +6278,7 @@ export class BeatEmUpEngine {
       const bossHalfW = this.getEnemyHalfWidth(bossType);
       const bossSpawnX = spawnRight + bossHalfW + 40;
       this.enemies.push(this.createEnemy(bossType, bossSpawnX, this.getWalkableBounds(bossSpawnX).minY + 125));
-      if (this.currentStage === 4) this.spawnRajeshPetCrocs(wave.lockX);
+      if (this.currentStage === 4) this.spawnMahanayakPetCrocs(wave.lockX);
       // Always spawn 2 of Kala, Kalyani, or Rekha off-screen during the boss fight
       const ladyVillains: EnemyType[] = (['kala', 'kalyani', 'rekha', 'champa'] as EnemyType[]).sort(() => Math.random() - 0.5);
       for (let i = 0; i < Math.min(2, count - 1); i++) {
@@ -6362,7 +6362,7 @@ export class BeatEmUpEngine {
       kalyani: { name: 'KALYANI', hp: 108, dmg: 13, spd: 162, score: 355 },
       champa: { name: 'CHATPATE CHAMPA', hp: 112, dmg: 13, spd: 168, score: 365 },
       vickey: { name: 'VICKEY SHRESTHA', hp: 1240, dmg: 44, spd: 175, score: 5000 },
-      rajesh: { name: 'RAJESH HAMAL', hp: 2400, dmg: 54, spd: 205, score: 8000 },
+      mahanayak: { name: 'MAHANAYAK', hp: 2400, dmg: 54, spd: 205, score: 8000 },
       quesadilla1: { name: 'QUESADILLA', hp: 2400, dmg: 60, spd: 175, score: 10000 },
       quesadilla2: { name: 'TWO-HEADED QUESADILLA', hp: 2400, dmg: 70, spd: 190, score: 15000 },
       broccoli: { name: 'BROCCOLI', hp: 2800, dmg: 65, spd: 215, score: 25000 },
@@ -6431,7 +6431,7 @@ export class BeatEmUpEngine {
     this.attackTokenCache.clear();
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const en = this.enemies[i];
-      const isBoss = en.type === 'vickey' || en.type === 'rajesh';
+      const isBoss = en.type === 'vickey' || en.type === 'mahanayak';
       // Keep bosses inside the arena once their intro walk-in has completed
       if (bossWave && isBoss && !this.bossIntroPending) {
         const m = this.isMobilePortrait ? 80 : 45;
@@ -6547,8 +6547,8 @@ export class BeatEmUpEngine {
         en.z = Math.max(fallB.minY + 12, Math.min(fallB.maxY - 10, en.z));
         en.stateTimer -= dt;
         if (en.stateTimer <= 0) {
-          if (en.type === 'rajesh' && en.hp <= 0) {
-            // Rajesh Hamal is never killed — he gets back up and brushes himself off
+          if (en.type === 'mahanayak' && en.hp <= 0) {
+            // Mahanayak is never killed — he gets back up and brushes himself off
             en.state = 'idle';
             en.yOffset = 0;
             en.vy = 0;
@@ -6639,10 +6639,10 @@ export class BeatEmUpEngine {
               en.state = 'punch';
               en.stateTimer = 0.36;
             }
-          } else if ((en.type === 'vickey' || en.type === 'rajesh') && Math.random() < 0.48) {
-            en.state = Math.abs(dx) > 170 ? 'charge' : en.type === 'rajesh' ? 'kick' : 'slam';
+          } else if ((en.type === 'vickey' || en.type === 'mahanayak') && Math.random() < 0.48) {
+            en.state = Math.abs(dx) > 170 ? 'charge' : en.type === 'mahanayak' ? 'kick' : 'slam';
             en.stateTimer = en.state === 'charge' ? 0.65 : 0.48;
-          } else if (en.type === 'rajesh') {
+          } else if (en.type === 'mahanayak') {
             const r = Math.random();
             en.state = r < 0.38 ? 'punch' : r < 0.74 ? 'kick' : 'flying';
             en.stateTimer = en.state === 'flying' ? 0.56 : 0.44;
@@ -6764,7 +6764,7 @@ export class BeatEmUpEngine {
           en.armor = 0;
           en.yOffset = 0;
           en.vy = 0;
-          en.aiCooldown = isQuesadilla ? 0.35 : en.type === 'rajesh' ? 0.24 : en.type === 'vickey' ? 0.35 : isAgileLady ? 0.85 + Math.random() * 0.35 : 0.55;
+          en.aiCooldown = isQuesadilla ? 0.35 : en.type === 'mahanayak' ? 0.24 : en.type === 'vickey' ? 0.35 : isAgileLady ? 0.85 + Math.random() * 0.35 : 0.55;
         }
         continue;
       }
@@ -6801,13 +6801,13 @@ export class BeatEmUpEngine {
         en.stateTimer = 0.25;
         en.armor = 0; // 0 = fire breath / kick; 1 = 1.0s telegraphed stomp
         en.animTime = 0;
-      } else if ((isAgileLady || en.type === 'rajesh') && hasAttackSlot && Math.abs(dx) > desiredDist && Math.abs(dx) <= 220 && Math.abs(dz) <= 32 && en.aiCooldown <= 0 && Math.random() < (en.type === 'rajesh' ? 0.032 : 0.011)) {
+      } else if ((isAgileLady || en.type === 'mahanayak') && hasAttackSlot && Math.abs(dx) > desiredDist && Math.abs(dx) <= 220 && Math.abs(dz) <= 32 && en.aiCooldown <= 0 && Math.random() < (en.type === 'mahanayak' ? 0.032 : 0.011)) {
         en.facing = dx >= 0 ? 1 : -1;
         en.state = 'flying';
         en.stateTimer = 0.56;
         en.vy = -440;
         en.yOffset = -1;
-        en.armor = en.type === 'rajesh' ? 1 : 0;
+        en.armor = en.type === 'mahanayak' ? 1 : 0;
         en.animTime = 0;
         en.attackHitPlayer = false;
       } else if (!isBossApproach && !hasAttackSlot && playerSwinging && Math.abs(dx) < 88 && Math.abs(dz) < 28 && en.aiCooldown <= 0 && Math.random() < (isAgileLady ? 0.08 : 0.035)) {
@@ -7806,7 +7806,7 @@ export class BeatEmUpEngine {
         }
         if (!c.didHit) {
           for (const en of this.enemies) {
-            // Crocs never bite Rajesh Hamal (their master) or any other boss; heroes & street goons only
+            // Crocs never bite Mahanayak (their master) or any other boss; heroes & street goons only
             if (this.isBossType(en.type)) continue;
             if (en.hp > 0 && en.yOffset > -28 && !['down', 'falling'].includes(en.state)) {
               if (Math.abs(en.x - c.x) <= 145 && Math.abs(en.z - c.z) <= 52) {
@@ -7863,7 +7863,7 @@ export class BeatEmUpEngine {
       }
       if (targetX === null) {
         for (const en of this.enemies) {
-          if (this.isBossType(en.type)) continue; // never target Rajesh Hamal / bosses
+          if (this.isBossType(en.type)) continue; // never target Mahanayak / bosses
           if (en.hp > 0 && en.yOffset > -28 && !['down', 'falling'].includes(en.state)) {
             if (Math.abs(en.x - c.x) <= 175 && Math.abs(en.z - c.z) <= 56) {
               targetX = en.x;
@@ -8180,8 +8180,8 @@ export class BeatEmUpEngine {
     this.startNewGame(140, carryHp, carryLives, carryScore, this.sessionId, 5, this.selectedFighter);
   }
 
-  /** Rajesh Hamal boss fight: exactly 2 named pet crocs (Khainee & Surtee) swim inside the river arena. */
-  private spawnRajeshPetCrocs(lockX: number): void {
+  /** Mahanayak boss fight: exactly 2 named pet crocs (Khainee & Surtee) swim inside the river arena. */
+  private spawnMahanayakPetCrocs(lockX: number): void {
     const minX = lockX + 120;
     const maxX = lockX + this.viewW - 120;
     const zAt = (x: number, f: number) => {
@@ -8703,7 +8703,7 @@ export class BeatEmUpEngine {
               bgNightImg,
               0,
               false,
-              { rajesh: this.sprites.get('rajesh/rajesh_01.png'), vickey: this.sprites.get('vickey_01.png') }
+              { mahanayak: this.sprites.get('mahanayak/mahanayak_01.png'), vickey: this.sprites.get('vickey_01.png') }
             );
           }
           ctx.restore();
@@ -8802,7 +8802,7 @@ export class BeatEmUpEngine {
             bgNightImg,
             this.stage3Elevator.rooftopReveal,
             this.stage3Elevator.mode === 'arrived' && this.stage3Elevator.doorOpen >= 0.85,
-            { rajesh: this.sprites.get('rajesh/rajesh_01.png'), vickey: this.sprites.get('vickey_01.png') }
+            { mahanayak: this.sprites.get('mahanayak/mahanayak_01.png'), vickey: this.sprites.get('vickey_01.png') }
           );
         } else {
           renderStage3Rooftop(
@@ -10574,7 +10574,7 @@ export class BeatEmUpEngine {
                     : 'q_02.png'
                   : 'q_01.png';
       const qImg = this.sprites.get(`${folder}/${frameFile}`) ?? getQuesadillaCanvas(en.type === 'quesadilla2', 'idle');
-      const scale = 1.28 * ds; // ~2x Rajesh Hamal height (~405px)
+      const scale = 1.28 * ds; // ~2x Mahanayak height (~405px)
       const koRot = en.state === 'down' || en.state === 'falling' ? -Math.PI / 2 : 0;
       const footPad = koRot === 0 && qImg instanceof HTMLImageElement ? this.sprites.getBottomPad(qImg) * scale : 0;
       const sx = en.x - this.cameraX;
@@ -10625,7 +10625,7 @@ export class BeatEmUpEngine {
     const fname = this.sprites.getEnemyFrame(en.type, en.state, en.animTime, en.hp <= 0, en.stateTimer);
     const img = this.sprites.getClean(fname);
     if (!img) return;
-    const isBoss = en.type === 'vickey' || en.type === 'rajesh';
+    const isBoss = en.type === 'vickey' || en.type === 'mahanayak';
     let baseScale: number;
     if (en.type === 'broccoli') {
       baseScale = this.getBroccoliBossScale();
@@ -10672,7 +10672,7 @@ export class BeatEmUpEngine {
     const walkBob = en.state === 'walk' ? Math.abs(Math.sin(en.animTime * 11)) * -4 : 0;
     const attackOffset =
       en.state === 'punch' ? en.facing * 14 * ds : en.state === 'windup' ? -en.facing * 6 * ds : 0;
-    const koRot = en.type === 'rajesh' && (en.state === 'down' || en.state === 'falling') ? -Math.PI / 2 : 0;
+    const koRot = en.type === 'mahanayak' && (en.state === 'down' || en.state === 'falling') ? -Math.PI / 2 : 0;
     const footPad = koRot === 0 ? this.sprites.getBottomPad(img) * scale : 0;
     const sx = en.x - this.cameraX + attackOffset;
     const sy = en.z + en.yOffset * ds + walkBob + footPad;
@@ -11377,7 +11377,7 @@ export class BeatEmUpEngine {
             ? 'QUESADILLA - HIMALAYAS'
             : 'TWO-HEADED QUESADILLA - MUSTANG'
           : this.currentStage === 4
-            ? 'RAJESH HAMAL - CHITWAN'
+            ? 'MAHANAYAK - CHITWAN'
             : this.currentStage === 3
               ? 'VICKEY CLONE #3 - ROOFTOP'
               : this.currentStage === 2
@@ -12233,7 +12233,7 @@ export class BeatEmUpEngine {
             ? this.sprites.get(activeS5Boss?.bossKind === 'mini' ? 'quesadilla/q_01.png' : 'quesadilla2/q_01.png') ??
               getQuesadillaCanvas(activeS5Boss?.bossKind !== 'mini', 'idle')
             : this.currentStage === 4
-              ? this.rajeshPortrait
+              ? this.mahanayakPortrait
               : this.vickeyPortrait;
     const rightTitle =
       cs.mode === 'apology'
@@ -12245,7 +12245,7 @@ export class BeatEmUpEngine {
               ? 'QUESADILLA'
               : 'TWO-HEADED QUESADILLA'
             : this.currentStage === 4
-              ? 'RAJESH HAMAL'
+              ? 'MAHANAYAK'
               : this.currentStage === 3
                 ? 'VICKEY CLONE #3'
                 : this.currentStage === 2
@@ -12329,7 +12329,9 @@ export class BeatEmUpEngine {
     }
 
     // Speaker tag pill at top-left of bubble
-    const tagW = compact ? (isSaroj ? 108 : 176) : (isSaroj ? 120 : 196);
+    ctx.font = compact ? 'bold 11px "Press Start 2P", monospace' : 'bold 13px "Press Start 2P", monospace';
+    const baseTagW = compact ? (isSaroj ? 108 : 176) : (isSaroj ? 120 : 196);
+    const tagW = Math.max(baseTagW, Math.ceil(ctx.measureText(line.name).width) + 26); // long names grow the pill
     ctx.fillStyle = isSaroj ? '#facc15' : '#ef4444';
     this.fillRoundedRect(ctx, left + 20, top - 18, tagW, 34, 8);
     ctx.lineWidth = 3;
@@ -12667,7 +12669,13 @@ export class BeatEmUpEngine {
     ctx.fillStyle = '#09090b';
     ctx.fillRect(ix, iy + ih + 4, iw, 28);
     ctx.fillStyle = active ? accent : '#cbd5e1';
-    ctx.font = 'bold 11px "Press Start 2P", monospace';
+    // Shrink long names (e.g. TWO-HEADED QUESADILLA) to fit inside the nameplate
+    let capPx = 11;
+    ctx.font = `bold ${capPx}px "Press Start 2P", monospace`;
+    while (capPx > 7 && ctx.measureText(label).width > iw - 10) {
+      capPx -= 1;
+      ctx.font = `bold ${capPx}px "Press Start 2P", monospace`;
+    }
     ctx.textAlign = 'center';
     ctx.fillText(label, 0, iy + ih + 23);
 

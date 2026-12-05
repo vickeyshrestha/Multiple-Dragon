@@ -29,7 +29,7 @@ export type EnemyType =
   | 'kalyani'
   | 'champa'
   | 'vickey'
-  | 'rajesh'
+  | 'mahanayak'
   | 'quesadilla1'
   | 'quesadilla2'
   | 'broccoli'

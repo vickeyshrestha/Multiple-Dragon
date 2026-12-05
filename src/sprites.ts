@@ -380,7 +380,7 @@ export class SpriteBank {
     for (let i = 1; i <= 27; i++) files.push(`rekha/rekha_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 6; i++) files.push(`champa/champa_walk_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 8; i++) files.push(`champa/champa_combat_${String(i).padStart(2, '0')}.png`);
-    for (let i = 1; i <= 31; i++) files.push(`rajesh/rajesh_${String(i).padStart(2, '0')}.png`);
+    for (let i = 1; i <= 31; i++) files.push(`mahanayak/mahanayak_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 9; i++) files.push(`vickey_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 9; i++) files.push(`enemy_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 39; i++) files.push(`exp_${String(i).padStart(2, '0')}.png`);
@@ -1096,66 +1096,66 @@ export class SpriteBank {
       }
     }
 
-    if (type === 'rajesh') {
+    if (type === 'mahanayak') {
       switch (state) {
         case 'idle': {
-          const seq = ['rajesh/rajesh_01.png', 'rajesh/rajesh_02.png', 'rajesh/rajesh_03.png', 'rajesh/rajesh_02.png'];
+          const seq = ['mahanayak/mahanayak_01.png', 'mahanayak/mahanayak_02.png', 'mahanayak/mahanayak_03.png', 'mahanayak/mahanayak_02.png'];
           return seq[Math.floor(animTime * 4) % seq.length];
         }
         case 'walk': {
-          const seq = ['rajesh/rajesh_04.png', 'rajesh/rajesh_05.png', 'rajesh/rajesh_06.png', 'rajesh/rajesh_07.png'];
+          const seq = ['mahanayak/mahanayak_04.png', 'mahanayak/mahanayak_05.png', 'mahanayak/mahanayak_06.png', 'mahanayak/mahanayak_07.png'];
           return seq[Math.floor(animTime * 8) % seq.length];
         }
         case 'windup':
-          return 'rajesh/rajesh_08.png';
+          return 'mahanayak/mahanayak_08.png';
         case 'punch': {
           const seq = [
-            'rajesh/rajesh_08.png',
-            'rajesh/rajesh_09.png',
-            'rajesh/rajesh_10.png',
-            'rajesh/rajesh_11.png',
-            'rajesh/rajesh_12.png',
-            'rajesh/rajesh_13.png',
+            'mahanayak/mahanayak_08.png',
+            'mahanayak/mahanayak_09.png',
+            'mahanayak/mahanayak_10.png',
+            'mahanayak/mahanayak_11.png',
+            'mahanayak/mahanayak_12.png',
+            'mahanayak/mahanayak_13.png',
           ];
           return seq[Math.min(seq.length - 1, Math.floor(animTime * 14))];
         }
         case 'kick': {
           const seq = [
-            'rajesh/rajesh_14.png',
-            'rajesh/rajesh_15.png',
-            'rajesh/rajesh_16.png',
-            'rajesh/rajesh_17.png',
-            'rajesh/rajesh_18.png',
-            'rajesh/rajesh_19.png',
+            'mahanayak/mahanayak_14.png',
+            'mahanayak/mahanayak_15.png',
+            'mahanayak/mahanayak_16.png',
+            'mahanayak/mahanayak_17.png',
+            'mahanayak/mahanayak_18.png',
+            'mahanayak/mahanayak_19.png',
           ];
           return seq[Math.min(seq.length - 1, Math.floor(animTime * 12))];
         }
         case 'baton':
         case 'slam': {
-          const seq = ['rajesh/rajesh_20.png', 'rajesh/rajesh_21.png', 'rajesh/rajesh_22.png', 'rajesh/rajesh_23.png'];
+          const seq = ['mahanayak/mahanayak_20.png', 'mahanayak/mahanayak_21.png', 'mahanayak/mahanayak_22.png', 'mahanayak/mahanayak_23.png'];
           return seq[Math.min(seq.length - 1, Math.floor(animTime * 10))];
         }
         case 'sweep':
         case 'flying':
         case 'charge': {
           const seq = [
-            'rajesh/rajesh_26.png',
-            'rajesh/rajesh_27.png',
-            'rajesh/rajesh_28.png',
-            'rajesh/rajesh_29.png',
-            'rajesh/rajesh_30.png',
-            'rajesh/rajesh_31.png',
+            'mahanayak/mahanayak_26.png',
+            'mahanayak/mahanayak_27.png',
+            'mahanayak/mahanayak_28.png',
+            'mahanayak/mahanayak_29.png',
+            'mahanayak/mahanayak_30.png',
+            'mahanayak/mahanayak_31.png',
           ];
           return seq[Math.min(seq.length - 1, Math.floor(animTime * 10))];
         }
         case 'hurt':
-          return Math.floor(animTime * 9) % 2 === 0 ? 'rajesh/rajesh_05.png' : 'rajesh/rajesh_18.png';
+          return Math.floor(animTime * 9) % 2 === 0 ? 'mahanayak/mahanayak_05.png' : 'mahanayak/mahanayak_18.png';
         case 'falling':
-          return 'rajesh/rajesh_24.png';
+          return 'mahanayak/mahanayak_24.png';
         case 'down':
-          return 'rajesh/rajesh_31.png';
+          return 'mahanayak/mahanayak_31.png';
         default:
-          return 'rajesh/rajesh_01.png';
+          return 'mahanayak/mahanayak_01.png';
       }
     }
 
