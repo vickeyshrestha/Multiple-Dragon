@@ -125,13 +125,14 @@ export interface Enemy extends Fighter {
   // Streets-of-Rage style tactical layer (standard goons only)
   aiTactic?: GoonTactic;
   aiTacticTimer?: number;
-  retreatCooldown?: number;
-  retreatRollCooldown?: number;
-  retreatTargetX?: number;
-  retreatTargetZ?: number;
-  retreatChance?: number; // per-enemy personality: 0.25..0.35
-  holdDist?: number; // per-enemy CIRCLE_HOLD radius: 180..300
-  holdLaneZ?: number; // per-enemy vertical lane stagger while holding
+  tacticRollCooldown?: number; // seconds before the next front-cone tactical roll
+  lastTacticHp?: number;
+  detourPhase?: 1 | 2 | 3; // FLANK_DETOUR waypoint: sidestep -> cross behind -> snap in
+  detourDirZ?: 1 | -1; // flank lane below (+1) or above (-1) the player
+  detourOffset?: number; // flank lane distance from the player's lane: 65..95
+  detourBehind?: number; // how far behind the player's back to cross to: 85..120
+  holdDist?: number; // per-enemy CIRCLE_HOLD perimeter radius: 180..280
+  holdLaneZ?: number; // per-enemy depth-lane stagger magnitude while holding
   holdTime?: number; // seconds spent passive in CIRCLE_HOLD
   /** Stage 1 traffic hazard: CPU is evading the bottom lane toward this Y; undefined = normal combat. */
   hazardDodgeZ?: number;
@@ -145,7 +146,7 @@ export interface Enemy extends Fighter {
   bikeHitPlayers?: string[]; // players already rammed this pass
 }
 
-export type GoonTactic = 'APPROACH' | 'CIRCLE_HOLD' | 'BACKSTEP_RETREAT' | 'FLANK_BACKSTAB';
+export type GoonTactic = 'ENGAGE' | 'CIRCLE_HOLD' | 'COMMITTED_RETREAT' | 'FLANK_DETOUR';
 
 export type ItemType = 'momo' | 'momo_plate' | 'tea' | 'tandoori' | 'rupee' | 'gold';
 

@@ -86,6 +86,13 @@ const GOON_BACKSTEP_SPEED = PLAYER_WALK_SPEED * 0.95; // face-to-face backstep: 
 const GOON_ARENA_MARGIN = 60; // goons repositioning stay inside [cameraX + 60, cameraX + viewW - 60]
 const GOON_MAX_HOLD = 2.5; // max seconds a goon stays passive before it is promoted to an attack slot
 const GOON_BACKSTAB_RANGE = 360;
+const GOON_CONE_DX = 260; // player's front threat cone: in front, |dx| < 260 ...
+const GOON_CONE_DZ = 36; // ... and |dz| < 36
+const GOON_SAFE_STANDOFF = 320; // committed retreat ends (-> flank detour) past this distance
+const GOON_FLANK_MIN_DZ = 65; // flank detour lane sits 65-95px above/below the player's lane
+const GOON_FLANK_MAX_DZ = 95;
+const GOON_FLANK_SAFE_DX = 130; // horizontal separation kept while sidestepping, clear of the punch hitbox
+const GOON_MAX_ATTACKERS = 2;
 const GOON_ATTACK_STATES = ['windup', 'punch', 'kick', 'baton', 'sweep', 'flying', 'slam', 'charge'];
 const NEWS_HELI_LINES = [
   'Who IS this big guy?!',
@@ -406,6 +413,7 @@ export class BeatEmUpEngine {
     chainStep?: number;
   } | null = null;
   private blastFx: BlastFx[] = [];
+  private attackTokenCache = new Map<string, Set<Enemy>>();
   private blastSprites = new Map<string, HTMLCanvasElement>();
   private blastQueue: Array<{ at: number; x: number; y: number; tier: 1 | 2 | 3; scale: number; crater: 0 | 1 | 2; first: boolean }> = [];
   private blastClock = 0;
@@ -6207,6 +6215,7 @@ export class BeatEmUpEngine {
       this.goonAiTrack.set(pl.id, t);
     }
 
+    this.attackTokenCache.clear();
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const en = this.enemies[i];
       const isBoss = en.type === 'vickey' || en.type === 'rajesh';
@@ -6556,10 +6565,10 @@ export class BeatEmUpEngine {
       const flankSide = en.flankSide ?? (en.x < p.x ? -1 : 1);
       // Attack Slot System: max 2 enemies hold active attack slots per player (left & right flanks);
       // additional enemies enter a circling/taunting state at a safe distance until a slot opens.
-      const slotHolders = this.enemies
-        .filter((other) => other.hp > 0 && other.state !== 'down' && other.state !== 'falling' && other.targetPlayerId === p.id)
-        .sort((a, b) => this.goonSlotPriority(a, p) - this.goonSlotPriority(b, p));
-      const hasAttackSlot = isBossApproach || slotHolders.indexOf(en) < 2;
+      const slotHolders = this.enemies.filter(
+        (other) => other.hp > 0 && other.state !== 'down' && other.state !== 'falling' && other.targetPlayerId === p.id
+      );
+      const hasAttackSlot = isBossApproach || this.getAttackTokens(p).has(en);
       const activeAttackers = slotHolders.filter(
         (other) =>
           other !== en &&
@@ -6652,22 +6661,55 @@ export class BeatEmUpEngine {
     }
   }
 
-  /** Lower = higher priority for one of the 2 attack slots per player. */
+  /**
+   * Attack tokens: at most GOON_MAX_ATTACKERS enemies per player may close in, preferably one from the front and
+   * one from behind. Computed once per frame per player.
+   */
+  private getAttackTokens(p: Player): Set<Enemy> {
+    const cached = this.attackTokenCache.get(p.id);
+    if (cached) return cached;
+    const ranked = this.enemies
+      .filter((o) => o.hp > 0 && o.state !== 'down' && o.state !== 'falling' && o.targetPlayerId === p.id)
+      .map((o) => ({ o, s: this.goonSlotPriority(o, p) }))
+      .sort((a, b) => a.s - b.s);
+    const set = new Set<Enemy>();
+    if (ranked.length > 0) {
+      const first = ranked[0];
+      set.add(first.o);
+      const firstFront = Math.sign(first.o.x - p.x) === p.facing;
+      const rest = ranked.slice(1);
+      if (rest.length > 0 && GOON_MAX_ATTACKERS > 1) {
+        // Prefer a partner on the other side of the player (front + back pincer) if it is not much worse ranked
+        const other = rest.find((r) => (Math.sign(r.o.x - p.x) === p.facing) !== firstFront && r.s - rest[0].s < 260);
+        set.add((other ?? rest[0]).o);
+      }
+    }
+    this.attackTokenCache.set(p.id, set);
+    return set;
+  }
+
+  /** Lower = higher priority for an attack token. */
   private goonSlotPriority(e: Enemy, p: Player): number {
     let s = Math.hypot(e.x - p.x, e.z - p.z);
-    if (this.isBossType(e.type)) return s;
-    if (GOON_ATTACK_STATES.includes(e.state)) s -= 900; // never strip a slot mid-attack
-    if (e.aiTactic === 'BACKSTEP_RETREAT') s += 600; // retreating goons free their slot
+    if (this.isBossType(e.type)) return s - 2000; // bosses always hold a token
+    if (GOON_ATTACK_STATES.includes(e.state)) s -= 900; // never strip a token mid-attack
+    if (e.aiTactic === 'COMMITTED_RETREAT') s += 600; // retreating goons free their token
     const behind = (p.facing === 1 && e.x < p.x) || (p.facing === -1 && e.x > p.x);
     if (behind && Math.abs(e.x - p.x) < GOON_BACKSTAB_RANGE) s -= 220; // blind-spot ambushers get first dibs
+    if (e.aiTactic === 'FLANK_DETOUR' && (e.detourPhase ?? 1) >= 2) s -= 160; // already circling behind
     if ((e.holdTime ?? 0) > GOON_MAX_HOLD) s -= 500; // waited long enough: rotate in
-    if (e.aiTactic === 'APPROACH' || e.aiTactic === 'FLANK_BACKSTAB') s -= 120; // stickiness, avoids slot flip-flop
+    if (e.aiTactic === 'ENGAGE') s -= 120; // stickiness, avoids token flip-flop
     return s;
   }
 
   /**
-   * Streets-of-Rage style tactical state machine for standard goons.
-   * Returns true when it fully handled this frame's movement/attack; false hands off to the classic APPROACH logic.
+   * Streets of Rage 2 / Final Fight style tactical state machine for standard goons.
+   *   ENGAGE            - holds an attack token: falls through to the classic approach + attack logic (returns false).
+   *   CIRCLE_HOLD       - no token: paces an outer perimeter (180-280px) on a staggered depth lane, outside the front cone.
+   *   COMMITTED_RETREAT - backs away continuously until caught (counter-attacks) or cornered / 320px away -> FLANK_DETOUR.
+   *   FLANK_DETOUR      - 3 waypoints: sidestep to an upper/lower lane at a safe x, cross behind the player's back,
+   *                       then snap onto the player's lane and back-stab (token) or hold the back perimeter (no token).
+   * Returns true when it fully handled this frame's movement/attack.
    */
   private updateGoonTactic(
     en: Enemy,
@@ -6679,124 +6721,195 @@ export class BeatEmUpEngine {
     dx: number,
     dz: number
   ): boolean {
-    if (en.retreatChance === undefined) {
-      en.retreatChance = 0.25 + Math.random() * 0.1;
-      en.holdDist = 180 + Math.random() * 120;
-      en.holdLaneZ = (Math.random() - 0.5) * 70;
-      en.retreatCooldown = 1.5 + Math.random() * 2;
+    if (en.holdDist === undefined) {
+      en.holdDist = 180 + Math.random() * 100;
+      en.holdLaneZ = 40 + Math.random() * 32; // magnitude; front-side holders stay outside the |dz| < 36 threat cone
+      en.tacticRollCooldown = 0.6 + Math.random() * 0.8;
     }
-    en.retreatCooldown = Math.max(0, (en.retreatCooldown ?? 0) - dt);
-    en.retreatRollCooldown = Math.max(0, (en.retreatRollCooldown ?? 0) - dt);
-    en.aiTacticTimer = (en.aiTacticTimer ?? 0) - dt;
+    en.tacticRollCooldown = Math.max(0, (en.tacticRollCooldown ?? 0) - dt);
+    en.aiTacticTimer = (en.aiTacticTimer ?? 0) + dt; // time spent in the current tactic
+    const wasHit = en.lastTacticHp !== undefined && en.hp < en.lastTacticHp;
+    en.lastTacticHp = en.hp;
 
     const camMin = this.cameraX + GOON_ARENA_MARGIN;
     const camMax = this.cameraX + this.viewW - GOON_ARENA_MARGIN;
-    const onScreen = en.x >= camMin && en.x <= camMax;
     const playerVulnerable = p.hp > 0 && p.state !== 'down' && p.state !== 'falling';
-    const behindPlayer = (p.facing === 1 && en.x < p.x) || (p.facing === -1 && en.x > p.x);
-    let tactic: GoonTactic = en.aiTactic ?? 'APPROACH';
+    const sideOfPlayer: 1 | -1 = en.x >= p.x ? 1 : -1;
+    const inFront = sideOfPlayer === p.facing;
+    const adx = Math.abs(dx);
+    const attackRange = desiredDist + 10;
+    let tactic: GoonTactic = en.aiTactic ?? 'ENGAGE';
 
-    // 2. FLANK_BACKSTAB: player faces away and we're in mid-range -> immediate blind-spot ambush (slot-capped)
-    if (playerVulnerable && behindPlayer && Math.abs(dx) < GOON_BACKSTAB_RANGE && hasAttackSlot) {
-      if (tactic !== 'FLANK_BACKSTAB') {
-        tactic = 'FLANK_BACKSTAB';
-        en.aiTacticTimer = 2.4;
-      }
-    } else if (
-      tactic === 'FLANK_BACKSTAB' &&
-      (!playerVulnerable || !hasAttackSlot || en.aiTacticTimer <= 0 || (!behindPlayer && Math.abs(dx) > 150))
-    ) {
-      tactic = 'APPROACH';
-    }
+    const setTactic = (t: GoonTactic) => {
+      if (t !== tactic) en.aiTacticTimer = 0;
+      tactic = t;
+      en.aiTactic = t;
+    };
+    const startDetour = () => {
+      setTactic('FLANK_DETOUR');
+      en.detourPhase = 1;
+      en.detourOffset = GOON_FLANK_MIN_DZ + Math.random() * (GOON_FLANK_MAX_DZ - GOON_FLANK_MIN_DZ);
+      en.detourBehind = 85 + Math.random() * 35;
+      en.detourDirZ = this.pickFlankLaneDir(en, p, en.detourOffset);
+    };
 
-    // 1. BACKSTEP_RETREAT: random (~25-35%) reaction to an aggressive advance or a finished combo, on a 4-6s cooldown
-    if (
-      (tactic === 'APPROACH' || tactic === 'CIRCLE_HOLD') &&
-      playerVulnerable &&
-      onScreen &&
-      !behindPlayer &&
-      en.retreatCooldown <= 0 &&
-      en.retreatRollCooldown <= 0
-    ) {
-      const track = this.goonAiTrack.get(p.id);
-      const near = Math.abs(dx) < 210 && Math.abs(dz) < 60;
-      const advancingToward = !!track && near && track.vx * Math.sign(en.x - p.x) > 140;
-      const comboJustEnded = !!track && track.comboEndTimer > 0 && Math.abs(dx) < 170 && Math.abs(dz) < 50;
-      if (advancingToward || comboJustEnded) {
-        en.retreatRollCooldown = 1.1; // one roll per trigger, not per frame
-        if (Math.random() < (en.retreatChance ?? 0.3)) {
-          const away = en.x >= p.x ? 1 : -1;
-          const tx = Math.max(camMin, Math.min(camMax, en.x + away * (210 + Math.random() * 110)));
-          const zDir = en.z >= p.z ? 1 : -1;
-          // Cornered against the arena edge: compensate with a bigger vertical sidestep
-          const zShift = Math.abs(tx - en.x) < 70 ? 70 + Math.random() * 40 : 25 + Math.random() * 35;
-          const b = this.getWalkableBounds(tx);
-          en.retreatTargetX = tx;
-          en.retreatTargetZ = Math.max(b.minY + 12, Math.min(b.maxY - 10, en.z + zDir * zShift));
-          en.retreatCooldown = 4 + Math.random() * 2;
-          en.aiTacticTimer = 2.0;
-          tactic = 'BACKSTEP_RETREAT';
-        }
-      }
-    }
-
-    if (tactic === 'BACKSTEP_RETREAT' && (!playerVulnerable || en.aiTacticTimer <= 0)) {
-      tactic = 'APPROACH';
-    }
-
-    // 3. CIRCLE_HOLD for goons without one of the 2 attack slots
-    if (tactic === 'APPROACH' && !hasAttackSlot) tactic = 'CIRCLE_HOLD';
-    else if (tactic === 'CIRCLE_HOLD' && hasAttackSlot) tactic = 'APPROACH';
-
-    if (tactic === 'CIRCLE_HOLD') {
-      en.holdTime = (en.holdTime ?? 0) + dt;
-    } else if (tactic !== 'BACKSTEP_RETREAT' && Math.abs(dx) <= desiredDist + 30 && Math.abs(dz) <= 40) {
-      en.holdTime = 0; // engaged
-    }
-    en.aiTactic = tactic;
-
-    if (tactic === 'APPROACH') return false;
-
-    if (tactic === 'FLANK_BACKSTAB') {
-      if (Math.abs(dx) <= desiredDist + 6 && Math.abs(dz) <= 22 && en.aiCooldown <= 0.25) {
-        // Quick strike from behind; the shared windup -> punch/kick/whip pipeline picks the move
+    if (!playerVulnerable) {
+      // Player is grounded: everyone drifts back to the perimeter instead of piling on
+      if (tactic !== 'CIRCLE_HOLD') setTactic('CIRCLE_HOLD');
+    } else if (tactic === 'COMMITTED_RETREAT') {
+      const caught = adx < attackRange && Math.abs(dz) < 30;
+      const atEdge = en.x <= camMin + 6 || en.x >= camMax - 6;
+      if (wasHit) {
+        setTactic('ENGAGE'); // the player caught us and landed a hit: the exchange is on
+        en.tacticRollCooldown = 1.6;
+      } else if (caught) {
+        // Cornered rat: turn and swing at the pursuer (a close-quarters exchange), then fight normally
+        setTactic('ENGAGE');
+        en.tacticRollCooldown = 1.6;
         en.facing = dx >= 0 ? 1 : -1;
         en.state = 'windup';
-        en.stateTimer = 0.12 + Math.random() * 0.08;
+        en.stateTimer = 0.14 + Math.random() * 0.08;
+        en.armor = 0;
+        en.animTime = 0;
+        en.aiCooldown = 0;
+        return true;
+      } else if (atEdge || adx > GOON_SAFE_STANDOFF || en.aiTacticTimer > 6) {
+        startDetour(); // never straight back along the same lane
+      }
+    } else if (tactic === 'FLANK_DETOUR') {
+      if (wasHit || en.aiTacticTimer > 7.5) {
+        setTactic('ENGAGE');
+        en.tacticRollCooldown = 1.4;
+      }
+    } else if (en.tacticRollCooldown <= 0 && !hasAttackSlot) {
+      // Caught in the player's front threat cone without an attack token: commit to a tactical decision
+      const inCone = inFront && Math.abs(dz) < GOON_CONE_DZ && adx < GOON_CONE_DX;
+      if (inCone) {
+        const roomBehindMe = sideOfPlayer === 1 ? camMax - en.x : en.x - camMin;
+        if (roomBehindMe < 150 || Math.random() < 0.65) startDetour();
+        else setTactic('COMMITTED_RETREAT');
+      }
+    }
+
+    // Token bookkeeping for the non-committed states
+    if (tactic === 'ENGAGE' && !hasAttackSlot) setTactic('CIRCLE_HOLD');
+    else if (tactic === 'CIRCLE_HOLD' && hasAttackSlot && playerVulnerable) setTactic('ENGAGE');
+
+    if (tactic === 'CIRCLE_HOLD') en.holdTime = (en.holdTime ?? 0) + dt;
+    else if (tactic === 'ENGAGE' && adx <= desiredDist + 30 && Math.abs(dz) <= 40) en.holdTime = 0;
+
+    if (tactic === 'ENGAGE') return false;
+
+    if (tactic === 'COMMITTED_RETREAT') {
+      // Back-pedal away from the player, still facing them, until caught or cornered
+      const tx = en.x + sideOfPlayer * 120;
+      const tz = en.z + Math.sign(en.z - p.z || 1) * 14; // slight drift off the lane while backing away
+      this.moveGoonToward(en, tx, tz, GOON_BACKSTEP_SPEED, dt, true);
+      en.facing = sideOfPlayer === 1 ? -1 : 1;
+      return true;
+    }
+
+    if (tactic === 'FLANK_DETOUR') {
+      const b = this.getWalkableBounds(en.x);
+      const zMin = b.minY + 12;
+      const zMax = b.maxY - 10;
+      const off = en.detourOffset ?? GOON_FLANK_MIN_DZ;
+      let flankZ = Math.max(zMin, Math.min(zMax, p.z + (en.detourDirZ ?? -1) * off));
+      if (Math.abs(flankZ - p.z) < GOON_FLANK_MIN_DZ - 15) {
+        // Player drifted toward that edge: swap to the other depth lane
+        en.detourDirZ = en.detourDirZ === 1 ? -1 : 1;
+        flankZ = Math.max(zMin, Math.min(zMax, p.z + en.detourDirZ * off));
+      }
+      const behindX = p.x - p.facing * (en.detourBehind ?? 100);
+      const phase = en.detourPhase ?? 1;
+      const laneClear = Math.abs(en.z - p.z) >= GOON_FLANK_MIN_DZ - 12;
+
+      if (phase === 1) {
+        // Vertical sidestep toward the flank lane, never within 130px of the player's x
+        const tx = adx < GOON_FLANK_SAFE_DX ? p.x + sideOfPlayer * GOON_FLANK_SAFE_DX : en.x;
+        this.moveGoonToward(en, tx, flankZ, en.speed * 1.05, dt, true);
+        en.facing = dx >= 0 ? 1 : -1;
+        if (Math.abs(en.z - flankZ) < 10) en.detourPhase = 2;
+        return true;
+      }
+
+      if (phase === 2) {
+        if (!laneClear && adx < GOON_FLANK_SAFE_DX) {
+          en.detourPhase = 1; // got pushed back onto the player's lane: sidestep again first
+          return true;
+        }
+        // Cross behind the player's back along the flank lane (follows the back if the player turns)
+        this.moveGoonToward(en, behindX, flankZ, en.speed * 1.12, dt, true);
+        en.facing = behindX >= en.x ? 1 : -1;
+        if (!inFront && Math.abs(en.x - behindX) < 22) en.detourPhase = 3;
+        return true;
+      }
+
+      // Phase 3: we are behind the player
+      if (inFront) {
+        // The player turned around to face us: keep circling to the new back side, or back off
+        if (Math.random() < 0.6) en.detourPhase = 2;
+        else setTactic('COMMITTED_RETREAT');
+        return true;
+      }
+      if (!hasAttackSlot) {
+        // No token: hold the back perimeter on a staggered lane until one frees up
+        en.flankSide = sideOfPlayer;
+        setTactic('CIRCLE_HOLD');
+        en.tacticRollCooldown = 1.2;
+        return true;
+      }
+      if (adx <= desiredDist + 6 && Math.abs(dz) <= 22 && en.aiCooldown <= 0.3) {
+        // Snap-in ambush: back-stab through the shared windup -> punch/kick/grab pipeline
+        en.facing = dx >= 0 ? 1 : -1;
+        en.state = 'windup';
+        en.stateTimer = 0.1 + Math.random() * 0.08;
         en.armor = 0;
         en.animTime = 0;
         en.aiCooldown = 0;
         en.holdTime = 0;
-        en.aiTactic = 'APPROACH';
+        setTactic('ENGAGE');
+        en.tacticRollCooldown = 1.2;
         return true;
       }
-      const blindX = p.x - p.facing * (desiredDist - 4);
-      this.moveGoonToward(en, blindX, p.z, en.speed * 1.12, dt, false);
+      const snapX = p.x - p.facing * (desiredDist - 4);
+      this.moveGoonToward(en, snapX, p.z, en.speed * 1.2, dt, true);
+      en.facing = dx >= 0 ? 1 : -1;
       return true;
     }
 
-    if (tactic === 'BACKSTEP_RETREAT') {
-      const tx = Math.max(camMin, Math.min(camMax, en.retreatTargetX ?? en.x));
-      const tz = en.retreatTargetZ ?? en.z;
-      if (Math.abs(tx - en.x) < 10 && Math.abs(tz - en.z) < 10) {
-        en.aiTactic = hasAttackSlot ? 'APPROACH' : 'CIRCLE_HOLD';
-        en.aiCooldown = Math.max(en.aiCooldown, 0.25);
-        en.state = 'idle';
-        return true;
-      }
-      this.moveGoonToward(en, tx, tz, GOON_BACKSTEP_SPEED, dt, true);
-      return true;
-    }
-
-    // CIRCLE_HOLD: pace laterally at mid-range on a staggered depth lane, surrounding the player
-    const holdDist = en.holdDist ?? 240;
-    let side: 1 | -1 = en.flankSide ?? (en.x < p.x ? -1 : 1);
+    // CIRCLE_HOLD: outer perimeter at 180-280px on a staggered lane, pacing gently
+    const holdDist = en.holdDist ?? 230;
+    let side: 1 | -1 = en.flankSide ?? sideOfPlayer;
     if ((side === 1 && p.x + holdDist > camMax) || (side === -1 && p.x - holdDist < camMin)) side = side === 1 ? -1 : 1;
-    const paceX = Math.sin(this.elapsed * 1.6 + i * 1.7) * 36;
+    const frontSide = side === p.facing;
+    // Lane stagger: index-based sign, and front-side holders keep out of the threat cone
+    const laneSign = i % 2 === 0 ? -1 : 1;
+    const laneMag = en.holdLaneZ ?? 50;
+    const laneZ = frontSide ? laneSign * laneMag : laneSign * laneMag * 0.6;
+    const paceX = Math.sin(this.elapsed * 1.6 + i * 1.7) * 30;
     const holdX = Math.max(camMin, Math.min(camMax, p.x + side * holdDist + paceX));
-    const holdZ = p.z + (en.holdLaneZ ?? 0) + Math.cos(this.elapsed * 1.3 + i) * 20;
+    const holdZ = p.z + laneZ + Math.cos(this.elapsed * 1.3 + i) * 10;
     this.moveGoonToward(en, holdX, holdZ, Math.min(en.speed * 0.72, GOON_REPOSITION_SPEED_CAP), dt, true);
+    en.facing = dx >= 0 ? 1 : -1;
     return true;
+  }
+
+  /** Picks the flank depth lane (+1 = toward the camera/lower street, -1 = upper) with more room, avoiding the Stage 1 traffic lane. */
+  private pickFlankLaneDir(en: Enemy, p: Player, offset: number): 1 | -1 {
+    const b = this.getWalkableBounds(p.x);
+    const zMin = b.minY + 12;
+    const zMax = b.maxY - 10;
+    let roomUp = p.z - zMin;
+    let roomDown = zMax - p.z;
+    const hazardLive = this.currentStage === 1 && this.ktmHazard.phase !== 'idle';
+    if (hazardLive && p.z + offset > this.laneBottom - 100) roomDown = -1; // incoming car in the bottom lane
+    if (roomUp >= offset && roomDown >= offset) {
+      // Both fit: keep to the side we're already on, with a little randomness
+      return Math.random() < 0.75 ? (en.z >= p.z ? 1 : -1) : en.z >= p.z ? -1 : 1;
+    }
+    if (roomUp === roomDown) return Math.random() < 0.5 ? -1 : 1;
+    return roomUp > roomDown ? -1 : 1;
   }
 
   /** Steps a goon toward a target with soft separation, walkable/arena clamping, and walk/idle state. */
@@ -8825,7 +8938,8 @@ export class BeatEmUpEngine {
     }
     if (isMaxFeatureOn('cloudShadows') && !this.epilogueTimer && !(this.currentStage === 3 && this.stage3Phase === 'elevator')) this.drawCloudShadows();
     if (giSun) this.drawGlobalIlluminationGrade();
-    this.weather.drawForegroundWeather(ctx);
+    // The Stage 3 elevator is indoors: no rain / snow / lightning falls inside the cab (rooftop keeps its weather)
+    if (!(this.currentStage === 3 && this.stage3Phase === 'elevator')) this.weather.drawForegroundWeather(ctx);
     this.drawForegroundNewsHelicopter();
     this.drawUfoAbduction();
     if (this.currentStage === 1 || this.currentStage === 2 || (this.currentStage === 3 && this.stage3Phase === 'street')) {
