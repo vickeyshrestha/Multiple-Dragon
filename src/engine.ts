@@ -139,8 +139,6 @@ interface HazardParticle {
 const POLICE_TRUCK_SCALE = 0.9;
 /** Truck centre x inside every special/l1_*.png frame (one bumper/ground-keyed window). */
 const L1_PICKUP_ANCHOR_X = 250;
-/** Level 1 truck peels out to the right at this special time (ammo stays hanging on screen). */
-const L1_EXIT_T = 8.4;
 
 
 
@@ -4644,17 +4642,9 @@ export class BeatEmUpEngine {
 
     ps.truckX = centerTruckX;
     if (variant === 1) {
-      // 3-round rifle burst as the officer hits the road, then the truck peels out right after the RPG shot
-      for (const [k, at] of [['r1', 5.45], ['r2', 5.52], ['r3', 5.59]] as const) {
+      // 3-round rifle burst once the officer has the rifle up; the truck then stays parked (like Level 2)
+      for (const [k, at] of [['r1', 5.75], ['r2', 5.82], ['r3', 5.89]] as const) {
         if (tt >= at && once(k)) this.sound.playRifleShot();
-      }
-      if (tt >= L1_EXIT_T) {
-        if (once('l1exit')) {
-          this.sound.playTireScreech();
-          this.sound.playPoliceEngine(1.1);
-        }
-        const k = Math.min(1, (tt - L1_EXIT_T) / 1.25);
-        ps.truckX = centerTruckX + (ps.leftCamX + this.viewW + 520 - centerTruckX) * k * k;
       }
     }
 
@@ -9969,11 +9959,10 @@ export class BeatEmUpEngine {
     this.drawPoliceExplosions();
   }
 
-  /** LV1 pickup + the "GOOD LUCK SIR!" bubble (standard timeline: halts at 5.2s, peels out at L1_EXIT_T). */
+  /** LV1 pickup + the "GOOD LUCK SIR!" bubble (standard timeline: halts at 5.2s, stays parked). */
   private drawL1PickupWithBubble(t: number, tx: number, tz: number, worldX: number): void {
-    const exiting = t >= L1_EXIT_T;
-    this.drawL1Pickup(t - 5.2, tx, tz, worldX, exiting || t < 5.2);
-    if (t >= 5.6 && t < L1_EXIT_T) this.drawL1Bubble(tx, tz);
+    this.drawL1Pickup(t - 5.2, tx, tz, worldX, t < 5.2);
+    if (t >= 5.6 && t < 10.05) this.drawL1Bubble(tx, tz);
   }
 
   private drawL1Bubble(tx: number, tz: number): void {
@@ -10001,14 +9990,13 @@ export class BeatEmUpEngine {
 
   /** Level 1 pickup frame for s = seconds since the truck halts (fire at s = 1.25, same timers as before). */
   private l1PickupFrame(s: number, exiting: boolean): string {
+    // Officer stays on the road the whole time (no bed/ground flip-flopping); each pose is held long enough to read
     if (exiting || s < 0) return 'special/l1_drive.png';
-    if (s < 0.22) return 'special/l1_dismount.png';
-    if (s < 0.44) return 'special/l1_rifle.png';
-    if (s < 0.66) return 'special/l1_climb.png';
-    if (s < 1.25) return 'special/l1_mount.png';
-    if (s < 1.55) return 'special/l1_fire.png';
-    if (s < 2.4) return 'special/l1_backblast.png';
-    return 'special/l1_mount.png';
+    if (s < 0.5) return 'special/l1_dismount.png';
+    if (s < 1.25) return 'special/l1_rifle.png';
+    if (s < 1.6) return 'special/l1_fire.png';
+    if (s < 2.5) return 'special/l1_backblast.png';
+    return 'special/l1_rifle.png'; // standing guard beside the parked truck
   }
 
   /** Same on-screen size as the old police/*.png art (truck ~305 "old px" bumper to bumper). */
@@ -10048,14 +10036,14 @@ export class BeatEmUpEngine {
     ctx.drawImage(img, left, tz - dh + footPad, dw, dh);
 
     // Additive lighting: rifle burst flashes, RPG muzzle flash + backblast bloom on the street and fighters
-    if (!exiting && s >= 0.22 && s < 0.44) {
-      const k = ((s - 0.22) / 0.073) % 1;
+    if (!exiting && s >= 0.55 && s < 0.77) {
+      const k = ((s - 0.55) / 0.073) % 1;
       if (k < 0.45) this.drawL1Flash(tx + 8 * u, tz - 100 * u, 70 * u, 0.55, tz);
-    } else if (!exiting && s >= 1.25 && s < 2.4) {
+    } else if (!exiting && s >= 1.25 && s < 2.5) {
       const m = this.l1PickupMuzzle(tx, tz);
-      const fade = s < 1.55 ? 1 : Math.max(0, 1 - (s - 1.55) / 0.85);
+      const fade = s < 1.6 ? 1 : Math.max(0, 1 - (s - 1.6) / 0.9);
       this.drawL1Flash(m.x - 30 * u, m.y, 85 * u, 0.5 * fade, tz);
-      if (s < 1.55) this.drawBazookaFireBloomAndLight(tx, tz, 320 * u, 141 * u);
+      if (s < 1.6) this.drawBazookaFireBloomAndLight(tx, tz, 320 * u, 141 * u);
     }
   }
 
