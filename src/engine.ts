@@ -1574,6 +1574,7 @@ export class BeatEmUpEngine {
     this.nearItem = null;
     this.policeSpecial = null;
     this.permanentDecals = [];
+    this.sound.stopJetImpactLoop(0.05);
     this.blastFx = [];
     this.blastQueue = [];
     this.screenFlash = 0;
@@ -1871,6 +1872,7 @@ export class BeatEmUpEngine {
     this.running = false;
     cancelAnimationFrame(this.rafId);
     this.sound.stopMusic();
+    this.sound.stopJetImpactLoop(0.05);
     if (this.stage5World3d) {
       this.stage5World3d.dispose();
       this.stage5World3d = null;
@@ -2736,6 +2738,7 @@ export class BeatEmUpEngine {
         this.render();
       } else {
         this.pollControllers();
+        if (this.paused || !this.running) this.sound.stopJetImpactLoop(0.15); // restarts on resume while bombarding
         if (!this.paused) {
           if (this.onlineRole === 'host') {
             for (const slot of this.extraPlayers) {
@@ -3390,7 +3393,6 @@ export class BeatEmUpEngine {
       if (q.at > this.blastClock) continue;
       this.blastQueue.splice(i, 1);
       this.spawnBlast(q.tier, q.x, q.y, q.scale);
-      this.sound.playBigExplosion(0.85);
       if (q.first) this.hitStop = Math.max(this.hitStop, 0.07);
       if (q.crater) this.addCrater(q.x, q.y, q.crater === 2 ? 'crater_deep_f16' : 'crater_medium', q.crater === 2 ? 1.0 : 0.9, q.crater === 2);
     }
@@ -4109,6 +4111,10 @@ export class BeatEmUpEngine {
 
     if (this.policeSpecial) {
       this.updatePoliceSpecial(dt);
+      // Level 3: jet missile impact sound loops from the first impact until the bombardment completes
+      const lps = this.policeSpecial as { variant?: number; bombardTriggered: boolean } | null;
+      if (lps?.variant === 3 && lps.bombardTriggered) this.sound.startJetImpactLoop();
+      else if (!lps) this.sound.stopJetImpactLoop();
       this.updateBlastFx(dt);
       this.updateSparksAndItems(dt);
       if (this.currentStage !== 3 && !this.epilogueTimer) {
@@ -4122,6 +4128,7 @@ export class BeatEmUpEngine {
       return;
     }
 
+    this.sound.stopJetImpactLoop();
     this.updateBlastFx(dt);
     if (this.player.lives > 0) this.updatePlayer(dt, this.player, false, this.latestP1Gp);
     for (const slot of this.extraPlayers) {
@@ -4325,12 +4332,9 @@ export class BeatEmUpEngine {
       if (ps.isStage4Final) this.cameraY = 0;
       if (!ps.enginePlayed) {
         ps.enginePlayed = true;
-        if (variant === 3) {
-          this.sound.playJetRoar(4.2);
-        } else {
-          if (variant === 2) this.sound.playSiren();
-          this.sound.playPoliceEngine(1.0);
-        }
+        if (variant === 3) this.sound.playJetArrive();
+        else if (variant === 2) this.sound.playSedanArrive();
+        else this.sound.playPoliceEngine(1.0);
       }
       if (tt >= 5.12 && !ps.brakePlayed) {
         ps.brakePlayed = true;
@@ -4354,11 +4358,10 @@ export class BeatEmUpEngine {
           this.sound.playSlam();
           this.screenShake = 12;
         } else if (variant === 2) {
-          this.sound.playBazookaFire();
+          this.sound.playSedanMissileFire();
           this.screenShake = 9;
         } else {
-          this.sound.playBazookaFire();
-          this.sound.playMissileIncoming(0.9);
+          this.sound.playJetMissileFire();
           this.screenShake = 8;
         }
       }
@@ -4604,11 +4607,13 @@ export class BeatEmUpEngine {
       this.cameraY = 0;
       if (!ps.enginePlayed) {
         ps.enginePlayed = true;
-        this.sound.playPoliceEngine(1.0);
+        if (ps.variant === 3) this.sound.playJetArrive();
+        else if (ps.variant === 2) this.sound.playSedanArrive();
+        else this.sound.playPoliceEngine(1.0);
       }
       if (t >= tArrive + 1.12 && !ps.brakePlayed) {
         ps.brakePlayed = true;
-        this.sound.playTireScreech();
+        if (ps.variant !== 3) this.sound.playTireScreech();
       }
       const pRoll = (t - tArrive) / 1.2;
       const easeOut = 1 - Math.pow(1 - pRoll, 3);
@@ -4624,7 +4629,9 @@ export class BeatEmUpEngine {
       this.cameraX = ps.leftCamX;
       this.cameraY = 0;
       if (t >= tLaunch && t - dt < tLaunch) {
-        this.sound.playSlam();
+        if (ps.variant === 3) this.sound.playJetMissileFire();
+        else if (ps.variant === 2) this.sound.playSedanMissileFire();
+        else this.sound.playSlam();
         this.screenShake = 12;
       }
       return;

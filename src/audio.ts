@@ -388,6 +388,8 @@ export class SoundEngine {
   }
 
   private sfxPreloaded = false;
+  private specialImpactLoop: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private specialImpactLoopWanted = false;
 
   private preloadSfx(): void {
     if (this.sfxPreloaded) return;
@@ -401,6 +403,11 @@ export class SoundEngine {
       '/audio/itemPick.wav',
       '/audio/StageClear.wav',
       '/audio/fight.mp3',
+      '/audio/special_sedan_arrive.mp3',
+      '/audio/special_sedan_fire.mp3',
+      '/audio/special_jet_arrive.mp3',
+      '/audio/special_jet_fire.mp3',
+      '/audio/special_jet_impact.mp3',
     ];
     for (const u of urls) {
       void this.getVoiceBuffer(u);
@@ -975,6 +982,64 @@ export class SoundEngine {
     g.connect(ctx.destination);
     o.start(now);
     o.stop(now + 0.34);
+  }
+
+  /** Level 2 special: police sedan arriving. */
+  playSedanArrive(): void {
+    this.playSfxBuffer('/audio/special_sedan_arrive.mp3', 1.0);
+  }
+
+  /** Level 2 special: officer fires the bazooka rocket from the sedan. */
+  playSedanMissileFire(): void {
+    this.playSfxBuffer('/audio/special_sedan_fire.mp3', 1.0);
+  }
+
+  /** Level 3 special: F-16 arriving. */
+  playJetArrive(): void {
+    this.playSfxBuffer('/audio/special_jet_arrive.mp3', 1.0);
+  }
+
+  /** Level 3 special: F-16 releases its missiles. */
+  playJetMissileFire(): void {
+    this.playSfxBuffer('/audio/special_jet_fire.mp3', 1.0);
+  }
+
+  /** Level 3 special: missile impacts on the ground, looped until the bombardment is over. Idempotent. */
+  startJetImpactLoop(): void {
+    if (this.specialImpactLoop || this.specialImpactLoopWanted || this.muted) return;
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    this.specialImpactLoopWanted = true;
+    const url = '/audio/special_jet_impact.mp3';
+    const begin = (buf: AudioBuffer) => {
+      if (!this.specialImpactLoopWanted || this.specialImpactLoop || this.muted) return;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const gain = ctx.createGain();
+      gain.gain.value = 1.0;
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      src.start();
+      this.specialImpactLoop = { src, gain };
+    };
+    const cached = this.voiceBuffers.get(url);
+    if (cached) begin(cached);
+    else void this.getVoiceBuffer(url).then((b) => b && begin(b));
+  }
+
+  /** Stops the jet impact loop with a short fade (lets the last blast ring out). */
+  stopJetImpactLoop(fadeSec = 0.6): void {
+    this.specialImpactLoopWanted = false;
+    const loop = this.specialImpactLoop;
+    if (!loop) return;
+    this.specialImpactLoop = null;
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    loop.gain.gain.setValueAtTime(loop.gain.gain.value, now);
+    loop.gain.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
+    loop.src.stop(now + fadeSec + 0.05);
   }
 
   /** Tactical concussion charge: crisp low-end thump with a short crack. */
