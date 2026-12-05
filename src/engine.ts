@@ -322,6 +322,35 @@ export class BeatEmUpEngine {
   private stage5ChasmDropTimer = 0;
   private chasmParticles: Array<{ x: number; y: number; vx: number; vy: number; size: number; isMist: boolean; life: number; maxLife: number }> = [];
   private broccoliEpilogueTimer = 0;
+  /** True Final cave co-bosses: Wakanda (fire) + Bear Bahadur Bazooka (ice) join Broccoli at 50% HP. */
+  private caveDuo: { triggered: boolean; attackTimer: number; phase: 'chase' | 'position' | 'telegraph' | 'sweep'; phaseTimer: number; members: Enemy[] } = {
+    triggered: false,
+    attackTimer: 0,
+    phase: 'chase',
+    phaseTimer: 0,
+    members: [],
+  };
+  /** Persistent blood pools under the three dead cave bosses (never fade, survive the extraction). */
+  private caveBossPools: BloodPool[] = [];
+  private caveBossPooled = new WeakSet<Enemy>();
+  private caveDuoFx: Array<{ x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; ice: boolean }> = [];
+  private caveVictoryDelay = 0;
+  /** Sequential UFO extraction of Broccoli, Wakanda and Bear Bahadur after all three are down. */
+  private caveExtraction: {
+    bodies: Array<{ en: Enemy; gone: boolean }>;
+    idx: number;
+    phase: 'fly' | 'lock' | 'lift' | 'flash' | 'post' | 'fade';
+    t: number;
+    ufoX: number;
+    ufoY: number;
+    fromX: number;
+    fromY: number;
+    flash: number;
+    sparkles: Array<{ x: number; y: number; vy: number; life: number }>;
+  } | null = null;
+  /** True-ending frame: alien in the UFO beam + "ALL WERE EXTRACTED FROM EARTH." (real seconds). */
+  private caveFinalTimer = 0;
+  private caveFinalChars = 0;
   private noBackupBannerTimer = 0;
   private stage5World3d: Stage5World3D | null = null;
   private mountains123: Stage123Mountains3D | null = null;
@@ -1409,6 +1438,7 @@ export class BeatEmUpEngine {
       const bImg = this.sprites.get('broccoli/walk_01.png');
       return bImg ? bImg.width * this.getBroccoliBossScale() * 0.5 : 135;
     }
+    if (type === 'wakanda' || type === 'bearbahadur') return 75 * this.getCaveDuoScale();
     const frame = this.sprites.getEnemyFrame(type, 'idle', 0);
     const img = this.sprites.get(frame);
     if (img) {
@@ -1435,7 +1465,7 @@ export class BeatEmUpEngine {
   }
 
   private isBossType(t: EnemyType): boolean {
-    return t === 'vickey' || t === 'mahanayak' || t === 'quesadilla1' || t === 'quesadilla2' || t === 'broccoli';
+    return t === 'vickey' || t === 'mahanayak' || t === 'quesadilla1' || t === 'quesadilla2' || t === 'broccoli' || t === 'wakanda' || t === 'bearbahadur';
   }
 
   private getBroccoliBossScale(): number {
@@ -1715,6 +1745,14 @@ export class BeatEmUpEngine {
     this.stage5ChasmDropTimer = 0;
     this.chasmParticles = [];
     this.broccoliEpilogueTimer = 0;
+    this.caveDuo = { triggered: false, attackTimer: 0, phase: 'chase', phaseTimer: 0, members: [] };
+    this.caveBossPools = [];
+    this.caveBossPooled = new WeakSet<Enemy>();
+    this.caveDuoFx = [];
+    this.caveVictoryDelay = 0;
+    this.caveExtraction = null;
+    this.caveFinalTimer = 0;
+    this.caveFinalChars = 0;
     this.noBackupBannerTimer = 0;
     this.stage5World3d?.exitIcyCave();
     this.snowFootprints = [];
@@ -4409,6 +4447,11 @@ export class BeatEmUpEngine {
     if (this.heroSurprisedTimer > 0) this.heroSurprisedTimer = Math.max(0, this.heroSurprisedTimer - dt);
     if (this.noBackupBannerTimer > 0) this.noBackupBannerTimer = Math.max(0, this.noBackupBannerTimer - dt);
 
+    if (this.caveFinalTimer > 0) {
+      this.updateCaveFinal(dt / 1.3);
+      return;
+    }
+
     if (this.broccoliEpilogueTimer > 0) {
       this.broccoliEpilogueTimer += dt / 1.3;
       if (this.broccoliEpilogueTimer >= 15.0) {
@@ -4707,6 +4750,11 @@ export class BeatEmUpEngine {
       return;
     }
 
+    if (this.caveExtraction) {
+      this.updateCaveExtraction(dt);
+      return;
+    }
+
     if (this.ufoAbduction) {
       const ua = this.ufoAbduction;
       const prevT = ua.timer;
@@ -4888,6 +4936,7 @@ export class BeatEmUpEngine {
     this.updateKtmHazard(dt);
     this.updateWavesAndCamera();
     this.updateEnemies(dt);
+    this.updateCaveDuo(dt);
     this.clampStage3Enemies();
     this.updateSparksAndItems(dt);
     if (this.currentStage !== 3 && !this.epilogueTimer) {
@@ -5729,6 +5778,7 @@ export class BeatEmUpEngine {
       p.animTime += dt;
     }
     if (p.invulnTimer > 0) p.invulnTimer -= dt;
+    if (p.chillTimer && p.chillTimer > 0) p.chillTimer = Math.max(0, p.chillTimer - dt / 1.3);
     if (p.hitFlash > 0) p.hitFlash -= dt;
     if (p.comboWindow > 0) p.comboWindow -= dt;
     p.specialCharge = Math.min(100, p.specialCharge + dt * 5.5);
@@ -5851,8 +5901,9 @@ export class BeatEmUpEngine {
       }
 
       if (mx !== 0) p.facing = mx > 0 ? 1 : -1;
-      const moveVx = mx * 290;
-      const moveVz = mz * 185;
+      const chillMul = p.chillTimer && p.chillTimer > 0 ? 0.5 : 1; // Bear Bahadur's ice breath slow
+      const moveVx = mx * 290 * chillMul;
+      const moveVz = mz * 185 * chillMul;
       p.x += moveVx * dt;
       p.z += moveVz * dt;
 
@@ -6472,10 +6523,18 @@ export class BeatEmUpEngine {
     }
 
     if (this.currentStage === 5 && this.stage5CavePhase === 'cave_fight') {
+      // All three cave bosses must be down (Broccoli + Wakanda + Bear Bahadur) before the triple extraction
       const broccoli = this.enemies.find((e) => e.type === 'broccoli');
-      if (broccoli && broccoli.hp <= 0 && broccoli.state === 'down' && this.bossOutroDelayTimer <= 0 && !this.bossCutscene) {
-        this.bossOutroPendingPos = { x: this.clampCutsceneX(broccoli.x), z: broccoli.z, facing: broccoli.facing };
-        this.bossOutroDelayTimer = 2.0;
+      if (
+        broccoli &&
+        broccoli.hp <= 0 &&
+        broccoli.state === 'down' &&
+        this.caveDuoAllDown() &&
+        this.caveVictoryDelay <= 0 &&
+        !this.caveExtraction &&
+        !this.bossCutscene
+      ) {
+        this.caveVictoryDelay = 1.2;
       }
     }
 
@@ -6844,6 +6903,8 @@ export class BeatEmUpEngine {
       quesadilla1: { name: 'QUESADILLA', hp: 2400, dmg: 60, spd: 175, score: 10000 },
       quesadilla2: { name: 'TWO-HEADED QUESADILLA', hp: 2400, dmg: 70, spd: 190, score: 15000 },
       broccoli: { name: 'BROCCOLI', hp: 2800, dmg: 65, spd: 215, score: 25000 },
+      wakanda: { name: 'WAKANDA', hp: 1500, dmg: 38, spd: 150, score: 12000 },
+      bearbahadur: { name: 'BEAR BAHADUR BAZOOKA', hp: 1500, dmg: 34, spd: 145, score: 12000 },
       bhim: { name: 'BHATBHATE BHIM', hp: 390, dmg: 28, spd: 176, score: 2500 }, // tough biker: ~1.3x a heavy goon
     };
     const c = configs[type];
@@ -7071,6 +7132,9 @@ export class BeatEmUpEngine {
         if (this.isBossType(en.type) && en.hp <= 0 && this.bossOutroDelayTimer > 0) {
           continue;
         }
+        if (en.hp <= 0 && (en.type === 'broccoli' || this.isCaveCoBoss(en.type))) {
+          continue; // cave bosses stay down as corpses until the UFO extracts them
+        }
         en.stateTimer -= dt;
         if (en.stateTimer <= 0) {
           if (en.hp <= 0) {
@@ -7087,6 +7151,11 @@ export class BeatEmUpEngine {
       if (en.state === 'hurt') {
         en.stateTimer -= dt;
         if (en.stateTimer <= 0) en.state = 'idle';
+        continue;
+      }
+
+      if (this.isCaveCoBoss(en.type)) {
+        this.updateCaveCoBossAI(en, p, dt);
         continue;
       }
 
@@ -9053,6 +9122,10 @@ export class BeatEmUpEngine {
   private render(): void {
     setWallStage(this.currentStage);
     const ctx = this.ctx;
+    if (this.caveFinalTimer > 0) {
+      this.renderCaveFinal(ctx);
+      return;
+    }
     if (this.broccoliEpilogueTimer > 0) {
       renderChitwanEpilogue(ctx, this.broccoliEpilogueTimer, this.viewW, this.viewH, this.sprites.get('props/ufo.png'), 'broccoli');
       return;
@@ -9477,6 +9550,8 @@ export class BeatEmUpEngine {
     // Permanent special-attack craters: road decal layer, under blood / shadows / fighters
     this.drawGroundDecals();
 
+    this.drawCaveBossPools();
+
     // Resident Evil-style expanding blood pools on the street
     for (const pool of this.bloodPools) {
       const px = pool.x - this.cameraX;
@@ -9557,6 +9632,13 @@ export class BeatEmUpEngine {
       const actor = this.cutsceneActor;
       drawables.push({ z: actor.z, draw: () => this.drawEnemy(actor) });
     }
+    if (this.caveExtraction) {
+      const ce = this.caveExtraction;
+      ce.bodies.forEach((b, bi) => {
+        if (b.gone || (bi === ce.idx && (ce.phase === 'lift' || ce.phase === 'flash'))) return;
+        drawables.push({ z: b.en.z - 0.5, draw: () => this.drawEnemy(b.en) });
+      });
+    }
     for (const ball of this.soccerBalls) {
       drawables.push({ z: ball.z + 2, draw: () => this.drawSoccerBall(ball) });
     }
@@ -9624,6 +9706,7 @@ export class BeatEmUpEngine {
     drawables.sort((a, b) => a.z - b.z);
     drawables.forEach((d) => d.draw());
     this.drawHazardParticles();
+    this.drawCaveDuoFx();
 
     if (this.bossOutroPos || this.bossTransform || this.bossDeadAlienPos) {
       this.drawBossAlienTransform();
@@ -9754,6 +9837,7 @@ export class BeatEmUpEngine {
     if (!(this.currentStage === 3 && this.stage3Phase === 'elevator')) this.weather.drawForegroundWeather(ctx);
     this.drawForegroundNewsHelicopter();
     this.drawUfoAbduction();
+    this.drawCaveExtraction();
     if (this.currentStage === 1 || this.currentStage === 2 || (this.currentStage === 3 && this.stage3Phase === 'street')) {
       renderForegroundStreetLamps(ctx, this.cameraX, this.elapsed, this.viewW, this.viewH, this.currentStage === 3 ? 2 : this.currentStage);
     }
@@ -11103,6 +11187,10 @@ export class BeatEmUpEngine {
 
   private drawEnemy(en: Enemy): void {
     const ds = this.getDepthScale(en.z);
+    if (this.isCaveCoBoss(en.type)) {
+      this.drawCaveCoBoss(en, ds);
+      return;
+    }
     if (en.type === 'bhim') {
       this.drawBhim(en, ds);
       return;
@@ -11694,7 +11782,7 @@ export class BeatEmUpEngine {
 
     const extraCount = this.extraPlayers.length;
     const isMulti3Plus = !compact && extraCount >= 2;
-    const boss = this.enemies.find((e) => this.isBossType(e.type));
+    const boss = this.enemies.find((e) => e.type === 'broccoli') ?? this.enemies.find((e) => this.isBossType(e.type));
 
     if (isMulti3Plus) {
       const allEntries = this.getAllPlayerEntries();
@@ -11977,7 +12065,9 @@ export class BeatEmUpEngine {
       ctx.textAlign = 'right';
       const bossHudTitle =
         this.currentStage === 5
-          ? boss.type === 'quesadilla1'
+          ? boss.type === 'broccoli'
+            ? 'BROCCOLI - ICY CAVE'
+            : boss.type === 'quesadilla1'
             ? 'QUESADILLA - HIMALAYAS'
             : 'TWO-HEADED QUESADILLA - MUSTANG'
           : this.currentStage === 4
@@ -11998,6 +12088,7 @@ export class BeatEmUpEngine {
       ctx.fillRect(bx, bHudY + 32, bw * Math.max(0, boss.hp / boss.maxHp), 18);
       ctx.strokeStyle = '#facc15';
       ctx.strokeRect(bx, bHudY + 32, bw, 18);
+      this.drawCaveDuoBars(ctx, bHudX, bHudY + 70, bHudW, compact);
     }
 
     // Top-of-screen P2 / P3 / P4 Press Start prompts & Hero Select cards on PC (or "INSERT COIN" on Mobile)
@@ -12614,6 +12705,894 @@ export class BeatEmUpEngine {
 
       ctx.restore();
     }
+  }
+
+  // ===== True Final cave co-bosses: WAKANDA (fire) + BEAR BAHADUR BAZOOKA (ice) =====
+
+  private isCaveCoBoss(t: EnemyType): boolean {
+    return t === 'wakanda' || t === 'bearbahadur';
+  }
+
+  /** Co-bosses render at 0.75x Broccoli's height (the sheets are stored with a 300px standing pose). */
+  private getCaveDuoScale(): number {
+    const b = this.sprites.get('broccoli/walk_01.png');
+    const bh = b ? this.sprites.getVisibleBounds(b).visibleHeight * this.getBroccoliBossScale() : 480;
+    return (bh * 0.75) / 300;
+  }
+
+  /** Feet x (sprite px, facing right) of each standing pose so the body never jitters between frames. */
+  private static readonly CAVE_DUO_ANCHOR: Record<string, number> = {
+    wakanda_0_0: 73.6,
+    wakanda_0_1: 83.6,
+    wakanda_0_2: 68.8,
+    wakanda_0_3: 76.2,
+    wakanda_1_0: 83.8,
+    wakanda_1_1: 105.4,
+    bear_0_0: 74.5,
+    bear_0_1: 76.1,
+    bear_0_2: 81.9,
+    bear_0_3: 79.3,
+    bear_1_0: 88.8,
+    bear_1_1: 77.9,
+  };
+
+  private getCaveCoBossFrame(en: Enemy): string {
+    const base = en.type === 'wakanda' ? 'wakanda' : 'bear';
+    let f: string;
+    if (en.state === 'down') f = '1_2';
+    else if (en.state === 'hurt' || en.state === 'falling') f = '1_1';
+    else if (en.duoPose === 'breath') f = '1_0';
+    else if (en.duoPose === 'inhale') f = '0_2';
+    else if (en.state === 'windup' || en.state === 'punch') f = '0_3';
+    else if (en.state === 'walk') f = Math.floor(en.animTime * 5) % 2 === 0 ? '0_0' : '0_1';
+    else f = '0_0';
+    return `${base}_${f}`;
+  }
+
+  private drawCaveCoBoss(en: Enemy, ds: number): void {
+    const key = this.getCaveCoBossFrame(en);
+    const img = this.sprites.get(`cave_duo/${key}.png`);
+    if (!img) return;
+    const scale = this.getCaveDuoScale() * ds;
+    const ax = BeatEmUpEngine.CAVE_DUO_ANCHOR[key] ?? img.width / 2;
+    const lunge = en.state === 'punch' ? en.facing * 16 * ds : en.state === 'windup' && !en.duoPose ? -en.facing * 6 * ds : 0;
+    const sx = en.x - this.cameraX + (img.width / 2 - ax) * scale * en.facing + lunge;
+    const sy = en.z + en.yOffset * ds;
+    drawSilhouetteShadow(this.ctx, img, sx, en.z, img.width * scale, img.height * scale, {
+      facing: en.facing,
+      yOffset: en.yOffset,
+      slopeRad: this.getGroundSlopeRad(en.x),
+      baseAlpha: 0.4,
+      scaleY: -0.28,
+      skewX: -0.36,
+      footPadPx: 0,
+    });
+    this.drawSprite(img, sx, sy, scale, en.facing, en.hitFlash > 0 && en.hp > 0, 0);
+  }
+
+  /** Mouth position (world x, screen y) and cone reach (from the feet) of a co-boss's breath pose. */
+  private getCaveDuoCone(en: Enemy): { mx: number; my: number; near: number; far: number } {
+    const ice = en.type === 'bearbahadur';
+    const img = this.sprites.get(ice ? 'cave_duo/bear_1_0.png' : 'cave_duo/wakanda_1_0.png');
+    const s = this.getCaveDuoScale() * this.getDepthScale(en.z);
+    const w = img ? img.width : 460;
+    const h = img ? img.height : 275;
+    const ax = ice ? 88.8 : 83.8;
+    return {
+      mx: en.x + en.facing * (ax + 70) * s,
+      my: en.z - h * (ice ? 0.86 : 0.8) * s,
+      near: (ax + 40) * s,
+      far: (w - ax - 10) * s,
+    };
+  }
+
+  private caveDuoAllDown(): boolean {
+    if (!this.caveDuo.triggered) return false;
+    return this.enemies.filter((e) => this.isCaveCoBoss(e.type)).every((e) => e.hp <= 0 && e.state === 'down');
+  }
+
+  private spawnCaveDuo(): void {
+    const cd = this.caveDuo;
+    cd.triggered = true;
+    cd.attackTimer = 4.0;
+    cd.phase = 'chase';
+    cd.members = [];
+    const midZ = (this.laneTop + this.laneBottom) / 2;
+    const w = this.createEnemy('wakanda', this.cameraX - 110, midZ - 20);
+    w.facing = 1;
+    w.duoEnter = true;
+    w.state = 'walk';
+    const b = this.createEnemy('bearbahadur', this.cameraX + this.viewW + 110, midZ + 20);
+    b.facing = -1;
+    b.duoEnter = true;
+    b.state = 'walk';
+    this.enemies.push(w, b);
+    this.screenShake = 18;
+    this.sound.playBossRoar();
+    this.sound.playSlam();
+    this.spawnSpark(this.cameraX + this.viewW * 0.5, this.laneTop + 30, 'TREMOR!!', '#f97316');
+    this.spawnSpark(this.cameraX + 120, midZ - 150, 'WAKANDA!', '#f97316');
+    this.spawnSpark(this.cameraX + this.viewW - 120, midZ - 150, 'BEAR BAHADUR!', '#38bdf8');
+  }
+
+  private updateCaveDuo(dt: number): void {
+    if (this.currentStage !== 5 || this.stage5CavePhase !== 'cave_fight') return;
+    const rdt = dt / 1.3;
+    const cd = this.caveDuo;
+    const broccoli = this.enemies.find((e) => e.type === 'broccoli');
+
+    // Persistent blood pools under every fallen cave boss (grow in, never fade)
+    for (const e of this.enemies) {
+      if ((e.type === 'broccoli' || this.isCaveCoBoss(e.type)) && e.hp <= 0) {
+        // Corpses stay fully on screen so the UFO can extract them
+        e.x = Math.max(this.cameraX + 110, Math.min(this.cameraX + this.viewW - 110, e.x));
+      }
+      if ((e.type === 'broccoli' || this.isCaveCoBoss(e.type)) && e.hp <= 0 && e.state === 'down' && !this.caveBossPooled.has(e)) {
+        this.caveBossPooled.add(e);
+        const big = e.type === 'broccoli';
+        this.caveBossPools.push({ x: e.x, z: e.z + 4, rx: 8, ry: 3, maxRx: big ? 110 : 82, maxRy: big ? 30 : 24, life: 0, maxLife: 2.2 });
+      }
+    }
+    this.growCaveBossPools(rdt);
+    this.updateCaveDuoFx(rdt);
+
+    if (!cd.triggered && broccoli && broccoli.hp <= broccoli.maxHp * 0.5 && !this.bossCutscene && !this.bossIntroPending) {
+      this.spawnCaveDuo();
+    }
+
+    if (this.caveVictoryDelay > 0) {
+      this.caveVictoryDelay = Math.max(0, this.caveVictoryDelay - rdt);
+      if (this.caveVictoryDelay === 0) this.startCaveExtraction();
+      return;
+    }
+    if (!cd.triggered) return;
+
+    const alive = this.enemies.filter((e) => this.isCaveCoBoss(e.type) && e.hp > 0);
+    if (alive.length === 0) {
+      cd.phase = 'chase';
+      cd.members = [];
+      return;
+    }
+    const arenaL = this.cameraX;
+    const arenaR = this.cameraX + this.viewW;
+    const ready = (e: Enemy) => e.hp > 0 && !e.duoEnter && e.state !== 'falling' && e.state !== 'down' && e.yOffset >= 0;
+
+    if (cd.phase === 'chase') {
+      cd.attackTimer -= rdt;
+      if (cd.attackTimer <= 0) {
+        const members = alive.filter(ready);
+        if (members.length === 0) {
+          cd.attackTimer = 0.5;
+          return;
+        }
+        cd.members = members;
+        cd.phase = 'position';
+        cd.phaseTimer = 0;
+        for (const m of members) {
+          m.armor = 1;
+          m.state = 'walk';
+          m.duoPose = undefined;
+        }
+      }
+      return;
+    }
+
+    cd.members = cd.members.filter((m) => m.hp > 0 && this.enemies.includes(m));
+    if (cd.members.length === 0) {
+      this.endCaveDuoAttack();
+      return;
+    }
+    cd.phaseTimer += rdt;
+    const topZ = (x: number) => this.getWalkableBounds(x).minY + 16;
+    const botZ = (x: number) => this.getWalkableBounds(x).maxY - 14;
+
+    if (cd.phase === 'position') {
+      let allThere = true;
+      for (const m of cd.members) {
+        const isW = m.type === 'wakanda';
+        const tx = isW ? arenaL + 70 : arenaR - 70;
+        const tz = topZ(tx);
+        const dx = tx - m.x;
+        const dz = tz - m.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 8) {
+          allThere = false;
+          const sp = Math.max(260, m.speed * 1.9) * dt;
+          const k = Math.min(1, sp / dist);
+          m.x += dx * k;
+          m.z += dz * k;
+          m.state = 'walk';
+          m.facing = dx >= 0 ? 1 : -1;
+        } else {
+          m.state = 'idle';
+          m.facing = isW ? 1 : -1;
+        }
+      }
+      if (allThere || cd.phaseTimer >= 2.6) {
+        cd.phase = 'telegraph';
+        cd.phaseTimer = 0;
+        for (const m of cd.members) {
+          m.facing = m.type === 'wakanda' ? 1 : -1;
+          m.state = 'windup';
+          m.duoPose = 'inhale';
+          m.animTime = 0;
+        }
+        this.sound.playWhoosh();
+      }
+      return;
+    }
+
+    if (cd.phase === 'telegraph') {
+      for (const m of cd.members) {
+        if (cd.phaseTimer < 0.05) {
+          const cone = this.getCaveDuoCone(m);
+          this.spawnSpark(m.x, cone.my - 95, m.type === 'wakanda' ? 'INHALE!' : 'DEEP BREATH!', m.type === 'wakanda' ? '#fb923c' : '#7dd3fc');
+        }
+      }
+      if (cd.phaseTimer >= 0.55) {
+        cd.phase = 'sweep';
+        cd.phaseTimer = 0;
+        for (const m of cd.members) {
+          const isW = m.type === 'wakanda';
+          const ex = isW ? arenaR - 90 : arenaL + 90;
+          m.duoSweep = { sx: m.x, sz: m.z, ex, ez: botZ(ex) };
+          m.duoPose = 'breath';
+          m.state = 'special';
+          m.duoHitIds = [];
+          this.sound.playBreathSweep(!isW, 1.9);
+        }
+        this.screenShake = Math.max(this.screenShake, 7);
+      }
+      return;
+    }
+
+    // BREATHING_SWEEP: diagonal march with mirrored y, crossing at the arena centre
+    const SWEEP_DUR = 1.9;
+    const u = Math.min(1, cd.phaseTimer / SWEEP_DUR);
+    const players = this.getAllPlayerEntries()
+      .map((e) => e.p)
+      .filter((pl) => pl.lives > 0 && pl.hp > 0);
+    for (const m of cd.members) {
+      const sw = m.duoSweep;
+      if (!sw) continue;
+      m.x = sw.sx + (sw.ex - sw.sx) * u;
+      m.z = sw.sz + (sw.ez - sw.sz) * u;
+      const ice = m.type === 'bearbahadur';
+      const cone = this.getCaveDuoCone(m);
+      // Cone particles (embers / frost crystals), scaled by the adaptive particle budget
+      const n = this.particleBudget < 0.6 ? 1 : 3;
+      for (let k = 0; k < n; k++) {
+        const along = cone.near * 0.4 + Math.random() * (cone.far - cone.near * 0.4);
+        const spread = 10 + along * 0.22;
+        this.caveDuoFx.push({
+          x: m.x + m.facing * along,
+          y: cone.my + (Math.random() - 0.5) * spread * 1.4,
+          vx: m.facing * (60 + Math.random() * 120),
+          vy: ice ? (Math.random() - 0.5) * 50 : -40 - Math.random() * 90,
+          life: 0.5 + Math.random() * 0.35,
+          max: 0.85,
+          size: ice ? 3 + Math.random() * 3 : 2 + Math.random() * 3,
+          ice,
+        });
+      }
+      // Players only: the cones never touch Broccoli, the other co-boss or any CPU enemy
+      for (const pl of players) {
+        if (m.duoHitIds?.includes(pl.id)) continue;
+        if (pl.invulnTimer > 0 || pl.state === 'down' || pl.state === 'falling' || pl.state === 'recovery') continue;
+        const along = (pl.x - m.x) * m.facing;
+        if (along < cone.near * 0.55 || along > cone.far) continue;
+        if (Math.abs(pl.z - m.z) > 26 + along * 0.12) continue;
+        m.duoHitIds?.push(pl.id);
+        if (ice) {
+          this.damagePlayer(Math.round(m.damage * 0.7), m.facing, false, pl);
+          pl.chillTimer = 1.5;
+          this.sound.playFreeze();
+          this.spawnSpark(pl.x, pl.z - 140, 'FROZEN!', '#7dd3fc');
+        } else {
+          this.damagePlayer(Math.round(m.damage * 0.9), m.facing, true, pl);
+          this.spawnSpark(pl.x, pl.z - 140, 'SCORCHED!', '#f97316');
+        }
+      }
+    }
+    if (u >= 1) this.endCaveDuoAttack();
+  }
+
+  private endCaveDuoAttack(): void {
+    const cd = this.caveDuo;
+    for (const m of cd.members) {
+      m.armor = 0;
+      m.duoPose = undefined;
+      m.duoSweep = undefined;
+      if (m.hp > 0 && (m.state === 'special' || m.state === 'windup' || m.state === 'walk')) m.state = 'idle';
+      m.aiCooldown = 0.6;
+    }
+    cd.members = [];
+    cd.phase = 'chase';
+    cd.phaseTimer = 0;
+    cd.attackTimer = 7.5;
+  }
+
+  /** Heavy brawler chase between Big Ben cycles: walk in, wind up, lunge-shove. */
+  private updateCaveCoBossAI(en: Enemy, p: Player, dt: number): void {
+    const cd = this.caveDuo;
+    if (cd.phase !== 'chase' && cd.members.includes(en)) return; // driven by the synchronized attack
+    const arenaL = this.cameraX + 60;
+    const arenaR = this.cameraX + this.viewW - 60;
+    if (en.duoEnter) {
+      const tx = en.type === 'wakanda' ? this.cameraX + 150 : this.cameraX + this.viewW - 150;
+      const dxIn = tx - en.x;
+      en.state = 'walk';
+      en.facing = dxIn >= 0 ? 1 : -1;
+      en.x += Math.sign(dxIn) * Math.min(Math.abs(dxIn), 230 * dt);
+      if (Math.abs(dxIn) < 6) {
+        en.duoEnter = false;
+        en.state = 'idle';
+        en.aiCooldown = 0.4;
+      }
+      return;
+    }
+    const reach = 120 * this.getDepthScale(en.z);
+    const dx = p.x - en.x;
+    const dz = p.z - en.z;
+    if (en.state === 'windup') {
+      en.stateTimer -= dt;
+      if (en.stateTimer <= 0) {
+        en.state = 'punch';
+        en.stateTimer = 0.3;
+        en.attackHitPlayer = false;
+        this.sound.playWhoosh();
+      }
+      return;
+    }
+    if (en.state === 'punch') {
+      en.stateTimer -= dt;
+      en.x += en.facing * 200 * dt;
+      if (!en.attackHitPlayer) {
+        for (const entry of this.getAllPlayerEntries()) {
+          const pl = entry.p;
+          if (pl.lives <= 0 || pl.hp <= 0 || pl.invulnTimer > 0 || pl.state === 'down' || pl.state === 'falling') continue;
+          const ax = (pl.x - en.x) * en.facing;
+          if (ax > -20 && ax < reach && Math.abs(pl.z - en.z) <= 24 && pl.yOffset > -80) {
+            en.attackHitPlayer = true;
+            this.damagePlayer(en.damage, en.facing, Math.random() < 0.35, pl);
+            break;
+          }
+        }
+      }
+      if (en.stateTimer <= 0) {
+        en.state = 'idle';
+        en.aiCooldown = (0.9 + Math.random() * 0.5) / AI_TEMPO;
+      }
+      en.x = Math.max(arenaL, Math.min(arenaR, en.x));
+      return;
+    }
+    en.facing = dx >= 0 ? 1 : -1;
+    if (Math.abs(dx) <= reach * 0.95 && Math.abs(dz) <= 18) {
+      en.state = 'idle';
+      if (en.aiCooldown <= 0) {
+        en.state = 'windup';
+        en.stateTimer = 0.42;
+      }
+    } else {
+      en.state = 'walk';
+      const stand = p.x - Math.sign(dx || 1) * reach * 0.75;
+      const ddx = stand - en.x;
+      if (Math.abs(ddx) > 4) en.x += Math.sign(ddx) * Math.min(Math.abs(ddx), en.speed * dt);
+      if (Math.abs(dz) > 4) en.z += Math.sign(dz) * Math.min(Math.abs(dz), en.speed * 0.6 * dt);
+    }
+    en.x = Math.max(arenaL, Math.min(arenaR, en.x));
+    const b = this.getWalkableBounds(en.x);
+    en.z = Math.max(b.minY + 12, Math.min(b.maxY - 10, en.z));
+  }
+
+  private growCaveBossPools(rdt: number): void {
+    for (const pool of this.caveBossPools) {
+      if (pool.life >= pool.maxLife) continue;
+      pool.life = Math.min(pool.maxLife, pool.life + rdt);
+      const k = 1 - Math.pow(1 - pool.life / pool.maxLife, 2);
+      pool.rx = 8 + (pool.maxRx - 8) * k;
+      pool.ry = 3 + (pool.maxRy - 3) * k;
+    }
+  }
+
+  private drawCaveBossPools(): void {
+    if (this.caveBossPools.length === 0) return;
+    const ctx = this.ctx;
+    for (const pool of this.caveBossPools) {
+      const px = pool.x - this.cameraX;
+      ctx.save();
+      ctx.globalAlpha = 0.86;
+      const grad = ctx.createRadialGradient(px, pool.z, 2, px, pool.z, pool.rx);
+      grad.addColorStop(0, '#3b0707');
+      grad.addColorStop(0.6, '#7f1d1d');
+      grad.addColorStop(1, 'rgba(153, 27, 27, 0.2)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(px, pool.z, pool.rx, pool.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private updateCaveDuoFx(rdt: number): void {
+    for (let i = this.caveDuoFx.length - 1; i >= 0; i--) {
+      const f = this.caveDuoFx[i];
+      f.life -= rdt;
+      f.x += f.vx * rdt;
+      f.y += f.vy * rdt;
+      if (f.life <= 0) this.caveDuoFx.splice(i, 1);
+    }
+    if (this.caveDuoFx.length > 260) this.caveDuoFx.splice(0, this.caveDuoFx.length - 260);
+  }
+
+  private drawCaveDuoFx(): void {
+    const ctx = this.ctx;
+    if (this.caveDuoFx.length > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const f of this.caveDuoFx) {
+        const a = Math.max(0, f.life / f.max);
+        const x = f.x - this.cameraX;
+        if (f.ice) {
+          ctx.fillStyle = `rgba(186, 230, 253, ${(0.85 * a).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.moveTo(x, f.y - f.size);
+          ctx.lineTo(x + f.size * 0.6, f.y);
+          ctx.lineTo(x, f.y + f.size);
+          ctx.lineTo(x - f.size * 0.6, f.y);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.fillStyle = a > 0.55 ? `rgba(254, 215, 120, ${a.toFixed(2)})` : `rgba(249, 115, 22, ${a.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(x, f.y, f.size * (0.6 + a * 0.5), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+    // Ice-breath chill: frost glow + orbiting crystals on slowed players, bright freeze flash right after the hit
+    for (const entry of this.getAllPlayerEntries()) {
+      const pl = entry.p;
+      const ct = pl.chillTimer ?? 0;
+      if (ct <= 0 || pl.lives <= 0) continue;
+      const x = pl.x - this.cameraX;
+      const y = pl.z + pl.yOffset;
+      const flash = ct > 1.3 ? (ct - 1.3) / 0.2 : 0;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(x, y - 70, 6, x, y - 70, 70);
+      g.addColorStop(0, `rgba(186, 230, 253, ${(0.18 + flash * 0.5).toFixed(2)})`);
+      g.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - 70, y - 140, 140, 140);
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.75)';
+      for (let k = 0; k < 6; k++) {
+        const ang = this.elapsed * 2.2 + k * 1.047;
+        const cx = x + Math.cos(ang) * 30;
+        const cy = y - 60 + Math.sin(ang * 1.3) * 45;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 4);
+        ctx.lineTo(cx + 2.5, cy);
+        ctx.lineTo(cx, cy + 4);
+        ctx.lineTo(cx - 2.5, cy);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  /** Extra boss bars under Broccoli's: WAKANDA + BEAR BAHADUR BAZOOKA (dead ones stay at 0). */
+  private drawCaveDuoBars(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, compact: boolean): void {
+    if (this.currentStage !== 5 || !this.caveDuo.triggered) return;
+    const duo = this.enemies.filter((e) => this.isCaveCoBoss(e.type));
+    if (duo.length === 0) return;
+    const order: EnemyType[] = ['wakanda', 'bearbahadur'];
+    duo.sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
+    const gap = 8;
+    const bw = (w - gap) / 2;
+    duo.forEach((en, i) => {
+      const bx = x + i * (bw + gap);
+      const fire = en.type === 'wakanda';
+      ctx.fillStyle = 'rgba(12, 9, 20, 0.85)';
+      ctx.fillRect(bx, y, bw, 38);
+      ctx.strokeStyle = fire ? '#f97316' : '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bx, y, bw, 38);
+      ctx.fillStyle = fire ? '#fdba74' : '#bae6fd';
+      ctx.textAlign = 'left';
+      const label = fire ? 'WAKANDA' : 'BEAR BAHADUR BAZOOKA';
+      let fs = compact ? 7 : 9;
+      ctx.font = `${fs}px "Press Start 2P", monospace`;
+      while (fs > 5 && ctx.measureText(label).width > bw - 12) {
+        fs--;
+        ctx.font = `${fs}px "Press Start 2P", monospace`;
+      }
+      ctx.fillText(label, bx + 6, y + 14);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(bx + 6, y + 20, bw - 12, 11);
+      ctx.fillStyle = fire ? '#ea580c' : '#0284c7';
+      ctx.fillRect(bx + 6, y + 20, (bw - 12) * Math.max(0, en.hp / en.maxHp), 11);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx + 6, y + 20, bw - 12, 11);
+    });
+  }
+
+  // ===== ALIEN_TRIPLE_EXTRACTION =====
+
+  private startCaveExtraction(): void {
+    const order: EnemyType[] = ['broccoli', 'wakanda', 'bearbahadur'];
+    const bodies: Array<{ en: Enemy; gone: boolean }> = [];
+    for (const t of order) {
+      const en = this.enemies.find((e) => e.type === t);
+      if (en) bodies.push({ en, gone: false });
+    }
+    for (const b of bodies) {
+      b.en.state = 'down';
+      b.en.hp = 0;
+      b.en.yOffset = 0;
+      b.en.hitFlash = 0;
+    }
+    this.enemies = [];
+    this.caveDuoFx = [];
+    for (const entry of this.getAllPlayerEntries()) {
+      entry.p.chillTimer = 0;
+      if (['walk', 'punch1', 'punch2', 'punch3', 'kick', 'block'].includes(entry.p.state)) entry.p.state = 'idle';
+    }
+    const startX = this.cameraX + this.viewW + 200;
+    this.caveExtraction = {
+      bodies,
+      idx: 0,
+      phase: bodies.length > 0 ? 'fly' : 'post',
+      t: 0,
+      ufoX: startX,
+      ufoY: -140,
+      fromX: startX,
+      fromY: -140,
+      flash: 0,
+      sparkles: [],
+    };
+    this.stage5World3d?.openCaveCeiling();
+    this.screenShake = 12;
+    this.sound.playSiren();
+  }
+
+  private updateCaveExtraction(dt: number): void {
+    const ce = this.caveExtraction;
+    if (!ce) return;
+    const rdt = dt / 1.3;
+    ce.t += rdt;
+    this.updateSparksAndItems(dt);
+    this.stage5World3d?.updateAndRender(dt, this.cameraX, this.cameraY, this.elapsed);
+    this.growCaveBossPools(rdt);
+    if (ce.flash > 0) ce.flash = Math.max(0, ce.flash - rdt);
+    for (let i = ce.sparkles.length - 1; i >= 0; i--) {
+      const sp = ce.sparkles[i];
+      sp.life -= rdt;
+      sp.y += sp.vy * rdt;
+      if (sp.life <= 0) ce.sparkles.splice(i, 1);
+    }
+    const hoverY = this.viewW < 760 ? 145 : 118;
+    const body = ce.bodies[ce.idx]?.en;
+    if (body && (ce.phase === 'lock' || ce.phase === 'lift')) {
+      for (let k = 0; k < 2; k++) {
+        ce.sparkles.push({
+          x: body.x + (Math.random() - 0.5) * 120 * this.getDepthScale(body.z),
+          y: body.z - Math.random() * 30,
+          vy: -(140 + Math.random() * 160),
+          life: 0.6 + Math.random() * 0.6,
+        });
+      }
+    }
+    const next = (phase: 'fly' | 'lock' | 'lift' | 'flash' | 'post' | 'fade') => {
+      ce.phase = phase;
+      ce.t = 0;
+    };
+    switch (ce.phase) {
+      case 'fly': {
+        if (!body) {
+          next('post');
+          break;
+        }
+        const dur = ce.idx === 0 ? 1.1 : 0.75;
+        const u = Math.min(1, ce.t / dur);
+        const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+        ce.ufoX = ce.fromX + (body.x - ce.fromX) * e;
+        ce.ufoY = ce.fromY + (hoverY - ce.fromY) * e;
+        if (u >= 1) {
+          next('lock');
+          this.sound.playLockOn();
+          this.sound.playTractorHum(1.75);
+        }
+        break;
+      }
+      case 'lock':
+        if (ce.t >= 0.6) next('lift');
+        break;
+      case 'lift':
+        if (ce.t >= 1.1) {
+          next('flash');
+          ce.flash = 0.3;
+          ce.bodies[ce.idx].gone = true;
+          this.sound.playCaptureZap();
+          this.screenShake = Math.max(this.screenShake, 5);
+        }
+        break;
+      case 'flash':
+        if (ce.t >= 0.3) {
+          ce.idx++;
+          ce.fromX = ce.ufoX;
+          ce.fromY = ce.ufoY;
+          next(ce.idx < ce.bodies.length ? 'fly' : 'post');
+        }
+        break;
+      case 'post':
+        if (ce.t > 0.35) ce.ufoY -= 180 * rdt;
+        if (ce.t >= 0.8) next('fade');
+        break;
+      case 'fade':
+        ce.ufoY -= 180 * rdt;
+        if (ce.t >= 0.3) {
+          this.caveExtraction = null;
+          this.caveFinalTimer = 0.001;
+          this.caveFinalChars = 0;
+          this.sound.playEndingMusic();
+        }
+        break;
+    }
+  }
+
+  private drawCaveExtraction(): void {
+    const ce = this.caveExtraction;
+    if (!ce) return;
+    const ctx = this.ctx;
+    const ufoSX = ce.ufoX - this.cameraX;
+    const ufoSY = ce.ufoY + Math.sin(this.elapsed * 4.5) * 4;
+    const body = ce.bodies[ce.idx]?.en;
+    const compact = this.viewW < 760;
+
+    // Cyan-purple additive tractor beam locked on the current body
+    if (body && (ce.phase === 'lock' || ce.phase === 'lift' || ce.phase === 'flash')) {
+      const a = ce.phase === 'lock' ? Math.min(1, ce.t / 0.25) : ce.phase === 'flash' ? Math.max(0, 1 - ce.t / 0.3) : 1;
+      const pulse = 0.85 + Math.sin(this.elapsed * 18) * 0.15;
+      const gx = body.x - this.cameraX;
+      const gy = body.z + 6;
+      const half = 95 * this.getDepthScale(body.z);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const grad = ctx.createLinearGradient(0, ufoSY + 20, 0, gy);
+      grad.addColorStop(0, `rgba(103, 232, 249, ${(0.55 * a * pulse).toFixed(2)})`);
+      grad.addColorStop(0.5, `rgba(168, 85, 247, ${(0.32 * a * pulse).toFixed(2)})`);
+      grad.addColorStop(1, `rgba(103, 232, 249, ${(0.16 * a).toFixed(2)})`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(ufoSX - 26, ufoSY + 20);
+      ctx.lineTo(ufoSX + 26, ufoSY + 20);
+      ctx.lineTo(gx + half, gy);
+      ctx.lineTo(gx - half, gy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = `rgba(165, 243, 252, ${(0.35 * a).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.ellipse(gx, gy, half, half * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(216, 180, 254, ${(0.6 * a).toFixed(2)})`;
+      ctx.lineWidth = 2;
+      for (let r = 0; r < 3; r++) {
+        const rp = (this.elapsed * 1.5 + r * 0.33) % 1;
+        const ry = gy - rp * (gy - ufoSY - 22);
+        const rx = 22 + (1 - rp) * (half - 22);
+        ctx.beginPath();
+        ctx.ellipse(gx + (ufoSX - gx) * rp, ry, rx, rx * 0.24, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    if (ce.sparkles.length > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const sp of ce.sparkles) {
+        const a = Math.max(0, Math.min(1, sp.life / 0.4));
+        ctx.fillStyle = `rgba(236, 254, 255, ${a.toFixed(2)})`;
+        const x = sp.x - this.cameraX;
+        ctx.fillRect(x - 1, sp.y - 4, 2, 8);
+        ctx.fillRect(x - 4, sp.y - 1, 8, 2);
+      }
+      ctx.restore();
+    }
+
+    // Only the body being lifted rises (the others stay on the ground in the depth-sorted pass)
+    if (body && ce.phase === 'lift') {
+      const u = Math.min(1, ce.t / 1.1);
+      const e = u * u * (3 - 2 * u);
+      const isB = body.type === 'broccoli';
+      const img = isB ? this.sprites.get('broccoli/kd_04.png') : this.sprites.get(`cave_duo/${body.type === 'wakanda' ? 'wakanda' : 'bear'}_1_2.png`);
+      if (img) {
+        const ds = this.getDepthScale(body.z);
+        const baseScale = (isB ? this.getBroccoliBossScale() : this.getCaveDuoScale()) * ds;
+        const scale = baseScale * (1 - e * 0.45);
+        const gx = body.x - this.cameraX;
+        const x = gx + (ufoSX - gx) * e + Math.sin(ce.t * 6.5) * 10 * e;
+        const y = body.z + 4 - e * (body.z - ufoSY - 40);
+        const tilt = Math.sin(ce.t * 4.2) * 0.2 * e;
+        const alpha = u > 0.88 ? Math.max(0, 1 - (u - 0.88) / 0.12) : 1;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(x, y);
+        ctx.rotate(tilt);
+        ctx.scale(body.facing, 1);
+        const dw = img.width * scale;
+        const dh = img.height * scale;
+        ctx.drawImage(img, -dw / 2, -dh, dw, dh);
+        ctx.restore();
+      }
+    }
+
+    const ufoImg = this.sprites.get('props/ufo.png');
+    if (ufoImg) {
+      const ufoW = compact ? 210 : 270;
+      const ufoH = ufoImg.height * (ufoW / ufoImg.width);
+      ctx.drawImage(ufoImg, ufoSX - ufoW / 2, ufoSY - ufoH / 2, ufoW, ufoH);
+    }
+
+    // White-cyan capture flash at the top of the beam
+    if (ce.flash > 0) {
+      const a = ce.flash / 0.3;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(ufoSX, ufoSY + 20, 4, ufoSX, ufoSY + 20, 170);
+      g.addColorStop(0, `rgba(255, 255, 255, ${a.toFixed(2)})`);
+      g.addColorStop(0.4, `rgba(103, 232, 249, ${(0.7 * a).toFixed(2)})`);
+      g.addColorStop(1, 'rgba(103, 232, 249, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(ufoSX - 170, ufoSY - 150, 340, 340);
+      ctx.fillStyle = `rgba(224, 250, 255, ${(0.25 * a).toFixed(2)})`;
+      ctx.fillRect(0, 0, this.viewW, this.viewH);
+      ctx.restore();
+    }
+
+    if (ce.phase === 'fade') {
+      ctx.fillStyle = `rgba(0, 0, 0, ${Math.min(1, ce.t / 0.3).toFixed(2)})`;
+      ctx.fillRect(0, 0, this.viewW, this.viewH);
+    }
+  }
+
+  // ===== True ending frame: "ALL WERE EXTRACTED FROM EARTH." =====
+
+  private static readonly CAVE_FINAL_TEXT = 'ALL WERE EXTRACTED FROM EARTH.';
+  private static readonly CAVE_FINAL_TYPE_START = 0.6;
+  private static readonly CAVE_FINAL_CPS = 22;
+
+  private updateCaveFinal(rdt: number): void {
+    this.caveFinalTimer += rdt;
+    const text = BeatEmUpEngine.CAVE_FINAL_TEXT;
+    const chars = Math.max(0, Math.min(text.length, Math.floor((this.caveFinalTimer - BeatEmUpEngine.CAVE_FINAL_TYPE_START) * BeatEmUpEngine.CAVE_FINAL_CPS)));
+    while (this.caveFinalChars < chars) {
+      if (text[this.caveFinalChars] !== ' ') this.sound.playTypeBlip();
+      this.caveFinalChars++;
+    }
+    const doneAt = BeatEmUpEngine.CAVE_FINAL_TYPE_START + text.length / BeatEmUpEngine.CAVE_FINAL_CPS;
+    if (this.caveFinalTimer >= doneAt + 3.5) {
+      this.caveFinalTimer = 0;
+      this.caveFinalChars = 0;
+      this.broccoliEpilogueTimer = 0.001; // existing victory epilogue -> credits -> high scores
+    }
+  }
+
+  private renderCaveFinal(ctx: CanvasRenderingContext2D): void {
+    const w = this.viewW;
+    const h = this.viewH;
+    const t = this.caveFinalTimer;
+    const compact = w < 760;
+    ctx.save();
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#030014');
+    bg.addColorStop(0.6, '#140a33');
+    bg.addColorStop(1, '#1e1b4b');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 70; i++) {
+      const sx = (i * 137.5) % w;
+      const sy = (i * 71.3) % (h * 0.8);
+      const tw = 0.4 + 0.6 * Math.abs(Math.sin(t * 2 + i));
+      ctx.fillStyle = `rgba(255, 255, 255, ${(0.25 + 0.5 * tw).toFixed(2)})`;
+      ctx.fillRect(sx, sy, i % 5 === 0 ? 2 : 1, i % 5 === 0 ? 2 : 1);
+    }
+
+    const cx = w / 2;
+    const ufoImg = this.sprites.get('props/ufo.png');
+    const ufoW = compact ? 230 : 320;
+    const ufoH = ufoImg ? ufoImg.height * (ufoW / ufoImg.width) : 90;
+    const ufoY = (compact ? 90 : 80) + Math.sin(t * 2.2) * 5;
+    const boxH = compact ? 92 : 104;
+    const groundY = h - boxH - 26;
+    const beamHalf = compact ? 120 : 170;
+
+    // UFO beam
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const pulse = 0.85 + Math.sin(t * 9) * 0.15;
+    const bgr = ctx.createLinearGradient(0, ufoY, 0, groundY);
+    bgr.addColorStop(0, `rgba(103, 232, 249, ${(0.5 * pulse).toFixed(2)})`);
+    bgr.addColorStop(0.55, `rgba(168, 85, 247, ${(0.3 * pulse).toFixed(2)})`);
+    bgr.addColorStop(1, 'rgba(103, 232, 249, 0.18)');
+    ctx.fillStyle = bgr;
+    ctx.beginPath();
+    ctx.moveTo(cx - 34, ufoY + ufoH * 0.3);
+    ctx.lineTo(cx + 34, ufoY + ufoH * 0.3);
+    ctx.lineTo(cx + beamHalf, groundY);
+    ctx.lineTo(cx - beamHalf, groundY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(165, 243, 252, 0.3)';
+    ctx.beginPath();
+    ctx.ellipse(cx, groundY, beamHalf, compact ? 18 : 24, 0, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i < 26; i++) {
+      const p = (t * 0.6 + i / 26) % 1;
+      const sx = cx + Math.sin(i * 12.9898) * beamHalf * 0.75 * (1 - p * 0.6);
+      const sy = groundY - p * (groundY - ufoY - ufoH * 0.3);
+      ctx.fillStyle = `rgba(236, 254, 255, ${(0.8 * (1 - p)).toFixed(2)})`;
+      ctx.fillRect(sx - 1, sy - 3, 2, 6);
+      ctx.fillRect(sx - 3, sy - 1, 6, 2);
+    }
+    ctx.restore();
+
+    // The alien, standing upright and floating in the beam (stock alien art rotated to stand)
+    const alien = this.sprites.get('boss_alien_dead.png');
+    if (alien) {
+      const standH = Math.min(h * 0.42, compact ? 230 : 300);
+      const s = standH / alien.width;
+      const bob = Math.sin(t * 1.8) * 6;
+      ctx.save();
+      ctx.translate(cx, groundY - 14 + bob);
+      ctx.rotate(-Math.PI / 2);
+      ctx.drawImage(alien, 0, -alien.height * s * 0.5, alien.width * s, alien.height * s);
+      ctx.restore();
+    }
+    if (ufoImg) ctx.drawImage(ufoImg, cx - ufoW / 2, ufoY - ufoH / 2, ufoW, ufoH);
+
+    // Bottom arcade dialogue box with typewriter text
+    const bx = compact ? 10 : 40;
+    const bw = w - bx * 2;
+    const by = h - boxH - 12;
+    ctx.fillStyle = 'rgba(6, 4, 18, 0.92)';
+    ctx.fillRect(bx, by, bw, boxH);
+    ctx.strokeStyle = '#67e8f9';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(bx, by, bw, boxH);
+    ctx.strokeStyle = '#a855f7';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx + 5, by + 5, bw - 10, boxH - 10);
+    ctx.textAlign = 'left';
+    ctx.font = `${compact ? 8 : 10}px "Press Start 2P", monospace`;
+    ctx.fillStyle = '#a5f3fc';
+    ctx.fillText('ALIEN CAPTAIN', bx + 16, by + (compact ? 22 : 26));
+    const full = BeatEmUpEngine.CAVE_FINAL_TEXT;
+    const text = full.slice(0, this.caveFinalChars);
+    let fs = compact ? 12 : 18;
+    ctx.font = `${fs}px "Press Start 2P", monospace`;
+    while (fs > 7 && ctx.measureText(full).width > bw - 44) {
+      fs--;
+      ctx.font = `${fs}px "Press Start 2P", monospace`;
+    }
+    ctx.fillStyle = '#ffffff';
+    const ty = by + boxH * 0.68;
+    ctx.fillText(text, bx + 16, ty);
+    const doneAt = BeatEmUpEngine.CAVE_FINAL_TYPE_START + full.length / BeatEmUpEngine.CAVE_FINAL_CPS;
+    if (t < doneAt || Math.floor(t * 2.5) % 2 === 0) {
+      ctx.fillStyle = '#67e8f9';
+      ctx.fillRect(bx + 18 + ctx.measureText(text).width, ty - fs, fs * 0.6, fs);
+    }
+
+    // 0.3s fade in from the extraction's black-out (0.6s crossfade in total)
+    if (t < 0.3) {
+      ctx.fillStyle = `rgba(0, 0, 0, ${(1 - t / 0.3).toFixed(2)})`;
+      ctx.fillRect(0, 0, w, h);
+    }
+    ctx.restore();
   }
 
   /** Clamp a world X so boss KO / alien morph / UFO abduction stays fully inside the visible screen. */

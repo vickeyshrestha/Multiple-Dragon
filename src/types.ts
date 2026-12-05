@@ -33,6 +33,8 @@ export type EnemyType =
   | 'quesadilla1'
   | 'quesadilla2'
   | 'broccoli'
+  | 'wakanda'
+  | 'bearbahadur'
   | 'bhim';
 
 /** Bhatbhate Bhim (Stage 2 / 3 biker): Harley harassment -> wipeout -> on-foot brawler. */
@@ -81,6 +83,8 @@ export interface Player extends Fighter {
   attackHitIds: Set<string>;
   specialCharge: number; // 0..100
   specialUses: number; // max 3 per stage
+  /** Bear Bahadur's ice breath: seconds of 50% movement slow + frost tint left. */
+  chillTimer?: number;
   specialTier?: number; // 1..3: level of the NEXT special (police truck -> police bazooka sedan -> army F-16)
   soccerHitCombo: number; // 0..3 successful ball hits -> 4th is bicycle kick
   soccerKickStep: number; // 0..3 visual kick variant currently playing
@@ -149,6 +153,11 @@ export interface Enemy extends Fighter {
   bikeTimer?: number;
   bikeHitAnim?: number; // seconds left showing the knocked-back-on-bike frame
   bikeHitPlayers?: string[]; // players already rammed this pass
+  // True Final cave co-bosses (Wakanda / Bear Bahadur Bazooka)
+  duoEnter?: boolean; // walking in from the screen edge after the 50% tremor
+  duoPose?: 'inhale' | 'breath'; // synchronized Big Ben breath attack pose
+  duoHitIds?: string[]; // players already scorched / frozen this sweep
+  duoSweep?: { sx: number; sz: number; ex: number; ez: number };
 }
 
 export type GoonTactic = 'ENGAGE' | 'CIRCLE_HOLD' | 'COMMITTED_RETREAT' | 'FLANK_DETOUR';

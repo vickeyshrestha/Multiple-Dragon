@@ -543,6 +543,135 @@ export class SoundEngine {
     o.stop(now + 0.14);
   }
 
+  /** Cave co-boss entrance: deep growling roar over a rumbling tremor. */
+  playBossRoar(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.noiseBurst(ctx, now, 1.4, 'lowpass', 420, 60, 0.42);
+    for (const [f0, det] of [[92, 0], [61, 7]] as const) {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(900, now);
+      lp.frequency.exponentialRampToValueAtTime(220, now + 1.3);
+      o.type = 'sawtooth';
+      o.detune.value = det;
+      o.frequency.setValueAtTime(f0 * 1.5, now);
+      o.frequency.exponentialRampToValueAtTime(f0, now + 0.35);
+      o.frequency.exponentialRampToValueAtTime(f0 * 0.7, now + 1.3);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.exponentialRampToValueAtTime(0.2, now + 0.12);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 1.35);
+      o.connect(lp);
+      lp.connect(g);
+      g.connect(ctx.destination);
+      o.start(now);
+      o.stop(now + 1.4);
+    }
+  }
+
+  /** Breath sweep: roaring low flame (fire) or a hissing, crackling blizzard (ice). */
+  playBreathSweep(ice: boolean, dur = 1.8): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (ice) {
+      this.noiseBurst(ctx, now, dur, 'highpass', 2600, 5200, 0.16);
+      this.noiseBurst(ctx, now + 0.05, dur * 0.9, 'bandpass', 1500, 900, 0.12);
+    } else {
+      this.noiseBurst(ctx, now, dur, 'lowpass', 1400, 380, 0.3);
+      this.noiseBurst(ctx, now + 0.04, dur * 0.85, 'bandpass', 700, 260, 0.16);
+    }
+  }
+
+  /** Ice breath hit: glassy freeze ping. */
+  playFreeze(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    for (const [f, d] of [[1760, 0], [2637, 0.04], [3520, 0.08]] as const) {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(f, now + d);
+      g.gain.setValueAtTime(0.09, now + d);
+      g.gain.exponentialRampToValueAtTime(0.001, now + d + 0.35);
+      o.connect(g);
+      g.connect(ctx.destination);
+      o.start(now + d);
+      o.stop(now + d + 0.4);
+    }
+    this.noiseBurst(ctx, now, 0.18, 'highpass', 4000, 7000, 0.1);
+  }
+
+  /** UFO tractor beam hum: detuned rising drone with a slow wobble. */
+  playTractorHum(dur = 1.7): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const lfo = ctx.createOscillator();
+    const lfoG = ctx.createGain();
+    lfo.frequency.value = 7;
+    lfoG.gain.value = 9;
+    lfo.connect(lfoG);
+    for (const f of [118, 121.5, 236]) {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = f > 200 ? 'sine' : 'triangle';
+      o.frequency.setValueAtTime(f, now);
+      o.frequency.linearRampToValueAtTime(f * 1.6, now + dur);
+      lfoG.connect(o.frequency);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.exponentialRampToValueAtTime(f > 200 ? 0.05 : 0.1, now + 0.2);
+      g.gain.setValueAtTime(f > 200 ? 0.05 : 0.1, now + dur - 0.25);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      o.connect(g);
+      g.connect(ctx.destination);
+      o.start(now);
+      o.stop(now + dur + 0.05);
+    }
+    lfo.start(now);
+    lfo.stop(now + dur + 0.05);
+  }
+
+  /** Capture flash at the UFO: bright rising zap. */
+  playCaptureZap(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'square';
+    o.frequency.setValueAtTime(420, now);
+    o.frequency.exponentialRampToValueAtTime(2400, now + 0.22);
+    g.gain.setValueAtTime(0.1, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.3);
+    this.noiseBurst(ctx, now, 0.25, 'highpass', 3000, 8000, 0.12);
+  }
+
+  /** Arcade dialogue typewriter blip. */
+  playTypeBlip(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'square';
+    o.frequency.setValueAtTime(860 + Math.random() * 90, now);
+    g.gain.setValueAtTime(0.06, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.06);
+  }
+
   playGoChime(): void {
     const ctx = this.ensureCtx();
     if (!ctx) return;

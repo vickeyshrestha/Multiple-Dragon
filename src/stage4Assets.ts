@@ -931,7 +931,7 @@ export function renderChitwanEpilogue(
   if (t >= 1.0 && t < 11.0) {
     drawCenteredLines(
       mode === 'broccoli'
-        ? 'BROCCOLI WAS KIDNAPPED BY THE ALIENS — BOUND FOR THE MOON!'
+        ? 'BROCCOLI, WAKANDA & BEAR BAHADUR WERE KIDNAPPED BY THE ALIENS — BOUND FOR THE MOON!'
         : 'THE VISITORS DEPART CHITWAN FOR THE MOON...',
       compact ? 'bold 10px "Press Start 2P", monospace' : 'bold 12px "Press Start 2P", monospace',
       '#e2e8f0',
