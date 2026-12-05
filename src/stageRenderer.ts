@@ -511,6 +511,72 @@ function drawValleySkyline(ctx: CanvasRenderingContext2D, scrollX: number, _time
   }
 }
 
+/** Newari carved-wood lattice window (46x56 opening + 8px surround), drawn once into a cached canvas. */
+let newariWindowCanvas: HTMLCanvasElement | null = null;
+function getNewariWindow(): HTMLCanvasElement {
+  if (newariWindowCanvas) return newariWindowCanvas;
+  const W = 62;
+  const H = 74;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d')!;
+  const ox = 8;
+  const oy = 8;
+  const ow = 46;
+  const oh = 56;
+  // Soft recess shadow on the wall
+  g.fillStyle = 'rgba(0,0,0,0.28)';
+  g.fillRect(ox - 4, oy - 2, ow + 10, oh + 10);
+  // Outer carved frame (dark sal wood)
+  g.fillStyle = '#3b2314';
+  g.fillRect(ox - 4, oy - 4, ow + 8, oh + 8);
+  g.fillStyle = '#5a3620';
+  g.fillRect(ox - 2, oy - 2, ow + 4, oh + 4);
+  // Dark interior behind the lattice
+  g.fillStyle = '#1a0f0a';
+  g.fillRect(ox, oy, ow, oh);
+  // Diagonal lattice (ankhi jhyal) clipped to the opening
+  g.save();
+  g.beginPath();
+  g.rect(ox + 2, oy + 2, ow - 4, oh - 4);
+  g.clip();
+  g.strokeStyle = '#7a4a2a';
+  g.lineWidth = 2;
+  for (let k = -oh; k < ow + oh; k += 7) {
+    g.beginPath();
+    g.moveTo(ox + k, oy);
+    g.lineTo(ox + k + oh, oy + oh);
+    g.moveTo(ox + k + oh, oy);
+    g.lineTo(ox + k, oy + oh);
+    g.stroke();
+  }
+  g.strokeStyle = 'rgba(255, 200, 140, 0.18)';
+  g.lineWidth = 1;
+  for (let k = -oh; k < ow + oh; k += 7) {
+    g.beginPath();
+    g.moveTo(ox + k - 1, oy);
+    g.lineTo(ox + k + oh - 1, oy + oh);
+    g.stroke();
+  }
+  g.restore();
+  // Centre mullion
+  g.fillStyle = '#4a2c18';
+  g.fillRect(ox + ow / 2 - 1.5, oy, 3, oh);
+  // Lintel with extended "ears" (classic Newari lintel) + sill
+  g.fillStyle = '#3b2314';
+  g.fillRect(0, oy - 8, W, 6);
+  g.fillRect(2, oy + oh + 3, W - 4, 5);
+  g.fillStyle = '#6b4226';
+  g.fillRect(1, oy - 8, W - 2, 2);
+  g.fillRect(3, oy + oh + 3, W - 6, 1.5);
+  // Carved tick pattern on the lintel
+  g.fillStyle = '#24140b';
+  for (let tx = 4; tx < W - 3; tx += 5) g.fillRect(tx, oy - 5, 2, 2);
+  newariWindowCanvas = c;
+  return c;
+}
+
 function drawPalaceDistrict(
   ctx: CanvasRenderingContext2D,
   cameraX: number,
@@ -537,9 +603,10 @@ function drawPalaceDistrict(
     ctx.fillRect(sx, base - 116, 220, 12);
     ctx.fillRect(sx, base - 24, 220, 24);
 
-    ctx.fillStyle = '#582022';
-    ctx.fillRect(sx + 40, base - 92, 46, 56);
-    ctx.fillRect(sx + 134, base - 92, 46, 56);
+    // Carved Newari lattice windows (ankhi jhyal), baked once
+    const win = getNewariWindow();
+    ctx.drawImage(win, sx + 40 - 8, base - 92 - 8);
+    ctx.drawImage(win, sx + 134 - 8, base - 92 - 8);
 
     ctx.fillStyle = '#d9c7b8';
     ctx.fillRect(sx + 216, base - 134, 28, 134);
