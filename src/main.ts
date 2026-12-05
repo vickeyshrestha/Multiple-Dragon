@@ -418,7 +418,11 @@ async function handleRunEnd(
   renderEndScreen(victory, stats);
 }
 
+let pressStartPadCleanup: (() => void) | null = null;
+
 function clearPressEnterListener(): void {
+  pressStartPadCleanup?.();
+  pressStartPadCleanup = null;
   if (pressEnterListener) {
     window.removeEventListener('keydown', pressEnterListener);
     pressEnterListener = null;
@@ -472,7 +476,6 @@ function renderGoreTitleIntro(): Promise<void> {
 
 function renderPressEnterScreen(): void {
   clearPressEnterListener();
-  const isMobile = !isPcDevice();
   overlay.innerHTML = `
     <div class="press-start-bg" id="press-enter-bg">
       <div class="panel" id="press-enter-panel" style="cursor:pointer;">
@@ -484,14 +487,6 @@ function renderPressEnterScreen(): void {
         <button id="btn-press-enter" class="press-enter-btn">
           <span>PRESS START / TAP HERE</span>
         </button>
-        ${
-          isMobile
-            ? `<div id="mob-dev-pad" style="display:flex;justify-content:center;gap:14px;margin-top:14px;">
-                <button id="mob-seq-punch" type="button" class="act-btn atk" style="position:static;width:72px;height:42px;border-radius:999px;font-size:10px;opacity:0.88;">PUNCH</button>
-                <button id="mob-seq-kick" type="button" class="act-btn kick" style="position:static;width:72px;height:42px;border-radius:999px;font-size:10px;opacity:0.88;">KICK</button>
-              </div>`
-            : ''
-        }
         <div style="font-size:10px;color:#94a3b8;margin-top:12px;letter-spacing:0.6px;opacity:0.85;">
           &copy; 2026 A GAME BY VICKEY SHRESTHA &bull; ALL RIGHTS RESERVED
         </div>
@@ -536,14 +531,23 @@ function renderPressEnterScreen(): void {
     }
   };
 
-  document.getElementById('mob-seq-punch')?.addEventListener('click', (e) => {
+  // Mobile dev-mode code is entered on the regular on-screen PUNCH / KICK buttons while this screen is up
+  const onTitlePunch = (e: Event) => {
     e.stopPropagation();
     pushMobileInput('punch');
-  });
-  document.getElementById('mob-seq-kick')?.addEventListener('click', (e) => {
+  };
+  const onTitleKick = (e: Event) => {
     e.stopPropagation();
     pushMobileInput('kick');
-  });
+  };
+  const atkBtn = document.getElementById('btn-atk');
+  const kickBtn = document.getElementById('btn-kick');
+  atkBtn?.addEventListener('pointerdown', onTitlePunch);
+  kickBtn?.addEventListener('pointerdown', onTitleKick);
+  pressStartPadCleanup = () => {
+    atkBtn?.removeEventListener('pointerdown', onTitlePunch);
+    kickBtn?.removeEventListener('pointerdown', onTitleKick);
+  };
 
   pressEnterListener = (e: KeyboardEvent) => {
     if (e.code === 'Enter' || e.code === 'Space') {
