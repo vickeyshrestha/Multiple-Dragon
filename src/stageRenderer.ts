@@ -352,6 +352,8 @@ type KtmNpcDef = {
   counter?: 'stall' | 'ledge';
 };
 const KTM_NPC_FH = 300;
+/** Global on-screen size boost for the Stage 1 bystanders (+35%). */
+const KTM_NPC_SCALE = 1.35;
 const KTM_NPCS: KtmNpcDef[] = [
   { name: 'grandfather', x: 610, frames: 2, fw: 172, fullH: 63, visible: 1, srcFacing: 1 },
   { name: 'chiya_vendor', x: 1060, frames: 2, fw: 313, fullH: 67, visible: 0.58, srcFacing: 1, counter: 'stall' },
@@ -391,9 +393,10 @@ function drawKtmNpcs(ctx: CanvasRenderingContext2D, cameraX: number, time: numbe
     const fps = excited ? 5.5 : 3.2 + ((i * 0.37) % 0.8);
     const phase = i * 0.61;
     const frame = Math.floor(time * fps + phase * fps) % n.frames;
-    const drawH = n.fullH * n.visible;
+    const fullH = n.fullH * KTM_NPC_SCALE;
+    const drawH = fullH * n.visible;
     const drawW = (n.fw / KTM_NPC_FH) * drawH;
-    const bottom = groundY - n.fullH * (1 - n.visible); // where the art's cut edge / feet sit
+    const bottom = groundY - fullH * (1 - n.visible); // where the art's cut edge / feet sit
     const faceRight = stageFocusX >= n.x;
     const flip = (faceRight ? 1 : -1) !== n.srcFacing;
     ctx.save();
@@ -408,7 +411,7 @@ function drawKtmNpcs(ctx: CanvasRenderingContext2D, cameraX: number, time: numbe
     }
     ctx.drawImage(img, frame * n.fw, 0, n.fw, KTM_NPC_FH, -drawW / 2, -drawH, drawW, drawH);
     ctx.restore();
-    if (n.counter) drawNpcCounter(ctx, sx, groundY, bottom - n.fullH * 0.08, Math.max(22, drawW * 0.62), n.counter);
+    if (n.counter) drawNpcCounter(ctx, sx, groundY, bottom - fullH * 0.08, Math.max(22, drawW * 0.62), n.counter);
   }
 }
 

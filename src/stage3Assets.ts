@@ -510,6 +510,9 @@ export function renderStage3Elevator(
     }
   }
 
+  // Cool moonlight from the panoramic glass reflecting off the polished granite
+  drawElevatorMoonSpecular(ctx, elapsed, viewW, viewH, laneTop, winX, winW);
+
   // Warm overhead spotlight pool on center floor
   const spotGrad = ctx.createRadialGradient(viewW * 0.5, (laneTop + viewH) * 0.52, 24, viewW * 0.5, (laneTop + viewH) * 0.52, viewW * 0.36);
   spotGrad.addColorStop(0, 'rgba(253, 224, 71, 0.14)');
@@ -707,5 +710,114 @@ export function renderStage3Rooftop(
   ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
   ctx.fillRect(0, laneTop, viewW, Math.min(10, laneBottom - laneTop));
 
+  ctx.restore();
+}
+
+/**
+ * Moonlight specular on the polished elevator floor: a cool light spill through the back glass, a stretched
+ * reflection of the moon (with ripple breaks in the polish), mirrored window-frame sheen bands and twinkling glints.
+ */
+function drawElevatorMoonSpecular(
+  ctx: CanvasRenderingContext2D,
+  elapsed: number,
+  viewW: number,
+  viewH: number,
+  laneTop: number,
+  winX: number,
+  winW: number
+): void {
+  const floorH = viewH - laneTop;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(winX, laneTop);
+  ctx.lineTo(winX + winW, laneTop);
+  ctx.lineTo(viewW, viewH);
+  ctx.lineTo(0, viewH);
+  ctx.closePath();
+  ctx.clip();
+  ctx.globalCompositeOperation = 'screen';
+
+  // 1. Moonlight spill fanning out from the glass toward the viewer
+  const spillBottom = laneTop + floorH * 0.9;
+  const spill = ctx.createLinearGradient(0, laneTop, 0, spillBottom);
+  spill.addColorStop(0, 'rgba(170, 196, 255, 0.30)');
+  spill.addColorStop(0.45, 'rgba(120, 150, 232, 0.13)');
+  spill.addColorStop(1, 'rgba(90, 110, 200, 0)');
+  ctx.fillStyle = spill;
+  ctx.beginPath();
+  ctx.moveTo(winX + winW * 0.03, laneTop);
+  ctx.lineTo(winX + winW * 0.97, laneTop);
+  ctx.lineTo(winX + winW + viewW * 0.14, spillBottom);
+  ctx.lineTo(winX - viewW * 0.14, spillBottom);
+  ctx.closePath();
+  ctx.fill();
+
+  // 2. Mirrored window-frame sheen bands (perspective lines running toward the viewer)
+  for (const f of [0.18, 0.5, 0.82]) {
+    const topX = winX + winW * f;
+    const botX = viewW * 0.5 + (topX - viewW * 0.5) * 1.9;
+    const band = ctx.createLinearGradient(0, laneTop, 0, laneTop + floorH * 0.75);
+    band.addColorStop(0, 'rgba(210, 225, 255, 0.10)');
+    band.addColorStop(1, 'rgba(210, 225, 255, 0)');
+    ctx.fillStyle = band;
+    ctx.beginPath();
+    ctx.moveTo(topX - 5, laneTop);
+    ctx.lineTo(topX + 5, laneTop);
+    ctx.lineTo(botX + 16, laneTop + floorH * 0.75);
+    ctx.lineTo(botX - 16, laneTop + floorH * 0.75);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 3. Stretched reflection of the moon in the polish
+  const mx = viewW * 0.5 + Math.sin(elapsed * 0.15) * 8;
+  const shimmer = 0.86 + 0.14 * Math.sin(elapsed * 2.3);
+  const my = laneTop + floorH * 0.3;
+  ctx.save();
+  ctx.translate(mx, my);
+  ctx.scale(1, 3.2);
+  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 72);
+  glow.addColorStop(0, `rgba(236, 243, 255, ${(0.5 * shimmer).toFixed(3)})`);
+  glow.addColorStop(0.28, 'rgba(188, 208, 255, 0.24)');
+  glow.addColorStop(1, 'rgba(150, 175, 255, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(0, 0, 72, 0, Math.PI * 2);
+  ctx.fill();
+  const core = ctx.createRadialGradient(0, -4, 0, 0, -4, 16);
+  core.addColorStop(0, `rgba(255, 255, 255, ${(0.7 * shimmer).toFixed(3)})`);
+  core.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(0, -4, 16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 4. Ripple breaks in the reflection (micro-scratches catching the light)
+  for (let i = 0; i < 16; i++) {
+    const k = i / 16;
+    const y = laneTop + 6 + k * k * floorH * 0.82;
+    const w = 12 + k * 70;
+    const a = 0.3 * (1 - k) * (0.55 + 0.45 * Math.sin(elapsed * 3.1 + i * 1.3));
+    ctx.fillStyle = `rgba(225, 236, 255, ${Math.max(0, a).toFixed(3)})`;
+    ctx.fillRect(mx - w / 2 + Math.sin(i * 1.7 + elapsed * 0.8) * (3 + k * 6), y, w, 1.5 + k * 1.5);
+  }
+
+  // 5. Twinkling specular glints on the tiles
+  for (let g = 0; g < 9; g++) {
+    const gx = mx + Math.sin(g * 2.39) * (40 + g * 22);
+    const gy = laneTop + 14 + ((g * 37) % Math.max(40, floorH * 0.7));
+    const tw = Math.pow(Math.max(0, Math.sin(elapsed * 2.1 + g * 2.3)), 8);
+    if (tw < 0.05) continue;
+    const r = 7 * tw;
+    ctx.strokeStyle = `rgba(240, 246, 255, ${(0.85 * tw).toFixed(3)})`;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(gx - r, gy);
+    ctx.lineTo(gx + r, gy);
+    ctx.moveTo(gx, gy - r * 0.7);
+    ctx.lineTo(gx, gy + r * 0.7);
+    ctx.stroke();
+  }
   ctx.restore();
 }

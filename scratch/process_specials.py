@@ -83,3 +83,42 @@ for n, cell in cells:
     im = im.resize((round(im.width * JS), round(im.height * JS)), Image.LANCZOS)
     im.save(f'{OUT}/{n}.png', optimize=True)
     print(n, im.size)
+
+# ---------------- Ground crater decals (1x2 sheet) ----------------
+# crater_medium (left) and crater_deep_f16 (right). The deep crater is split into a COOLED base (ember fissures
+# repainted charcoal) + an ember-only overlay the engine fades out over ~4s.
+from collections import deque
+cr = key('scratch/specials_src/special_ground_craters.png')
+H, W = cr.shape[:2]
+a = cr[..., 3] > 30
+cols = np.nonzero(a.any(0))[0]
+# split at the widest empty column gap between the two decals
+gaps = np.diff(cols)
+gi = int(np.argmax(gaps))
+splitx = (cols[gi] + cols[gi + 1]) // 2
+for name, x0, x1, sc in [('crater_medium', 0, splitx, 0.3), ('crater_deep_f16', splitx, W, 0.3)]:
+    sub = cr[:, x0:x1].copy()
+    m = sub[..., 3] > 30
+    # drop thin green-screen streak specks: keep only the big blob's bbox
+    ys, xs = np.nonzero(m)
+    sub = sub[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    if name == 'crater_deep_f16':
+        rr, gg, bb = (sub[..., i].astype(int) for i in range(3))
+        ember = (rr > 105) & (rr > gg + 30) & (rr > bb + 45) & (sub[..., 3] > 60)
+        ember_img = np.zeros_like(sub)
+        ember_img[ember] = sub[ember]
+        ember_img[..., 3] = np.where(ember, 255, 0)
+        cooled = sub.copy()
+        lum = (rr * 0.3 + gg * 0.5 + bb * 0.2) * 0.35
+        for i in range(3):
+            cooled[..., i][ember] = np.clip(lum[ember] + 18, 0, 255).astype(np.uint8)
+        Image.fromarray(ember_img).resize((round(sub.shape[1] * sc), round(sub.shape[0] * sc)), Image.LANCZOS).save(f'{OUT}/crater_deep_f16_embers.png', optimize=True)
+        sub = cooled
+    im = Image.fromarray(sub).resize((round(sub.shape[1] * sc), round(sub.shape[0] * sc)), Image.LANCZOS)
+    # feather the slab rim so the decal melts into the asphalt instead of sitting on it
+    from PIL import ImageFilter, ImageChops
+    al = im.getchannel('A')
+    soft = al.filter(ImageFilter.GaussianBlur(7)).point(lambda v: max(0, min(255, int((v - 60) * 1.6))))
+    im.putalpha(ImageChops.darker(al, soft))
+    im.save(f'{OUT}/{name}.png', optimize=True)
+    print(name, im.size)

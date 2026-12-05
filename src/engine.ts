@@ -133,6 +133,25 @@ const POLICE_TRUCK_SCALE = 0.9;
 
 
 
+/** Special-attack blast particle kinds */
+const BFX = { FLASH: 0, RING: 1, SMOKE: 2, SPARK: 3, FIREBALL: 4, CHUNK: 5, PILLAR: 6, EMBER: 7, DUST: 8, DISTORT: 9 } as const;
+interface BlastFx {
+  k: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  max: number;
+  size: number;
+  rot: number;
+  vr: number;
+  g: number;
+  floor: number;
+  c: number;
+  grow: number;
+}
+
 export class BeatEmUpEngine {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -380,12 +399,16 @@ export class BeatEmUpEngine {
     skyColor?: string;
     sfx?: Set<string>;
     pillars?: Array<{ x: number; z: number; life: number; max: number; seed: number }>;
-    /** Level 2 bombardment: ground shockwave rings, flying debris, white flash, outward blast ripple */
-    rings?: Array<{ x: number; y: number; life: number; max: number; maxR: number }>;
-    debris?: Array<{ x: number; y: number; vx: number; vy: number; life: number; rot: number; vr: number; size: number; hot: boolean }>;
-    flash?: number;
     chainStep?: number;
   } | null = null;
+  private blastFx: BlastFx[] = [];
+  private blastSprites = new Map<string, HTMLCanvasElement>();
+  private blastQueue: Array<{ at: number; x: number; y: number; tier: 1 | 2 | 3; scale: number; crater: 0 | 1 | 2; first: boolean }> = [];
+  private blastClock = 0;
+  private screenFlash = 0;
+  private hPunch = 0;
+  /** Scorched craters stamped into the road by specials; world coords, persist until the stage is left/restarted. */
+  private permanentDecals: Array<{ x: number; z: number; kind: 'crater_medium' | 'crater_deep_f16'; scale: number; rot: number; flip: boolean; ember: number }> = [];
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -1550,6 +1573,11 @@ export class BeatEmUpEngine {
     this.gore = [];
     this.nearItem = null;
     this.policeSpecial = null;
+    this.permanentDecals = [];
+    this.blastFx = [];
+    this.blastQueue = [];
+    this.screenFlash = 0;
+    this.hPunch = 0;
     this.bossCutscene = null;
     this.bossIntroPending = false;
     this.bossOutroDelayTimer = 0;
@@ -3007,9 +3035,6 @@ export class BeatEmUpEngine {
       skyColor: tier === 3 && !isStage3Upper ? this.sampleSkyColor() : undefined,
       sfx: new Set(),
       pillars: [],
-      rings: [],
-      debris: [],
-      flash: 0,
       chainStep: 0,
     };
   }
@@ -3226,6 +3251,344 @@ export class BeatEmUpEngine {
         ctx.ellipse(px + wob, p.z - h * f, rr, h * 0.32, 0, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+    ctx.restore();
+  }
+
+  // ===================== Special-attack blast VFX (3 bespoke tiers) + permanent ground craters =====================
+
+  /** Soft radial sprites (built once) so hundreds of smoke / fire puffs cost one drawImage each. */
+  private getBlastSprite(name: string): HTMLCanvasElement {
+    let c = this.blastSprites.get(name);
+    if (c) return c;
+    c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d')!;
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    const stops: Record<string, Array<[number, string]>> = {
+      smokeDark: [[0, 'rgba(34,34,38,0.9)'], [0.55, 'rgba(30,30,34,0.55)'], [1, 'rgba(25,25,28,0)']],
+      smokeGray: [[0, 'rgba(118,114,108,0.85)'], [0.55, 'rgba(96,92,88,0.45)'], [1, 'rgba(80,78,74,0)']],
+      smokeBrown: [[0, 'rgba(92,72,54,0.85)'], [0.55, 'rgba(70,56,44,0.45)'], [1, 'rgba(60,48,38,0)']],
+      smokeBlack: [[0, 'rgba(10,9,9,0.95)'], [0.6, 'rgba(14,12,12,0.6)'], [1, 'rgba(12,10,10,0)']],
+      fire: [[0, 'rgba(255,255,230,1)'], [0.25, 'rgba(255,214,102,0.95)'], [0.55, 'rgba(249,115,22,0.75)'], [0.82, 'rgba(185,28,28,0.35)'], [1, 'rgba(120,20,20,0)']],
+      fireGold: [[0, 'rgba(255,255,245,1)'], [0.3, 'rgba(255,236,170,0.95)'], [0.65, 'rgba(250,190,70,0.55)'], [1, 'rgba(230,120,30,0)']],
+      flash: [[0, 'rgba(255,255,255,1)'], [0.35, 'rgba(255,240,200,0.85)'], [1, 'rgba(255,200,120,0)']],
+      dust: [[0, 'rgba(176,150,118,0.7)'], [0.6, 'rgba(150,126,98,0.35)'], [1, 'rgba(130,110,86,0)']],
+    };
+    for (const [o, col] of stops[name] ?? stops.flash) gr.addColorStop(o, col);
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 64, 64);
+    this.blastSprites.set(name, c);
+    return c;
+  }
+
+  private pushBlast(p: Partial<BlastFx> & { k: number; x: number; y: number; life: number; size: number }): void {
+    if (this.blastFx.length > 1100) return;
+    this.blastFx.push({ vx: 0, vy: 0, max: p.life, rot: 0, vr: 0, g: 0, floor: p.y, c: 0, grow: 0, ...p });
+  }
+
+  /** tier 1 = police concussion / flash-smoke, 2 = HE anti-armor warhead, 3 = thermobaric carpet impact. */
+  private spawnBlast(tier: 1 | 2 | 3, x: number, y: number, scale = 1): void {
+    const s = scale;
+    const R = () => Math.random();
+    if (tier === 1) {
+      this.pushBlast({ k: BFX.FLASH, x, y: y - 26, life: 0.08, size: 130 * s, c: 1 });
+      this.pushBlast({ k: BFX.FIREBALL, x, y: y - 24, life: 0.3, size: 62 * s, c: 0, grow: 1.2 });
+      this.pushBlast({ k: BFX.RING, x, y, life: 0.45, size: 270 * s, c: 0 });
+      for (let i = 0; i < 6; i++) {
+        this.pushBlast({ k: BFX.SMOKE, x: x + (R() - 0.5) * 50 * s, y: y - 20 - R() * 30, vx: (R() - 0.5) * 70, vy: -60 - R() * 90, life: 1.6 + R() * 0.9, size: (34 + R() * 30) * s, c: 0, grow: 0.7 });
+      }
+      for (let i = 0; i < 14; i++) {
+        const a = -Math.PI * (0.05 + R() * 0.9);
+        const sp = 280 + R() * 420;
+        this.pushBlast({ k: BFX.SPARK, x, y: y - 10, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.55 + R() * 0.35, size: 2, g: 1600, floor: y + 6, c: 0 });
+      }
+      this.hPunch = Math.max(this.hPunch, 5);
+      this.sound.playConcussionThump();
+      return;
+    }
+    if (tier === 2) {
+      this.pushBlast({ k: BFX.FLASH, x, y: y - 30, life: 0.12, size: 190 * s, c: 0 });
+      // mushroom: stem + rising cap
+      this.pushBlast({ k: BFX.FIREBALL, x, y: y - 30, vy: -40, life: 0.85, size: 90 * s, c: 0, grow: 0.9 });
+      this.pushBlast({ k: BFX.FIREBALL, x: x + (R() - 0.5) * 10, y: y - 70 * s, vy: -150 * s, life: 0.95, size: 110 * s, c: 1, grow: 1.1 });
+      this.pushBlast({ k: BFX.FIREBALL, x: x - 40 * s, y: y - 40 * s, vy: -80, life: 0.7, size: 60 * s, c: 1, grow: 0.9 });
+      this.pushBlast({ k: BFX.FIREBALL, x: x + 42 * s, y: y - 44 * s, vy: -90, life: 0.7, size: 60 * s, c: 1, grow: 0.9 });
+      this.pushBlast({ k: BFX.DISTORT, x, y: y - 20, life: 0.3, size: 430 * s, c: 0 });
+      for (let i = 0; i < 18; i++) {
+        const a = -Math.PI * (0.1 + R() * 0.8);
+        const sp = (300 + R() * 560) * Math.sqrt(s);
+        this.pushBlast({ k: BFX.CHUNK, x: x + (R() - 0.5) * 30, y: y - 20, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1.0 + R() * 0.7, size: 4 + R() * 7 * s, rot: R() * 6, vr: (R() - 0.5) * 16, g: 1500, floor: y + 4 + R() * 20, c: R() < 0.55 ? 1 : 0 });
+      }
+      for (let i = 0; i < 7; i++) {
+        this.pushBlast({ k: BFX.SMOKE, x: x + (R() - 0.5) * 36 * s, y: y - 60 * s - i * 26 * s, vx: (R() - 0.5) * 30, vy: -40 - R() * 50, life: 2.4 + R() * 1.2, size: (50 + R() * 40) * s, c: 3, grow: 0.5 });
+      }
+      this.screenShake = Math.max(this.screenShake, 10);
+      return;
+    }
+    // tier 3: thermobaric impact
+    this.pushBlast({ k: BFX.PILLAR, x, y, life: 0.95, size: 380 * s, c: 0, rot: R() * 10 });
+    this.pushBlast({ k: BFX.FIREBALL, x, y: y - 40, vy: -60, life: 0.7, size: 110 * s, c: 2, grow: 1.0 });
+    this.pushBlast({ k: BFX.DUST, x, y, life: 0.65, size: 380 * s, c: 0 });
+    this.pushBlast({ k: BFX.DUST, x, y, life: 0.9, size: 250 * s, c: 1 });
+    this.pushBlast({ k: BFX.RING, x, y, life: 0.5, size: 320 * s, c: 1 });
+    for (let i = 0; i < 20; i++) {
+      const a = -Math.PI * (0.15 + R() * 0.7);
+      const sp = 120 + R() * 380;
+      this.pushBlast({ k: BFX.EMBER, x: x + (R() - 0.5) * 60, y: y - 30 - R() * 80, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1.2 + R() * 0.9, size: 2 + R() * 2.5, g: 260, rot: R() * 6, vr: (R() - 0.5) * 20, c: 0 });
+    }
+    for (let i = 0; i < 5; i++) {
+      this.pushBlast({ k: BFX.SMOKE, x: x + (R() - 0.5) * 90 * s, y: y - 30 - R() * 60, vx: (R() - 0.5) * 60, vy: -30 - R() * 50, life: 2.2 + R() * 1.0, size: (60 + R() * 40) * s, c: 2, grow: 0.55 });
+    }
+    this.screenFlash = 0.12;
+    this.screenShake = Math.max(this.screenShake, 16);
+  }
+
+  /** 5-6 diagonal impacts sweeping left -> right across the screen, 70ms apart. */
+  private queueCarpetChain(camX: number, sloped: boolean, stampCraters: boolean): void {
+    const n = 5 + (Math.random() < 0.5 ? 1 : 0);
+    const craterSlots = new Set<number>();
+    if (stampCraters) {
+      const want = 3 + Math.floor(Math.random() * 3); // 3..5
+      while (craterSlots.size < Math.min(want, n)) craterSlots.add(Math.floor(Math.random() * n));
+    }
+    for (let i = 0; i < n; i++) {
+      const x = camX + this.viewW * (0.08 + (0.84 * i) / (n - 1)) + (Math.random() - 0.5) * 40;
+      const b = sloped ? this.getWalkableBounds(x) : { minY: this.laneTop, maxY: this.laneBottom };
+      // diagonal sweep: alternating near/far lanes so the chain reads as a diagonal carpet
+      const f = i % 2 === 0 ? 0.3 + Math.random() * 0.15 : 0.6 + Math.random() * 0.2;
+      this.blastQueue.push({
+        at: this.blastClock + i * 0.07,
+        x,
+        y: b.minY + (b.maxY - b.minY) * f,
+        tier: 3,
+        scale: 0.95 + Math.random() * 0.25,
+        crater: craterSlots.has(i) ? (Math.random() < 0.6 ? 2 : 1) : 0,
+        first: i === 0,
+      });
+    }
+  }
+
+  private addCrater(x: number, z: number, kind: 'crater_medium' | 'crater_deep_f16', scale: number, ember: boolean): void {
+    if (this.currentStage === 3 && this.stage3Phase !== 'street') return; // elevator / rooftop floors move away
+    this.permanentDecals.push({
+      x,
+      z,
+      kind,
+      scale,
+      rot: (Math.random() - 0.5) * 0.08,
+      flip: Math.random() < 0.5,
+      ember: ember ? 4 : 0,
+    });
+    if (this.permanentDecals.length > 36) this.permanentDecals.shift();
+  }
+
+  private updateBlastFx(dt: number): void {
+    this.blastClock += dt;
+    for (let i = this.blastQueue.length - 1; i >= 0; i--) {
+      const q = this.blastQueue[i];
+      if (q.at > this.blastClock) continue;
+      this.blastQueue.splice(i, 1);
+      this.spawnBlast(q.tier, q.x, q.y, q.scale);
+      this.sound.playBigExplosion(0.85);
+      if (q.first) this.hitStop = Math.max(this.hitStop, 0.07);
+      if (q.crater) this.addCrater(q.x, q.y, q.crater === 2 ? 'crater_deep_f16' : 'crater_medium', q.crater === 2 ? 1.0 : 0.9, q.crater === 2);
+    }
+    for (const d of this.permanentDecals) if (d.ember > 0) d.ember = Math.max(0, d.ember - dt);
+    if (this.screenFlash > 0) this.screenFlash = Math.max(0, this.screenFlash - dt);
+    if (this.hPunch > 0) this.hPunch = Math.max(0, this.hPunch - dt * 45);
+    const fx = this.blastFx;
+    for (let i = fx.length - 1; i >= 0; i--) {
+      const p = fx[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        fx[i] = fx[fx.length - 1];
+        fx.pop();
+        continue;
+      }
+      p.vy += p.g * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.rot += p.vr * dt;
+      if (p.grow) p.size += p.size * p.grow * dt;
+      if (p.k === BFX.SMOKE) {
+        p.vx *= 1 - Math.min(1, 0.8 * dt);
+        p.vy *= 1 - Math.min(1, 0.35 * dt);
+      } else if ((p.k === BFX.SPARK || p.k === BFX.CHUNK) && p.y > p.floor && p.vy > 0) {
+        p.y = p.floor;
+        p.vy *= -0.32;
+        p.vx *= 0.6;
+        if (Math.abs(p.vy) < 40) p.g = 0;
+      }
+    }
+  }
+
+  /** Ground decal layer: drawn on the road, under shadows / fighters / items. */
+  private drawGroundDecals(): void {
+    if (this.permanentDecals.length === 0) return;
+    const ctx = this.ctx;
+    const emberImg = this.sprites.get('special/crater_deep_f16_embers.png');
+    for (const d of this.permanentDecals) {
+      const img = this.sprites.get(`special/${d.kind}.png`);
+      if (!img) continue;
+      const ds = this.getDepthScale(d.z);
+      const w = img.width * d.scale * ds;
+      const h = img.height * d.scale * ds * 0.78; // perspective squash onto the road plane
+      const sx = d.x - this.cameraX;
+      if (sx + w < -20 || sx - w > this.viewW + 20) continue;
+      const slope = Math.max(-0.07, Math.min(0.07, this.getGroundSlopeRad(d.x)));
+      ctx.save();
+      ctx.translate(sx, d.z);
+      ctx.rotate(slope + d.rot);
+      if (d.flip) ctx.scale(-1, 1);
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.globalAlpha = 0.9;
+      ctx.drawImage(img, -w / 2, -h / 2, w, h);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 0.55;
+      ctx.drawImage(img, -w / 2, -h / 2, w, h);
+      if (d.ember > 0 && d.kind === 'crater_deep_f16') {
+        const k = d.ember / 4;
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = Math.min(1, k * 1.3) * (0.85 + Math.random() * 0.15);
+        if (emberImg) ctx.drawImage(emberImg, -w / 2, -h / 2, w, h);
+        ctx.globalAlpha = k * 0.5;
+        const g = this.getBlastSprite('fire');
+        ctx.drawImage(g, -w * 0.3, -h * 0.3, w * 0.6, h * 0.6);
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawBlastFx(): void {
+    const fx = this.blastFx;
+    if (fx.length === 0 && this.screenFlash <= 0) return;
+    const ctx = this.ctx;
+    const cam = this.cameraX;
+    ctx.save();
+    // 1) ground-hugging dust + smoke (normal blending)
+    const smokeNames = ['smokeGray', 'smokeDark', 'smokeBrown', 'smokeBlack'];
+    for (const p of fx) {
+      if (p.k !== BFX.SMOKE && p.k !== BFX.DUST) continue;
+      const a = Math.min(1, p.life / p.max);
+      if (p.k === BFX.DUST) {
+        const k = 1 - a;
+        const r = p.size * (1 - Math.pow(1 - k, 3));
+        ctx.globalAlpha = a * (p.c === 0 ? 0.55 : 0.4);
+        ctx.drawImage(this.getBlastSprite('dust'), p.x - cam - r, p.y - r * 0.26, r * 2, r * 0.52);
+        continue;
+      }
+      ctx.globalAlpha = Math.min(1, a * 1.4) * 0.8;
+      ctx.drawImage(this.getBlastSprite(smokeNames[p.c] ?? 'smokeGray'), p.x - cam - p.size, p.y - p.size, p.size * 2, p.size * 2);
+    }
+    // 2) burning chunks (dark rock, hot ones glow) with thin smoke trails
+    for (const p of fx) {
+      if (p.k !== BFX.CHUNK) continue;
+      const a = Math.min(1, p.life * 2);
+      ctx.globalAlpha = a * 0.45;
+      ctx.strokeStyle = '#6b6b6b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(p.x - cam, p.y);
+      ctx.lineTo(p.x - cam - p.vx * 0.06, p.y - p.vy * 0.06);
+      ctx.stroke();
+      ctx.globalAlpha = a;
+      ctx.save();
+      ctx.translate(p.x - cam, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.c === 1 ? '#f97316' : '#27272a';
+      ctx.fillRect(-p.size / 2, -p.size / 3, p.size, p.size * 0.66);
+      if (p.c === 1) {
+        ctx.fillStyle = '#fde68a';
+        ctx.fillRect(-p.size / 4, -p.size / 6, p.size / 2, p.size / 3);
+      }
+      ctx.restore();
+    }
+    // 3) additive light: fireballs, pillars, flashes, rings, sparks, embers
+    ctx.globalCompositeOperation = 'lighter';
+    for (const p of fx) {
+      const a = Math.max(0, Math.min(1, p.life / p.max));
+      const sx = p.x - cam;
+      switch (p.k) {
+        case BFX.FIREBALL: {
+          const spr = this.getBlastSprite(p.c === 2 ? 'fireGold' : 'fire');
+          ctx.globalAlpha = Math.min(1, a * (p.c === 1 ? 1.0 : 1.35)) * (p.c === 1 ? 0.8 : 1);
+          const r = p.size;
+          if (p.c === 1) {
+            // crimson-orange mushroom cap: wider than tall
+            ctx.drawImage(spr, sx - r * 1.25, p.y - r * 0.8, r * 2.5, r * 1.6);
+          } else {
+            ctx.drawImage(spr, sx - r, p.y - r, r * 2, r * 2);
+          }
+          break;
+        }
+        case BFX.PILLAR: {
+          const k = 1 - a;
+          const h = p.size * (k < 0.25 ? k / 0.25 : 1) * (0.8 + 0.2 * a);
+          const w = 44 + 30 * a;
+          const spr = this.getBlastSprite('fireGold');
+          for (let i = 0; i < 6; i++) {
+            const f = i / 6;
+            const wob = Math.sin(this.elapsed * 26 + p.rot + i * 1.9) * 9;
+            ctx.globalAlpha = a * (1 - f * 0.55);
+            const ww = w * (1.25 - f * 0.7);
+            ctx.drawImage(spr, sx + wob - ww, p.y - h * f - h * 0.22, ww * 2, h * 0.44);
+          }
+          break;
+        }
+        case BFX.FLASH: {
+          ctx.globalAlpha = a;
+          const r = p.size * (1.2 - a * 0.4);
+          ctx.drawImage(this.getBlastSprite('flash'), sx - r, p.y - r, r * 2, r * 2);
+          break;
+        }
+        case BFX.RING:
+        case BFX.DISTORT: {
+          const k = 1 - a;
+          const r = p.size * (1 - Math.pow(1 - k, 3));
+          ctx.globalAlpha = a * (p.k === BFX.DISTORT ? 0.5 : 0.65);
+          ctx.strokeStyle = p.k === BFX.DISTORT ? '#ffffff' : p.c === 1 ? '#fde68a' : '#e2e8f0';
+          ctx.lineWidth = p.k === BFX.DISTORT ? 2 : 5 * a + 1;
+          ctx.beginPath();
+          ctx.ellipse(sx, p.y, r, r * 0.3, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          if (p.k === BFX.DISTORT) {
+            // refraction shimmer: a second, offset faint ring
+            ctx.globalAlpha = a * 0.25;
+            ctx.lineWidth = 8;
+            ctx.beginPath();
+            ctx.ellipse(sx, p.y - 4, r * 0.94, r * 0.29, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          break;
+        }
+        case BFX.SPARK: {
+          ctx.globalAlpha = a;
+          ctx.strokeStyle = '#fdba74';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(sx, p.y);
+          ctx.lineTo(sx - p.vx * 0.035, p.y - p.vy * 0.035);
+          ctx.stroke();
+          break;
+        }
+        case BFX.EMBER: {
+          ctx.globalAlpha = a * (0.6 + 0.4 * Math.sin(p.rot * 3));
+          ctx.fillStyle = a > 0.5 ? '#fde68a' : '#fb923c';
+          ctx.save();
+          ctx.translate(sx, p.y);
+          ctx.rotate(p.rot);
+          ctx.fillRect(-p.size, -p.size * 0.5, p.size * 2, p.size);
+          ctx.restore();
+          break;
+        }
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    if (this.screenFlash > 0) {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = `rgba(255, 220, 150, ${((this.screenFlash / 0.12) * 0.35).toFixed(3)})`;
+      ctx.fillRect(-60, -this.viewH * 2, this.viewW + 120, this.viewH * 5);
     }
     ctx.restore();
   }
@@ -3746,6 +4109,7 @@ export class BeatEmUpEngine {
 
     if (this.policeSpecial) {
       this.updatePoliceSpecial(dt);
+      this.updateBlastFx(dt);
       this.updateSparksAndItems(dt);
       if (this.currentStage !== 3 && !this.epilogueTimer) {
         this.foliage3d.updateAndRender(
@@ -3758,6 +4122,7 @@ export class BeatEmUpEngine {
       return;
     }
 
+    this.updateBlastFx(dt);
     if (this.player.lives > 0) this.updatePlayer(dt, this.player, false, this.latestP1Gp);
     for (const slot of this.extraPlayers) {
       if (slot.player.lives > 0) this.updatePlayer(dt, slot.player, true, slot.latestGp, slot);
@@ -3911,27 +4276,6 @@ export class BeatEmUpEngine {
       ps.explosions[i].life -= dt;
       if (ps.explosions[i].life <= 0) ps.explosions.splice(i, 1);
     }
-    if (ps.rings) {
-      for (let i = ps.rings.length - 1; i >= 0; i--) {
-        ps.rings[i].life -= dt;
-        if (ps.rings[i].life <= 0) ps.rings.splice(i, 1);
-      }
-    }
-    if (ps.debris) {
-      for (let i = ps.debris.length - 1; i >= 0; i--) {
-        const d = ps.debris[i];
-        d.life -= dt;
-        if (d.life <= 0) {
-          ps.debris.splice(i, 1);
-          continue;
-        }
-        d.vy += 1500 * dt;
-        d.x += d.vx * dt;
-        d.y += d.vy * dt;
-        d.rot += d.vr * dt;
-      }
-    }
-    if (ps.flash) ps.flash = Math.max(0, ps.flash - dt);
     if (ps.pillars) {
       for (let i = ps.pillars.length - 1; i >= 0; i--) {
         ps.pillars[i].life -= dt;
@@ -4050,96 +4394,61 @@ export class BeatEmUpEngine {
         this.cameraY = this.getWalkableBounds(ps.savedCamX).minY - this.laneTop;
       }
       ps.bombardSpawnAcc += dt;
-      const every = variant === 3 ? 0.1 : variant === 2 ? 0.12 : 0.14;
       if (variant === 2) {
-        // Level 2: blast ripples marching outward from the rocket's impact point, wave after wave
-        if (ps.bombardSpawnAcc >= every && tt < 16.9) {
+        // Level 2: HE warhead blasts rippling outward from the rocket's impact point, wave after wave
+        if (ps.bombardSpawnAcc >= 0.16 && tt < 16.9) {
           ps.bombardSpawnAcc = 0;
           ps.chainStep = (ps.chainStep ?? 0) + 1;
-          const k = ((ps.chainStep - 1) % 7) + 1;
+          const k = ((ps.chainStep - 1) % 6) + 1;
           const cx = ps.savedCamX + this.viewW * 0.55;
-          this.screenShake = 12;
-          this.sound.playSlam();
+          this.screenShake = Math.max(this.screenShake, 10);
+          this.sound.playBigExplosion(0.55);
           for (const side of [-1, 1]) {
-            const ex = cx + side * k * 95;
+            const ex = cx + side * k * 105;
             if (ex < ps.savedCamX - 40 || ex > ps.savedCamX + this.viewW + 40) continue;
             const eb = ps.isStage4Final ? this.getWalkableBounds(ex) : { minY: this.laneTop, maxY: this.laneBottom };
-            const ey = eb.minY + 24 + Math.random() * Math.max(60, eb.maxY - eb.minY - 40);
-            ps.explosions.push({ x: ex, y: ey, r: 66 + Math.random() * 30, life: 0.7, maxLife: 0.7, style: 2 });
-            ps.rings?.push({ x: ex, y: ey, life: 0.45, max: 0.45, maxR: 150 });
+            this.spawnBlast(2, ex, eb.minY + 24 + Math.random() * Math.max(60, eb.maxY - eb.minY - 40), 0.72);
           }
         }
-      } else if (ps.bombardSpawnAcc >= every && tt < 16.9) {
+      } else if (variant === 3) {
+        // Level 3: repeated carpet-bombing chains sweeping left -> right
+        if (ps.bombardSpawnAcc >= 0.62 && tt < 16.5) {
+          ps.bombardSpawnAcc = 0;
+          this.queueCarpetChain(ps.savedCamX, ps.isStage4Final ?? false, false);
+        }
+      } else if (ps.bombardSpawnAcc >= 0.14 && tt < 16.9) {
+        // Level 1: tactical concussion / flash-smoke charges
         ps.bombardSpawnAcc = 0;
-        this.screenShake = variant === 3 ? 18 : 14;
-        this.sound.playSlam();
         const ex = ps.savedCamX + 55 + Math.random() * Math.max(200, this.viewW - 110);
         const eb = ps.isStage4Final ? this.getWalkableBounds(ex) : { minY: this.laneTop, maxY: this.laneBottom };
-        const ey = eb.minY + 18 + Math.random() * Math.max(80, eb.maxY - eb.minY - 30);
-        ps.explosions.push({
-          x: ex,
-          y: ey,
-          r: (62 + Math.random() * 34) * (variant === 3 ? 1.3 : 1),
-          life: 0.72,
-          maxLife: 0.72,
-        });
-        if (variant === 3 && Math.random() < 0.45) {
-          ps.pillars?.push({ x: ex, z: ey, life: 1.3, max: 1.3, seed: Math.random() * 10 });
-        }
+        this.spawnBlast(1, ex, eb.minY + 18 + Math.random() * Math.max(80, eb.maxY - eb.minY - 30), 1);
       }
     }
 
     if (tt >= 14.05 && !ps.bombardTriggered) {
       ps.bombardTriggered = true;
-      this.screenShake = variant === 3 ? 26 : 20;
-      this.sound.playSlam();
       this.sound.playKO();
-      if (variant !== 1) this.sound.playBigExplosion(1);
-      if (variant === 3) this.hitStop = Math.max(this.hitStop, 0.14);
-
-      if (variant === 2) {
-        // One huge white-hot detonation where the rocket lands: flash, double shockwave, shrapnel
+      if (variant === 1) {
+        this.screenShake = Math.max(this.screenShake, 5);
+        for (let i = 0; i < 10; i++) {
+          const ex = ps.savedCamX + 60 + ((i * 97) % Math.max(200, this.viewW - 100));
+          const eb = ps.isStage4Final ? this.getWalkableBounds(ex) : { minY: this.laneTop, maxY: this.laneBottom };
+          this.spawnBlast(1, ex, eb.minY + 20 + ((i * 61) % Math.max(80, eb.maxY - eb.minY - 30)), 1.1);
+        }
+      } else if (variant === 2) {
+        // The warhead itself: one huge HE detonation + a scorched crater where it landed
         const cx = ps.savedCamX + this.viewW * 0.55;
         const cb = ps.isStage4Final ? this.getWalkableBounds(cx) : { minY: this.laneTop, maxY: this.laneBottom };
         const cy = (cb.minY + cb.maxY) * 0.5;
-        ps.flash = 0.32;
-        ps.explosions.push({ x: cx, y: cy, r: 250, life: 1.15, maxLife: 1.15, style: 2 });
-        ps.explosions.push({ x: cx - 70, y: cy + 30, r: 140, life: 0.9, maxLife: 0.9, style: 2 });
-        ps.explosions.push({ x: cx + 80, y: cy - 20, r: 140, life: 0.95, maxLife: 0.95, style: 2 });
-        ps.rings?.push({ x: cx, y: cy, life: 0.75, max: 0.75, maxR: 820 });
-        ps.rings?.push({ x: cx, y: cy, life: 1.05, max: 1.05, maxR: 560 });
-        for (let i = 0; i < 46; i++) {
-          const a = -Math.PI * (0.08 + Math.random() * 0.84);
-          const sp = 380 + Math.random() * 720;
-          ps.debris?.push({
-            x: cx + (Math.random() - 0.5) * 60,
-            y: cy - 20,
-            vx: Math.cos(a) * sp,
-            vy: Math.sin(a) * sp,
-            life: 0.9 + Math.random() * 0.8,
-            rot: Math.random() * 6,
-            vr: (Math.random() - 0.5) * 18,
-            size: 4 + Math.random() * 9,
-            hot: Math.random() < 0.4,
-          });
-        }
-      }
-      // Initial salvo of ground fireballs
-      const salvo = variant === 3 ? 16 : variant === 2 ? 0 : 12;
-      for (let i = 0; i < salvo; i++) {
-        const ex = ps.savedCamX + 60 + ((i * 97) % Math.max(200, this.viewW - 100));
-        const eb = ps.isStage4Final ? this.getWalkableBounds(ex) : { minY: this.laneTop, maxY: this.laneBottom };
-        const ey = eb.minY + 20 + ((i * 61) % Math.max(80, eb.maxY - eb.minY - 30));
-        ps.explosions.push({
-          x: ex,
-          y: ey,
-          r: (58 + (i % 3) * 26) * (variant === 3 ? 1.25 : 1),
-          life: 0.8 + (i % 4) * 0.15,
-          maxLife: 1.25,
-        });
-        if (variant === 3 && i % 2 === 0) {
-          ps.pillars?.push({ x: ex, z: ey, life: 1.6, max: 1.6, seed: i * 1.37 });
-        }
+        this.spawnBlast(2, cx, cy, 1.75);
+        this.spawnBlast(2, cx - 90, cy + 28, 0.9);
+        this.spawnBlast(2, cx + 95, cy - 18, 0.9);
+        this.sound.playBigExplosion(1.25);
+        this.hitStop = Math.max(this.hitStop, 0.045);
+        this.addCrater(cx, cy, 'crater_medium', 1.05, false);
+      } else {
+        // First carpet chain stamps the permanent craters
+        this.queueCarpetChain(ps.savedCamX, ps.isStage4Final ?? false, true);
       }
 
       const p = this.player;
@@ -4357,13 +4666,7 @@ export class BeatEmUpEngine {
       this.sound.playSlam();
       const ex = ps.savedCamX + 55 + Math.random() * Math.max(200, this.viewW - 110);
       const eb = this.getWalkableBounds(ex);
-      ps.explosions.push({
-        x: ex,
-        y: eb.minY + 18 + Math.random() * Math.max(80, eb.maxY - eb.minY - 30),
-        r: 62 + Math.random() * 34,
-        life: 0.72,
-        maxLife: 0.72,
-      });
+      this.spawnBlast(ps.variant ?? 1, ex, eb.minY + 18 + Math.random() * Math.max(80, eb.maxY - eb.minY - 30), ps.variant === 2 ? 0.75 : 1);
     }
 
     if (!ps.bombardTriggered) {
@@ -4371,14 +4674,13 @@ export class BeatEmUpEngine {
       this.screenShake = 20;
       this.sound.playSlam();
       this.sound.playKO();
-      for (let i = 0; i < 12; i++) {
-        ps.explosions.push({
-          x: ps.savedCamX + 60 + ((i * 97) % Math.max(200, this.viewW - 100)),
-          y: this.laneTop + 20 + ((i * 61) % Math.max(80, this.laneBottom - this.laneTop - 30)),
-          r: 58 + (i % 3) * 26,
-          life: 0.8 + (i % 4) * 0.15,
-          maxLife: 1.25,
-        });
+      for (let i = 0; i < 10; i++) {
+        this.spawnBlast(
+          ps.variant ?? 1,
+          ps.savedCamX + 60 + ((i * 97) % Math.max(200, this.viewW - 100)),
+          this.laneTop + 20 + ((i * 61) % Math.max(80, this.laneBottom - this.laneTop - 30)),
+          ps.variant === 2 ? 0.9 : 1
+        );
       }
       for (const en of this.enemies) {
         if (en.hp <= 0 || en.state === 'down' || this.isBhimMounted(en)) continue;
@@ -7875,6 +8177,7 @@ export class BeatEmUpEngine {
     if (this.screenShake > 0) {
       ctx.translate((Math.random() - 0.5) * this.screenShake, (Math.random() - 0.5) * this.screenShake);
     }
+    if (this.hPunch > 0) ctx.translate((Math.random() < 0.5 ? -1 : 1) * this.hPunch, 0); // L1 concussion camera punch
     // Level 3 special: the whole scene is tilted down (camera looks up into the sky the jet flies through)
     const specialLift = this.policeSpecial?.skyLift ?? 0;
     if (specialLift > 0.5) {
@@ -8275,6 +8578,9 @@ export class BeatEmUpEngine {
       ctx.translate(0, -this.cameraY);
     }
 
+    // Permanent special-attack craters: road decal layer, under blood / shadows / fighters
+    this.drawGroundDecals();
+
     // Resident Evil-style expanding blood pools on the street
     for (const pool of this.bloodPools) {
       const px = pool.x - this.cameraX;
@@ -8422,6 +8728,7 @@ export class BeatEmUpEngine {
     if (this.policeSpecial) {
       this.drawPoliceSpecial(this.policeSpecial.isStage4Final);
     }
+    this.drawBlastFx();
 
     // Water splash droplets in Chitwan River
     for (const sp of this.waterSplashes) {
@@ -9261,46 +9568,6 @@ export class BeatEmUpEngine {
         ctx.globalAlpha = alpha * 0.65;
         ctx.drawImage(smokeImg, exX - radius * 0.7, ex.y - radius * 1.1, radius * 1.4, radius * 1.4);
       }
-      ctx.restore();
-    }
-
-    if (ps.rings && ps.rings.length > 0) {
-      ctx.save();
-      for (const rg of ps.rings) {
-        const k = 1 - rg.life / rg.max;
-        const rr = rg.maxR * (1 - Math.pow(1 - k, 3));
-        ctx.globalAlpha = Math.max(0, 1 - k);
-        ctx.strokeStyle = '#e0f2fe';
-        ctx.lineWidth = 7 * (1 - k) + 1;
-        ctx.beginPath();
-        ctx.ellipse(rg.x - this.cameraX, rg.y, rr, rr * 0.3, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.strokeStyle = '#fbbf24';
-        ctx.lineWidth = 3 * (1 - k) + 0.5;
-        ctx.beginPath();
-        ctx.ellipse(rg.x - this.cameraX, rg.y, rr * 0.92, rr * 0.27, 0, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-    if (ps.debris && ps.debris.length > 0) {
-      ctx.save();
-      for (const d of ps.debris) {
-        ctx.globalAlpha = Math.min(1, d.life * 2);
-        ctx.fillStyle = d.hot ? '#fdba74' : '#3f3f46';
-        ctx.save();
-        ctx.translate(d.x - this.cameraX, d.y);
-        ctx.rotate(d.rot);
-        ctx.fillRect(-d.size / 2, -d.size / 3, d.size, d.size * 0.66);
-        ctx.restore();
-      }
-      ctx.restore();
-    }
-    if (ps.flash && ps.flash > 0) {
-      ctx.save();
-      ctx.globalAlpha = Math.min(0.8, (ps.flash / 0.32) * 0.8);
-      ctx.fillStyle = '#fffbeb';
-      ctx.fillRect(-50, -this.viewH, this.viewW + 100, this.viewH * 3);
       ctx.restore();
     }
 

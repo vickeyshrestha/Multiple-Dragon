@@ -977,6 +977,25 @@ export class SoundEngine {
     o.stop(now + 0.34);
   }
 
+  /** Tactical concussion charge: crisp low-end thump with a short crack. */
+  playConcussionThump(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.noiseBurst(ctx, now, 0.07, 'highpass', 3000, 1500, 0.22);
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(120, now);
+    o.frequency.exponentialRampToValueAtTime(42, now + 0.18);
+    g.gain.setValueAtTime(0.42, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.22);
+  }
+
   /** Big ordnance blast: noise roar + sub drop. */
   playBigExplosion(vol = 1): void {
     const ctx = this.ensureCtx();
