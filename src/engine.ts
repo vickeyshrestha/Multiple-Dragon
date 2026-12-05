@@ -3186,14 +3186,15 @@ export class BeatEmUpEngine {
   }
 
   /**
-   * Shared special-attack hit for every tier. Never kills: huge damage (LV1 50% / LV2 65% / LV3 90% of max HP,
-   * bosses take the police hit x1 / x1.2 / x1.5) but always leaves at least 1 HP and knocks the target down.
+   * Shared special-attack hit for every tier. Never kills: huge damage (LV1 50% of max HP, LV2 = LV1 x1.2,
+   * LV3 = LV1 x1.35; bosses take the police hit with the same multipliers) but always leaves at least 1 HP and knocks the target down.
    * Bhatbhate Bhim on his Harley is blasted off the bike (wipeout -> returns on foot).
    */
   private applySpecialVariantHit(en: Enemy, v: 1 | 2 | 3, p: Player): void {
     if (en.hp <= 0) return;
     const label = v === 3 ? 'AIRSTRIKE' : v === 2 ? 'BAZOOKA' : 'POLICE';
-    const pct = v === 3 ? 0.9 : v === 2 ? 0.65 : 0.5;
+    const tierMult = v === 3 ? 1.35 : v === 2 ? 1.2 : 1; // LV2 +20%, LV3 +35% over LV1
+    const pct = 0.5 * tierMult;
     if (this.isBhimMounted(en)) {
       const dmg = Math.ceil(en.maxHp * pct);
       en.hp = Math.max(1, en.hp - dmg);
@@ -3214,7 +3215,7 @@ export class BeatEmUpEngine {
     const isBoss = this.isBossType(en.type);
     if (isBoss && en.state === 'down') return;
     const dmg = isBoss
-      ? Math.round(this.getPoliceBossDamage(en) * (v === 3 ? 1.5 : v === 2 ? 1.2 : 1))
+      ? Math.round(this.getPoliceBossDamage(en) * tierMult)
       : Math.ceil(en.maxHp * pct);
     const before = en.hp;
     en.hp = Math.max(1, en.hp - dmg);
@@ -10349,13 +10350,19 @@ export class BeatEmUpEngine {
     ctx.fillStyle = Math.floor(t * 10) % 2 === 0 ? 'rgba(29, 78, 216, 0.85)' : 'rgba(220, 38, 38, 0.85)';
     ctx.fillRect(0, bannerY, this.viewW, 32);
     ctx.textAlign = 'center';
-    ctx.font = this.isMobilePortrait ? '9px "Press Start 2P", monospace' : '14px "Press Start 2P", monospace';
+    const lvl = ps.variant ?? 1;
+    const bannerText = `LVL ${lvl} ${
+      lvl === 3 ? 'NEPAL ARMY AIR SUPPORT — AIRSTRIKE!' : lvl === 2 ? 'NEPAL POLICE BACKUP — BAZOOKA!' : 'NEPAL POLICE BACKUP — FIRE SUPPORT!'
+    }`;
+    // Shrink the font if the longer LVL-prefixed line would overflow narrow screens
+    let fontPx = this.isMobilePortrait ? 9 : 14;
+    ctx.font = `${fontPx}px "Press Start 2P", monospace`;
+    while (fontPx > 6 && ctx.measureText(bannerText).width > this.viewW - 16) {
+      fontPx--;
+      ctx.font = `${fontPx}px "Press Start 2P", monospace`;
+    }
     ctx.fillStyle = '#fef08a';
-    ctx.fillText(
-      ps.variant === 3 ? 'NEPAL ARMY AIR SUPPORT — AIRSTRIKE!' : ps.variant === 2 ? 'NEPAL POLICE BACKUP — BAZOOKA!' : 'NEPAL POLICE BACKUP — FIRE SUPPORT!',
-      this.viewW / 2,
-      bannerY + 21
-    );
+    ctx.fillText(bannerText, this.viewW / 2, bannerY + 21);
     ctx.restore();
   }
 
