@@ -280,7 +280,7 @@ let currentGraphicsFilter: GraphicsFilter = (() => {
   } catch {
     // Ignore storage errors
   }
-  return 'trinitron';
+  return 'none'; // first-time players start with no screen filter
 })();
 
 function applyGraphicsFilter(filter: GraphicsFilter): void {
