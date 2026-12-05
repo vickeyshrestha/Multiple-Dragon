@@ -1,6 +1,6 @@
 // Audio Engine: Uploaded MP3 background music + Web Audio API combat SFX
 
-/** Every background-music track: one per stage, one per boss fight, intro and credit roll. */
+/** Every background-music slot (stages, boss fights, intro, credit roll), mapped to the original soundtrack files. */
 type MusicKey =
   | 'intro'
   | 'stage1'
@@ -19,20 +19,20 @@ type MusicKey =
 /** Global background-music loudness multiplier (+20%). */
 const BGM_GAIN = 1.2;
 const MUSIC: Record<MusicKey, { src: string; volume: number }> = {
-  intro: { src: '/audio/music/intro.mp3', volume: 0.55 },
-  stage1: { src: '/audio/music/stage1.mp3', volume: 0.45 },
-  stage2: { src: '/audio/music/stage2.mp3', volume: 0.45 },
-  stage3: { src: '/audio/music/stage3.mp3', volume: 0.45 },
-  stage4: { src: '/audio/music/stage4_chitwan.mp3', volume: 0.45 }, // Final Stage (Chitwan)
-  stage5: { src: '/audio/music/stage5.mp3', volume: 0.48 }, // True Final Stage
-  boss1: { src: '/audio/music/boss_stage1.mp3', volume: 0.5 },
-  boss2: { src: '/audio/music/boss_stage2.mp3', volume: 0.5 },
-  boss3: { src: '/audio/music/boss_stage3.mp3', volume: 0.5 },
-  boss4: { src: '/audio/boss.mp3', volume: 0.5 }, // Chitwan final boss (no replacement supplied)
-  broccoli: { src: '/audio/music/boss_broccoli.mp3', volume: 0.5 }, // True Final Stage boss in the icy cave
-  quesadilla1: { src: '/audio/music/quesadilla_1.mp3', volume: 0.5 }, // first Quesadilla encounter
-  quesadilla2: { src: '/audio/music/quesadilla_2.mp3', volume: 0.5 }, // two-headed Quesadilla, second encounter
-  ending: { src: '/audio/music/credits.mp3', volume: 0.45 },
+  intro: { src: '/audio/intro.mp3', volume: 0.55 },
+  stage1: { src: '/audio/bgm.mp3', volume: 0.42 },
+  stage2: { src: '/audio/stage2.mp3', volume: 0.45 },
+  stage3: { src: '/audio/stage3.mp3', volume: 0.45 },
+  stage4: { src: '/audio/stage2.mp3', volume: 0.45 }, // Final Stage (Chitwan) shares the Pokhara theme
+  stage5: { src: '/audio/stage5.mp3', volume: 0.48 }, // True Final Stage
+  boss1: { src: '/audio/boss.mp3', volume: 0.5 },
+  boss2: { src: '/audio/boss.mp3', volume: 0.5 },
+  boss3: { src: '/audio/boss.mp3', volume: 0.5 },
+  boss4: { src: '/audio/boss.mp3', volume: 0.5 },
+  broccoli: { src: '/audio/stage5.mp3', volume: 0.48 }, // icy-cave Broccoli fight keeps the True Final Stage theme
+  quesadilla1: { src: '/audio/quesadilla_miniboss.mp3', volume: 0.5 }, // first Quesadilla encounter
+  quesadilla2: { src: '/audio/boss.mp3', volume: 0.5 }, // two-headed Quesadilla
+  ending: { src: '/audio/ending.mp3', volume: 0.45 },
 };
 
 export class SoundEngine {
