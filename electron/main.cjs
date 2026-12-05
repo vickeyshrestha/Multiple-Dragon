@@ -121,7 +121,33 @@ function startStaticServer(distDir) {
   });
 }
 
+let splashActive = false;
+
+const SPLASH_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;background:#050408;color:#e2e8f0;font-family:'Courier New',monospace;}
+.w{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;}
+h1{color:#facc15;font-size:26px;letter-spacing:3px;margin:0;text-shadow:0 0 12px rgba(250,204,21,.45);}
+#s{font-size:16px;font-weight:bold;letter-spacing:1px;}
+.b{width:420px;max-width:80vw;height:16px;border:2px solid #38bdf8;border-radius:6px;overflow:hidden;background:#1e293b;}
+#f{width:0%;height:100%;background:linear-gradient(90deg,#0284c7,#38bdf8,#4ade80);transition:width .15s;}
+</style></head><body><div class="w"><h1>CLASH IN KATHMANDU</h1><div id="s">CHECKING FOR UPDATES...</div>
+<div class="b"><div id="f"></div></div></div>
+<script>window.__setStatus=function(t,p){document.getElementById('s').textContent=t;if(p!==null&&p!==undefined)document.getElementById('f').style.width=p+'%';};</script>
+</body></html>`;
+
+function setSplash(text, percent) {
+  if (!splashActive || !mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents
+    .executeJavaScript(`window.__setStatus && window.__setStatus(${JSON.stringify(text)}, ${percent === null || percent === undefined ? 'null' : Number(percent)})`)
+    .catch(() => {});
+}
+
 function sendUpdateStatus(payload) {
+  if (splashActive) {
+    if (payload.status === 'downloading') setSplash(`DOWNLOADING v${payload.version} — ${payload.percent || 0}%`, payload.percent || 0);
+    else if (payload.status === 'installing') setSplash(`INSTALLING v${payload.version}...`, 100);
+    return;
+  }
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('update-status', payload);
   }
@@ -140,14 +166,14 @@ function isNewerVersion(latestRaw, currentRaw) {
   return false;
 }
 
-function fetchJson(url) {
+function fetchJson(url, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
     const req = https.get(
       url,
       { headers: { 'User-Agent': 'ClashInKathmandu-Updater', Accept: 'application/vnd.github+json' } },
       (res) => {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-          fetchJson(res.headers.location).then(resolve, reject);
+          fetchJson(res.headers.location, timeoutMs).then(resolve, reject);
           return;
         }
         if (res.statusCode !== 200) {
@@ -166,7 +192,7 @@ function fetchJson(url) {
       }
     );
     req.on('error', reject);
-    req.setTimeout(15000, () => req.destroy(new Error('Request timed out')));
+    req.setTimeout(timeoutMs, () => req.destroy(new Error('Request timed out')));
   });
 }
 
@@ -276,13 +302,30 @@ async function performInPlaceUpdate() {
     const destPath = path.join(tmpDir, asset.name);
     await downloadFileWithProgress(asset.browser_download_url, destPath, version);
     sendUpdateStatus({ status: 'installing', version, percent: 100 });
+    installDownloadedPackage(destPath);
+  } catch (err) {
+    updateInProgress = false;
+    sendUpdateStatus({ status: 'error', message: err ? String(err.message || err) : 'Update installation failed' });
+  }
+}
 
+/** Run the downloaded installer silently, quit, and relaunch the freshly installed game. */
+function installDownloadedPackage(destPath) {
     if (process.platform === 'win32') {
       const installDir = path.dirname(process.execPath);
-      const child = spawn(destPath, ['/S', `/D=${installDir}`], {
-        detached: true,
-        stdio: 'ignore',
-      });
+      const batPath = path.join(os.tmpdir(), `cik-update-${Date.now()}.cmd`);
+      fs.writeFileSync(
+        batPath,
+        [
+          '@echo off',
+          'ping 127.0.0.1 -n 3 >nul',
+          `"${destPath}" /S /D=${installDir}`,
+          `start "" "${process.execPath}"`,
+          `del "${destPath}" >nul 2>&1`,
+          'del "%~f0"',
+        ].join('\r\n')
+      );
+      const child = spawn('cmd.exe', ['/c', batPath], { detached: true, stdio: 'ignore', windowsHide: true });
       child.unref();
       setTimeout(() => app.quit(), 350);
     } else if (process.platform === 'darwin') {
@@ -315,9 +358,40 @@ async function performInPlaceUpdate() {
       child.unref();
       setTimeout(() => app.quit(), 350);
     }
-  } catch (err) {
+}
+
+/**
+ * Launch gate: before the game opens, check GitHub for a newer release and, if there is one, download it and
+ * install it (the installer relaunches the new version). Returns true when an install is underway.
+ * Offline / timeout / any error -> false, and the installed version launches as usual.
+ */
+async function runLaunchUpdate() {
+  if (!app.isPackaged || (process.platform !== 'win32' && process.platform !== 'darwin')) return false;
+  splashActive = true;
+  try {
+    await mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(SPLASH_HTML)}`);
+    mainWindow.show();
+    const release = await fetchJson(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`, 6000);
+    const latestVer = String(release.tag_name || '').replace(/^v/i, '').trim();
+    const asset = selectReleaseAsset(release.assets);
+    if (!latestVer || !isNewerVersion(latestVer, app.getVersion()) || !asset || !asset.browser_download_url) {
+      setSplash('UP TO DATE — LAUNCHING...', 100);
+      return false;
+    }
+    updateInProgress = true;
+    setSplash(`NEW VERSION v${latestVer} FOUND — DOWNLOADING...`, 0);
+    const tmpDir = process.platform === 'darwin' ? '/tmp' : os.tmpdir();
+    const destPath = path.join(tmpDir, asset.name);
+    await downloadFileWithProgress(asset.browser_download_url, destPath, latestVer);
+    setSplash(`INSTALLING v${latestVer}... THE GAME WILL RESTART`, 100);
+    installDownloadedPackage(destPath);
+    return true;
+  } catch {
     updateInProgress = false;
-    sendUpdateStatus({ status: 'error', message: err ? String(err.message || err) : 'Update installation failed' });
+    setSplash('OFFLINE — LAUNCHING INSTALLED VERSION...', 100);
+    return false;
+  } finally {
+    splashActive = false;
   }
 }
 
@@ -356,7 +430,7 @@ async function createWindow() {
         mainWindow.setFullScreen(true);
       }
     }, 150);
-    if (app.isPackaged) {
+    if (app.isPackaged && process.platform !== 'win32' && process.platform !== 'darwin') {
       setTimeout(() => {
         void checkLatestGitHubRelease(true);
       }, 2500);
@@ -383,6 +457,7 @@ async function createWindow() {
     }
   });
 
+  if (await runLaunchUpdate()) return; // installing the new version; it relaunches itself
   await mainWindow.loadURL(`http://127.0.0.1:${port}/`);
 }
 

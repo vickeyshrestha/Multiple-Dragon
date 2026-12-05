@@ -3,6 +3,8 @@ package com.vickeyentertainment.clashinkathmandu;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -42,6 +44,22 @@ public class AppUpdaterPlugin extends Plugin {
             return;
         }
 
+        // Android 8+: the user must allow this app to install packages once; send them to that switch and
+        // let the game launch normally (the next launch updates).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !getContext().getPackageManager().canRequestPackageInstalls()) {
+            try {
+                Intent perm = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getContext().getPackageName()));
+                perm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(perm);
+            } catch (Exception ignored) {
+                // Settings screen unavailable on this device
+            }
+            call.reject("INSTALL_PERMISSION_REQUIRED");
+            return;
+        }
+
         executor.execute(() -> {
             HttpURLConnection conn = null;
             try {
@@ -50,7 +68,7 @@ public class AppUpdaterPlugin extends Plugin {
                     URL url = new URL(currentUrl);
                     conn = (HttpURLConnection) url.openConnection();
                     conn.setInstanceFollowRedirects(false);
-                    conn.setConnectTimeout(15000);
+                    conn.setConnectTimeout(8000);
                     conn.setReadTimeout(30000);
                     conn.setRequestProperty("User-Agent", "ClashInKathmandu-AndroidUpdater");
                     int code = conn.getResponseCode();

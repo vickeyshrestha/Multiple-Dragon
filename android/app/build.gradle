@@ -16,8 +16,27 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // One fixed signing key for every CI build: Android only installs an update over the existing app when the
+    // signatures match. The keystore is NOT in git: CI decodes it from the ANDROID_KEYSTORE_BASE64 secret
+    // (passwords: ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD). Without it -> debug key.
+    def updateKeystore = file('cik-update.keystore')
+    def hasUpdateKey = updateKeystore.exists() && System.getenv('ANDROID_KEYSTORE_PASSWORD')
+    signingConfigs {
+        if (hasUpdateKey) {
+            update {
+                storeFile updateKeystore
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS') ?: 'cik'
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD') ?: System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
     buildTypes {
+        debug {
+            if (hasUpdateKey) signingConfig signingConfigs.update
+        }
         release {
+            if (hasUpdateKey) signingConfig signingConfigs.update
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

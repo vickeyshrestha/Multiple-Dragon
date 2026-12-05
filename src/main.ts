@@ -194,6 +194,64 @@ async function runInAppUpdateFlow(): Promise<void> {
   }
 }
 
+/**
+ * Android APK launch gate: before the game opens, check GitHub for a newer release and download + install it.
+ * Offline / slow network / any failure -> fall straight through and launch the installed version.
+ */
+async function androidLaunchUpdateGate(): Promise<void> {
+  if (!isAndroidNativeWrapper()) return;
+  const updater = window.Capacitor?.Plugins?.AppUpdater;
+  if (!updater) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  const close = () => document.getElementById('arcade-update-modal')?.remove();
+  showArcadeUpdateOverlay('SYSTEM UPDATE', 'Checking for updates...', null, false);
+  let progressHandle: { remove: () => Promise<void> } | null = null;
+  try {
+    const { version: installedVer } = await updater.getAppVersion().catch(() => ({ version: CURRENT_APP_VERSION }));
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 6000);
+    const res = await fetch('https://api.github.com/repos/vickeyshrestha/Multiple-Dragon/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json' },
+      signal: ctrl.signal,
+    });
+    window.clearTimeout(timer);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const release = (await res.json()) as { tag_name?: string; assets?: Array<{ name?: string; browser_download_url?: string }> };
+    const latestVer = (release.tag_name || '').replace(/^v/i, '').trim();
+    const apk = (release.assets || []).find((a) => a.name && /\.apk$/i.test(a.name) && a.browser_download_url);
+    if (!latestVer || !isNewerVersion(latestVer, installedVer) || !apk?.browser_download_url) {
+      close();
+      return;
+    }
+    showArcadeUpdateOverlay('SYSTEM UPDATE', `New version v${escapeHtml(latestVer)} found. Downloading — 0%...`, 0, false);
+    progressHandle = await updater.addListener('updateProgress', (ev) => {
+      if (ev.status === 'downloading') {
+        const pct = ev.percent ?? 0;
+        showArcadeUpdateOverlay('SYSTEM UPDATE', `Downloading v${escapeHtml(latestVer)} — ${pct}%...`, pct, false);
+      } else if (ev.status === 'installing') {
+        showArcadeUpdateOverlay('SYSTEM UPDATE', 'Installing...', 100, false);
+      }
+    });
+    await updater.downloadAndInstallApk({ url: apk.browser_download_url });
+    // The Android installer is now on screen; if it is dismissed, the player can still play this version.
+    await new Promise<void>((resolve) => {
+      showArcadeUpdateOverlay(
+        'INSTALLING UPDATE',
+        `Tap <b>UPDATE</b> on the Android prompt to install v${escapeHtml(latestVer)}.<br/><br/>
+         <button id="arcade-update-skip" class="arcade-btn secondary">PLAY v${escapeHtml(installedVer)} INSTEAD</button>`,
+        100,
+        false
+      );
+      document.getElementById('arcade-update-skip')?.addEventListener('click', () => resolve());
+    });
+    close();
+  } catch {
+    close(); // offline, timeout, rate limit, missing install permission: launch the installed version
+  } finally {
+    if (progressHandle) void progressHandle.remove();
+  }
+}
+
 async function checkLatestReleaseOnLaunch(): Promise<void> {
   if (!isNativeWrapper()) return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
@@ -3015,6 +3073,8 @@ async function boot(): Promise<void> {
     ctx.fillStyle = '#050408';
     ctx.fillRect(0, 0, engine.viewW, engine.viewH);
   }
+
+  await androidLaunchUpdateGate();
 
   bindTouchControls();
   setupNativeFullscreenRotate();
