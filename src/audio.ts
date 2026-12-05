@@ -768,6 +768,129 @@ export class SoundEngine {
     eng.stop(now + duration + 0.05);
   }
 
+  /** Aggressive Kathmandu-traffic horn: honk-honk-HOOOONK (two detuned square tones). */
+  playCarHorn(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const blasts: Array<[number, number]> = [
+      [0, 0.16],
+      [0.22, 0.16],
+      [0.46, 0.62],
+    ];
+    for (const [t0, len] of blasts) {
+      for (const f of [392, 494]) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(f, now + t0);
+        gain.gain.setValueAtTime(0.0001, now + t0);
+        gain.gain.linearRampToValueAtTime(0.075, now + t0 + 0.015);
+        gain.gain.setValueAtTime(0.075, now + t0 + len - 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + t0 + len);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + t0);
+        osc.stop(now + t0 + len + 0.02);
+      }
+    }
+  }
+
+  /** Heavy vehicle impact: low body thud + crunchy noise burst + metal ring. */
+  playCarCrash(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const thud = ctx.createOscillator();
+    const tg = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(120, now);
+    thud.frequency.exponentialRampToValueAtTime(34, now + 0.35);
+    tg.gain.setValueAtTime(0.55, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+    thud.connect(tg);
+    tg.connect(ctx.destination);
+    thud.start(now);
+    thud.stop(now + 0.42);
+
+    const len = Math.floor(ctx.sampleRate * 0.5);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1400;
+    bp.Q.value = 0.7;
+    const ng = ctx.createGain();
+    ng.gain.value = 0.5;
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(ctx.destination);
+    noise.start(now);
+    this.playMetalClang(0.05, 0.12);
+  }
+
+  /** Metallic clang (a fist bouncing off a Harley tank). */
+  playMetalClang(delay = 0, vol = 0.14): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime + delay;
+    for (const [f, g] of [
+      [1180, 1],
+      [1730, 0.6],
+      [2610, 0.35],
+    ] as Array<[number, number]>) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now);
+      gain.gain.setValueAtTime(vol * g, now);
+      gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.38);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.4);
+    }
+  }
+
+  /** Harley V-twin rev: lumpy "potato-potato" low sawtooth with a throttle sweep. */
+  playHarleyRev(duration = 1.3): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const eng = ctx.createOscillator();
+    eng.type = 'sawtooth';
+    eng.frequency.setValueAtTime(46, now);
+    eng.frequency.linearRampToValueAtTime(96, now + duration * 0.4);
+    eng.frequency.linearRampToValueAtTime(70, now + duration);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 520;
+    // V-twin lope: amplitude modulated by a slow pulse
+    const lfo = ctx.createOscillator();
+    lfo.type = 'square';
+    lfo.frequency.setValueAtTime(9, now);
+    lfo.frequency.linearRampToValueAtTime(17, now + duration * 0.4);
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 0.06;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.13, now + 0.08);
+    gain.gain.setValueAtTime(0.13, now + duration * 0.7);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    lfo.connect(lfoGain);
+    lfoGain.connect(gain.gain);
+    eng.connect(lp);
+    lp.connect(gain);
+    gain.connect(ctx.destination);
+    eng.start(now);
+    lfo.start(now);
+    eng.stop(now + duration + 0.05);
+    lfo.stop(now + duration + 0.05);
+  }
+
   playTireScreech(): void {
     const ctx = this.ensureCtx();
     if (!ctx) return;

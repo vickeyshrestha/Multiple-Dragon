@@ -3258,3 +3258,6 @@ async function boot(): Promise<void> {
 }
 
 void boot();
+
+// Dev-only test hook (stripped from production builds)
+if (import.meta.env.DEV) (window as unknown as { __engine: unknown }).__engine = engine;

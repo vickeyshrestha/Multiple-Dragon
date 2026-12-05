@@ -32,7 +32,11 @@ export type EnemyType =
   | 'rajesh'
   | 'quesadilla1'
   | 'quesadilla2'
-  | 'broccoli';
+  | 'broccoli'
+  | 'bhim';
+
+/** Bhatbhate Bhim (Stage 2 / 3 biker): Harley harassment -> wipeout -> on-foot brawler. */
+export type BhimPhase = 'BIKE_ATTACK' | 'BIKE_ACCIDENT_SLIDE' | 'RETURN_WAIT' | 'DUST_OFF' | 'ON_FOOT';
 
 export type EnemyState =
   | 'idle'
@@ -128,6 +132,16 @@ export interface Enemy extends Fighter {
   holdDist?: number; // per-enemy CIRCLE_HOLD radius: 180..300
   holdLaneZ?: number; // per-enemy vertical lane stagger while holding
   holdTime?: number; // seconds spent passive in CIRCLE_HOLD
+  /** Stage 1 traffic hazard: CPU is evading the bottom lane toward this Y; undefined = normal combat. */
+  hazardDodgeZ?: number;
+  // Bhatbhate Bhim biker state
+  bhimPhase?: BhimPhase;
+  bikeHitsRemaining?: number;
+  bikeDir?: 1 | -1;
+  bikeRunning?: boolean; // false = waiting off-screen before the next pass
+  bikeTimer?: number;
+  bikeHitAnim?: number; // seconds left showing the knocked-back-on-bike frame
+  bikeHitPlayers?: string[]; // players already rammed this pass
 }
 
 export type GoonTactic = 'APPROACH' | 'CIRCLE_HOLD' | 'BACKSTEP_RETREAT' | 'FLANK_BACKSTAB';

@@ -3197,7 +3197,8 @@ function drawPokharaPartyLamp(
     [250, 204, 21],  // Gold
     [249, 115, 22],  // Sunset Orange
   ];
-  const [r, g, b] = palette[(colorIdx + Math.floor(time * 0.25)) % palette.length];
+  const pi = Math.floor(colorIdx + Math.floor((Number.isFinite(time) ? time : 0) * 0.25));
+  const [r, g, b] = palette[((pi % palette.length) + palette.length) % palette.length];
   const pulse = 0.72 + Math.sin(time * 4.5 + colorIdx * 1.3) * 0.18;
 
   ctx.save();

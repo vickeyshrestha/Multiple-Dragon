@@ -672,6 +672,7 @@ export class WeatherSystem {
         ctx.lineWidth = 1.1;
         for (let i = 0; i < this.splashes.length; i++) {
           const s = this.splashes[i];
+          if (!(s.r > 0)) continue; // a shrinking splash can dip below 0 on a long frame
           ctx.strokeStyle = `rgba(210, 232, 255, ${Math.max(0, s.alpha).toFixed(2)})`;
           ctx.beginPath();
           ctx.ellipse(s.x, s.y, s.r, s.r * 0.35, 0, 0, Math.PI * 2);
