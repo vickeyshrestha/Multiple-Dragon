@@ -133,6 +133,10 @@ const POLICE_TRUCK_SCALE = 0.9;
 
 
 
+/** Crater decal ground alignment: vertical perspective squash + street tilt (radians, ~-5 degrees). */
+const CRATER_SQUASH_Y = 0.78;
+const CRATER_ROAD_TILT = (-5 * Math.PI) / 180;
+
 /** Special-attack blast particle kinds */
 const BFX = { FLASH: 0, RING: 1, SMOKE: 2, SPARK: 3, FIREBALL: 4, CHUNK: 5, PILLAR: 6, EMBER: 7, DUST: 8, DISTORT: 9 } as const;
 interface BlastFx {
@@ -3392,12 +3396,21 @@ export class BeatEmUpEngine {
 
   private addCrater(x: number, z: number, kind: 'crater_medium' | 'crater_deep_f16', scale: number, ember: boolean): void {
     if (this.currentStage === 3 && this.stage3Phase !== 'street') return; // elevator / rooftop floors move away
+    // Keep the whole decal on the asphalt (never spilling onto the sidewalk / kerb)
+    const img = this.sprites.get(`special/${kind}.png`);
+    const b = this.getWalkableBounds(x);
+    if (img) {
+      const half = (img.height * scale * this.getDepthScale(z) * CRATER_SQUASH_Y) / 2;
+      const lo = b.minY + half * 1.05;
+      const hi = b.maxY - half * 0.45;
+      z = lo <= hi ? Math.max(lo, Math.min(hi, z)) : (b.minY + b.maxY) / 2;
+    }
     this.permanentDecals.push({
       x,
       z,
       kind,
       scale,
-      rot: (Math.random() - 0.5) * 0.08,
+      rot: (Math.random() - 0.5) * 0.03, // tiny per-crater variation around the street tilt
       flip: Math.random() < 0.5,
       ember: ember ? 4 : 0,
     });
@@ -3453,10 +3466,11 @@ export class BeatEmUpEngine {
       if (!img) continue;
       const ds = this.getDepthScale(d.z);
       const w = img.width * d.scale * ds;
-      const h = img.height * d.scale * ds * 0.78; // perspective squash onto the road plane
+      const h = img.height * d.scale * ds * CRATER_SQUASH_Y; // perspective squash onto the road plane
       const sx = d.x - this.cameraX;
       if (sx + w < -20 || sx - w > this.viewW + 20) continue;
-      const slope = Math.max(-0.07, Math.min(0.07, this.getGroundSlopeRad(d.x)));
+      // Sit flush on the diagonal street: fixed ~-5deg road tilt + any real ground slope (Chitwan hills)
+      const slope = CRATER_ROAD_TILT + Math.max(-0.07, Math.min(0.07, this.getGroundSlopeRad(d.x)));
       ctx.save();
       ctx.translate(sx, d.z);
       ctx.rotate(slope + d.rot);
