@@ -6944,6 +6944,129 @@ export class BeatEmUpEngine {
   }
 
   /** Stage 3 elevator / rooftop walls (same as the player clamp): no enemy walks or is knocked outside them. */
+
+  // ===== Stage 1 far backdrop: KING PAKODA hovering over the distant Himalayas =====
+
+  /** Torso point of the aligned 300x280 King Pakoda frames (every frame shares it). */
+  private static readonly KING_PAKODA_TORSO = { x: 181.6, y: 196.9 };
+  private kingPakodaFrames: { w: number; canvases: HTMLCanvasElement[] } | null = null;
+  private readonly drawKingPakodaBackdrop = (): void => this.drawKingPakoda();
+
+  /** Frames pre-scaled + mist-tinted once into offscreen canvases (no per-frame filters or pixel reads). */
+  private getKingPakodaFrames(drawW: number): HTMLCanvasElement[] | null {
+    const w = Math.round(drawW);
+    if (this.kingPakodaFrames && this.kingPakodaFrames.w === w) return this.kingPakodaFrames.canvases;
+    const canvases: HTMLCanvasElement[] = [];
+    for (let i = 0; i < 8; i++) {
+      const img = this.sprites.get(`king_pakoda/kp_${i}.png`);
+      if (!img || !img.naturalWidth) return null;
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = Math.round((img.height / img.width) * w);
+      const cx = c.getContext('2d');
+      if (!cx) return null;
+      cx.drawImage(img, 0, 0, c.width, c.height);
+      // Himalayan distance haze: cool blue-violet wash over the gold, only where he is opaque
+      cx.globalCompositeOperation = 'source-atop';
+      cx.fillStyle = 'rgba(120, 128, 190, 0.28)';
+      cx.fillRect(0, 0, c.width, c.height);
+      canvases.push(c);
+    }
+    this.kingPakodaFrames = { w, canvases };
+    return canvases;
+  }
+
+  private drawKingPakoda(): void {
+    if (this.currentStage !== 1) return;
+    const compact = this.viewW < 760;
+    const drawW = compact ? 132 : 158;
+    const frames = this.getKingPakodaFrames(drawW);
+    if (!frames) return;
+    const ctx = this.ctx;
+    const t = this.elapsed;
+    const FPS = 11;
+    const cyc = (t * FPS) % 8;
+    const frame = Math.floor(cyc);
+    // Ultra-slow deep-horizon drift across the whole stage (never leaves the screen) + a lazy patrol sway
+    const prog = Math.max(0, Math.min(1, this.cameraX / Math.max(1, WORLD_WIDTH - this.viewW)));
+    const baseX = this.viewW * (0.74 - prog * 0.4) + Math.sin(t * 0.23) * this.viewW * 0.05;
+    const baseY = Math.max(this.laneTop * 0.42, this.isMobilePortrait ? 190 : 150) + Math.sin(t * 0.31) * 6;
+    // Wingbeat-synced lift: rises on the downstroke (frames 5-7), sinks while the wings come up
+    const lift = -Math.sin(((cyc - 4.5) / 8) * Math.PI * 2) * 5;
+    const c = frames[frame];
+    const s = c.width / 300;
+    const left = baseX - BeatEmUpEngine.KING_PAKODA_TORSO.x * s;
+    const top = baseY + lift - BeatEmUpEngine.KING_PAKODA_TORSO.y * s;
+    ctx.save();
+    ctx.globalAlpha = 0.88;
+    ctx.drawImage(c, left, top);
+    ctx.restore();
+
+    // Arcade comic speech bubble on a loop: 7s shown, 6s hidden (first one right at the start of the stage)
+    const period = 13;
+    const bt = (t + 11) % period;
+    if (bt < 7) {
+      const pop = Math.min(1, bt / 0.18);
+      const fade = bt > 6.6 ? Math.max(0, (7 - bt) / 0.4) : 1;
+      this.drawKingPakodaBubble(left + c.width * 0.5, top + c.height * 0.22, left, left + c.width, compact, pop, fade);
+    }
+  }
+
+  private drawKingPakodaBubble(headX: number, headY: number, spriteL: number, spriteR: number, compact: boolean, pop: number, fade: number): void {
+    const ctx = this.ctx;
+    const lines = ['SOMEONE IS WAITING YOU', 'FURTHER DOWN THIS MISSION'];
+    const fs = compact ? 7 : 9;
+    ctx.save();
+    ctx.font = `${fs}px "Press Start 2P", monospace`;
+    const textW = Math.max(...lines.map((l) => ctx.measureText(l).width));
+    const pad = compact ? 7 : 9;
+    const bw = textW + pad * 2;
+    const bh = fs * 4.4 + pad * 2;
+    // Bubble sits beside him at head height (left if there is room, else right); the tail points at the heads
+    const onLeft = spriteL + 20 - bw >= 8;
+    const bx = onLeft ? spriteL + 20 - bw : Math.min(this.viewW - bw - 8, spriteR - 20);
+    const by = Math.max(this.isMobilePortrait ? 100 : 128, headY - bh * 0.85);
+    ctx.globalAlpha = fade;
+    ctx.translate(bx + bw / 2, by + bh / 2);
+    const sc = 0.7 + 0.3 * pop + (pop < 1 ? Math.sin(pop * Math.PI) * 0.08 : 0);
+    ctx.scale(sc, sc);
+    ctx.translate(-(bx + bw / 2), -(by + bh / 2));
+    const tipX = headX;
+    const tipY = headY;
+    const edgeX = onLeft ? bx + bw - 2 : bx + 2;
+    const midY = by + bh * 0.62;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#0b0b10';
+    ctx.fillStyle = '#fffdf2';
+    ctx.beginPath();
+    ctx.moveTo(edgeX, midY - 8);
+    ctx.lineTo(tipX, tipY);
+    ctx.lineTo(edgeX, midY + 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    const r = 9;
+    ctx.beginPath();
+    ctx.moveTo(bx + r, by);
+    ctx.arcTo(bx + bw, by, bx + bw, by + bh, r);
+    ctx.arcTo(bx + bw, by + bh, bx, by + bh, r);
+    ctx.arcTo(bx, by + bh, bx, by, r);
+    ctx.arcTo(bx, by, bx + bw, by, r);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // cover the tail seam
+    ctx.fillRect(onLeft ? edgeX - 4 : edgeX, midY - 6, 4, 12);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#dc2626';
+    ctx.fillText('KING PAKODA:', bx + pad, by + pad + fs);
+    ctx.fillStyle = '#111827';
+    ctx.fillText(lines[0], bx + pad, by + pad + fs * 2.6);
+    ctx.fillText(lines[1], bx + pad, by + pad + fs * 3.9);
+    ctx.restore();
+  }
+
   private stage3ZoneX(): { min: number; max: number } | null {
     if (this.currentStage !== 3) return null;
     if (this.stage3Phase === 'elevator') return { min: 2130, max: 2970 };
@@ -9511,7 +9634,8 @@ export class BeatEmUpEngine {
         this.sprites.get('props/dharahara.png'),
         this.currentStage === 2 ? 2 : 0,
         this.mountains123?.canvas,
-        this.renderUrbanRoad
+        this.renderUrbanRoad,
+        this.currentStage === 1 ? this.drawKingPakodaBackdrop : null
       );
       this.weather.drawBackgroundWeather(ctx);
       this.drawPokharaPuddles();

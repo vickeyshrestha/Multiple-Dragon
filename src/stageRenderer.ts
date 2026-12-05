@@ -21,7 +21,8 @@ export function renderKathmanduStage(
   _dharaharaImg?: HTMLImageElement,
   weatherLevel: 0 | 1 | 2 = 0,
   mountains3dCanvas?: HTMLCanvasElement | null,
-  streetRoad3D?: ((cameraX: number) => HTMLCanvasElement | null) | null
+  streetRoad3D?: ((cameraX: number) => HTMLCanvasElement | null) | null,
+  farBackdrop?: (() => void) | null
 ): void {
   if (stage === 2) {
     renderPokharaStage(
@@ -69,6 +70,9 @@ export function renderKathmanduStage(
   } else {
     drawHimalayas(ctx, cameraX * 0.08, viewW, laneTop);
   }
+
+  // Far mountain-sky creatures (Stage 1: King Pakoda), in front of the peaks and behind the whole city
+  farBackdrop?.();
 
   // Foreground Sky Traffic passing in front of Himalayas
   drawSkyTrafficAndClouds(ctx, cameraX, time, viewW, laneTop, 'front');
