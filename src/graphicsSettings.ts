@@ -9,7 +9,6 @@ export interface MaxFeatureFlags {
   asphaltSheen: boolean;
   softShadows: boolean;
   globalIllumination: boolean;
-  refractiveRain: boolean;
   tessellation: boolean;
   cloudShadows: boolean;
 }
@@ -19,7 +18,6 @@ export const MAX_FEATURE_LABELS: Array<{ key: MaxFeatureKey; label: string }> = 
   { key: 'asphaltSheen', label: 'SPECULAR ASPHALT SHEEN' },
   { key: 'softShadows', label: 'SOFT LONG SHADOWS' },
   { key: 'globalIllumination', label: 'GLOBAL ILLUMINATION' },
-  { key: 'refractiveRain', label: '3D REFRACTIVE RAIN' },
   { key: 'tessellation', label: 'TESSELLATION' },
   { key: 'cloudShadows', label: 'CLOUD SHADOWS' },
 ];
@@ -28,7 +26,6 @@ const DEFAULT_MAX_FEATURES: MaxFeatureFlags = {
   asphaltSheen: true,
   softShadows: true,
   globalIllumination: true,
-  refractiveRain: true,
   tessellation: true,
   cloudShadows: true,
 };

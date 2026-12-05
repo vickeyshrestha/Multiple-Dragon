@@ -8,7 +8,7 @@ import { getGraphicsSettings, type MaxFeatureKey } from './graphicsSettings';
  */
 
 export type PreviewFeature = MaxFeatureKey | 'bloom' | 'shadowQuality' | 'weather' | 'resolution';
-const MAX_KEYS: ReadonlySet<string> = new Set(['asphaltSheen', 'softShadows', 'globalIllumination', 'refractiveRain', 'tessellation', 'cloudShadows']);
+const MAX_KEYS: ReadonlySet<string> = new Set(['asphaltSheen', 'softShadows', 'globalIllumination', 'tessellation', 'cloudShadows']);
 
 /** Normalized layout of the base image (keep in sync with scratch/gen_graphics_preview.py). */
 const L = {
@@ -36,12 +36,6 @@ const FEATURES: Record<PreviewFeature, { label: string; desc: string; gpu: strin
     desc: 'Feathered shadows that stretch & swing with the sun angle',
     gpu: 'GPU: MEDIUM',
     region: [0.04, 0.42, 0.56, 0.99],
-  },
-  refractiveRain: {
-    label: '3D REFRACTIVE RAIN',
-    desc: '3x denser rain; glass-like drops bend the scene behind them',
-    gpu: 'GPU: HIGH',
-    region: [0.0, 0.0, 1.0, 1.0],
   },
   cloudShadows: {
     label: 'CLOUD SHADOWS',
@@ -103,8 +97,6 @@ function level(feature: MaxFeatureKey): number {
       return g.bloomAndLighting && g.weatherAndShaders === 'HIGH' ? max : 0;
     case 'softShadows':
       return g.shadowQuality === 'REALISTIC' ? max : 0.25;
-    case 'refractiveRain':
-      return g.weatherAndShaders === 'HIGH' ? max : 0;
     case 'tessellation':
     case 'cloudShadows':
       return max >= 1 ? 1 : 0;
@@ -311,8 +303,8 @@ export function mountGraphicsPreview(root: HTMLElement): void {
       ctx.restore();
     }
 
-    // 5. Rain: HIGH = light streaks, MAXIMUM = 3x dense refractive drops + road ripples
-    const rn = level('refractiveRain');
+    // 5. Rain: regular light streaks with HIGH weather (the MAXIMUM refractive rain was removed for performance)
+    const rn = g.weatherAndShaders === 'HIGH' ? 0.5 : 0;
     if (rn > 0) {
       const count = rn >= 1 ? RAIN.length : Math.floor(RAIN.length / 3);
       ctx.save();

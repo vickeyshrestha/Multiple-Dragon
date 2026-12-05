@@ -1,6 +1,5 @@
 // Procedural 2D Canvas WeatherSystem with 3D z-depth parallax (from BloodyRoarSudeshans)
-import { getGraphicsSettings, isMaxFeatureOn } from './graphicsSettings';
-import { RainDrops3D, type RainDrop3DInput } from './rainDrops3d';
+import { getGraphicsSettings } from './graphicsSettings';
 
 export type WeatherPreset = 'sunny' | 'cloudy' | 'rain' | 'snow';
 
@@ -78,8 +77,6 @@ export class WeatherSystem {
   private cloudStamps: { light: HTMLCanvasElement[]; dark: HTMLCanvasElement[] } = { light: [], dark: [] };
   private drops: DropObj[] = [];
   /** MAXIMUM tier: instanced refractive 3D foreground rain (created lazily) */
-  private rain3d: RainDrops3D | null = null;
-  private rain3dInput: RainDrop3DInput[] = [];
   private splashes: SplashObj[] = [];
   private flakes: FlakeObj[] = [];
   private motes: MoteObj[] = [];
@@ -463,24 +460,7 @@ export class WeatherSystem {
 
   private targetDropCount(): number {
     const base = this.isCompactDevice() ? 75 : 135;
-    return isMaxFeatureOn('refractiveRain') ? base * 3 : base;
-  }
-
-  /** MAXIMUM: foreground drops as refractive 3D capsules in a single instanced draw call. Returns false to fall back. */
-  private drawRain3D(ctx: CanvasRenderingContext2D): boolean {
-    if (!isMaxFeatureOn('refractiveRain')) return false;
-    if (!this.rain3d) this.rain3d = new RainDrops3D();
-    const windSway = Math.sin(this.time * 0.015) * 0.9;
-    const input = this.rain3dInput;
-    input.length = 0;
-    for (const d of this.drops) {
-      if (d.z < 0.55) continue;
-      input.push({ x: d.x, y: d.y, len: d.len, z: d.z, dx: (d.vx + windSway * (0.6 + d.z * 0.6)) * (d.len / d.speed) });
-    }
-    const out = this.rain3d.render(input, ctx.canvas, this.width, this.height, 0xdbe7ff);
-    if (!out) return false;
-    ctx.drawImage(out, 0, 0, this.width, this.height);
-    return true;
+    return base; // regular HIGH drops on every preset (MAXIMUM refractive rain removed for performance)
   }
 
   private _drawRainLayer(ctx: CanvasRenderingContext2D, foreground: boolean): void {
@@ -666,7 +646,7 @@ export class WeatherSystem {
     if (!this.enabled) return;
 
     if (this.preset === 'rain') {
-      if (!this.drawRain3D(ctx)) this._drawRainLayer(ctx, true);
+      this._drawRainLayer(ctx, true);
       if (this.splashes.length) {
         ctx.save();
         ctx.lineWidth = 1.1;
