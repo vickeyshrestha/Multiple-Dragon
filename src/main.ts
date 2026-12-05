@@ -3363,13 +3363,15 @@ async function boot(): Promise<void> {
   window.addEventListener('keydown', unlockIntroAudio);
 
   // Run 4-second intro banner in parallel with preloading sprites + Supabase
+  // Online lookups are capped at 8s (slow / stalled network just means offline mode)
+  const onlineInit = persistence.initPlayer(getStoredPlayerName()).then(async () => {
+    activeSession = await persistence.loadActiveSession();
+    topScores = await persistence.fetchTopScores(6);
+  });
   await Promise.all([
     renderVickeyIntro(),
-    sprites.loadAll(),
-    persistence.initPlayer(getStoredPlayerName()).then(async () => {
-      activeSession = await persistence.loadActiveSession();
-      topScores = await persistence.fetchTopScores(6);
-    }),
+    sprites.loadAll().catch((err) => console.warn('Sprite preload error', err)),
+    Promise.race([onlineInit.catch(() => undefined), new Promise<void>((r) => window.setTimeout(r, 8000))]),
   ]);
 
   // 4-second animated violent & gore "INJURED DRAGONS" intro before Press Start

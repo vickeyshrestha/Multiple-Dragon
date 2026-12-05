@@ -378,7 +378,8 @@ function installDownloadedPackage(destPath) {
           '@echo off',
           'ping 127.0.0.1 -n 3 >nul',
           `"${destPath}" /S /D=${installDir}`,
-          `start "" "${process.execPath}"`,
+          // relaunch only if the installer didn't already start the game
+          `tasklist /FI "IMAGENAME eq ${path.basename(process.execPath)}" 2>nul | find /I "${path.basename(process.execPath)}" >nul || start "" "${process.execPath}"`,
           `del "${destPath}" >nul 2>&1`,
           'del "%~f0"',
         ].join('\r\n')
@@ -543,9 +544,24 @@ ipcMain.handle('install-downloaded-update', async () => {
   await performInPlaceUpdate();
 });
 
-app.whenReady().then(async () => {
-  await createWindow();
-});
+// Only one copy of the game may run: a second process sharing the same profile can't open Chromium's
+// cache/storage and stalls on the intro. A second launch just brings the running game to the front.
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+      forceFullScreen(mainWindow);
+    }
+  });
+  app.whenReady().then(async () => {
+    await createWindow();
+  });
+}
 
 app.on('window-all-closed', () => {
   if (localServer) {

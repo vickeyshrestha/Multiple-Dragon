@@ -636,23 +636,40 @@ export class SpriteBank {
     ];
     files.push(...propFiles);
 
-    await Promise.all(
-      files.map(
-        (fname) =>
-          new Promise<void>((resolve, reject) => {
-            const img = new Image();
-            img.onload = () => {
-              this.images.set(fname, img);
-              if (this.needsWhiteHaloCleanup(fname)) {
-                this.cleanedCanvases.set(fname, this.defringeOuterWhiteHalo(img));
-              }
-              resolve();
-            };
-            img.onerror = () => reject(new Error(`Failed to load sprite: ${fname}`));
-            img.src = `/sprites/${fname}`;
-          })
-      )
-    );
+    // Each sprite gets 3 tries (cache-busted retries); a file that still fails is skipped instead of
+    // rejecting the whole load, which used to leave the game frozen on the "presents" screen.
+    const loadOne = (fname: string, attempt: number): Promise<void> =>
+      new Promise<void>((resolve) => {
+        const img = new Image();
+        let settled = false;
+        const fail = () => {
+          if (settled) return;
+          settled = true;
+          if (attempt < 3) {
+            window.setTimeout(() => void loadOne(fname, attempt + 1).then(resolve), 250 * attempt);
+          } else {
+            console.warn(`Failed to load sprite: ${fname}`);
+            resolve();
+          }
+        };
+        const timer = window.setTimeout(fail, 15000);
+        img.onload = () => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
+          this.images.set(fname, img);
+          if (this.needsWhiteHaloCleanup(fname)) {
+            this.cleanedCanvases.set(fname, this.defringeOuterWhiteHalo(img));
+          }
+          resolve();
+        };
+        img.onerror = () => {
+          window.clearTimeout(timer);
+          fail();
+        };
+        img.src = attempt === 1 ? `/sprites/${fname}` : `/sprites/${fname}?retry=${attempt}-${Date.now()}`;
+      });
+    await Promise.all(files.map((fname) => loadOne(fname, 1)));
     this.loaded = true;
   }
 
