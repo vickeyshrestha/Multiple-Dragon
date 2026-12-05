@@ -459,6 +459,19 @@ export function renderChitwanStage(
   if (renderRoad3D && chitwan3dCanvas && chitwan3dCanvas.width > 0 && chitwan3dCanvas.height > 0) {
     renderRoad3D();
     ctx.drawImage(chitwan3dCanvas, 0, 0, viewW, viewH);
+    // Soft grass verge: one continuous feather along the whole road top edge so the dirt melts into the jungle
+    // ground instead of ending on a hard line (continuous = no breaks where the road textures change)
+    const VERGE = 34;
+    for (let x = 0; x < viewW + 12; x += 12) {
+      const ry = topAt(cameraX + x + 6);
+      const g = ctx.createLinearGradient(0, ry - 2, 0, ry + VERGE);
+      g.addColorStop(0, 'rgba(21, 128, 61, 0.85)');
+      g.addColorStop(0.35, 'rgba(54, 83, 20, 0.45)');
+      g.addColorStop(0.7, 'rgba(66, 32, 6, 0.16)');
+      g.addColorStop(1, 'rgba(66, 32, 6, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x, ry - 2, 12.5, VERGE + 2);
+    }
   } else {
     ctx.beginPath();
     for (let x = 0; x <= viewW + 24; x += 24) {

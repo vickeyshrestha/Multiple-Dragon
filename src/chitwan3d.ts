@@ -542,80 +542,46 @@ export class ChitwanWorld3D {
     }
 
     const extraBottom = 48;
-    const buckets = [0, 1, 2, 3].map(() => ({
-      pos: [] as number[],
-      uv: [] as number[],
-      cols: [] as number[],
-      idx: [] as number[],
-    }));
+    // Seamless blending: every segment overlaps the next by BLEND px and fades in (vertex alpha 0 -> 1) over the
+    // previous one, so the 4 different dirt textures cross-dissolve instead of meeting at a hard vertical seam.
+    const BLEND = Math.round(segWidth * 0.3);
+    const TOP_FEATHER = 46;
+    // Per-texture brightness trim so neighbouring textures sit at a similar exposure
+    const TEX_GAIN = [0.97, 1.0, 1.02, 0.99];
 
-    for (const seg of segments) {
-      const bkt = buckets[seg.texIdx];
-      const xs: number[] = [seg.startX];
-      for (let x = Math.ceil((seg.startX + 1) / 160) * 160; x < seg.endX; x += 160) {
-        xs.push(x);
-      }
-      if (seg.startX < CHITWAN_SLOPE_START && seg.endX > CHITWAN_SLOPE_START) xs.push(CHITWAN_SLOPE_START);
-      if (seg.startX < CHITWAN_SLOPE_END && seg.endX > CHITWAN_SLOPE_END) xs.push(CHITWAN_SLOPE_END);
-      xs.push(seg.endX);
-      const uniqueXs = Array.from(new Set(xs)).sort((a, b) => a - b);
-
-      const baseVert = bkt.pos.length / 3;
-      const segSpan = Math.max(1, seg.endX - seg.startX);
-
-      for (let i = 0; i < uniqueXs.length; i++) {
-        const wx = uniqueXs[i];
-        const b = getChitwanWalkableBounds(wx, this.laneTop, this.laneBottom);
-        const topY3D = this.viewH * 0.5 - b.minY;
-        const botY3D = this.viewH * 0.5 - Math.max(this.viewH, b.maxY + extraBottom);
-        const u = (wx - seg.startX) / segSpan;
-        bkt.pos.push(wx, topY3D, 0, wx, botY3D, 0);
-        bkt.uv.push(u, 1, u, 0);
-
-        const shade = 0.96 + Math.sin(wx * 0.0017) * 0.04;
-        bkt.cols.push(shade, shade * 0.99, shade * 0.98, shade * 0.97, shade * 0.96, shade * 0.95);
-
-        if (i > 0) {
-          const a = baseVert + (i - 1) * 2;
-          const c = baseVert + i * 2;
-          bkt.idx.push(a, a + 1, c, a + 1, c + 1, c);
-        }
-      }
-    }
-
-    for (let tIdx = 0; tIdx < 4; tIdx++) {
-      const bkt = buckets[tIdx];
-      if (bkt.idx.length === 0) continue;
-
-      const roadGeo = new THREE.BufferGeometry();
-      roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(bkt.pos, 3));
-      roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bkt.uv, 2));
-      roadGeo.setAttribute('color', new THREE.Float32BufferAttribute(bkt.cols, 3));
-      roadGeo.setIndex(bkt.idx);
-      roadGeo.computeVertexNormals();
-
-      const roadMat = new THREE.MeshStandardMaterial({
-        map: this.roadAlbedoTexs[tIdx],
-        bumpMap: this.roadBumpTexs[tIdx],
+    const roadMats = [0, 1, 2, 3].map((t) => {
+      const m = new THREE.MeshStandardMaterial({
+        map: this.roadAlbedoTexs[t],
+        bumpMap: this.roadBumpTexs[t],
         bumpScale: 0.25,
         roughness: 0.9,
         metalness: 0.04,
         vertexColors: true,
+        transparent: true,
+        depthWrite: false,
       });
-      const roadMesh = new THREE.Mesh(roadGeo, roadMat);
-      roadMesh.frustumCulled = false;
-      this.roadScene.add(roadMesh);
-      this.roadMeshes.push(roadMesh);
-
-      const puddleGeo = roadGeo.clone();
+      // Opacity comes ONLY from the vertex blend ramp: ignore any alpha baked into the albedo PNGs
+      m.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <map_fragment>',
+          `#ifdef USE_MAP
+            vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+            diffuseColor.rgb *= sampledDiffuseColor.rgb;
+          #endif`
+        );
+      };
+      return m;
+    });
+    const puddleMats = [0, 1, 2, 3].map((t) => {
       const puddleMat = new THREE.MeshStandardMaterial({
         map: this.staticReflectionTex,
-        alphaMap: this.puddleMaskTexs[tIdx],
+        alphaMap: this.puddleMaskTexs[t],
         transparent: true,
         opacity: 0.72,
         roughness: 0.08,
         metalness: 0.15,
         depthWrite: false,
+        vertexColors: true,
       });
       puddleMat.onBeforeCompile = (shader) => {
         shader.uniforms.uTime = this.puddleShaderUniforms.uTime;
@@ -630,12 +596,75 @@ export class ChitwanWorld3D {
             #endif`
           );
       };
-      const puddleMesh = new THREE.Mesh(puddleGeo, puddleMat);
+      return puddleMat;
+    });
+
+    segments.forEach((seg, sIdx) => {
+      const first = sIdx === 0;
+      const last = sIdx === segments.length - 1;
+      const meshEnd = last ? seg.endX : seg.endX + BLEND; // runs underneath the next segment's fade-in
+      const xs: number[] = [seg.startX];
+      if (!first) {
+        for (let k = 1; k <= 6; k++) xs.push(seg.startX + (BLEND * k) / 6); // smooth fade-in ramp
+      }
+      for (let x = Math.ceil((seg.startX + 1) / 160) * 160; x < meshEnd; x += 160) xs.push(x);
+      if (seg.startX < CHITWAN_SLOPE_START && meshEnd > CHITWAN_SLOPE_START) xs.push(CHITWAN_SLOPE_START);
+      if (seg.startX < CHITWAN_SLOPE_END && meshEnd > CHITWAN_SLOPE_END) xs.push(CHITWAN_SLOPE_END);
+      xs.push(meshEnd);
+      const uniqueXs = Array.from(new Set(xs.map((x) => Math.round(x)))).sort((a, b) => a - b);
+      const span = Math.max(1, meshEnd - seg.startX);
+      const gain = TEX_GAIN[seg.texIdx];
+
+      const pos: number[] = [];
+      const uv: number[] = [];
+      const cols: number[] = [];
+      const pcols: number[] = [];
+      const idx: number[] = [];
+      for (let i = 0; i < uniqueXs.length; i++) {
+        const wx = uniqueXs[i];
+        const b = getChitwanWalkableBounds(wx, this.laneTop, this.laneBottom);
+        const topY3D = this.viewH * 0.5 - b.minY;
+        const featherY3D = topY3D - TOP_FEATHER;
+        const botY3D = this.viewH * 0.5 - Math.max(this.viewH, b.maxY + extraBottom);
+        const vSpan = Math.max(1, topY3D - botY3D);
+        const u = (wx - seg.startX) / span;
+        // 3 rows: top, top - TOP_FEATHER, bottom (top edge is softened by a continuous 2D grass verge in stage4Assets)
+        pos.push(wx, topY3D, 0, wx, featherY3D, 0, wx, botY3D, 0);
+        uv.push(u, 1, u, 1 - TOP_FEATHER / vSpan, u, 0);
+        const fadeIn = first ? 1 : Math.min(1, Math.max(0, (wx - seg.startX) / BLEND));
+        const a = fadeIn * fadeIn * (3 - 2 * fadeIn); // smoothstep
+        const shade = (0.96 + Math.sin(wx * 0.0017) * 0.04) * gain;
+        cols.push(shade, shade * 0.99, shade * 0.98, a, shade, shade * 0.99, shade * 0.98, a, shade * 0.96, shade * 0.95, shade * 0.94, a);
+        pcols.push(1, 1, 1, a, 1, 1, 1, a, 1, 1, 1, a);
+        if (i > 0) {
+          const p0 = (i - 1) * 3;
+          const p1 = i * 3;
+          idx.push(p0, p0 + 1, p1, p0 + 1, p1 + 1, p1);
+          idx.push(p0 + 1, p0 + 2, p1 + 1, p0 + 2, p1 + 2, p1 + 1);
+        }
+      }
+
+      const roadGeo = new THREE.BufferGeometry();
+      roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      roadGeo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 4));
+      roadGeo.setIndex(idx);
+      roadGeo.computeVertexNormals();
+      const roadMesh = new THREE.Mesh(roadGeo, roadMats[seg.texIdx]);
+      roadMesh.frustumCulled = false;
+      roadMesh.renderOrder = sIdx; // later segments draw on top of the overlap
+      this.roadScene.add(roadMesh);
+      this.roadMeshes.push(roadMesh);
+
+      const puddleGeo = roadGeo.clone();
+      puddleGeo.setAttribute('color', new THREE.Float32BufferAttribute(pcols, 4));
+      const puddleMesh = new THREE.Mesh(puddleGeo, puddleMats[seg.texIdx]);
       puddleMesh.position.z = 1;
       puddleMesh.frustumCulled = false;
+      puddleMesh.renderOrder = 1000 + sIdx;
       this.roadScene.add(puddleMesh);
       this.roadMeshes.push(puddleMesh);
-    }
+    });
   }
 
   public renderRoad(cameraX: number, cameraY: number, elapsed: number): void {
