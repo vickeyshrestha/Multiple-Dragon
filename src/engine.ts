@@ -389,6 +389,7 @@ export class BeatEmUpEngine {
       groundY: this.laneBottom,
     });
     window.addEventListener('resize', () => this.updateViewportMode());
+    window.addEventListener('orientationchange', () => setTimeout(() => this.updateViewportMode(), 120));
 
     this.sarojPortrait = new Image();
     this.sarojPortrait.src = '/portraits/saroj.jpg';
@@ -407,8 +408,16 @@ export class BeatEmUpEngine {
     this.initKeyListeners();
   }
 
+  /** True while a run is active (used by the page to show overlay touch controls). */
+  public get isPlaying(): boolean {
+    return this.running;
+  }
+
   public updateViewportMode(): void {
-    const portrait = window.innerWidth < window.innerHeight || window.innerWidth <= 820;
+    // Touch devices held sideways get the full 16:9 landscape game (touch controls overlay it);
+    // narrow desktop windows keep the old portrait fallback.
+    const coarse = window.matchMedia('(pointer: coarse)').matches;
+    const portrait = window.innerWidth < window.innerHeight || (!coarse && window.innerWidth <= 820);
     this.isMobilePortrait = portrait;
     if (portrait) {
       this.viewW = 540;
