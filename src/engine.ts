@@ -4175,7 +4175,6 @@ export class BeatEmUpEngine {
             const unlockAndContinue = () => {
               if (activeWave) activeWave.cleared = true;
               this.goArrowTimer = 3.5;
-              this.sound.playGoShout();
               this.sound.startMusic(5);
             };
             const q = this.enemies.find((e) => e.type === 'quesadilla1');
@@ -5616,7 +5615,6 @@ export class BeatEmUpEngine {
           this.spawnSpark(brk.x, brk.z - 125, '1UP + FULL HP!', '#22c55e');
           this.goArrowTimer = 3.5;
           this.sound.playPickup();
-          this.sound.playGoShout();
         }
         if (brk.dropType !== 'none') {
           this.items.push({
@@ -5982,7 +5980,6 @@ export class BeatEmUpEngine {
         activeWave.cleared = true;
         this.saveCheckpoint(activeWave.lockX + 120);
         this.goArrowTimer = 3.5;
-        this.sound.playGoShout();
       }
       return;
     }

@@ -380,7 +380,6 @@ export class SoundEngine {
     if (this.sfxPreloaded) return;
     this.sfxPreloaded = true;
     const urls = [
-      '/audio/go.mp3',
       '/audio/hit_effect.mp3',
       '/audio/police2.mp3',
       '/audio/khukri.wav',
@@ -504,10 +503,6 @@ export class SoundEngine {
 
   playPickup(): void {
     this.playSfxBuffer('/audio/itemPick.wav', 0.95);
-  }
-
-  playGoShout(): void {
-    this.playFilteredVoice('/audio/go.mp3', 2.0);
   }
 
   playStageClear(): void {
