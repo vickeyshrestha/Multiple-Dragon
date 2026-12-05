@@ -419,6 +419,10 @@ export class BeatEmUpEngine {
   private blastFx: BlastFx[] = [];
   private attackTokenCache = new Map<string, Set<Enemy>>();
   private silhouetteCache = new Map<string, HTMLCanvasElement>();
+  /** Special-vehicle lighting: cached sun rim masks + two reusable scratch canvases (reflection / specular). */
+  private vehRimCache = new Map<string, HTMLCanvasElement>();
+  private vehReflCanvas: HTMLCanvasElement | null = null;
+  private vehSpecCanvas: HTMLCanvasElement | null = null;
   private craterBlendCache = new Map<string, HTMLCanvasElement>();
   /** Bazooka / Airstrike gibs from fx_blast_giblets.png: kind 0 meat, 1 bone, 2 splatter spray. */
   private specialGibs: Array<{
@@ -3211,6 +3215,10 @@ export class BeatEmUpEngine {
     const moving = r < 0.85;
     const bob = moving && Math.floor(r * 12) % 2 === 1 ? -1.5 * ds : 0;
     const shake = r >= 2.45 && r < 2.8 ? (Math.random() - 0.5) * 4 : 0;
+    const left = tx - dw / 2 + shake;
+    const top = tz + 3 * ds - dh + bob;
+    const strobe = Math.floor(r * 8) % 2 === 0;
+    this.drawVehicleReflection(img, left, top, dw, dh, tz + 3 * ds, worldX);
     drawSilhouetteShadow(ctx, img, tx, tz, dw, dh, {
       facing: 1,
       footPadPx: 3 * ds,
@@ -3219,9 +3227,9 @@ export class BeatEmUpEngine {
       scaleY: -0.26,
       skewX: -0.32,
     });
-    ctx.drawImage(img, tx - dw / 2 + shake, tz + 3 * ds - dh + bob, dw, dh);
+    ctx.drawImage(img, left, top, dw, dh);
+    this.drawVehicleSpecular(img, left, top, dw, dh, strobe ? 'red' : 'blue');
     ctx.save();
-    const strobe = Math.floor(r * 8) % 2 === 0;
     ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = strobe ? 'rgba(239, 68, 68, 0.35)' : 'rgba(59, 130, 246, 0.35)';
     ctx.beginPath();
@@ -3248,9 +3256,180 @@ export class BeatEmUpEngine {
     this.drawJetGroundShadow(img, pose.x, jx, jy, dw, dh);
     const jitter = pose.frame === 'l3_barrage' ? (Math.random() - 0.5) * 3 : 0;
     ctx.drawImage(img, jx - dw / 2, jy - dh / 2 + jitter, dw, dh);
+    this.drawVehicleSpecular(img, jx - dw / 2, jy - dh / 2 + jitter, dw, dh, null); // too high to mirror in the road
     if (r >= 1.5 && r < 3.0) {
       this.drawSpecialSpeech(jx - 40, jy + dh / 2 + 52, 'NEPAL ARMY AIR!', 'TARGET LOCKED!', '#166534');
     }
+  }
+
+  private vehScratch(which: 'refl' | 'spec', w: number, h: number): { c: HTMLCanvasElement; g: CanvasRenderingContext2D } {
+    let c = which === 'refl' ? this.vehReflCanvas : this.vehSpecCanvas;
+    if (!c) {
+      c = document.createElement('canvas');
+      if (which === 'refl') this.vehReflCanvas = c;
+      else this.vehSpecCanvas = c;
+    }
+    if (c.width !== w || c.height !== h) {
+      c.width = w;
+      c.height = h;
+    }
+    const g = c.getContext('2d')!;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'source-over';
+    g.globalAlpha = 1;
+    g.filter = 'none';
+    g.clearRect(0, 0, w, h);
+    return { c, g };
+  }
+
+  /**
+   * How strongly the road mirrors a special vehicle: wet asphalt in rain is a near-mirror, dry asphalt only shows a
+   * faint sheen (asphaltSheen MAX feature), Chitwan dirt / grass only reflects when rain-soaked. Never on the river or
+   * inside the Stage 3 elevator; off with LOW weather / shaders.
+   */
+  private vehicleReflectionStrength(worldX: number, groundY: number): number {
+    if (getGraphicsSettings().weatherAndShaders === 'LOW') return 0;
+    if (this.currentStage === 3 && this.stage3Phase === 'elevator' && this.policeSpecial?.stage3SpecialView !== 'street') return 0;
+    const rain = this.weather.preset === 'rain';
+    if (this.currentStage === 4) {
+      if (!rain || this.isInChitwanRiver(worldX, groundY)) return 0;
+      return 0.2;
+    }
+    if (this.currentStage === 5) return rain ? 0.24 : 0.1; // packed snow / ice
+    if (rain) return 0.34;
+    return isMaxFeatureOn('asphaltSheen') ? 0.13 : 0.07;
+  }
+
+  /** Mirrored, fading copy of a vehicle sprite on the road below its ground line (wet ripples in rain). */
+  private drawVehicleReflection(img: HTMLImageElement, left: number, top: number, dw: number, dh: number, groundY: number, worldX: number): void {
+    const strength = this.vehicleReflectionStrength(worldX, groundY);
+    if (strength <= 0) return;
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    if (!w || !h) return;
+    const { c, g } = this.vehScratch('refl', w, h);
+    g.setTransform(1, 0, 0, -1, 0, h);
+    g.drawImage(img, 0, 0);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    // fade out with distance from the contact line (row 0 = the wheels after the flip)
+    const contact = Math.max(0, Math.min(0.5, (top + dh - groundY) / dh));
+    g.globalCompositeOperation = 'destination-in';
+    const fg = g.createLinearGradient(0, 0, 0, h);
+    fg.addColorStop(0, 'rgba(0,0,0,1)');
+    fg.addColorStop(Math.min(0.95, contact + 0.12), 'rgba(0,0,0,0.75)');
+    fg.addColorStop(Math.min(1, contact + 0.5), 'rgba(0,0,0,0)');
+    fg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = fg;
+    g.fillRect(0, 0, w, h);
+    // the road tints what it mirrors
+    g.globalCompositeOperation = 'source-atop';
+    g.fillStyle = this.currentStage === 4 ? 'rgba(52,40,26,0.35)' : this.currentStage === 5 ? 'rgba(200,220,240,0.25)' : 'rgba(20,26,36,0.35)';
+    g.fillRect(0, 0, w, h);
+
+    const ctx = this.ctx;
+    const ry = 2 * groundY - top - dh; // mirror of [top, top + dh] about the ground line
+    ctx.save();
+    ctx.globalAlpha = strength;
+    if (this.weather.preset === 'rain') {
+      // horizontal ripple: draw in thin strips, each nudged sideways
+      const t = performance.now() / 1000;
+      const strip = Math.max(2, Math.round(h / 60));
+      for (let sy = 0; sy < h; sy += strip) {
+        const k = sy / h;
+        const off = Math.sin(sy * 0.09 + t * 5.5) * (1 + k * 4) * (dw / w);
+        ctx.drawImage(c, 0, sy, w, Math.min(strip, h - sy), left + off, ry + (sy / h) * dh, dw, (Math.min(strip, h - sy) / h) * dh + 0.5);
+      }
+    } else {
+      if (getGraphicsSettings().shadowQuality === 'REALISTIC') ctx.filter = 'blur(1.5px)';
+      ctx.drawImage(c, left, ry, dw, dh);
+    }
+    ctx.restore();
+  }
+
+  /** Sun rim mask for a sprite: its edges facing the light (cached per image + light side). */
+  private getVehicleRim(img: HTMLImageElement, lightFromLeft: boolean, shift: number): HTMLCanvasElement {
+    const key = `${img.src}|${lightFromLeft ? 'L' : 'R'}|${shift}`;
+    let c = this.vehRimCache.get(key);
+    if (!c) {
+      c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const g = c.getContext('2d')!;
+      g.drawImage(img, 0, 0);
+      g.globalCompositeOperation = 'destination-out';
+      g.drawImage(img, lightFromLeft ? shift : -shift, shift * 1.4);
+      g.globalCompositeOperation = 'source-in';
+      const rg = g.createLinearGradient(0, 0, 0, c.height);
+      rg.addColorStop(0, 'rgba(255,255,255,1)');
+      rg.addColorStop(0.6, 'rgba(255,250,235,0.75)');
+      rg.addColorStop(1, 'rgba(255,250,235,0.25)');
+      g.fillStyle = rg;
+      g.fillRect(0, 0, c.width, c.height);
+      this.vehRimCache.set(key, c);
+    }
+    return c;
+  }
+
+  /**
+   * Specular lighting on a special vehicle, masked to the sprite and added on top of it: a sun rim on the edges that
+   * face the light, a glint sweeping across the bodywork, a cold-white flash during lightning and (police) the red /
+   * blue light-bar strobe washing over the roof. Needs BLOOM & LIGHTING.
+   */
+  private drawVehicleSpecular(img: HTMLImageElement, left: number, top: number, dw: number, dh: number, strobe: 'red' | 'blue' | null): void {
+    if (!getGraphicsSettings().bloomAndLighting) return;
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    if (!w || !h) return;
+    const preset = this.weather.preset;
+    const sunK = preset === 'sunny' ? 1 : preset === 'snow' ? 0.75 : preset === 'cloudy' ? 0.55 : 0.4;
+    const lightning = this.weather.isLightningActive() ? Math.max(0, Math.min(1, this.weather.getLightningIntensity())) : 0;
+    const sun = this.getSunScreenPos();
+    const lightFromLeft = sun ? sun.x < left + dw / 2 : true;
+    const { c, g } = this.vehScratch('spec', w, h);
+
+    // sweeping glint: a soft diagonal band crossing the body every ~3.2 s
+    const t = performance.now() / 1000;
+    const ph = (t % 3.2) / 3.2;
+    const bx = (lightFromLeft ? ph : 1 - ph) * w * 1.6 - w * 0.3;
+    const band = w * 0.12;
+    const gg = g.createLinearGradient(bx - band, 0, bx + band + h * 0.35, h);
+    const ga = 0.32 * sunK;
+    gg.addColorStop(0, 'rgba(255,255,255,0)');
+    gg.addColorStop(0.5, `rgba(255,252,240,${ga})`);
+    gg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gg;
+    g.fillRect(0, 0, w, h);
+    // broad top-down sky sheen on roof / bonnet
+    const sg = g.createLinearGradient(0, 0, 0, h);
+    sg.addColorStop(0, `rgba(220,235,255,${0.14 * sunK})`);
+    sg.addColorStop(0.5, 'rgba(220,235,255,0)');
+    g.fillStyle = sg;
+    g.fillRect(0, 0, w, h);
+    if (strobe) {
+      const tg = g.createLinearGradient(0, 0, 0, h * 0.7);
+      const col = strobe === 'red' ? '255,60,60' : '70,130,255';
+      tg.addColorStop(0, `rgba(${col},0.3)`);
+      tg.addColorStop(1, `rgba(${col},0)`);
+      g.fillStyle = tg;
+      g.fillRect(0, 0, w, h);
+    }
+    if (lightning > 0) {
+      g.fillStyle = `rgba(215,230,255,${0.45 * lightning})`;
+      g.fillRect(0, 0, w, h);
+    }
+    g.globalCompositeOperation = 'destination-in';
+    g.drawImage(img, 0, 0);
+    g.globalCompositeOperation = 'source-over';
+    const shift = Math.max(2, Math.round(Math.min(w, h) / 110));
+    g.globalAlpha = Math.min(1, 0.55 * sunK + 0.6 * lightning);
+    g.drawImage(this.getVehicleRim(img, lightFromLeft, shift), 0, 0);
+    g.globalAlpha = 1;
+
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(c, left, top, dw, dh);
+    ctx.restore();
   }
 
   /** Black silhouette of a sprite (cached) for projected shadows. */
@@ -10138,6 +10317,8 @@ export class BeatEmUpEngine {
     if (tx + dw < -200 || tx - dw > this.viewW + 200) return;
     const left = tx - L1_PICKUP_ANCHOR_X * u; // truck centre sits at tx in every frame
     const footPad = this.sprites.getBottomPad(img) * u;
+    const top = tz - dh + footPad;
+    this.drawVehicleReflection(img, left, top, dw, dh, tz, worldX);
     drawSilhouetteShadow(ctx, img, left + dw / 2, tz, dw, dh, {
       facing: 1,
       footPadPx: footPad,
@@ -10146,7 +10327,8 @@ export class BeatEmUpEngine {
       scaleY: -0.26,
       skewX: -0.32,
     });
-    ctx.drawImage(img, left, tz - dh + footPad, dw, dh);
+    ctx.drawImage(img, left, top, dw, dh);
+    this.drawVehicleSpecular(img, left, top, dw, dh, Math.floor(performance.now() / 125) % 2 === 0 ? 'red' : 'blue');
 
     // Additive lighting: rifle burst flashes, RPG muzzle flash + backblast bloom on the street and fighters
     if (!exiting && s >= 0.55 && s < 0.77) {
