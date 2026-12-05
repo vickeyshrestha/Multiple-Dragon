@@ -49,6 +49,7 @@ declare global {
       platform?: string;
       Plugins?: {
         AppUpdater?: AndroidAppUpdaterPlugin;
+        ScreenMode?: { setLandscapeFullscreen: (o: { enabled: boolean }) => Promise<{ enabled: boolean }> };
       };
     };
     __TAURI__?: unknown;
@@ -386,6 +387,9 @@ const engine = new BeatEmUpEngine(canvas, sprites, sound, persistence, {
     p2DeviceChoice = d2;
     p3DeviceChoice = d3;
     p4DeviceChoice = d4;
+  },
+  onGraphicsSettingsChanged: () => {
+    // Pause-menu graphics edits are saved in graphicsSettings; the Options page re-reads them when opened
   },
   onToggleFullscreen: () => {
     void toggleFullscreen();
@@ -2844,6 +2848,58 @@ function renderEndScreen(
   });
 }
 
+const NATIVE_LANDSCAPE_KEY = 'cik_native_landscape';
+
+function syncNativeLandscapeLayout(): void {
+  const on = document.body.classList.contains('native-fs-rotate') && window.innerWidth > window.innerHeight;
+  document.body.classList.toggle('native-landscape', on);
+  engine.allowTouchLandscape = document.body.classList.contains('native-fs-rotate');
+  engine.updateViewportMode();
+  const btn = document.getElementById('native-fs-btn');
+  if (btn) btn.textContent = document.body.classList.contains('native-fs-rotate') ? '✕ EXIT FULLSCREEN' : '⟳ FULLSCREEN ROTATE';
+}
+
+async function setNativeFullscreenRotate(enabled: boolean): Promise<void> {
+  const plugin = window.Capacitor?.Plugins?.ScreenMode;
+  if (!plugin) return; // APK built before this feature: no-op
+  try {
+    await plugin.setLandscapeFullscreen({ enabled });
+  } catch {
+    return;
+  }
+  document.body.classList.toggle('native-fs-rotate', enabled);
+  try {
+    localStorage.setItem(NATIVE_LANDSCAPE_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore
+  }
+  syncNativeLandscapeLayout();
+  setTimeout(syncNativeLandscapeLayout, 350); // after the activity finishes rotating
+}
+
+/** Installed Android app (APK) only: one-tap landscape fullscreen. The browser version keeps its normal layout. */
+function setupNativeFullscreenRotate(): void {
+  if (!isAndroidNativeWrapper() || !window.Capacitor?.Plugins?.ScreenMode) return;
+  const btn = document.createElement('button');
+  btn.id = 'native-fs-btn';
+  btn.className = 'native-fs-btn';
+  btn.type = 'button';
+  btn.addEventListener('click', () => {
+    void setNativeFullscreenRotate(!document.body.classList.contains('native-fs-rotate'));
+  });
+  document.body.appendChild(btn);
+  window.addEventListener('resize', syncNativeLandscapeLayout);
+  setInterval(() => document.body.classList.toggle('in-game', engine.isPlaying), 300);
+  let saved = false;
+  try {
+    saved = localStorage.getItem(NATIVE_LANDSCAPE_KEY) === '1';
+  } catch {
+    // ignore
+  }
+  syncNativeLandscapeLayout();
+  if (saved) void setNativeFullscreenRotate(true);
+}
+
 function bindTouchControls(): void {
   // Sega Saturn-style 8-directional circular D-pad
   const pad = document.getElementById('saturn-dpad');
@@ -2957,6 +3013,7 @@ async function boot(): Promise<void> {
   }
 
   bindTouchControls();
+  setupNativeFullscreenRotate();
   applyGraphicsFilter(currentGraphicsFilter);
   void persistence.logVisitTelemetry();
   void checkLatestReleaseOnLaunch();

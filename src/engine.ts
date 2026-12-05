@@ -1,5 +1,5 @@
 import { SoundEngine } from './audio';
-import { getGraphicsSettings, isMaxFeatureOn } from './graphicsSettings';
+import { getGraphicsSettings, isMaxFeatureOn, applyGraphicsPreset, updateGraphicsSettings, type GraphicsPreset } from './graphicsSettings';
 import { CHARACTER_STORIES, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue, QUESADILLA_MINI_DEFEAT_DIALOGUE } from './characterStories';
 import { Foliage3DEngine } from './foliage3d';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, pollGamepad, vibrateGamepad } from './gamepad';
@@ -74,13 +74,15 @@ export interface GameCallbacks {
   onGraphicsFilterChange?: (filter: 'none' | 'scanlines' | 'trinitron') => void;
   onDevicesChanged?: (devices: [DeviceChoice, DeviceChoice, DeviceChoice, DeviceChoice]) => void;
   onToggleFullscreen?: () => void;
+  onGraphicsSettingsChanged?: () => void;
   onStageReached?: (stage: 1 | 2 | 3 | 4 | 5) => void;
 }
 
 const MAX_ACTIVE_ENEMIES = 6;
 // Streets-of-Rage style goon AI tuning
 const PLAYER_WALK_SPEED = 290;
-const GOON_REPOSITION_SPEED_CAP = PLAYER_WALK_SPEED * 0.82; // retreat/reposition never outruns the player
+const GOON_REPOSITION_SPEED_CAP = PLAYER_WALK_SPEED * 0.82; // reposition / circling never outruns the player
+const GOON_BACKSTEP_SPEED = PLAYER_WALK_SPEED * 0.95; // face-to-face backstep: 95% of hero walk speed, so you must chase
 const GOON_ARENA_MARGIN = 60; // goons repositioning stay inside [cameraX + 60, cameraX + viewW - 60]
 const GOON_MAX_HOLD = 2.5; // max seconds a goon stays passive before it is promoted to an attack slot
 const GOON_BACKSTAB_RANGE = 360;
@@ -215,6 +217,13 @@ export class BeatEmUpEngine {
   private pauseNavXHeld = false;
   private pauseAssignMode = false;
   private pauseAssignIdx = 0;
+  /** Pause > Options > Graphics sub-page (live graphics changes). */
+  private pauseGfxMode = false;
+  /** Canvas confirmation modal over the pause menu (quit to menu, MAXIMUM tier, restart required). */
+  private pauseConfirm: { title: string; lines: string[]; yes: string; no: string; sel: 0 | 1; onYes: () => void } | null = null;
+  private pauseConfirmNavHeld = false;
+  /** Native Android app in "fullscreen rotate" mode: allow the 16:9 landscape layout on a phone. */
+  public allowTouchLandscape = false;
   private rafId = 0;
   private lastTs = 0;
   private elapsed = 0;
@@ -407,8 +416,13 @@ export class BeatEmUpEngine {
     this.initKeyListeners();
   }
 
+  /** True while a run is active (the page shows overlay touch controls in native landscape). */
+  public get isPlaying(): boolean {
+    return this.running;
+  }
+
   public updateViewportMode(): void {
-    const portrait = window.innerWidth < window.innerHeight || window.innerWidth <= 820;
+    const portrait = window.innerWidth < window.innerHeight || (window.innerWidth <= 820 && !this.allowTouchLandscape);
     this.isMobilePortrait = portrait;
     if (portrait) {
       this.viewW = 540;
@@ -649,12 +663,24 @@ export class BeatEmUpEngine {
   }
 
   private getPauseOptionsRows(): Array<{ id: string; label: string }> {
+    if (this.pauseGfxMode) {
+      const g = getGraphicsSettings();
+      return [
+        { id: 'gfx_preset', label: `QUALITY: ${g.preset}` },
+        { id: 'gfx_bloom', label: `BLOOM & LIGHTING: ${g.bloomAndLighting ? 'ON' : 'OFF'}` },
+        { id: 'gfx_shadow', label: `SHADOWS: ${g.shadowQuality}` },
+        { id: 'gfx_weather', label: `WEATHER & SHADERS: ${g.weatherAndShaders}` },
+        { id: 'gfx_res', label: `RESOLUTION: ${g.resolutionScale === 'NATIVE' ? 'NATIVE' : '1X (FAST)'}` },
+        { id: 'back', label: 'BACK TO OPTIONS' },
+      ];
+    }
     const audioLbl = `AUDIO: ${this.sound.muted ? 'OFF' : 'ON'}`;
     const gfxLbl = `FILTER: ${this.getCurrentGraphicsFilter().toUpperCase()}`;
     if (this.isMobilePortrait) {
       return [
         { id: 'audio', label: audioLbl },
         { id: 'filter', label: gfxLbl },
+        { id: 'graphics', label: 'GRAPHICS ▸' },
         { id: 'back', label: 'BACK' },
       ];
     }
@@ -669,6 +695,7 @@ export class BeatEmUpEngine {
     return [
       { id: 'audio', label: audioLbl },
       { id: 'filter', label: gfxLbl },
+      { id: 'graphics', label: 'GRAPHICS ▸' },
       { id: 'screen', label: screenLbl },
       { id: 'p1', label: `P1: ${this.formatDeviceLabel(devs[0])}` },
       { id: 'p2', label: `P2: ${this.formatDeviceLabel(devs[1])}` },
@@ -697,10 +724,117 @@ export class BeatEmUpEngine {
       this.cyclePlayerDevice(3, dir);
     } else if (id === 'p4') {
       this.cyclePlayerDevice(4, dir);
+    } else if (id === 'graphics') {
+      this.pauseGfxMode = true;
+      this.pauseAssignIdx = 0;
+      this.sound.playWhoosh();
+    } else if (id.startsWith('gfx_')) {
+      this.changePauseGraphics(id, dir);
     } else if (id === 'back') {
-      this.pauseAssignMode = false;
+      if (this.pauseGfxMode) {
+        this.leavePauseGraphics();
+      } else {
+        this.pauseAssignMode = false;
+      }
       this.sound.playWhoosh();
     }
+  }
+
+  private leavePauseGraphics(): void {
+    this.pauseGfxMode = false;
+    this.pauseAssignIdx = Math.max(0, this.getPauseOptionsRows().findIndex((r) => r.id === 'graphics'));
+  }
+
+  /** ESC / B / Start inside the options pages: graphics -> options -> pause menu. */
+  private pauseOptionsBack(): void {
+    if (this.pauseGfxMode) this.leavePauseGraphics();
+    else this.pauseAssignMode = false;
+  }
+
+  /** Live graphics changes from the pause menu. Everything applies on the fly except Stage 5 shadow maps. */
+  private changePauseGraphics(id: string, dir: 1 | -1): void {
+    const g = getGraphicsSettings();
+    const prevShadow = g.shadowQuality;
+    const commit = () => {
+      this.applyGraphicsSettings();
+      this.callbacks.onGraphicsSettingsChanged?.();
+      this.sound.playWhoosh();
+      if (this.currentStage === 5 && getGraphicsSettings().shadowQuality !== prevShadow) {
+        this.openPauseConfirm({
+          title: 'RESTART REQUIRED',
+          lines: ['Shadow quality in this stage', 'applies after the game restarts.', 'You can CONTINUE from your last checkpoint.'],
+          yes: 'RESTART NOW',
+          no: 'LATER',
+          sel: 1,
+          onYes: () => window.location.reload(),
+        });
+      }
+    };
+    if (id === 'gfx_preset') {
+      const order: GraphicsPreset[] = ['LOW', 'HIGH', 'MAXIMUM'];
+      const next = order[(Math.max(0, order.indexOf(g.preset)) + dir + order.length) % order.length];
+      if (next === 'MAXIMUM') {
+        this.openPauseConfirm({
+          title: 'MAXIMUM GRAPHICS',
+          lines: ['Very heavy - built for PC only.', 'It can slow down mobile devices.'],
+          yes: 'ENABLE',
+          no: 'CANCEL',
+          sel: 1,
+          onYes: () => {
+            applyGraphicsPreset('MAXIMUM');
+            commit();
+          },
+        });
+        return;
+      }
+      applyGraphicsPreset(next);
+    } else if (id === 'gfx_bloom') {
+      updateGraphicsSettings({ bloomAndLighting: !g.bloomAndLighting });
+    } else if (id === 'gfx_shadow') {
+      updateGraphicsSettings({ shadowQuality: g.shadowQuality === 'REALISTIC' ? 'SIMPLE' : 'REALISTIC' });
+    } else if (id === 'gfx_weather') {
+      updateGraphicsSettings({ weatherAndShaders: g.weatherAndShaders === 'HIGH' ? 'LOW' : 'HIGH' });
+    } else if (id === 'gfx_res') {
+      updateGraphicsSettings({ resolutionScale: g.resolutionScale === 'NATIVE' ? 'PERFORMANCE' : 'NATIVE' });
+    }
+    commit();
+  }
+
+  private openPauseConfirm(c: NonNullable<BeatEmUpEngine['pauseConfirm']>): void {
+    this.pauseConfirm = c;
+    this.sound.playWhoosh();
+  }
+
+  private askExitToMenu(): void {
+    this.openPauseConfirm({
+      title: 'QUIT TO MAIN MENU?',
+      lines: ['Progress since your last', 'checkpoint will be lost.'],
+      yes: 'YES, QUIT',
+      no: 'NO',
+      sel: 1,
+      onYes: () => {
+        this.paused = false;
+        this.stop();
+        this.callbacks.onExitToMenu?.();
+      },
+    });
+  }
+
+  private resolvePauseConfirm(yes: boolean): void {
+    const c = this.pauseConfirm;
+    this.pauseConfirm = null;
+    this.sound.playWhoosh();
+    if (c && yes) c.onYes();
+  }
+
+  private getPauseConfirmLayout(): { x: number; y: number; w: number; h: number; btnY: number; btnW: number; btnH: number; yesX: number; noX: number } {
+    const w = Math.min(560, this.viewW - 40);
+    const h = 230;
+    const x = (this.viewW - w) / 2;
+    const y = (this.viewH - h) / 2;
+    const btnW = (w - 60) / 2;
+    const btnH = 44;
+    return { x, y, w, h, btnY: y + h - 64, btnW, btnH, yesX: x + 20, noX: x + 40 + btnW };
   }
 
   private formatDeviceLabel(dev: DeviceChoice): string {
@@ -788,18 +922,34 @@ export class BeatEmUpEngine {
       this.sound.resumeIfNeeded();
 
       if (code === 'Escape' || code === 'KeyP') {
+        if (this.paused && this.pauseConfirm) {
+          this.resolvePauseConfirm(false);
+          return;
+        }
         if (this.paused && this.pauseAssignMode) {
-          this.pauseAssignMode = false;
+          this.pauseOptionsBack();
           return;
         }
         this.paused = !this.paused;
         if (this.paused) {
           this.pauseMenuIdx = 0;
           this.pauseAssignMode = false;
+          this.pauseGfxMode = false;
         }
         return;
       }
       if (this.paused) {
+        if (this.pauseConfirm) {
+          if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Tab'].includes(code)) {
+            e.preventDefault();
+            this.pauseConfirm.sel = this.pauseConfirm.sel === 0 ? 1 : 0;
+            this.sound.playWhoosh();
+          } else if (code === 'Enter' || code === 'Space') {
+            e.preventDefault();
+            this.resolvePauseConfirm(this.pauseConfirm.sel === 0);
+          }
+          return;
+        }
         if (this.pauseAssignMode) {
           const rows = this.getPauseOptionsRows();
           if (code === 'ArrowUp' || code === 'ArrowDown') {
@@ -831,9 +981,7 @@ export class BeatEmUpEngine {
             this.pauseAssignIdx = 0;
             this.sound.playWhoosh();
           } else {
-            this.paused = false;
-            this.stop();
-            this.callbacks.onExitToMenu?.();
+            this.askExitToMenu();
           }
         }
         return;
@@ -989,6 +1137,14 @@ export class BeatEmUpEngine {
       }
 
       if (!this.paused) return;
+      if (this.pauseConfirm) {
+        const L = this.getPauseConfirmLayout();
+        if (py >= L.btnY && py <= L.btnY + L.btnH) {
+          if (px >= L.yesX && px <= L.yesX + L.btnW) this.resolvePauseConfirm(true);
+          else if (px >= L.noX && px <= L.noX + L.btnW) this.resolvePauseConfirm(false);
+        }
+        return;
+      }
       const btnW = this.isMobilePortrait ? 260 : 340;
       const btnH = 44;
       const bx = this.viewW / 2 - btnW / 2;
@@ -1016,9 +1172,7 @@ export class BeatEmUpEngine {
           this.pauseAssignIdx = 0;
           this.sound.playWhoosh();
         } else if (py >= ys[2] && py <= ys[2] + btnH) {
-          this.paused = false;
-          this.stop();
-          this.callbacks.onExitToMenu?.();
+          this.askExitToMenu();
         }
       }
     });
@@ -2198,18 +2352,34 @@ export class BeatEmUpEngine {
         }
       }
       if (g.startPressed) {
+        if (this.paused && this.pauseConfirm) {
+          this.resolvePauseConfirm(false);
+          return;
+        }
         if (this.paused && this.pauseAssignMode) {
-          this.pauseAssignMode = false;
+          this.pauseOptionsBack();
           return;
         }
         this.paused = !this.paused;
         if (this.paused) {
           this.pauseMenuIdx = 0;
           this.pauseAssignMode = false;
+          this.pauseGfxMode = false;
         }
         return;
       }
       if (this.paused) {
+        if (this.pauseConfirm) {
+          const nav = g.mx !== 0 || g.mz !== 0;
+          if (nav && !this.pauseConfirmNavHeld) {
+            this.pauseConfirm.sel = this.pauseConfirm.sel === 0 ? 1 : 0;
+            this.sound.playWhoosh();
+          }
+          this.pauseConfirmNavHeld = nav;
+          if (g.jumpPressed) this.resolvePauseConfirm(this.pauseConfirm.sel === 0);
+          else if (g.specialPressed) this.resolvePauseConfirm(false);
+          return;
+        }
         if (this.pauseAssignMode) {
           const rows = this.getPauseOptionsRows();
           if (g.mz !== 0) {
@@ -2231,7 +2401,7 @@ export class BeatEmUpEngine {
             this.pauseNavXHeld = false;
           }
           if (g.specialPressed) {
-            this.pauseAssignMode = false;
+            this.pauseOptionsBack();
             return;
           }
           if (g.jumpPressed) {
@@ -2263,9 +2433,7 @@ export class BeatEmUpEngine {
             this.pauseAssignIdx = 0;
             this.sound.playWhoosh();
           } else {
-            this.paused = false;
-            this.stop();
-            this.callbacks.onExitToMenu?.();
+            this.askExitToMenu();
           }
           return;
         }
@@ -5897,7 +6065,7 @@ export class BeatEmUpEngine {
         en.retreatRollCooldown = 1.1; // one roll per trigger, not per frame
         if (Math.random() < (en.retreatChance ?? 0.3)) {
           const away = en.x >= p.x ? 1 : -1;
-          const tx = Math.max(camMin, Math.min(camMax, en.x + away * (140 + Math.random() * 80)));
+          const tx = Math.max(camMin, Math.min(camMax, en.x + away * (210 + Math.random() * 110)));
           const zDir = en.z >= p.z ? 1 : -1;
           // Cornered against the arena edge: compensate with a bigger vertical sidestep
           const zShift = Math.abs(tx - en.x) < 70 ? 70 + Math.random() * 40 : 25 + Math.random() * 35;
@@ -5905,7 +6073,7 @@ export class BeatEmUpEngine {
           en.retreatTargetX = tx;
           en.retreatTargetZ = Math.max(b.minY + 12, Math.min(b.maxY - 10, en.z + zDir * zShift));
           en.retreatCooldown = 4 + Math.random() * 2;
-          en.aiTacticTimer = 1.6;
+          en.aiTacticTimer = 2.0;
           tactic = 'BACKSTEP_RETREAT';
         }
       }
@@ -5955,7 +6123,7 @@ export class BeatEmUpEngine {
         en.state = 'idle';
         return true;
       }
-      this.moveGoonToward(en, tx, tz, Math.min(en.speed * 1.05, GOON_REPOSITION_SPEED_CAP), dt, true);
+      this.moveGoonToward(en, tx, tz, GOON_BACKSTEP_SPEED, dt, true);
       return true;
     }
 
@@ -10406,7 +10574,7 @@ export class BeatEmUpEngine {
       ctx.font = compact ? 'bold 22px "Press Start 2P", monospace' : 'bold 34px "Press Start 2P", monospace';
       ctx.strokeStyle = '#000000';
       ctx.lineWidth = 6;
-      const titleText = this.pauseAssignMode ? 'OPTIONS' : 'PAUSED';
+      const titleText = this.pauseAssignMode ? (this.pauseGfxMode ? 'GRAPHICS' : 'OPTIONS') : 'PAUSED';
       const titleY = this.pauseAssignMode ? (compact ? h * 0.3 : h * 0.2) : h * 0.35;
       ctx.strokeText(titleText, w / 2, titleY);
       ctx.fillStyle = '#facc15';
@@ -10463,6 +10631,43 @@ export class BeatEmUpEngine {
         ctx.font = compact ? '8px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
         ctx.fillStyle = '#94a3b8';
         ctx.fillText('UP/DOWN TO SELECT • START / ESC TO RESUME', w / 2, startY + 184);
+      }
+      if (this.pauseConfirm) {
+        const c = this.pauseConfirm;
+        const L = this.getPauseConfirmLayout();
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#0f172a';
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(L.x, L.y, L.w, L.h, 12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.textAlign = 'center';
+        ctx.font = compact ? 'bold 13px "Press Start 2P", monospace' : 'bold 16px "Press Start 2P", monospace';
+        ctx.fillStyle = '#facc15';
+        ctx.fillText(c.title, w / 2, L.y + 42);
+        ctx.font = compact ? '8px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
+        ctx.fillStyle = '#e2e8f0';
+        c.lines.forEach((ln, i) => ctx.fillText(ln, w / 2, L.y + 78 + i * 22));
+        const btns: Array<{ x: number; label: string; idx: 0 | 1 }> = [
+          { x: L.yesX, label: c.yes, idx: 0 },
+          { x: L.noX, label: c.no, idx: 1 },
+        ];
+        for (const b of btns) {
+          const sel = c.sel === b.idx;
+          ctx.fillStyle = sel ? (b.idx === 0 ? '#dc2626' : '#0284c7') : '#1e293b';
+          ctx.strokeStyle = sel ? '#fde047' : '#64748b';
+          ctx.lineWidth = sel ? 3 : 2;
+          ctx.beginPath();
+          ctx.roundRect(b.x, L.btnY, L.btnW, L.btnH, 8);
+          ctx.fill();
+          ctx.stroke();
+          ctx.font = compact ? '9px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
+          ctx.fillStyle = sel ? '#fef08a' : '#e2e8f0';
+          ctx.fillText((sel ? '▶ ' : '') + b.label, b.x + L.btnW / 2, L.btnY + 27);
+        }
       }
       ctx.restore();
     }

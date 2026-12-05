@@ -77,6 +77,18 @@ function loadSettings(): GraphicsSettings {
 }
 
 let currentSettings: GraphicsSettings = loadSettings();
+// Mobile (browser or installed APK): first launch is explicitly locked to HIGH, never MAXIMUM
+try {
+  const isMobile =
+    typeof window !== 'undefined' &&
+    (window.matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
+  if (isMobile && !localStorage.getItem(STORAGE_KEY)) {
+    currentSettings = { ...DEFAULT_SETTINGS, preset: 'HIGH' };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(currentSettings));
+  }
+} catch {
+  // ignore storage errors
+}
 const listeners = new Set<(s: GraphicsSettings) => void>();
 
 function saveSettings(): void {
