@@ -418,6 +418,8 @@ export class BeatEmUpEngine {
   } | null = null;
   private blastFx: BlastFx[] = [];
   private attackTokenCache = new Map<string, Set<Enemy>>();
+  private silhouetteCache = new Map<string, HTMLCanvasElement>();
+  private craterBlendCache = new Map<string, HTMLCanvasElement>();
   /** Bazooka / Airstrike gibs from fx_blast_giblets.png: kind 0 meat, 1 bone, 2 splatter spray. */
   private specialGibs: Array<{
     kind: 0 | 1 | 2;
@@ -3243,11 +3245,61 @@ export class BeatEmUpEngine {
     const dh = img.height * sc;
     const jx = pose.x - this.cameraX;
     const jy = pose.y + offsetY;
+    this.drawJetGroundShadow(img, pose.x, jx, jy, dw, dh);
     const jitter = pose.frame === 'l3_barrage' ? (Math.random() - 0.5) * 3 : 0;
     ctx.drawImage(img, jx - dw / 2, jy - dh / 2 + jitter, dw, dh);
     if (r >= 1.5 && r < 3.0) {
       this.drawSpecialSpeech(jx - 40, jy + dh / 2 + 52, 'NEPAL ARMY AIR!', 'TARGET LOCKED!', '#166534');
     }
+  }
+
+  /** Black silhouette of a sprite (cached) for projected shadows. */
+  private getSilhouette(img: HTMLImageElement): HTMLCanvasElement {
+    const key = img.src;
+    let c = this.silhouetteCache.get(key);
+    if (!c) {
+      c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const g = c.getContext('2d')!;
+      g.drawImage(img, 0, 0);
+      g.globalCompositeOperation = 'source-in';
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, c.width, c.height);
+      this.silhouetteCache.set(key, c);
+    }
+    return c;
+  }
+
+  /**
+   * Real-time F-16 ground shadow: the jet's own silhouette flattened onto the road below it, pushed away from the
+   * sun by its altitude, fading / spreading as it climbs. Soft (blurred) with REALISTIC shadows, hard with SIMPLE.
+   * Never drawn on the Chitwan river or inside the Stage 3 elevator.
+   */
+  private drawJetGroundShadow(img: HTMLImageElement, worldX: number, jx: number, jy: number, dw: number, dh: number): void {
+    if (this.currentStage === 3 && this.stage3Phase === 'elevator' && this.policeSpecial?.stage3SpecialView !== 'street') return;
+    const b = this.getWalkableBounds(worldX);
+    const groundY = b.minY + (b.maxY - b.minY) * 0.14; // upper road: stays in view while the camera is tilted up
+    const altitude = groundY - jy;
+    if (altitude < 20) return;
+    const sun = this.getSunScreenPos();
+    const away = sun ? (jx >= sun.x ? 1 : -1) : 1;
+    const sx = jx + away * Math.min(260, altitude * 0.22);
+    const sWorldX = sx + this.cameraX;
+    if (this.currentStage === 4 && (this.isInChitwanRiver(sWorldX, groundY) || this.isInChitwanRiver(sWorldX - dw * 0.4, groundY) || this.isInChitwanRiver(sWorldX + dw * 0.4, groundY))) return;
+    const soft = getGraphicsSettings().shadowQuality === 'REALISTIC';
+    const altK = Math.min(1, altitude / 900);
+    const spread = 1 + altK * 0.25;
+    const w = dw * spread;
+    const h = dh * 0.2 * spread; // flattened onto the road plane
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalAlpha = (soft ? 0.55 : 0.5) * (1 - altK * 0.4);
+    if (soft) ctx.filter = `blur(${Math.round(2 + altK * 6)}px)`;
+    ctx.translate(sx, groundY);
+    ctx.rotate(CRATER_ROAD_TILT * 0.6 + Math.max(-0.07, Math.min(0.07, this.getGroundSlopeRad(sWorldX))));
+    ctx.drawImage(this.getSilhouette(img), -w / 2, -h / 2, w, h);
+    ctx.restore();
   }
 
   private drawSpecialSpeech(bx: number, by: number, line1: string, line2: string, c1: string): void {
@@ -3440,6 +3492,7 @@ export class BeatEmUpEngine {
 
   private addCrater(x: number, z: number, kind: 'crater_medium' | 'crater_deep_f16', scale: number, ember: boolean): void {
     if (this.currentStage === 3 && this.stage3Phase !== 'street') return; // elevator / rooftop floors move away
+    if (this.currentStage === 4 && this.isInChitwanRiver(x, z)) return; // never on the Rapti river water
     // Keep the whole decal on the asphalt (never spilling onto the sidewalk / kerb)
     const img = this.sprites.get(`special/${kind}.png`);
     const b = this.getWalkableBounds(x);
@@ -3501,6 +3554,36 @@ export class BeatEmUpEngine {
   }
 
   /** Ground decal layer: drawn on the road, under shadows / fighters / items. */
+  /** Crater sprite with a feathered (radial) alpha edge and slightly lowered saturation, cached per sprite. */
+  private getBlendedCrater(img: HTMLImageElement): HTMLCanvasElement {
+    const dirt = this.currentStage === 4 || this.currentStage === 5; // earth roads: warm the asphalt-grey rubble
+    const key = img.src + (dirt ? '|dirt' : '');
+    let c = this.craterBlendCache.get(key);
+    if (!c) {
+      c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const g = c.getContext('2d')!;
+      g.filter = dirt ? 'sepia(0.6) saturate(1.1) hue-rotate(-8deg) contrast(0.94)' : 'saturate(0.72) contrast(0.94)';
+      g.drawImage(img, 0, 0);
+      g.filter = 'none';
+      g.globalCompositeOperation = 'destination-in';
+      g.save();
+      g.translate(c.width / 2, c.height / 2);
+      g.scale(1, c.height / c.width);
+      const r = c.width / 2;
+      const m = g.createRadialGradient(0, 0, r * 0.5, 0, 0, r);
+      m.addColorStop(0, 'rgba(0,0,0,1)');
+      m.addColorStop(0.7, 'rgba(0,0,0,0.75)');
+      m.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = m;
+      g.fillRect(-r, -r, r * 2, r * 2);
+      g.restore();
+      this.craterBlendCache.set(key, c);
+    }
+    return c;
+  }
+
   private drawGroundDecals(): void {
     if (this.permanentDecals.length === 0) return;
     const ctx = this.ctx;
@@ -3519,12 +3602,41 @@ export class BeatEmUpEngine {
       ctx.translate(sx, d.z);
       ctx.rotate(slope + d.rot);
       if (d.flip) ctx.scale(-1, 1);
+      // 1) soft scorch halo that fades into the surrounding road (no hard decal edge)
       ctx.globalCompositeOperation = 'multiply';
-      ctx.globalAlpha = 0.9;
-      ctx.drawImage(img, -w / 2, -h / 2, w, h);
+      const halo = ctx.createRadialGradient(0, 0, Math.min(w, h) * 0.15, 0, 0, w * 0.78);
+      halo.addColorStop(0, 'rgba(40, 28, 20, 0.55)');
+      halo.addColorStop(0.55, 'rgba(70, 52, 38, 0.28)');
+      halo.addColorStop(1, 'rgba(120, 100, 80, 0)');
+      ctx.save();
+      ctx.scale(1, h / w);
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(0, 0, w * 0.78, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      // 2) the crater itself, edge-feathered + desaturated so the road texture shows through its rim
+      const blended = this.getBlendedCrater(img);
+      ctx.globalAlpha = 0.88;
+      ctx.drawImage(blended, -w / 2, -h / 2, w, h);
       ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = 0.55;
-      ctx.drawImage(img, -w / 2, -h / 2, w, h);
+      ctx.globalAlpha = 0.42;
+      ctx.drawImage(blended, -w / 2, -h / 2, w, h);
+      // 3) faint dusty ejecta rim catching the light
+      ctx.globalCompositeOperation = 'soft-light';
+      ctx.globalAlpha = 0.35;
+      ctx.save();
+      ctx.scale(1, h / w);
+      const rim = ctx.createRadialGradient(0, 0, w * 0.34, 0, 0, w * 0.6);
+      rim.addColorStop(0, 'rgba(255, 236, 200, 0)');
+      rim.addColorStop(0.6, 'rgba(255, 236, 200, 0.5)');
+      rim.addColorStop(1, 'rgba(255, 236, 200, 0)');
+      ctx.fillStyle = rim;
+      ctx.beginPath();
+      ctx.arc(0, 0, w * 0.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.globalCompositeOperation = 'source-over';
       if (d.ember > 0 && d.kind === 'crater_deep_f16') {
         const k = d.ember / 4;
         ctx.globalCompositeOperation = 'lighter';
