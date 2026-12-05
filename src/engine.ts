@@ -5146,10 +5146,11 @@ export class BeatEmUpEngine {
     }
   }
 
-  /** Bhatbhate Bhim appears only in Stage 2 (Batch 2, bike) and Stage 3 (street Batch 2 bike; elevator + rooftop on foot). */
+  /** Bhatbhate Bhim appears only in Stage 2 (Batches 1, 4, 7 on bike) and Stage 3 (street Batch 2 bike; elevator + rooftop on foot). */
   private getBhimModeForWave(wave: WaveZone): 'bike' | 'foot' | null {
     const idx = this.waves.indexOf(wave);
-    if (this.currentStage === 2 && idx === 1) return 'bike';
+    // Stage 2: first batch, then again after every 2 cleared batches (batches 1, 4, 7) — never the boss wave
+    if (this.currentStage === 2 && !wave.isBoss && idx % 3 === 0) return 'bike';
     if (this.currentStage === 3) {
       if (idx === 1) return 'bike';
       if (idx === 5 || wave.isBoss) return 'foot';
@@ -5324,7 +5325,7 @@ export class BeatEmUpEngine {
       quesadilla1: { name: 'QUESADILLA', hp: 2400, dmg: 60, spd: 175, score: 10000 },
       quesadilla2: { name: 'TWO-HEADED QUESADILLA', hp: 2400, dmg: 70, spd: 190, score: 15000 },
       broccoli: { name: 'BROCCOLI', hp: 2800, dmg: 65, spd: 215, score: 25000 },
-      bhim: { name: 'BHATBHATE BHIM', hp: 300, dmg: 24, spd: 172, score: 2500 },
+      bhim: { name: 'BHATBHATE BHIM', hp: 390, dmg: 28, spd: 176, score: 2500 }, // tough biker: ~1.3x a heavy goon
     };
     const c = configs[type];
     const isAgileLady = type === 'kala' || type === 'rekha' || type === 'kalyani' || type === 'champa';
