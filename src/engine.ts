@@ -1705,6 +1705,7 @@ export class BeatEmUpEngine {
         const broccoli = this.createEnemy('broccoli', caveCamX + this.viewW * 0.72, this.laneTop + 115);
         broccoli.facing = -1;
         this.enemies.push(broccoli);
+        this.sound.playBroccoliBossMusic();
         if (!this.flyCameraMode) {
           this.bossCutscene = { mode: 'intro', step: 0, animTime: 0, popTime: 0 };
         }
@@ -3856,7 +3857,7 @@ export class BeatEmUpEngine {
         this.stage5World3d?.hideChasmOpening();
         this.stage5World3d?.enterIcyCave(arenaCenterX);
         this.chasmParticles = [];
-        this.sound.startMusic(5);
+        this.sound.playBroccoliBossMusic(); // True Final Stage boss: Broccoli in the icy cave
         const bx = this.cameraX + this.viewW * 0.72;
         const bz = this.laneTop + 115;
         const broccoli = this.createEnemy('broccoli', bx, bz);
@@ -6972,7 +6973,9 @@ export class BeatEmUpEngine {
     this.running = true;
     this.lastTs = performance.now();
     this.sound.resumeIfNeeded();
-    if (this.enemies.some((e) => this.isBossType(e.type) && e.hp > 0)) {
+    if (this.currentStage === 5 && this.stage5CavePhase === 'cave_fight') {
+      this.sound.playBroccoliBossMusic();
+    } else if (this.enemies.some((e) => this.isBossType(e.type) && e.hp > 0)) {
       const isS5Mini =
         this.currentStage === 5 &&
         this.waves.some((w) => w.spawned && !w.cleared && w.isBoss && w.bossKind === 'mini');

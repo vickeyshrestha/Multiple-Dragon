@@ -1,14 +1,43 @@
 // Audio Engine: Uploaded MP3 background music + Web Audio API combat SFX
+
+/** Every background-music track: one per stage, one per boss fight, intro and credit roll. */
+type MusicKey =
+  | 'intro'
+  | 'stage1'
+  | 'stage2'
+  | 'stage3'
+  | 'stage4'
+  | 'stage5'
+  | 'boss1'
+  | 'boss2'
+  | 'boss3'
+  | 'boss4'
+  | 'broccoli'
+  | 'quesadilla1'
+  | 'quesadilla2'
+  | 'ending';
+const MUSIC: Record<MusicKey, { src: string; volume: number }> = {
+  intro: { src: '/audio/music/intro.mp3', volume: 0.55 },
+  stage1: { src: '/audio/music/stage1.mp3', volume: 0.45 },
+  stage2: { src: '/audio/music/stage2.mp3', volume: 0.45 },
+  stage3: { src: '/audio/music/stage3.mp3', volume: 0.45 },
+  stage4: { src: '/audio/music/stage4_chitwan.mp3', volume: 0.45 }, // Final Stage (Chitwan)
+  stage5: { src: '/audio/music/stage5.mp3', volume: 0.48 }, // True Final Stage
+  boss1: { src: '/audio/music/boss_stage1.mp3', volume: 0.5 },
+  boss2: { src: '/audio/music/boss_stage2.mp3', volume: 0.5 },
+  boss3: { src: '/audio/music/boss_stage3.mp3', volume: 0.5 },
+  boss4: { src: '/audio/boss.mp3', volume: 0.5 }, // Chitwan final boss (no replacement supplied)
+  broccoli: { src: '/audio/music/boss_broccoli.mp3', volume: 0.5 }, // True Final Stage boss in the icy cave
+  quesadilla1: { src: '/audio/music/quesadilla_1.mp3', volume: 0.5 }, // first Quesadilla encounter
+  quesadilla2: { src: '/audio/music/quesadilla_2.mp3', volume: 0.5 }, // two-headed Quesadilla, second encounter
+  ending: { src: '/audio/music/credits.mp3', volume: 0.45 },
+};
+
 export class SoundEngine {
   private ctx: AudioContext | null = null;
-  private introBgm: HTMLAudioElement | null = null;
-  private bgm: HTMLAudioElement | null = null;
-  private stage2Bgm: HTMLAudioElement | null = null;
-  private stage3Bgm: HTMLAudioElement | null = null;
-  private stage5Bgm: HTMLAudioElement | null = null;
-  private endingBgm: HTMLAudioElement | null = null;
-  private bossBgm: HTMLAudioElement | null = null;
-  private miniBossBgm: HTMLAudioElement | null = null;
+  private tracks = new Map<MusicKey, HTMLAudioElement>();
+  /** Boss-fight track currently overriding the stage BGM (null = stage music). */
+  private bossKey: MusicKey | null = null;
   private voiceBuffers = new Map<string, AudioBuffer>();
   private voiceLoading = new Map<string, Promise<AudioBuffer | null>>();
   private intentionallyPaused = true;
@@ -94,51 +123,30 @@ export class SoundEngine {
     return el;
   }
 
+  private track(key: MusicKey): HTMLAudioElement {
+    let el = this.tracks.get(key);
+    if (!el) {
+      el = this.createBgmTrack(MUSIC[key].src, MUSIC[key].volume);
+      if (key !== 'intro') el.preload = 'metadata'; // stream on demand: 13 tracks are too much to prefetch on mobile
+      this.tracks.set(key, el);
+    }
+    return el;
+  }
+
+  private stageKey(stage: 1 | 2 | 3 | 4 | 5 = this.currentStage): MusicKey {
+    return (`stage${stage}` as MusicKey);
+  }
+
   private ensureIntroBgm(): HTMLAudioElement {
-    if (!this.introBgm) this.introBgm = this.createBgmTrack('/audio/intro.mp3', 0.55);
-    return this.introBgm;
-  }
-
-  private ensureBgm(): HTMLAudioElement {
-    if (!this.bgm) this.bgm = this.createBgmTrack('/audio/bgm.mp3', 0.42);
-    return this.bgm;
-  }
-
-  private ensureStage2Bgm(): HTMLAudioElement {
-    if (!this.stage2Bgm) this.stage2Bgm = this.createBgmTrack('/audio/stage2.mp3', 0.45);
-    return this.stage2Bgm;
-  }
-
-  private ensureStage3Bgm(): HTMLAudioElement {
-    if (!this.stage3Bgm) this.stage3Bgm = this.createBgmTrack('/audio/stage3.mp3', 0.45, '/audio/stage2.mp3');
-    return this.stage3Bgm;
-  }
-
-  private ensureStage5Bgm(): HTMLAudioElement {
-    if (!this.stage5Bgm) this.stage5Bgm = this.createBgmTrack('/audio/stage5.mp3', 0.48);
-    return this.stage5Bgm;
+    return this.track('intro');
   }
 
   private ensureEndingBgm(): HTMLAudioElement {
-    if (!this.endingBgm) this.endingBgm = this.createBgmTrack('/audio/ending.mp3', 0.45);
-    return this.endingBgm;
+    return this.track('ending');
   }
 
   private ensureStageBgm(): HTMLAudioElement {
-    if (this.currentStage === 5) return this.ensureStage5Bgm();
-    if (this.currentStage === 3) return this.ensureStage3Bgm();
-    if (this.currentStage === 2 || this.currentStage === 4) return this.ensureStage2Bgm();
-    return this.ensureBgm();
-  }
-
-  private ensureBossBgm(): HTMLAudioElement {
-    if (!this.bossBgm) this.bossBgm = this.createBgmTrack('/audio/boss.mp3', 0.5);
-    return this.bossBgm;
-  }
-
-  private ensureMiniBossBgm(): HTMLAudioElement {
-    if (!this.miniBossBgm) this.miniBossBgm = this.createBgmTrack('/audio/quesadilla_miniboss.mp3', 0.5);
-    return this.miniBossBgm;
+    return this.track(this.stageKey());
   }
 
   public resumeIfNeeded(): void {
@@ -153,8 +161,7 @@ export class SoundEngine {
     if (this.muted || this.intentionallyPaused) return null;
     if (this.endingMode) return this.ensureEndingBgm();
     if (this.introMode) return this.ensureIntroBgm();
-    if (this.miniBossMode) return this.ensureMiniBossBgm();
-    if (this.bossMode) return this.ensureBossBgm();
+    if (this.bossKey) return this.track(this.bossKey);
     return this.ensureStageBgm();
   }
 
@@ -193,16 +200,7 @@ export class SoundEngine {
       } catch {
         /* ignore */
       }
-      const all = [
-        this.ensureIntroBgm(),
-        this.ensureBgm(),
-        this.ensureStage2Bgm(),
-        this.ensureStage3Bgm(),
-        this.ensureStage5Bgm(),
-        this.ensureEndingBgm(),
-        this.ensureBossBgm(),
-        this.ensureMiniBossBgm(),
-      ];
+      const all = (Object.keys(MUSIC) as MusicKey[]).map((k) => this.track(k));
       for (const el of all) {
         if (el === active || !el.paused) continue;
         el.muted = true;
@@ -231,19 +229,10 @@ export class SoundEngine {
       ? this.ensureEndingBgm()
       : this.introMode
         ? this.ensureIntroBgm()
-        : this.miniBossMode
-          ? this.ensureMiniBossBgm()
-          : this.bossMode
-            ? this.ensureBossBgm()
-            : this.ensureStageBgm();
-    this.ensureIntroBgm().muted = this.muted;
-    this.ensureBgm().muted = this.muted;
-    this.ensureStage2Bgm().muted = this.muted;
-    this.ensureStage3Bgm().muted = this.muted;
-    this.ensureStage5Bgm().muted = this.muted;
-    this.ensureEndingBgm().muted = this.muted;
-    this.ensureBossBgm().muted = this.muted;
-    this.ensureMiniBossBgm().muted = this.muted;
+        : this.bossKey
+          ? this.track(this.bossKey)
+          : this.ensureStageBgm();
+    for (const el of this.tracks.values()) el.muted = this.muted;
     if (!this.muted) {
       this.unlockAllAudio();
       if (active.paused) {
@@ -255,20 +244,19 @@ export class SoundEngine {
   }
 
   public isIntroPlaying(): boolean {
-    return !!this.introBgm && !this.introBgm.paused;
+    const el = this.tracks.get('intro');
+    return !!el && !el.paused;
   }
 
   playIntroMusic(): void {
     this.introMode = true;
     this.bossMode = false;
+    this.miniBossMode = false;
+    this.bossKey = null;
     this.intentionallyPaused = false;
     this.endingMode = false;
-    if (this.bgm) this.bgm.pause();
-    if (this.stage2Bgm) this.stage2Bgm.pause();
-    if (this.stage3Bgm) this.stage3Bgm.pause();
-    if (this.endingBgm) this.endingBgm.pause();
-    if (this.bossBgm) this.bossBgm.pause();
     const intro = this.ensureIntroBgm();
+    this.pauseAllBgmTracks(intro);
     intro.muted = this.muted;
     if (!this.muted && intro.paused) {
       void intro.play().catch(() => {});
@@ -277,25 +265,16 @@ export class SoundEngine {
 
   stopIntroMusic(): void {
     this.introMode = false;
-    if (this.introBgm) {
-      this.introBgm.pause();
-      this.introBgm.currentTime = 0;
+    const intro = this.tracks.get('intro');
+    if (intro) {
+      intro.pause();
+      intro.currentTime = 0;
     }
   }
 
   private pauseAllBgmTracks(except?: HTMLAudioElement | null): void {
-    const tracks = [
-      this.introBgm,
-      this.bgm,
-      this.stage2Bgm,
-      this.stage3Bgm,
-      this.stage5Bgm,
-      this.endingBgm,
-      this.bossBgm,
-      this.miniBossBgm,
-    ];
-    for (const tr of tracks) {
-      if (tr && tr !== except && !tr.paused) {
+    for (const tr of this.tracks.values()) {
+      if (tr !== except && !tr.paused) {
         tr.pause();
       }
     }
@@ -307,30 +286,14 @@ export class SoundEngine {
     this.currentStage = stage;
     this.bossMode = false;
     this.miniBossMode = false;
+    this.bossKey = null;
     this.intentionallyPaused = false;
-    if (this.bossBgm) {
-      this.bossBgm.pause();
-      this.bossBgm.currentTime = 0;
-    }
-    if (this.miniBossBgm) {
-      this.miniBossBgm.pause();
-      this.miniBossBgm.currentTime = 0;
-    }
-    if (this.bgm && stage !== 1) {
-      this.bgm.pause();
-      this.bgm.currentTime = 0;
-    }
-    if (this.stage2Bgm && stage !== 2 && stage !== 4) {
-      this.stage2Bgm.pause();
-      this.stage2Bgm.currentTime = 0;
-    }
-    if (this.stage3Bgm && stage !== 3) {
-      this.stage3Bgm.pause();
-      this.stage3Bgm.currentTime = 0;
-    }
-    if (this.stage5Bgm && stage !== 5) {
-      this.stage5Bgm.pause();
-      this.stage5Bgm.currentTime = 0;
+    // Every track that is not the new stage BGM restarts from the top next time it plays
+    const keep = this.stageKey(stage);
+    for (const [k, el] of this.tracks) {
+      if (k === keep) continue;
+      el.pause();
+      el.currentTime = 0;
     }
     const active = this.ensureStageBgm();
     this.pauseAllBgmTracks(active);
@@ -344,6 +307,7 @@ export class SoundEngine {
     this.stopIntroMusic();
     this.bossMode = false;
     this.miniBossMode = false;
+    this.bossKey = null;
     this.endingMode = true;
     this.intentionallyPaused = false;
     const end = this.ensureEndingBgm();
@@ -357,19 +321,37 @@ export class SoundEngine {
 
   stopEndingMusic(): void {
     this.endingMode = false;
-    if (this.endingBgm) {
-      this.endingBgm.pause();
-      this.endingBgm.currentTime = 0;
+    const end = this.tracks.get('ending');
+    if (end) {
+      end.pause();
+      end.currentTime = 0;
     }
   }
 
+  /**
+   * Boss-fight music for the current stage. Stage 5: miniBoss = first Quesadilla encounter, otherwise the
+   * two-headed Quesadilla (second encounter). The icy-cave Broccoli fight uses playBroccoliBossMusic().
+   */
   playBossMusic(miniBoss = false): void {
+    const st = this.currentStage;
+    const key: MusicKey = st === 5 ? (miniBoss ? 'quesadilla1' : 'quesadilla2') : (`boss${st}` as MusicKey);
+    this.playBossTrack(key, miniBoss);
+  }
+
+  /** True Final Stage boss: Broccoli under the icy cave. */
+  playBroccoliBossMusic(): void {
+    this.currentStage = 5;
+    this.playBossTrack('broccoli', false);
+  }
+
+  private playBossTrack(key: MusicKey, miniBoss: boolean): void {
     this.introMode = false;
     this.endingMode = false;
     this.bossMode = !miniBoss;
     this.miniBossMode = miniBoss;
+    this.bossKey = key;
     this.intentionallyPaused = false;
-    const boss = miniBoss ? this.ensureMiniBossBgm() : this.ensureBossBgm();
+    const boss = this.track(key);
     this.pauseAllBgmTracks(boss);
     boss.muted = this.muted;
     boss.currentTime = 0;
@@ -382,6 +364,7 @@ export class SoundEngine {
     this.intentionallyPaused = true;
     this.bossMode = false;
     this.miniBossMode = false;
+    this.bossKey = null;
     this.endingMode = false;
     this.introMode = false;
     this.pauseAllBgmTracks(null);
