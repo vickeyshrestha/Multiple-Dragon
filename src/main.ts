@@ -1219,7 +1219,7 @@ function renderOptionsScreen(_from2PMenu = false): void {
     const advancedBtn = `
       <button id="opt-advanced-pc" class="arcade-btn secondary" style="display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;padding:12px 14px;margin-bottom:10px;border-color:#f472b6;text-align:left;">
         <span style="color:#f472b6;font-size:12px;">ADVANCED PC SETTINGS ▶</span>
-        <span style="color:#94a3b8;font-size:9px;">MAXIMUM FEATURES • SHEEN • SOFT SHADOWS • GI • 3D RAIN • TESSELLATION</span>
+        <span style="color:#94a3b8;font-size:9px;">MAXIMUM FEATURES • SHEEN • SOFT SHADOWS • GI • TESSELLATION • CLOUD SHADOWS</span>
       </button>`;
     const maxFeatures = optCard(
       '#f472b6',

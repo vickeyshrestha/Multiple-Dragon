@@ -1,5 +1,5 @@
 import { SoundEngine } from './audio';
-import { getGraphicsSettings, isMaxFeatureOn, applyGraphicsPreset, updateGraphicsSettings, type GraphicsPreset } from './graphicsSettings';
+import { getGraphicsSettings, isMaxFeatureOn, applyGraphicsPreset, updateGraphicsSettings, setMaxFeature, MAX_FEATURE_LABELS, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
 import { CHARACTER_STORIES, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue, QUESADILLA_MINI_DEFEAT_DIALOGUE } from './characterStories';
 import { Foliage3DEngine } from './foliage3d';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, pollGamepad, vibrateGamepad } from './gamepad';
@@ -779,6 +779,11 @@ export class BeatEmUpEngine {
         { id: 'gfx_shadow', label: `SHADOWS: ${g.shadowQuality}` },
         { id: 'gfx_weather', label: `WEATHER & SHADERS: ${g.weatherAndShaders}` },
         { id: 'gfx_res', label: `RESOLUTION: ${g.resolutionScale === 'NATIVE' ? 'NATIVE' : '1X (FAST)'}` },
+        // Advanced PC settings, same toggles as Main Menu > Options > Graphics (only active on MAXIMUM)
+        ...MAX_FEATURE_LABELS.map((f) => ({
+          id: `gfxmax_${f.key}`,
+          label: `${f.label}: ${g.preset !== 'MAXIMUM' ? 'MAX ONLY' : g.maxFeatures[f.key] ? 'ON' : 'OFF'}`,
+        })),
         { id: 'back', label: 'BACK TO OPTIONS' },
       ];
     }
@@ -813,6 +818,22 @@ export class BeatEmUpEngine {
     ];
   }
 
+  /** Pause > Options row geometry, shared by drawing and click hit-testing; rows compress to always fit on screen. */
+  private getPauseRowLayout(count: number): { startY: number; rowH: number; rowGap: number; btnW: number } {
+    const compact = this.isMobilePortrait;
+    const btnW = compact ? 260 : this.pauseGfxMode ? 420 : 340;
+    let rowH = compact ? 42 : 36;
+    let rowGap = compact ? 50 : 42;
+    let startY = compact ? this.viewH * 0.4 : this.viewH * 0.28;
+    const bottom = this.viewH - 40; // leave room for the hint line
+    if (startY + count * rowGap > bottom) {
+      startY = compact ? this.viewH * 0.36 : this.viewH * 0.2;
+      rowGap = Math.max(26, Math.floor((bottom - startY) / count));
+      rowH = Math.min(rowH, rowGap - 4);
+    }
+    return { startY, rowH, rowGap, btnW };
+  }
+
   private activatePauseOptionRow(id: string, dir: 1 | -1 = 1): void {
     if (id === 'audio') {
       this.sound.toggleMute();
@@ -836,7 +857,7 @@ export class BeatEmUpEngine {
       this.pauseGfxMode = true;
       this.pauseAssignIdx = 0;
       this.sound.playWhoosh();
-    } else if (id.startsWith('gfx_')) {
+    } else if (id.startsWith('gfx_') || id.startsWith('gfxmax_')) {
       this.changePauseGraphics(id, dir);
     } else if (id === 'back') {
       if (this.pauseGfxMode) {
@@ -878,6 +899,28 @@ export class BeatEmUpEngine {
         });
       }
     };
+    if (id.startsWith('gfxmax_')) {
+      const key = id.slice('gfxmax_'.length) as MaxFeatureKey;
+      if (g.preset !== 'MAXIMUM') {
+        // Same as the main menu: these features only exist on MAXIMUM, so switching one on offers to enable it
+        this.openPauseConfirm({
+          title: 'MAXIMUM GRAPHICS',
+          lines: ['This feature needs the MAXIMUM', 'preset. Very heavy - built for PC.', 'It can slow down mobile devices.'],
+          yes: 'ENABLE',
+          no: 'CANCEL',
+          sel: 1,
+          onYes: () => {
+            applyGraphicsPreset('MAXIMUM');
+            setMaxFeature(key, true);
+            commit();
+          },
+        });
+        return;
+      }
+      setMaxFeature(key, !g.maxFeatures[key]);
+      commit();
+      return;
+    }
     if (id === 'gfx_preset') {
       const order: GraphicsPreset[] = ['LOW', 'HIGH', 'MAXIMUM'];
       const next = order[(Math.max(0, order.indexOf(g.preset)) + dir + order.length) % order.length];
@@ -1259,12 +1302,11 @@ export class BeatEmUpEngine {
       const bx = this.viewW / 2 - btnW / 2;
       if (this.pauseAssignMode) {
         const rows = this.getPauseOptionsRows();
-        const rowH = this.isMobilePortrait ? 42 : 36;
-        const rowGap = this.isMobilePortrait ? 50 : 42;
-        const startY = this.isMobilePortrait ? this.viewH * 0.4 : this.viewH * 0.28;
+        const { startY, rowH, rowGap, btnW: rowW } = this.getPauseRowLayout(rows.length);
+        const rx = this.viewW / 2 - rowW / 2;
         for (let i = 0; i < rows.length; i++) {
           const ry = startY + i * rowGap;
-          if (px >= bx && px <= bx + btnW && py >= ry && py <= ry + rowH) {
+          if (px >= rx && px <= rx + rowW && py >= ry && py <= ry + rowH) {
             this.activatePauseOptionRow(rows[i].id, 1);
             break;
           }
@@ -12179,7 +12221,8 @@ export class BeatEmUpEngine {
       ctx.strokeStyle = '#000000';
       ctx.lineWidth = 6;
       const titleText = this.pauseAssignMode ? (this.pauseGfxMode ? 'GRAPHICS' : 'OPTIONS') : 'PAUSED';
-      const titleY = this.pauseAssignMode ? (compact ? h * 0.3 : h * 0.2) : h * 0.35;
+      const optLayout = this.pauseAssignMode ? this.getPauseRowLayout(this.getPauseOptionsRows().length) : null;
+      const titleY = optLayout ? Math.min(compact ? h * 0.3 : h * 0.2, optLayout.startY - 24) : h * 0.35;
       ctx.strokeText(titleText, w / 2, titleY);
       ctx.fillStyle = '#facc15';
       ctx.fillText(titleText, w / 2, titleY);
@@ -12190,26 +12233,26 @@ export class BeatEmUpEngine {
 
       if (this.pauseAssignMode) {
         const rows = this.getPauseOptionsRows();
-        const rowH = compact ? 42 : 36;
-        const rowGap = compact ? 50 : 42;
-        const startY = compact ? h * 0.4 : h * 0.28;
+        const { startY, rowH, rowGap, btnW: rowW } = optLayout!;
+        const rx = w / 2 - rowW / 2;
         rows.forEach((row, idx) => {
           const ry = startY + idx * rowGap;
           const selected = this.pauseAssignIdx === idx;
-          ctx.fillStyle = selected ? '#0284c7' : '#1e293b';
-          ctx.strokeStyle = selected ? '#fde047' : '#64748b';
+          const isMax = row.id.startsWith('gfxmax_');
+          ctx.fillStyle = selected ? '#0284c7' : isMax ? '#2a1830' : '#1e293b';
+          ctx.strokeStyle = selected ? '#fde047' : isMax ? '#f472b6' : '#64748b';
           ctx.lineWidth = selected ? 3 : 2;
           ctx.beginPath();
-          ctx.roundRect(bx, ry, btnW, rowH, 8);
+          ctx.roundRect(rx, ry, rowW, rowH, 8);
           ctx.fill();
           ctx.stroke();
-          ctx.font = compact ? '10px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
-          ctx.fillStyle = selected ? '#fef08a' : '#e2e8f0';
-          ctx.fillText((selected ? '▶ ' : '') + row.label, w / 2, ry + (compact ? 26 : 23));
+          ctx.font = compact ? '9px "Press Start 2P", monospace' : rowH < 32 ? '10px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
+          ctx.fillStyle = selected ? '#fef08a' : isMax ? '#fbcfe8' : '#e2e8f0';
+          ctx.fillText((selected ? '▶ ' : '') + row.label, w / 2, ry + rowH / 2 + 5);
         });
         ctx.font = compact ? '8px "Press Start 2P", monospace' : '9px "Press Start 2P", monospace';
         ctx.fillStyle = '#94a3b8';
-        ctx.fillText('LEFT/RIGHT OR CLICK TO CHANGE • ESC / B: BACK', w / 2, startY + rows.length * rowGap + 18);
+        ctx.fillText('LEFT/RIGHT OR CLICK TO CHANGE • ESC / B: BACK', w / 2, startY + rows.length * rowGap + 14);
       } else {
         const startY = h * 0.44;
         const opts = [
