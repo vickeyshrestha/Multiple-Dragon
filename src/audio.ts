@@ -375,6 +375,9 @@ export class SoundEngine {
   private sfxPreloaded = false;
   private specialImpactLoop: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private specialImpactLoopWanted = false;
+  /** Level 1/2 ground-blast barrage: overlapping one-shots of the explosion clip. */
+  private blastBarrageTimer: ReturnType<typeof setTimeout> | null = null;
+  private blastBarrageVoices: Array<{ src: AudioBufferSourceNode; gain: GainNode }> = [];
 
   private preloadSfx(): void {
     if (this.sfxPreloaded) return;
@@ -1019,8 +1022,71 @@ export class SoundEngine {
     else void this.getVoiceBuffer(url).then((b) => b && begin(b));
   }
 
-  /** Stops the special impact loop with a short fade (lets the last blast ring out). */
+  /**
+   * Level 1/2 bombardment: fires a new copy of the ground explosion every 0.4-0.7s, overlapping the previous ones,
+   * each with slightly different pitch / volume / stereo position so it sounds like many separate blasts. Idempotent.
+   */
+  startGroundBlastBarrage(): void {
+    if (this.blastBarrageTimer || this.muted) return;
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const url = '/audio/special_ground_explosion.mp3';
+    const fire = () => {
+      const buf = this.voiceBuffers.get(url);
+      if (buf && !this.muted) {
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.playbackRate.value = 0.9 + Math.random() * 0.2;
+        const gain = ctx.createGain();
+        gain.gain.value = 0.62 + Math.random() * 0.33;
+        let out: AudioNode = gain;
+        if (typeof ctx.createStereoPanner === 'function') {
+          const pan = ctx.createStereoPanner();
+          pan.pan.value = (Math.random() - 0.5) * 1.1;
+          gain.connect(pan);
+          out = pan;
+        }
+        src.connect(gain);
+        out.connect(ctx.destination);
+        src.start();
+        const voice = { src, gain };
+        this.blastBarrageVoices.push(voice);
+        src.onended = () => {
+          this.blastBarrageVoices = this.blastBarrageVoices.filter((v) => v !== voice);
+        };
+        // Keep the mix clean: at most 6 overlapping blasts, oldest fades out quickly
+        if (this.blastBarrageVoices.length > 6) {
+          const old = this.blastBarrageVoices.shift()!;
+          const now = ctx.currentTime;
+          old.gain.gain.setValueAtTime(old.gain.gain.value, now);
+          old.gain.gain.linearRampToValueAtTime(0.0001, now + 0.25);
+          old.src.stop(now + 0.3);
+        }
+      } else if (!buf) {
+        void this.getVoiceBuffer(url);
+      }
+      this.blastBarrageTimer = setTimeout(fire, 400 + Math.random() * 300);
+    };
+    fire();
+  }
+
+  private stopGroundBlastBarrage(fadeSec: number): void {
+    if (this.blastBarrageTimer) clearTimeout(this.blastBarrageTimer);
+    this.blastBarrageTimer = null;
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    for (const v of this.blastBarrageVoices) {
+      v.gain.gain.setValueAtTime(v.gain.gain.value, now);
+      v.gain.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
+      v.src.stop(now + fadeSec + 0.05);
+    }
+    this.blastBarrageVoices = [];
+  }
+
+  /** Stops the special impact loop / ground-blast barrage with a short fade (lets the last blast ring out). */
   stopSpecialImpactLoop(fadeSec = 0.6): void {
+    this.stopGroundBlastBarrage(fadeSec);
     this.specialImpactLoopWanted = false;
     const loop = this.specialImpactLoop;
     if (!loop) return;

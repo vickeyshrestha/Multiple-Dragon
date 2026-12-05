@@ -4404,7 +4404,8 @@ export class BeatEmUpEngine {
       // Level 3 = jet missile impacts, Levels 1 & 2 = ground explosion
       const lps = this.policeSpecial as { variant?: number; bombardTriggered: boolean } | null;
       if (lps?.bombardTriggered) {
-        this.sound.startSpecialImpactLoop(lps.variant === 3 ? '/audio/special_jet_impact.mp3' : '/audio/special_ground_explosion.mp3');
+        if (lps.variant === 3) this.sound.startSpecialImpactLoop('/audio/special_jet_impact.mp3');
+        else this.sound.startGroundBlastBarrage(); // Levels 1 & 2: overlapping explosions
       }
       else if (!lps) this.sound.stopSpecialImpactLoop();
       this.updateBlastFx(dt);
