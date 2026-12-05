@@ -137,6 +137,10 @@ interface HazardParticle {
 }
 /** Police Special pickup truck render scale (0.90 = 10% smaller than the original) */
 const POLICE_TRUCK_SCALE = 0.9;
+/** Truck centre x inside every special/l1_*.png frame (one bumper/ground-keyed window). */
+const L1_PICKUP_ANCHOR_X = 250;
+/** Level 1 truck peels out to the right at this special time (ammo stays hanging on screen). */
+const L1_EXIT_T = 8.4;
 
 
 
@@ -4597,6 +4601,20 @@ export class BeatEmUpEngine {
     }
 
     ps.truckX = centerTruckX;
+    if (variant === 1) {
+      // 3-round rifle burst as the officer hits the road, then the truck peels out right after the RPG shot
+      for (const [k, at] of [['r1', 5.45], ['r2', 5.52], ['r3', 5.59]] as const) {
+        if (tt >= at && once(k)) this.sound.playRifleShot();
+      }
+      if (tt >= L1_EXIT_T) {
+        if (once('l1exit')) {
+          this.sound.playTireScreech();
+          this.sound.playPoliceEngine(1.1);
+        }
+        const k = Math.min(1, (tt - L1_EXIT_T) / 1.25);
+        ps.truckX = centerTruckX + (ps.leftCamX + this.viewW + 520 - centerTruckX) * k * k;
+      }
+    }
 
     // Phase 3 (5.2s .. 10.05s): crew / pilot sequence, ammo fired at 6.45s and held on screen
     if (tt < 10.05) {
@@ -9596,7 +9614,6 @@ export class BeatEmUpEngine {
   private drawPoliceTruckSprite(): void {
     const ps = this.policeSpecial;
     if (!ps) return;
-    const ctx = this.ctx;
     const t = ps.timer;
     const tx = ps.truckX - this.cameraX;
     const tz = ps.truckZ;
@@ -9605,59 +9622,7 @@ export class BeatEmUpEngine {
       if (t >= 4.0) this.drawSpecialSedan(t - 4.0, tx, tz, ps.truckX);
       return;
     }
-    if (t >= 4.0) {
-      let truckFile = 'police/carmove.png';
-      if (t < 5.2) truckFile = 'police/carmove.png';
-      else if (t < 5.55) truckFile = 'police/carStop.png';
-      else if (t < 5.85) truckFile = 'police/cop1.png';
-      else if (t < 6.15) truckFile = 'police/cop2.png';
-      else if (t < 6.45) truckFile = 'police/cop3.png';
-      else truckFile = 'police/cop4.png';
-
-      const truckImg = this.sprites.get(truckFile);
-      if (truckImg && tx + 900 > -450 && tx - 450 < this.viewW + 450) {
-        const uniformScale = (this.isMobilePortrait ? 1.38 : 2.35) * 0.95 * POLICE_TRUCK_SCALE;
-        const dw = truckImg.width * uniformScale;
-        const dh = truckImg.height * uniformScale;
-        const xAlign =
-          (truckFile === 'police/cop4.png' ? -52 : truckFile === 'police/carmove.png' ? -24 : 0) *
-          (uniformScale / 2.35);
-        const truckFootPad = this.sprites.getBottomPad(truckImg) * uniformScale;
-        drawSilhouetteShadow(ctx, truckImg, tx + xAlign, tz, dw, dh, {
-          facing: 1,
-          footPadPx: truckFootPad,
-          slopeRad: this.getGroundSlopeRad(ps.truckX),
-          baseAlpha: 0.42,
-          scaleY: -0.26,
-          skewX: -0.32,
-        });
-        ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh + truckFootPad, dw, dh); // footPad keeps tires flush on the road
-        if (truckFile === 'police/cop4.png') {
-          this.drawBazookaFireBloomAndLight(tx + xAlign, tz, dw, dh);
-        }
-
-        if (t >= 5.6 && t < 10.05) {
-          ctx.save();
-          const bx = tx + (this.isMobilePortrait ? 0 : 20);
-          const by = tz - dh - 28;
-          const bw = this.isMobilePortrait ? 245 : 310;
-          ctx.fillStyle = '#ffffff';
-          ctx.strokeStyle = '#0f172a';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.roundRect(bx - bw / 2, by - 36, bw, 46, 10);
-          ctx.fill();
-          ctx.stroke();
-          ctx.font = this.isMobilePortrait ? 'bold 8px "Press Start 2P", monospace' : 'bold 9.5px "Press Start 2P", monospace';
-          ctx.fillStyle = '#1e3a8a';
-          ctx.textAlign = 'center';
-          ctx.fillText('GOOD LUCK SIR!', bx, by - 17);
-          ctx.fillStyle = '#dc2626';
-          ctx.fillText('HERE COMES YOUR SUPPORT!', bx, by - 1);
-          ctx.restore();
-        }
-      }
-    }
+    if (t >= 4.0) this.drawL1PickupWithBubble(t, tx, tz, ps.truckX);
   }
 
   private drawPoliceSpecial(skipTruck = false): void {
@@ -9679,68 +9644,7 @@ export class BeatEmUpEngine {
     if (variant === 2 && !skipTruck && tt >= 4.0) this.drawSpecialSedan(tt - 4.0, tx, tz, ps.truckX);
     if (variant === 3) this.drawSpecialJet(tt - 4.0, ps);
     // 1. Draw carmove -> carStop -> cop1 -> cop2 -> cop3 -> cop4 (unless already Z-sorted in drawables for Stage 4)
-    if (variant === 1 && !skipTruck && t >= 4.0) {
-      let truckFile = 'police/carmove.png';
-      if (t < 5.2) {
-        truckFile = 'police/carmove.png';
-      } else if (t < 5.55) {
-        truckFile = 'police/carStop.png';
-      } else if (t < 5.85) {
-        truckFile = 'police/cop1.png';
-      } else if (t < 6.15) {
-        truckFile = 'police/cop2.png';
-      } else if (t < 6.45) {
-        truckFile = 'police/cop3.png';
-      } else {
-        truckFile = 'police/cop4.png';
-      }
-
-      const truckImg = this.sprites.get(truckFile);
-      if (truckImg && tx + 700 > -50 && tx - 350 < this.viewW + 100) {
-        // Responsive uniform scale so truck fits cleanly inside both 1280px desktop and 540px mobile 9:16
-        const uniformScale = (this.isMobilePortrait ? 1.38 : 2.35) * 0.95 * POLICE_TRUCK_SCALE;
-        const dw = truckImg.width * uniformScale;
-        const dh = truckImg.height * uniformScale;
-        const xAlign =
-          (truckFile === 'police/cop4.png' ? -52 : truckFile === 'police/carmove.png' ? -24 : 0) *
-          (uniformScale / 2.35);
-        const truckFootPad = this.sprites.getBottomPad(truckImg) * uniformScale;
-        drawSilhouetteShadow(ctx, truckImg, tx + xAlign, tz, dw, dh, {
-          facing: 1,
-          footPadPx: truckFootPad,
-          slopeRad: this.getGroundSlopeRad(ps.truckX),
-          baseAlpha: 0.42,
-          scaleY: -0.26,
-          skewX: -0.32,
-        });
-        ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh + truckFootPad, dw, dh); // footPad keeps tires flush on the road
-        if (truckFile === 'police/cop4.png') {
-          this.drawBazookaFireBloomAndLight(tx + xAlign, tz, dw, dh);
-        }
-
-        // Cop text dialogue "Good luck sir! Here comes your support" while on police truck screen (5.6s..10.05s)
-        if (t >= 5.6 && t < 10.05) {
-          ctx.save();
-          const bx = tx + (this.isMobilePortrait ? 0 : 20);
-          const by = tz - dh - 28;
-          const bw = this.isMobilePortrait ? 245 : 310;
-          ctx.fillStyle = '#ffffff';
-          ctx.strokeStyle = '#0f172a';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.roundRect(bx - bw / 2, by - 36, bw, 46, 10);
-          ctx.fill();
-          ctx.stroke();
-          ctx.font = this.isMobilePortrait ? 'bold 8px "Press Start 2P", monospace' : 'bold 9.5px "Press Start 2P", monospace';
-          ctx.fillStyle = '#1e3a8a';
-          ctx.textAlign = 'center';
-          ctx.fillText('GOOD LUCK SIR!', bx, by - 17);
-          ctx.fillStyle = '#dc2626';
-          ctx.fillText('HERE COMES YOUR SUPPORT!', bx, by - 1);
-          ctx.restore();
-        }
-      }
-    }
+    if (variant === 1 && !skipTruck && t >= 4.0) this.drawL1PickupWithBubble(t, tx, tz, ps.truckX);
 
     // 2. Rockets pop out right as cop4.png starts (6.45s) and are tracked across the stage until landing (14.08s)
     if (tt >= 6.45 && tt < 14.08) {
@@ -9748,8 +9652,9 @@ export class BeatEmUpEngine {
       const rImg = this.sprites.get(rFile);
       if (rImg) {
         // Ammo origin: truck bazooka (L1), sedan officer's bazooka (L2), under the F-16's wings (L3)
-        let muzzleX = centerTruckX + (this.isMobilePortrait ? 65 : 110) * 0.95 * POLICE_TRUCK_SCALE;
-        let muzzleY = tz - (this.isMobilePortrait ? 145 : 245) * 0.95 * POLICE_TRUCK_SCALE;
+        const l1m = this.l1PickupMuzzle(centerTruckX, tz);
+        let muzzleX = l1m.x;
+        let muzzleY = l1m.y;
         if (variant === 2) {
           const m = this.specialSedanMuzzle(centerTruckX, tz);
           muzzleX = m.x;
@@ -9926,61 +9831,13 @@ export class BeatEmUpEngine {
       if (ps.variant === 2) this.drawSpecialSedan(t - tArrive, tx, tz, ps.truckX);
       else this.drawSpecialJet(t - tArrive, ps);
       ctx.restore();
-    } else if (t >= tArrive && t < tClimbStart) {
-      let truckFile = 'police/carmove.png';
-      if (t < tFire) truckFile = 'police/carmove.png';
-      else if (t < tFire + 0.35) truckFile = 'police/carStop.png';
-      else if (t < tFire + 0.65) truckFile = 'police/cop1.png';
-      else if (t < tFire + 0.95) truckFile = 'police/cop2.png';
-      else if (t < tLaunch) truckFile = 'police/cop3.png';
-      else truckFile = 'police/cop4.png';
-
-      const truckImg = this.sprites.get(truckFile);
-      if (truckImg && tx + 700 > -50 && tx - 350 < this.viewW + 100 && streetOffsetY < this.viewH + 200) {
-        ctx.save();
-        ctx.translate(0, toStreetDeltaY);
-        const uniformScale = (this.isMobilePortrait ? 1.38 : 2.35) * 0.95 * POLICE_TRUCK_SCALE;
-        const dw = truckImg.width * uniformScale;
-        const dh = truckImg.height * uniformScale;
-        const xAlign =
-          (truckFile === 'police/cop4.png' ? -52 : truckFile === 'police/carmove.png' ? -24 : 0) *
-          (uniformScale / 2.35);
-        const truckFootPad = this.sprites.getBottomPad(truckImg) * uniformScale;
-        drawSilhouetteShadow(ctx, truckImg, tx + xAlign, tz, dw, dh, {
-          facing: 1,
-          footPadPx: truckFootPad,
-          slopeRad: this.getGroundSlopeRad(ps.truckX),
-          baseAlpha: 0.42,
-          scaleY: -0.26,
-          skewX: -0.32,
-        });
-        ctx.drawImage(truckImg, tx - dw / 2 + xAlign, tz - dh + truckFootPad, dw, dh); // footPad keeps tires flush on the road
-        if (truckFile === 'police/cop4.png') {
-          this.drawBazookaFireBloomAndLight(tx + xAlign, tz, dw, dh);
-        }
-
-        if (t >= tFire + 0.4 && t < tReturnStart) {
-          ctx.save();
-          const bx = tx + (this.isMobilePortrait ? 0 : 20);
-          const by = tz - dh - 28;
-          const bw = this.isMobilePortrait ? 245 : 310;
-          ctx.fillStyle = '#ffffff';
-          ctx.strokeStyle = '#0f172a';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.roundRect(bx - bw / 2, by - 36, bw, 46, 10);
-          ctx.fill();
-          ctx.stroke();
-          ctx.font = this.isMobilePortrait ? 'bold 8px "Press Start 2P", monospace' : 'bold 9.5px "Press Start 2P", monospace';
-          ctx.fillStyle = '#1e3a8a';
-          ctx.textAlign = 'center';
-          ctx.fillText('GOOD LUCK SIR!', bx, by - 17);
-          ctx.fillStyle = '#dc2626';
-          ctx.fillText('HERE COMES YOUR SUPPORT!', bx, by - 1);
-          ctx.restore();
-        }
-        ctx.restore();
-      }
+    } else if (t >= tArrive && t < tClimbStart && streetOffsetY < this.viewH + 200) {
+      // HD Level 1 pickup: halts at tFire, RPG fires at tLaunch (= tFire + 1.25), stays parked on this path
+      ctx.save();
+      ctx.translate(0, toStreetDeltaY);
+      this.drawL1Pickup(t - tFire, tx, tz, ps.truckX, t < tFire);
+      if (t >= tFire + 0.4 && t < tReturnStart) this.drawL1Bubble(tx, tz);
+      ctx.restore();
     }
 
     // 2. Stage 3 Elevator/Rooftop rocket trajectories:
@@ -9991,8 +9848,9 @@ export class BeatEmUpEngine {
     if (rImg && t >= tLaunch && t < tBombard + 2.4) {
       const rw = (this.isMobilePortrait ? 126 : 210) * 0.95;
       const rh = (this.isMobilePortrait ? 30 : 50) * 0.95;
-      const muzzleX = ps.truckX + (this.isMobilePortrait ? 65 : 110) * 0.95 * POLICE_TRUCK_SCALE;
-      const muzzleY = tz - (this.isMobilePortrait ? 145 : 245) * 0.95 * POLICE_TRUCK_SCALE;
+      const l1m = this.l1PickupMuzzle(ps.truckX, tz);
+      const muzzleX = l1m.x;
+      const muzzleY = l1m.y;
       const midScreenX = ps.leftCamX + this.viewW * 0.72;
       const rocketEndX = streetExitCamX + this.viewW * 0.55;
 
@@ -10067,6 +9925,120 @@ export class BeatEmUpEngine {
     }
 
     this.drawPoliceExplosions();
+  }
+
+  /** LV1 pickup + the "GOOD LUCK SIR!" bubble (standard timeline: halts at 5.2s, peels out at L1_EXIT_T). */
+  private drawL1PickupWithBubble(t: number, tx: number, tz: number, worldX: number): void {
+    const exiting = t >= L1_EXIT_T;
+    this.drawL1Pickup(t - 5.2, tx, tz, worldX, exiting || t < 5.2);
+    if (t >= 5.6 && t < L1_EXIT_T) this.drawL1Bubble(tx, tz);
+  }
+
+  private drawL1Bubble(tx: number, tz: number): void {
+    const ctx = this.ctx;
+    const u = this.l1PickupScale();
+    ctx.save();
+    const bx = tx + (this.isMobilePortrait ? 0 : 20);
+    const by = tz - 150 * u - 28;
+    const bw = this.isMobilePortrait ? 245 : 310;
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(bx - bw / 2, by - 36, bw, 46, 10);
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = this.isMobilePortrait ? 'bold 8px "Press Start 2P", monospace' : 'bold 9.5px "Press Start 2P", monospace';
+    ctx.fillStyle = '#1e3a8a';
+    ctx.textAlign = 'center';
+    ctx.fillText('GOOD LUCK SIR!', bx, by - 17);
+    ctx.fillStyle = '#dc2626';
+    ctx.fillText('HERE COMES YOUR SUPPORT!', bx, by - 1);
+    ctx.restore();
+  }
+
+  /** Level 1 pickup frame for s = seconds since the truck halts (fire at s = 1.25, same timers as before). */
+  private l1PickupFrame(s: number, exiting: boolean): string {
+    if (exiting || s < 0) return 'special/l1_drive.png';
+    if (s < 0.22) return 'special/l1_dismount.png';
+    if (s < 0.44) return 'special/l1_rifle.png';
+    if (s < 0.66) return 'special/l1_climb.png';
+    if (s < 1.25) return 'special/l1_mount.png';
+    if (s < 1.55) return 'special/l1_fire.png';
+    if (s < 2.4) return 'special/l1_backblast.png';
+    return 'special/l1_mount.png';
+  }
+
+  /** Same on-screen size as the old police/*.png art (truck ~305 "old px" bumper to bumper). */
+  private l1PickupScale(): number {
+    return (this.isMobilePortrait ? 1.38 : 2.35) * 0.95 * POLICE_TRUCK_SCALE;
+  }
+
+  /** RPG muzzle (world x / screen y) relative to the truck centre and ground line. */
+  private l1PickupMuzzle(truckCentreX: number, tz: number): { x: number; y: number } {
+    const u = this.l1PickupScale();
+    return { x: truckCentreX + 80 * u, y: tz - 113 * u };
+  }
+
+  /**
+   * Draws the HD Level 1 Nepal Police pickup (special_level1_police_pickup.png) centred at screen x tx on ground tz.
+   * s = seconds since the truck halted; exiting = peeling out to the right.
+   */
+  private drawL1Pickup(s: number, tx: number, tz: number, worldX: number, exiting: boolean): void {
+    const file = this.l1PickupFrame(s, exiting);
+    const img = this.sprites.get(file);
+    if (!img || !img.naturalWidth) return;
+    const ctx = this.ctx;
+    const u = this.l1PickupScale();
+    const dw = img.naturalWidth * u;
+    const dh = img.naturalHeight * u;
+    if (tx + dw < -200 || tx - dw > this.viewW + 200) return;
+    const left = tx - L1_PICKUP_ANCHOR_X * u; // truck centre sits at tx in every frame
+    const footPad = this.sprites.getBottomPad(img) * u;
+    drawSilhouetteShadow(ctx, img, left + dw / 2, tz, dw, dh, {
+      facing: 1,
+      footPadPx: footPad,
+      slopeRad: this.getGroundSlopeRad(worldX),
+      baseAlpha: 0.42,
+      scaleY: -0.26,
+      skewX: -0.32,
+    });
+    ctx.drawImage(img, left, tz - dh + footPad, dw, dh);
+
+    // Additive lighting: rifle burst flashes, RPG muzzle flash + backblast bloom on the street and fighters
+    if (!exiting && s >= 0.22 && s < 0.44) {
+      const k = ((s - 0.22) / 0.073) % 1;
+      if (k < 0.45) this.drawL1Flash(tx + 8 * u, tz - 100 * u, 70 * u, 0.55, tz);
+    } else if (!exiting && s >= 1.25 && s < 2.4) {
+      const m = this.l1PickupMuzzle(tx, tz);
+      const fade = s < 1.55 ? 1 : Math.max(0, 1 - (s - 1.55) / 0.85);
+      this.drawL1Flash(m.x - 30 * u, m.y, 85 * u, 0.5 * fade, tz);
+      if (s < 1.55) this.drawBazookaFireBloomAndLight(tx, tz, 320 * u, 141 * u);
+    }
+  }
+
+  /** Instant high-intensity orange/white additive light (flash core + a pool of light on the road below). */
+  private drawL1Flash(x: number, y: number, r: number, intensity: number, groundY: number): void {
+    if (intensity <= 0.01 || !getGraphicsSettings().bloomAndLighting) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(255,255,240,${0.85 * intensity})`);
+    g.addColorStop(0.35, `rgba(255,190,90,${0.45 * intensity})`);
+    g.addColorStop(1, 'rgba(255,120,30,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    // light pool cast on the street, near fighters
+    ctx.translate(x, groundY);
+    ctx.scale(1, 0.32);
+    const pr = r * 2.4;
+    const pg = ctx.createRadialGradient(0, 0, 0, 0, 0, pr);
+    pg.addColorStop(0, `rgba(255,200,120,${0.32 * intensity})`);
+    pg.addColorStop(1, 'rgba(255,140,60,0)');
+    ctx.fillStyle = pg;
+    ctx.fillRect(-pr, -pr, pr * 2, pr * 2);
+    ctx.restore();
   }
 
   private drawBazookaFireBloomAndLight(tx: number, tz: number, dw: number, dh: number): void {

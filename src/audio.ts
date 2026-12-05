@@ -1025,6 +1025,26 @@ export class SoundEngine {
     loop.src.stop(now + fadeSec + 0.05);
   }
 
+  /** Single assault-rifle round: sharp crack + short low-end punch. */
+  playRifleShot(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.noiseBurst(ctx, now, 0.06, 'highpass', 1800, 900, 0.32);
+    this.noiseBurst(ctx, now, 0.12, 'lowpass', 900, 220, 0.28);
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(160, now);
+    o.frequency.exponentialRampToValueAtTime(55, now + 0.08);
+    g.gain.setValueAtTime(0.3, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.11);
+  }
+
   /** Tactical concussion charge: crisp low-end thump with a short crack. */
   playConcussionThump(): void {
     const ctx = this.ensureCtx();
