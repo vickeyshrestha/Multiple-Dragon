@@ -3,6 +3,7 @@ import { warmStageTextures } from './texturePreload';
 import { getGraphicsSettings, isMaxFeatureOn, applyGraphicsPreset, updateGraphicsSettings, setMaxFeature, MAX_FEATURE_LABELS, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
 import { CHARACTER_STORIES, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue, QUESADILLA_MINI_DEFEAT_DIALOGUE } from './characterStories';
 import { Foliage3DEngine } from './foliage3d';
+import { ensureKathmanduTrees } from './kathmanduTrees';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
 import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank } from './sprites';
 import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
@@ -1890,6 +1891,7 @@ export class BeatEmUpEngine {
     this.foliage3d.configureStage(stage);
     if (stage === 1) void ensureMonkeySprites();
     if (stage === 1) ensureHeliModel(); // Stage 1 boss: live 3D Nepal News chopper
+    if (stage === 1) void ensureKathmanduTrees(); // Stage 1 leafy billboard trees (normally already preloaded)
     if (stage === 5) ensureRhinoModel(); // True Final Stage street bystanders (live 3D; baked sprites only as fallback)
     if (stage === 2 || stage === 4) ensureTankModel(); // live 3D tank (Stage 2 ally / Stage 4 hazard)
     setSoftShadowsByDefault(stage === 5); // open snowfield daylight: feathered silhouette shadows
@@ -11192,6 +11194,7 @@ export class BeatEmUpEngine {
 
     if (this.currentStage !== 3 && !this.epilogueTimer && this.foliage3d.canvas.width > 0 && this.foliage3d.canvas.height > 0) {
       ctx.drawImage(this.foliage3d.canvas, 0, 0, this.viewW, this.viewH);
+      this.foliage3d.drawLeaves2D(ctx, this.cameraX); // Stage 1: pooled falling leaves from the billboard trees
     }
     if (this.currentStage !== 3 && !this.epilogueTimer) {
       this.drawStreetTrash();
@@ -11223,6 +11226,7 @@ export class BeatEmUpEngine {
     this.drawGroundDecals();
     this.drawCiyaGroundFx();
     this.drawNewsHeliGroundShadow();
+    if (this.currentStage === 1) this.foliage3d.drawTreeContactShadows(ctx, this.cameraX);
 
     this.drawCaveBossPools();
 

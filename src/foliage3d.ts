@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { webglPixelRatio } from './graphicsSettings';
+import { ensureKathmanduTrees, getKathmanduTreeVariants, pickTreeVariant, type TreeVariant } from './kathmanduTrees';
 
 /**
  * Performance: bake every static mesh under `group` (not under one of the `animated` sub-groups) into ONE mesh per
@@ -60,6 +61,32 @@ interface TreeNode {
   height: number;
 }
 
+/** Stage 1 billboard tree from kathmandu_trees.glb */
+interface BillboardTree {
+  root: THREE.Object3D;
+  worldX: number;
+  baseScreenY: number;
+  height: number;
+  width: number;
+  seed: number;
+}
+
+/** pooled 2D falling leaf (drawn on the game canvas right above the foliage layer) */
+interface Leaf2D {
+  active: boolean;
+  x: number; // world x
+  y: number; // screen y
+  groundY: number;
+  seed: number;
+  size: number;
+  color: string;
+  rest: number; // >0: lying on the street, counting down before fading
+  fade: number;
+}
+
+const LEAF_POOL = 20;
+const LEAF_COLORS = ['#5E8C31', '#7BA03F', '#C89B3C', '#B5651D'];
+
 interface FlowerNode {
   root: THREE.Group;
   stem: THREE.Group;
@@ -109,6 +136,9 @@ export class Foliage3DEngine {
   private dirLight: THREE.DirectionalLight;
   private ambLight: THREE.AmbientLight;
   private trees: TreeNode[] = [];
+  private billboards: BillboardTree[] = [];
+  private leafPool: Leaf2D[] = Array.from({ length: LEAF_POOL }, () => ({ active: false, x: 0, y: 0, groundY: 0, seed: 0, size: 5, color: LEAF_COLORS[0], rest: 0, fade: 1 }));
+  private leaf2dTimer = 0;
   private flowers: FlowerNode[] = [];
   private leaves: FallingLeaf[] = [];
   private streaks: WindWakerStreak[] = [];
@@ -219,6 +249,9 @@ export class Foliage3DEngine {
 
   private clearAll(): void {
     for (const t of this.trees) this.scene.remove(t.root);
+    for (const b of this.billboards) this.scene.remove(b.root);
+    this.billboards = [];
+    for (const l of this.leafPool) l.active = false;
     for (const f of this.flowers) this.scene.remove(f.root);
     for (const l of this.leaves) this.scene.remove(l.mesh);
     for (const s of this.streaks) {
@@ -279,13 +312,21 @@ export class Foliage3DEngine {
           ? [0x22c55e, 0x16a34a, 0x65a30d]
           : [0x16a34a, 0x22c55e, 0x4d7c0f];
 
-    for (let i = 0; i < treePositions.length; i++) {
-      const wx = treePositions[i];
-      const h = 155 + (i % 3) * 28;
-      // Place trunk base on the upper street edge right below the sidewalk curb
-      const tree = this.create3DTree(wx, this.laneTop + 14, h, leafPalette[i % leafPalette.length], i * 1.37);
-      this.trees.push(tree);
-      this.scene.add(tree.root);
+    if (stage === 1) {
+      // Kathmandu: lush leafy billboard trees from the pack (procedural trees only if the pack cannot load)
+      const ready = getKathmanduTreeVariants();
+      if (ready) this.buildBillboardTrees(treePositions, ready);
+      else
+        void ensureKathmanduTrees().then((list) => {
+          if (this.activeStage !== 1) return;
+          if (list) {
+            this.buildBillboardTrees(treePositions, list);
+          } else {
+            this.buildProceduralTrees(treePositions, leafPalette);
+          }
+        });
+    } else {
+      this.buildProceduralTrees(treePositions, leafPalette);
     }
 
     const flowerColors = [0xf97316, 0xfacc15, 0xec4899, 0xef4444, 0xa855f7];
@@ -300,6 +341,136 @@ export class Foliage3DEngine {
         this.flowers.push(fl);
         this.scene.add(fl.root);
       }
+    }
+  }
+
+  private screenX(worldX: number, cameraX: number): number {
+    return this.viewW / 2 + (worldX - (cameraX + this.viewW / 2)) * (this.camDist / (this.camDist + 16));
+  }
+
+  /** 12-20 leaves alive while a tree is on screen; fixed pool, no allocation; frozen while no tree is in view. */
+  private updateLeaves2D(dt: number, cameraX: number, anyVisible: boolean): void {
+    let alive = 0;
+    for (const l of this.leafPool) if (l.active) alive++;
+    if (!anyVisible && alive === 0) return;
+    const target = 12 + Math.round(4 + 4 * Math.sin(this.elapsed * 0.3)); // 12..20, breathing slowly
+    this.leaf2dTimer -= dt;
+    if (anyVisible && alive < target && this.leaf2dTimer <= 0) {
+      this.leaf2dTimer = 0.12 + Math.random() * 0.18;
+      const vis = this.billboards.filter((b) => b.root.visible);
+      const free = this.leafPool.find((l) => !l.active);
+      if (vis.length && free) {
+        const b = vis[Math.floor(Math.random() * vis.length)];
+        const sc = this.camDist / (this.camDist + 16);
+        // spawn inside the canopy box: top ~95 % .. ~40 % of the tree height, across ~70 % of its width
+        free.active = true;
+        free.x = b.worldX + (Math.random() - 0.5) * b.width * 0.7;
+        free.y = b.baseScreenY - b.height * sc * (0.4 + Math.random() * 0.55);
+        free.groundY = this.laneTop + 6 + Math.random() * Math.max(30, (this.laneBottom - this.laneTop) * 0.55);
+        free.seed = Math.random() * 6.283;
+        free.size = 4 + Math.random() * 3;
+        free.color = LEAF_COLORS[Math.floor(Math.random() * LEAF_COLORS.length)];
+        free.rest = 0;
+        free.fade = 1;
+      }
+    }
+    for (const l of this.leafPool) {
+      if (!l.active) continue;
+      if (l.y >= l.groundY) {
+        // settled on the street: lie still briefly, then fade out
+        if (l.rest <= 0) l.rest = 0.7 + Math.random() * 0.8;
+        l.rest -= dt;
+        if (l.rest <= 0) {
+          l.fade -= dt * 2.2;
+          if (l.fade <= 0) l.active = false;
+        }
+        continue;
+      }
+      const vy = 18 + ((l.seed * 1000) % 14); // 18..32 px/s
+      l.x += Math.sin(this.elapsed * 2.2 + l.seed) * 28 * dt; // wide pendulum sway
+      l.y = Math.min(l.groundY, l.y + vy * dt);
+      if (l.x < cameraX - 400 || l.x > cameraX + this.viewW + 400) l.active = false;
+    }
+  }
+
+  /** Draw the pooled leaves onto the game canvas (right after the foliage layer is composited). */
+  public drawLeaves2D(ctx: CanvasRenderingContext2D, cameraX: number): void {
+    if (this.billboards.length === 0) return;
+    for (const l of this.leafPool) {
+      if (!l.active) continue;
+      const x = this.screenX(l.x, cameraX);
+      if (x < -20 || x > this.viewW + 20) continue;
+      const landed = l.y >= l.groundY;
+      const flip = landed ? 0.55 : Math.cos(this.elapsed * 5 + l.seed); // 3D-like flutter: the leaf turns edge-on and back
+      const rot = landed ? l.seed : Math.sin(this.elapsed * 2.2 + l.seed) * 0.9 + l.seed;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, l.fade)) * (0.75 + 0.25 * Math.abs(flip));
+      ctx.translate(x, l.y);
+      ctx.rotate(rot);
+      ctx.scale(Math.max(0.12, Math.abs(flip)), 1);
+      ctx.fillStyle = l.color;
+      const r = l.size;
+      ctx.beginPath();
+      ctx.moveTo(0, -r);
+      ctx.quadraticCurveTo(r * 0.62, 0, 0, r);
+      ctx.quadraticCurveTo(-r * 0.62, 0, 0, -r);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(40, 30, 10, 0.35)'; // midrib
+      ctx.lineWidth = 0.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.8);
+      ctx.lineTo(0, r * 0.8);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /** Dark oval contact shadow under each visible billboard trunk, on the 2D ground (ground-decal pass). */
+  public drawTreeContactShadows(ctx: CanvasRenderingContext2D, cameraX: number): void {
+    for (const b of this.billboards) {
+      if (!b.root.visible) continue;
+      const x = this.screenX(b.worldX, cameraX);
+      const rx = Math.max(26, b.width * 0.16);
+      ctx.save();
+      const g = ctx.createRadialGradient(x, b.baseScreenY, 2, x, b.baseScreenY, rx);
+      g.addColorStop(0, 'rgba(8, 8, 10, 0.42)');
+      g.addColorStop(1, 'rgba(8, 8, 10, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(x, b.baseScreenY + 1, rx, rx * 0.26, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private buildProceduralTrees(treePositions: number[], leafPalette: number[]): void {
+    for (let i = 0; i < treePositions.length; i++) {
+      const wx = treePositions[i];
+      const h = 155 + (i % 3) * 28;
+      // Place trunk base on the upper street edge right below the sidewalk curb
+      const tree = this.create3DTree(wx, this.laneTop + 14, h, leafPalette[i % leafPalette.length], i * 1.37);
+      this.trees.push(tree);
+      this.scene.add(tree.root);
+    }
+  }
+
+  /** Same world positions & depth as the old Stage 1 trees, now cloned leafy billboard variants. */
+  private buildBillboardTrees(treePositions: number[], list: TreeVariant[]): void {
+    for (const b of this.billboards) this.scene.remove(b.root);
+    this.billboards = [];
+    let prev: TreeVariant | null = null;
+    for (let i = 0; i < treePositions.length; i++) {
+      const v = pickTreeVariant(list, i, prev);
+      prev = v;
+      const height = 350 + ((i * 37) % 3) * 36; // street trees towering over the heroes (~180 px); cards have empty margins
+      const root = v.object.clone();
+      const flip = i % 2 === 0 ? 1 : -1; // mirror every other tree for variety
+      root.scale.set(height * flip * (0.94 + ((i * 13) % 5) * 0.03), height, height);
+      root.rotation.y = (((i * 7) % 5) - 2) * 0.05; // subtle turn so neighbours do not look stamped
+      const baseScreenY = this.laneTop + 14;
+      root.position.set(treePositions[i], this.toThreeY(baseScreenY), -16);
+      this.scene.add(root);
+      this.billboards.push({ root, worldX: treePositions[i], baseScreenY, height, width: height * v.aspect, seed: i * 1.37 + 0.4 });
     }
   }
 
@@ -571,6 +742,17 @@ export class Foliage3DEngine {
       fl.stem.rotation.z = -windDir * windStrength * 0.16 + sway;
       fl.stem.rotation.x = Math.cos(this.elapsed * 2.1 + fl.phase) * (isStorm ? 0.12 : 0.03);
     }
+
+    // Stage 1 billboard trees: cull, staggered breeze sway about the trunk base, pooled 2D leaves from visible canopies
+    let anyBillboard = false;
+    for (const b of this.billboards) {
+      const inView = !(b.worldX < cameraX - 220 - b.width * 0.5 || b.worldX > cameraX + this.viewW + 220 + b.width * 0.5);
+      b.root.visible = inView;
+      if (!inView) continue;
+      anyBillboard = true;
+      b.root.rotation.z = Math.sin(this.elapsed * (isStorm ? 3.2 : 1.4) + b.seed) * (isStorm ? 0.05 : 0.025);
+    }
+    if (this.billboards.length > 0) this.updateLeaves2D(dt, cameraX, anyBillboard);
 
     // Drop VERY few leaves from visible trees, drifting in wind direction
     this.leafSpawnTimer -= dt;

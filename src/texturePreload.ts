@@ -5,6 +5,7 @@
  * Plain 2D users (cutscene cliff, paddy field) read the same decoded images through getPreloadedImage().
  */
 import * as THREE from 'three';
+import { ensureKathmanduTrees } from './kathmanduTrees';
 
 const T = (f: string) => `/textures/${f}`;
 const STAGE123 = [
@@ -82,7 +83,9 @@ function loadOne(url: string): Promise<HTMLImageElement | null> {
 /** Fetch + decode a stage's textures (resolves when all are ready, or after `timeoutMs` so a slow link never hangs). */
 export function preloadStageTextures(stage: number, timeoutMs = 12000): Promise<void> {
   const list = STAGE_TEXTURES[stage] ?? [];
-  const all = Promise.all(list.map(loadOne)).then(() => undefined);
+  const jobs: Promise<unknown>[] = list.map(loadOne);
+  if (stage === 1) jobs.push(ensureKathmanduTrees()); // street trees ready before the stage appears
+  const all = Promise.all(jobs).then(() => undefined);
   return Promise.race([all, new Promise<void>((r) => setTimeout(r, timeoutMs))]);
 }
 

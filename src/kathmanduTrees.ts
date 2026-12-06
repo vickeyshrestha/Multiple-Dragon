@@ -1,0 +1,151 @@
+/**
+ * Stage 1 (Kathmandu) leafy billboard trees.
+ * public/assets/models/kathmandu_trees.glb = billboard_tree_pack.glb with textures resized to 512 px
+ * (gltf-transform resize) and then gltfpack -cc (meshopt). Each tree in the pack is one alpha-textured card
+ * (the big tree is three crossed cards). On load every tree node is baked into its own pivot: trunk base at the
+ * origin, card turned to face the camera (+Z), height normalised to 1 so the caller scales it to street size.
+ * The leafless "DeadTree" card is dropped so the streets only show lush green varieties.
+ * Foliage uses alpha-cutout (alphaTest 0.45, no blending): no depth-sorting artefacts, cheap fill-rate on mobile.
+ */
+import * as THREE from 'three';
+
+const MODEL_URL = '/assets/models/kathmandu_trees.glb';
+
+export interface TreeVariant {
+  name: string;
+  /** unit-height tree, trunk base at (0,0,0) */
+  object: THREE.Object3D;
+  /** card width / height */
+  aspect: number;
+}
+
+let variants: TreeVariant[] | null = null;
+let loading: Promise<TreeVariant[] | null> | null = null;
+let failed = false;
+
+export function kathmanduTreesReady(): boolean {
+  return variants !== null;
+}
+export function kathmanduTreesFailed(): boolean {
+  return failed;
+}
+export function getKathmanduTreeVariants(): TreeVariant[] | null {
+  return variants;
+}
+
+/** Per-name weight: the pack's lushest trees appear most often, the root-heavy one occasionally. */
+const WEIGHT: Record<string, number> = {
+  Tree1Billboard: 3,
+  Tree3Billboard: 3,
+  Tree4Billboard: 3,
+  BigTreeBillboard: 2,
+  CrazyRootsBillboard: 1,
+};
+
+export function ensureKathmanduTrees(): Promise<TreeVariant[] | null> {
+  if (variants) return Promise.resolve(variants);
+  if (!loading) {
+    loading = (async () => {
+      const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
+        import('three/examples/jsm/loaders/GLTFLoader.js'),
+        import('three/examples/jsm/libs/meshopt_decoder.module.js'),
+      ]);
+      const loader = new GLTFLoader();
+      loader.setMeshoptDecoder(MeshoptDecoder);
+      const gltf = await loader.loadAsync(MODEL_URL);
+      gltf.scene.updateMatrixWorld(true);
+      const out: TreeVariant[] = [];
+      // tree roots = nodes whose name ends in "Billboard" (optionally ".001"), each holding the card mesh(es)
+      const roots: THREE.Object3D[] = [];
+      gltf.scene.traverse((o) => {
+        if (/Billboard(\.\d+)?$/.test(o.name) && !roots.some((r) => r === o.parent)) roots.push(o);
+      });
+      for (const root of roots) {
+        const name = root.name.replace(/\.\d+$/, '');
+        if (/dead/i.test(name)) continue; // leafless variant: not on Kathmandu's streets
+        const geos: THREE.BufferGeometry[] = [];
+        let srcMat: THREE.MeshStandardMaterial | null = null;
+        root.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          // meshopt/quantized attributes (normalized int16 etc.) -> plain floats before baking any transform
+          const g = new THREE.BufferGeometry();
+          for (const [key, attr] of Object.entries(m.geometry.attributes)) {
+            const a = attr as THREE.BufferAttribute;
+            const arr = new Float32Array(a.count * a.itemSize);
+            for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) arr[i * a.itemSize + k] = a.getComponent(i, k);
+            g.setAttribute(key, new THREE.BufferAttribute(arr, a.itemSize));
+          }
+          if (m.geometry.index) g.setIndex(Array.from(m.geometry.index.array as ArrayLike<number>));
+          if (!g.getAttribute('normal')) g.computeVertexNormals();
+          g.applyMatrix4(m.matrixWorld); // bake the pack's node transforms (quantization, Z-up fix, 100x scales)
+          geos.push(g);
+          srcMat ??= (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial;
+        });
+        if (geos.length === 0 || !srcMat) continue;
+        const group = new THREE.Group();
+        const box = new THREE.Box3();
+        for (const g of geos) {
+          g.computeBoundingBox();
+          box.union(g.boundingBox!);
+        }
+        const size = box.getSize(new THREE.Vector3());
+        // face the camera: the card's wide horizontal axis becomes screen X
+        const turn = size.z > size.x ? Math.PI / 2 : 0;
+        const pivotBox = new THREE.Box3();
+        for (const g of geos) {
+          if (turn) g.rotateY(turn);
+          g.computeBoundingBox();
+          pivotBox.union(g.boundingBox!);
+        }
+        const c = pivotBox.getCenter(new THREE.Vector3());
+        const h = pivotBox.max.y - pivotBox.min.y;
+        const w = pivotBox.max.x - pivotBox.min.x;
+        const s = 1 / Math.max(1e-6, h);
+        const map = (srcMat as THREE.MeshStandardMaterial).map;
+        if (map) {
+          map.colorSpace = THREE.SRGBColorSpace;
+          map.anisotropy = 2;
+        }
+        // lit by the stage's warm ambient + key light, alpha-cutout, both faces, never in the shadow passes
+        const mat = new THREE.MeshLambertMaterial({
+          map,
+          color: new THREE.Color(1.18, 1.16, 1.08), // the baked cards are dark: lift them to match the warm street light
+          alphaTest: 0.45,
+          transparent: false,
+          side: THREE.DoubleSide,
+        });
+        for (const g of geos) {
+          g.translate(-c.x, -pivotBox.min.y, -c.z);
+          g.scale(s, s, s);
+          // flat cards: smooth constant normal toward the camera so both lights read the canopy evenly
+          const n = g.getAttribute('normal');
+          if (n) for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 0.25, 1);
+          const mesh = new THREE.Mesh(g, mat);
+          mesh.castShadow = false;
+          mesh.receiveShadow = false;
+          group.add(mesh);
+        }
+        out.push({ name, object: group, aspect: w / Math.max(1e-6, h) });
+      }
+      if (out.length === 0) throw new Error('no tree variants in pack');
+      variants = out;
+      return out;
+    })().catch((err) => {
+      console.warn('[trees] kathmandu_trees.glb failed, keeping procedural trees', err);
+      failed = true;
+      return null;
+    });
+  }
+  return loading;
+}
+
+/** Variant pick for slot i: weighted, deterministic (same street every run), consecutive trees never repeat. */
+export function pickTreeVariant(list: TreeVariant[], i: number, prev: TreeVariant | null): TreeVariant {
+  const pool: TreeVariant[] = [];
+  for (const v of list) for (let k = 0; k < (WEIGHT[v.name] ?? 1); k++) pool.push(v);
+  let idx = Math.floor(Math.abs(Math.sin(i * 12.9898 + 4.1) * 43758.5453) % 1 * pool.length);
+  if (pool[idx] === prev) idx = (idx + 1) % pool.length;
+  if (pool[idx] === prev) idx = (idx + 2) % pool.length;
+  return pool[idx];
+}
