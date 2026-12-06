@@ -106,4 +106,8 @@ export interface StreetRhino {
   fleeFromX: number;
   fleeDist: number;
   avoidZ: number;
+  /** live 3D heading (0 = screen-right, PI = screen-left, +PI/2 = toward the camera), bank and its turn rate */
+  yaw?: number;
+  roll?: number;
+  yawRate?: number;
 }

@@ -522,92 +522,195 @@ export function renderStage5HimalayasMustang(
   }
 }
 
+let cliffTexImg: HTMLImageElement | null = null;
+let cliffBumpImg: HTMLImageElement | null = null;
+function cliffTex(): { alb: HTMLImageElement | null; bump: HTMLImageElement | null } {
+  if (!cliffTexImg && typeof Image !== 'undefined') {
+    cliffTexImg = new Image();
+    cliffTexImg.src = '/textures/chitwan_hills_albedo.png';
+    cliffBumpImg = new Image();
+    cliffBumpImg.src = '/textures/chitwan_hills_bump.png';
+  }
+  const ok = (im: HTMLImageElement | null) => (im && im.complete && im.naturalWidth > 0 ? im : null);
+  return { alb: ok(cliffTexImg), bump: ok(cliffBumpImg) };
+}
+
+/** Deterministic jagged profile helper (no per-frame randomness -> no shimmering rock edges). */
+function rockNoise(i: number, seed: number): number {
+  const s = Math.sin(i * 12.9898 + seed * 78.233) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+export interface Stage5EndingScene {
+  /** Chitwan 3D hills + volumetric clouds layer (already rendered for this frame) */
+  hills3d?: HTMLCanvasElement | null;
+  /** vertical offset that lowers the hill layer so its foot sits on the horizon */
+  hillsOffsetY?: number;
+  /** draws the Chitwan 3D water surface below `seaY`; false when WebGL is unavailable */
+  drawWater?: (seaY: number) => boolean;
+}
+
 /**
- * Ending Cutscene after defeating Two-Headed Quesadilla:
- * Quesadilla leaps from the Himalayan mountain cliff, dives all the way down into the sea, and never returns to Nepal.
+ * Ending Cutscene after defeating the second Quesadilla (the "two-headed" one was only ever wearing a taped-on fake
+ * head, so the real single-headed kaiju is the one who jumps): he leaps from a Himalayan cliff, dives all the way down
+ * into the sea, and never returns to Nepal. Backdrop = the Chitwan 3D foothills + clouds, the Chitwan 3D water as the
+ * ocean, and a cliff built from the same hill textures with ledges, strata, crags, boulders and a snow cap.
  */
 export function renderStage5EndingCutscene(
   ctx: CanvasRenderingContext2D,
   timer: number,
   viewW: number,
   viewH: number,
-  kaijuSprite?: HTMLImageElement | null
+  kaijuSprite?: HTMLImageElement | null,
+  scene: Stage5EndingScene = {}
 ): void {
   ctx.save();
-  // Sky-to-sea panoramic backdrop
-  const sky = ctx.createLinearGradient(0, 0, 0, viewH);
-  sky.addColorStop(0, '#0f172a');
-  sky.addColorStop(0.45, '#0284c7');
-  sky.addColorStop(0.75, '#0369a1');
-  sky.addColorStop(1, '#082f49');
+  const seaY = viewH * 0.66;
+
+  // 1. Chitwan daytime sky + sun
+  const sky = ctx.createLinearGradient(0, 0, 0, seaY);
+  sky.addColorStop(0, '#0284c7');
+  sky.addColorStop(0.55, '#38bdf8');
+  sky.addColorStop(0.88, '#bae6fd');
+  sky.addColorStop(1, '#fde68a');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, viewW, viewH);
-
-  // Distant Himalayan cliff on left
-  ctx.fillStyle = '#334155';
+  const sunX = viewW * 0.8;
+  const sunY = viewH * 0.16;
+  const sg = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 92);
+  sg.addColorStop(0, 'rgba(255,255,255,0.95)');
+  sg.addColorStop(0.3, 'rgba(254,240,138,0.85)');
+  sg.addColorStop(1, 'rgba(251,146,60,0)');
+  ctx.fillStyle = sg;
   ctx.beginPath();
-  ctx.moveTo(0, viewH);
-  ctx.lineTo(0, viewH * 0.24);
-  ctx.lineTo(viewW * 0.26, viewH * 0.28);
-  ctx.lineTo(viewW * 0.36, viewH * 0.72);
-  ctx.lineTo(viewW * 0.42, viewH);
-  ctx.closePath();
+  ctx.arc(sunX, sunY, 92, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(0, viewH * 0.24, viewW * 0.25, 16);
 
-  // Ocean waves at bottom 28%
-  const seaY = viewH * 0.72;
-  ctx.fillStyle = '#0c4a6e';
-  ctx.fillRect(0, seaY, viewW, viewH - seaY);
-  ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
-  ctx.lineWidth = 3;
-  for (let w = 0; w < 5; w++) {
-    const wy = seaY + 14 + w * 26;
+  // 2. Same 3D mountains as Chitwan (hills + clouds), lowered onto the sea horizon
+  if (scene.hills3d && scene.hills3d.width > 0) {
+    ctx.drawImage(scene.hills3d, 0, scene.hillsOffsetY ?? 0, viewW, viewH);
+  } else {
+    ctx.fillStyle = '#365314';
     ctx.beginPath();
-    for (let x = 0; x <= viewW; x += 40) {
-      const y = wy + Math.sin(x * 0.03 + timer * 3 + w) * 4;
-      if (x === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    ctx.moveTo(0, seaY);
+    for (let x = 0; x <= viewW + 60; x += 60) ctx.lineTo(x, seaY - 60 - Math.sin(x * 0.006) * 30 - Math.cos(x * 0.013) * 14);
+    ctx.lineTo(viewW, seaY);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // atmospheric haze where the hills meet the sea
+  const haze = ctx.createLinearGradient(0, seaY - 70, 0, seaY);
+  haze.addColorStop(0, 'rgba(186,230,253,0)');
+  haze.addColorStop(1, 'rgba(186,230,253,0.55)');
+  ctx.fillStyle = haze;
+  ctx.fillRect(0, seaY - 70, viewW, 70);
+
+  // 3. Ocean = the Chitwan 3D water surface
+  const deep = ctx.createLinearGradient(0, seaY, 0, viewH);
+  deep.addColorStop(0, '#5fb4dc');
+  deep.addColorStop(0.35, '#0e7490');
+  deep.addColorStop(1, '#083344');
+  ctx.fillStyle = deep;
+  ctx.fillRect(0, seaY, viewW, viewH - seaY);
+  if (!scene.drawWater?.(seaY)) {
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
+    ctx.lineWidth = 3;
+    for (let w = 0; w < 6; w++) {
+      const wy = seaY + 14 + w * 26;
+      ctx.beginPath();
+      for (let x = 0; x <= viewW; x += 40) {
+        const y = wy + Math.sin(x * 0.03 + timer * 3 + w) * 4;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
   }
 
-  // Kaiju leap & dive arc (0..5.5s dive -> 5.5..6.8s splash -> 6.8..10s swim away)
-  const kaijuImg = kaijuSprite && kaijuSprite.complete && kaijuSprite.naturalWidth > 0 ? kaijuSprite : getQuesadillaCanvas(true, 'idle');
+  // 4. Himalayan cliff (left): Chitwan hill texture on a detailed rock body
+  drawEndingCliff(ctx, viewW, viewH, seaY, timer);
+
+  // 5. Single-headed Quesadilla: leap & dive arc (0..5.2s) -> splash -> swims away
+  const kaijuImg = kaijuSprite && kaijuSprite.complete && kaijuSprite.naturalWidth > 0 ? kaijuSprite : getQuesadillaCanvas(false, 'idle');
   const impactT = 5.2;
+  const lipX = viewW * 0.27;
+  const lipY = viewH * 0.27;
+  const splashX = viewW * 0.6;
   if (timer < impactT) {
     const p = timer / impactT;
-    const kx = viewW * 0.22 + (viewW * 0.58 - viewW * 0.22) * p;
-    const ky = viewH * 0.25 - Math.sin(p * Math.PI) * 90 + p * p * (seaY - viewH * 0.25);
+    const kx = lipX - 20 + (splashX - lipX + 20) * p;
+    const ky = lipY - Math.sin(p * Math.PI) * 90 + p * p * (seaY - lipY);
     const rot = -0.2 + p * 2.1;
-    const sc = 0.52 - p * 0.16;
+    const sc = 0.5 - p * 0.16;
+    // his shadow sliding across the water as he falls
+    if (p > 0.35) {
+      const sa = (p - 0.35) / 0.65;
+      ctx.fillStyle = `rgba(2, 20, 30, ${(0.28 * sa).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(kx + 30, seaY + 18, 70 * sc * 2 * sa + 10, 10 * sa + 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.save();
     ctx.translate(kx, ky);
     ctx.rotate(rot);
     ctx.drawImage(kaijuImg, (-kaijuImg.width * sc) / 2, (-kaijuImg.height * sc) / 2, kaijuImg.width * sc, kaijuImg.height * sc);
     ctx.restore();
   } else {
-    const splashAge = timer - impactT;
-    const splashX = viewW * 0.58;
-    // Giant sea splash rings & plumes
-    if (splashAge < 2.2) {
-      const spAlpha = Math.max(0, 1 - splashAge / 2.2);
-      ctx.fillStyle = `rgba(224, 242, 254, ${spAlpha.toFixed(2)})`;
-      for (let i = -3; i <= 3; i++) {
+    const age = timer - impactT;
+    // expanding foam rings on the water surface (flattened ellipses)
+    for (let r = 0; r < 3; r++) {
+      const ra = age - r * 0.35;
+      if (ra <= 0 || ra > 2.6) continue;
+      const rad = 30 + ra * 120;
+      ctx.strokeStyle = `rgba(240, 249, 255, ${(0.7 * (1 - ra / 2.6)).toFixed(3)})`;
+      ctx.lineWidth = 4 - ra;
+      ctx.beginPath();
+      ctx.ellipse(splashX, seaY + 30, rad, rad * 0.18, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // splash column + droplets
+    if (age < 2.2) {
+      const a = Math.max(0, 1 - age / 2.2);
+      const colH = Math.sin(Math.min(1, age / 0.9) * Math.PI) * 170;
+      const cg = ctx.createLinearGradient(0, seaY + 30 - colH, 0, seaY + 30);
+      cg.addColorStop(0, `rgba(255,255,255,${(0.9 * a).toFixed(3)})`);
+      cg.addColorStop(1, `rgba(186,230,253,${(0.4 * a).toFixed(3)})`);
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.moveTo(splashX - 46, seaY + 32);
+      ctx.quadraticCurveTo(splashX - 22, seaY + 30 - colH * 0.6, splashX - 6, seaY + 30 - colH);
+      ctx.quadraticCurveTo(splashX + 22, seaY + 30 - colH * 0.6, splashX + 46, seaY + 32);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = `rgba(224, 242, 254, ${a.toFixed(2)})`;
+      for (let i = 0; i < 14; i++) {
+        const ang = -Math.PI * (0.1 + 0.8 * rockNoise(i, 3));
+        const sp = 140 + rockNoise(i, 7) * 160;
+        const dx = Math.cos(ang) * sp * age;
+        const dy = Math.sin(ang) * sp * age + 260 * age * age;
         ctx.beginPath();
-        ctx.arc(splashX + i * 24 * splashAge, seaY - Math.sin(Math.min(1, splashAge) * Math.PI) * 85 + Math.abs(i) * 14, 18, 0, Math.PI * 2);
+        ctx.arc(splashX + dx, seaY + 30 + dy, 4 + rockNoise(i, 9) * 5, 0, Math.PI * 2);
         ctx.fill();
       }
     }
-    // Dorsal spines swimming away toward horizon
-    const swimX = splashX + splashAge * 48;
+    // dorsal spines swimming away toward the horizon, with a wake
+    const swimX = splashX + age * 52;
+    const swimY = seaY + 30 - age * 3.2;
+    const sk = Math.max(0.45, 1 - age * 0.09);
+    ctx.strokeStyle = 'rgba(240, 249, 255, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(swimX + 12 * sk, swimY + 6 * sk);
+    ctx.lineTo(swimX - 120 * sk, swimY + 2 - 10 * sk);
+    ctx.moveTo(swimX + 12 * sk, swimY + 6 * sk);
+    ctx.lineTo(swimX - 120 * sk, swimY + 2 + 14 * sk);
+    ctx.stroke();
     ctx.fillStyle = '#0f766e';
     for (let s = 0; s < 4; s++) {
       ctx.beginPath();
-      ctx.moveTo(swimX - s * 18, seaY + 6);
-      ctx.lineTo(swimX - s * 18 - 6, seaY - 12);
-      ctx.lineTo(swimX - s * 18 + 10, seaY + 6);
+      ctx.moveTo(swimX - s * 18 * sk, swimY + 6 * sk);
+      ctx.lineTo(swimX - s * 18 * sk - 6 * sk, swimY - 12 * sk);
+      ctx.lineTo(swimX - s * 18 * sk + 10 * sk, swimY + 6 * sk);
       ctx.closePath();
       ctx.fill();
     }
@@ -624,5 +727,162 @@ export function renderStage5EndingCutscene(
       ? 'DEFEATED, QUESADILLA LEAPS FROM THE HIMALAYAS...'
       : 'SPLASHING INTO THE SEA — NEVER TO RETURN TO NEPAL!';
   ctx.fillText(msg, viewW / 2, viewH - 34);
+  ctx.restore();
+}
+
+/** Cliff body: jagged deterministic silhouette, hill albedo texture, bump-lit relief, strata, crags and a snow cap. */
+function drawEndingCliff(ctx: CanvasRenderingContext2D, viewW: number, viewH: number, seaY: number, timer: number): void {
+  const lipX = viewW * 0.27;
+  const lipY = viewH * 0.27;
+  const pts: Array<[number, number]> = [];
+  pts.push([-10, viewH + 10]);
+  pts.push([-10, lipY - 26]);
+  // ragged summit ridge to the jump lip
+  const ridgeN = 14;
+  for (let i = 0; i <= ridgeN; i++) {
+    const t = i / ridgeN;
+    const x = t * lipX;
+    const y = lipY - 26 + t * 26 - (rockNoise(i, 1) - 0.5) * 14 - Math.sin(t * Math.PI) * 22;
+    pts.push([x, y]);
+  }
+  // overhanging lip, then the stepped face plunging into the sea (ledges + crags)
+  pts.push([lipX + 16, lipY + 4]);
+  pts.push([lipX + 10, lipY + 20]);
+  const faceN = 22;
+  for (let i = 1; i <= faceN; i++) {
+    const t = i / faceN;
+    const baseX = lipX + 4 + t * t * viewW * 0.16;
+    const step = i % 4 === 0 ? 9 : 0; // ledges
+    const x = baseX + step + (rockNoise(i, 2) - 0.5) * 16;
+    const y = lipY + 20 + t * (seaY + 40 - lipY - 20);
+    pts.push([x, y]);
+  }
+  pts.push([lipX + viewW * 0.2, viewH + 10]);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (const [x, y] of pts) ctx.lineTo(x, y);
+  ctx.closePath();
+  ctx.save();
+  ctx.clip();
+  const { alb, bump } = cliffTex();
+  // base: dark Himalayan rock under the texture
+  const rockG = ctx.createLinearGradient(0, lipY, lipX + viewW * 0.2, viewH);
+  rockG.addColorStop(0, '#57534e');
+  rockG.addColorStop(0.6, '#3f3a35');
+  rockG.addColorStop(1, '#1c1917');
+  ctx.fillStyle = rockG;
+  ctx.fillRect(0, 0, viewW, viewH);
+  if (alb) {
+    const pat = ctx.createPattern(alb, 'repeat');
+    if (pat) {
+      pat.setTransform(new DOMMatrix().scaleSelf(0.42, 0.42));
+      ctx.globalAlpha = 0.85;
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.fillStyle = pat;
+      ctx.fillRect(0, 0, viewW, viewH);
+      ctx.globalCompositeOperation = 'overlay';
+      ctx.globalAlpha = 0.55;
+      ctx.fillRect(0, 0, viewW, viewH);
+    }
+  }
+  if (bump) {
+    const bp = ctx.createPattern(bump, 'repeat');
+    if (bp) {
+      bp.setTransform(new DOMMatrix().translateSelf(-3, -3).scaleSelf(0.42, 0.42));
+      ctx.globalCompositeOperation = 'soft-light';
+      ctx.globalAlpha = 0.7;
+      ctx.fillStyle = bp;
+      ctx.fillRect(0, 0, viewW, viewH);
+    }
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  // sunlit top-right planes vs shadowed face (sun is upper right)
+  const lit = ctx.createLinearGradient(lipX * 0.2, lipY - 30, lipX + viewW * 0.2, seaY);
+  lit.addColorStop(0, 'rgba(255, 237, 213, 0.18)');
+  lit.addColorStop(0.5, 'rgba(0,0,0,0.05)');
+  lit.addColorStop(1, 'rgba(0,0,0,0.5)');
+  ctx.fillStyle = lit;
+  ctx.fillRect(0, 0, viewW, viewH);
+  // sediment strata bands following the slope
+  for (let b = 0; b < 9; b++) {
+    const y0 = lipY + 30 + b * ((seaY - lipY) / 8);
+    ctx.strokeStyle = b % 2 === 0 ? 'rgba(28, 25, 23, 0.4)' : 'rgba(214, 211, 209, 0.14)';
+    ctx.lineWidth = b % 2 === 0 ? 3 : 2;
+    ctx.beginPath();
+    for (let x = -10; x <= lipX + viewW * 0.2; x += 18) {
+      const yy = y0 + x * 0.12 + Math.sin(x * 0.05 + b) * 3;
+      if (x === -10) ctx.moveTo(x, yy);
+      else ctx.lineTo(x, yy);
+    }
+    ctx.stroke();
+  }
+  // vertical cracks / crags with highlight edges
+  for (let c = 0; c < 10; c++) {
+    const cx = 20 + rockNoise(c, 5) * (lipX + viewW * 0.12);
+    const cy = lipY + 10 + rockNoise(c, 6) * (seaY - lipY - 20);
+    const len = 30 + rockNoise(c, 8) * 70;
+    ctx.strokeStyle = 'rgba(12, 10, 9, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + 6, cy + len * 0.4);
+    ctx.lineTo(cx - 3, cy + len * 0.7);
+    ctx.lineTo(cx + 4, cy + len);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(245, 245, 244, 0.18)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx + 2, cy);
+    ctx.lineTo(cx + 8, cy + len * 0.4);
+    ctx.stroke();
+  }
+  // ledge highlights + shadows under each ledge step
+  for (let i = 4; i <= 20; i += 4) {
+    const t = i / 22;
+    const x = lipX + 4 + t * t * viewW * 0.16;
+    const y = lipY + 20 + t * (seaY + 40 - lipY - 20);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(x - 40, y + 2, 58, 6);
+    ctx.fillStyle = 'rgba(250, 250, 249, 0.22)';
+    ctx.fillRect(x - 40, y - 2, 58, 3);
+  }
+  ctx.restore();
+  // snow cap on the summit with soft blue shading
+  ctx.beginPath();
+  ctx.moveTo(-10, lipY - 26);
+  for (let i = 0; i <= ridgeN; i++) ctx.lineTo(pts[2 + i][0], pts[2 + i][1] - 2);
+  ctx.lineTo(lipX + 14, lipY + 6);
+  for (let i = ridgeN; i >= 0; i--) {
+    const [x, y] = pts[2 + i];
+    ctx.lineTo(x, y + 10 + rockNoise(i, 4) * 10);
+  }
+  ctx.closePath();
+  const snow = ctx.createLinearGradient(0, lipY - 40, 0, lipY + 20);
+  snow.addColorStop(0, '#ffffff');
+  snow.addColorStop(1, '#cbd5e1');
+  ctx.fillStyle = snow;
+  ctx.fill();
+  // boulders at the sea foot, foam lapping the base
+  for (let r = 0; r < 6; r++) {
+    const bx = lipX + viewW * 0.08 + r * 26 + rockNoise(r, 11) * 14;
+    const by = seaY + 26 + rockNoise(r, 12) * 18;
+    const br = 9 + rockNoise(r, 13) * 12;
+    ctx.fillStyle = '#292524';
+    ctx.beginPath();
+    ctx.ellipse(bx, by, br * 1.3, br, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(214, 211, 209, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(bx - br * 0.3, by - br * 0.6, br * 0.5, br * 0.25, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(240, 249, 255, ${(0.5 + 0.3 * Math.sin(timer * 2.4 + r)).toFixed(3)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(bx, by + 1, br * 1.5, br * 0.35, 0, 0, Math.PI);
+    ctx.stroke();
+  }
   ctx.restore();
 }

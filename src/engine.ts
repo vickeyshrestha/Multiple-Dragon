@@ -19,6 +19,7 @@ import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoonTactic, GoreChunk, GroundItem, HitSpark, ItemType, Player, SoccerBall } from './types';
 import { RetroWaterShader } from './waterShader';
 import { resetCanvasCaches } from './canvasReset';
+import { drawRhino3D, ensureRhinoModel, rhinoFootprint, rhinoModelFailed, rhinoModelReady } from './rhino3d';
 import { ensureRhinoSprites, getRhinoStandFrame, getRhinoWalkFrame, RHINO_DRAW_SCALE, rhinoSpritesReady, type StreetRhino } from './rhinoBystander';
 import { ensureGunnerSprites, getGunnerFrame, getGunnerHoldFrame, getGunnerRaiseFrame, getGunnerWalkFrame, GUNNER_DRAW_SCALE, GUNNER_MUZZLE, gunnerSpritesReady } from './mercenaryGunner';
 import { CIYA_COMBAT, CIYA_POSE, CIYA_SCALE, CIYA_WALK, CIYA_WALK_CYCLE } from './vickeyCiya';
@@ -309,6 +310,8 @@ export class BeatEmUpEngine {
   } | null = null;
   private epilogueTimer = 0;
   private stage5EndingTimer = 0;
+  /** Chitwan 3D hills + clouds, only alive during the True Final ending (Quesadilla's ocean leap) */
+  private endingHills3d: ChitwanWorld3D | null = null;
   private stage5CavePhase: 'outdoor' | 'chasm_drop' | 'cave_fight' = 'outdoor';
   private stage5ChasmDropTimer = 0;
   private chasmParticles: Array<{ x: number; y: number; vx: number; vy: number; size: number; isMist: boolean; life: number; maxLife: number }> = [];
@@ -1877,7 +1880,7 @@ export class BeatEmUpEngine {
     this.mountains123?.resize(this.viewW, this.viewH, this.laneTop);
     this.foliage3d.configureStage(stage);
     if (stage === 1) void ensureMonkeySprites();
-    if (stage === 5) void ensureRhinoSprites(); // True Final Stage street bystanders
+    if (stage === 5) ensureRhinoModel(); // True Final Stage street bystanders (live 3D; baked sprites only as fallback)
     if (stage === 2 || stage === 4) ensureTankModel(); // live 3D tank (Stage 2 ally / Stage 4 hazard)
     setSoftShadowsByDefault(stage === 5); // open snowfield daylight: feathered silhouette shadows
     ensureUfoModel(); // live 3D UFO (boss abductions, epilogues, cave extraction, true ending)
@@ -5552,6 +5555,7 @@ export class BeatEmUpEngine {
     p.x = Math.max(minX, Math.min(maxX, p.x));
     const pBounds = this.getWalkableBounds(p.x);
     p.z = Math.max(pBounds.minY + 12, Math.min(pBounds.maxY - 10, p.z));
+    if (this.streetRhinos.length > 0) this.blockPlayerByRhinos(p);
     if (this.currentStage === 3 && this.stage3Phase === 'elevator') {
       // Cabin walls follow the drawn perspective floor (depends on screen width): never on the side walls
       const eb = this.elevatorXBounds(p.z);
@@ -9510,7 +9514,8 @@ export class BeatEmUpEngine {
     const streetEnd = miniWave ? miniWave.lockX - 140 : 5100;
 
     // ---- spawning: 1-2 every ~650-900 px of forward scroll, max 2 alive, strictly before the first Quesadilla
-    if (!cutoff && rhinoSpritesReady() && this.streetRhinos.length < 2 && this.cameraX >= this.streetRhinoNextSpawnCamX) {
+    if (rhinoModelFailed()) void ensureRhinoSprites();
+    if (!cutoff && (rhinoModelReady() || rhinoSpritesReady()) && this.streetRhinos.length < 2 && this.cameraX >= this.streetRhinoNextSpawnCamX) {
       const n = this.streetRhinos.length === 0 && Math.random() < 0.3 ? 2 : 1;
       for (let i = 0; i < n; i++) {
         const x = this.cameraX + this.viewW + 170 + i * 300;
@@ -9540,6 +9545,8 @@ export class BeatEmUpEngine {
       .filter((pl) => pl.lives > 0);
     for (let i = this.streetRhinos.length - 1; i >= 0; i--) {
       const rh = this.streetRhinos[i];
+      const x0 = rh.x;
+      const z0 = rh.z;
       if (rh.hitFlash > 0) rh.hitFlash -= dt;
       // hard cutoff: the moment Quesadilla shows up, every rhino just strolls away and never comes back
       if (cutoff && rh.state !== 'FLINCH' && rh.state !== 'STARTLED_FLEE' && rh.state !== 'LEAVING') {
@@ -9638,8 +9645,69 @@ export class BeatEmUpEngine {
       rh.phase += dt * rh.timeScale;
       const b = this.getWalkableBounds(rh.x);
       rh.z = Math.max(b.minY + 12, Math.min(b.maxY - 10, rh.z));
+      this.steerStreetRhino(rh, rh.x - x0, rh.z - z0, dt);
       // gone for good once well off-screen
       if (rh.x < this.cameraX - 480 || rh.x > this.cameraX + this.viewW + 700) this.streetRhinos.splice(i, 1);
+    }
+  }
+
+  /**
+   * 3-axis body rotation for the live 3D rhino: yaw follows the real walking direction (lane depth counts ~2.5x since
+   * the floor is foreshortened), a reversal turns through the camera instead of mirror-flipping, and the body banks into
+   * the turn.
+   */
+  private steerStreetRhino(rh: StreetRhino, mx: number, mz: number, dt: number): void {
+    const moving = Math.hypot(mx, mz) > 0.02;
+    let target = rh.facing === 1 ? 0 : Math.PI;
+    if (moving && Math.abs(mx) + Math.abs(mz) * 2.5 > 0.05) {
+      target = Math.atan2(mz * 2.5, mx);
+      if (Math.abs(mx) < 1e-3 && rh.facing === -1) target = Math.atan2(mz * 2.5, -1e-3);
+    }
+    const cur = rh.yaw ?? target;
+    let d = target - cur;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    if (Math.abs(Math.abs(d) - Math.PI) < 0.15) d = (Math.abs(cur) > Math.PI / 2 ? -1 : 1) * (Math.PI - 0.15); // reversal: swing round through the camera (+PI/2)
+    const maxTurn = (rh.state === 'STARTLED_FLEE' || rh.state === 'FLINCH' ? 5.5 : 2.2) * dt;
+    const step = Math.max(-maxTurn, Math.min(maxTurn, d * Math.min(1, dt * 7)));
+    let yaw = cur + step;
+    yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+    const rate = dt > 0 ? step / dt : 0;
+    rh.yawRate = (rh.yawRate ?? 0) + (rate - (rh.yawRate ?? 0)) * Math.min(1, dt * 6);
+    rh.yaw = yaw;
+    rh.roll = Math.max(-0.16, Math.min(0.16, (rh.yawRate ?? 0) * 0.07));
+  }
+
+  /** Rhinos are solid: heroes on the ground are pushed out of the (heading-aligned) body footprint. */
+  private blockPlayerByRhinos(p: Player): void {
+    const FORE = 0.4; // lane depth px per ground px
+    for (const rh of this.streetRhinos) {
+      if (p.yOffset < -95) continue; // high jump clears his back
+      const ds = this.getDepthScale(rh.z);
+      const fp = rhinoFootprint(250 * RHINO_DRAW_SCALE * ds);
+      const a = fp.halfLen + 14;
+      const bw = (24 * ds) / FORE + 10;
+      const yaw = rh.yaw ?? (rh.facing === 1 ? 0 : Math.PI);
+      const hx = Math.cos(yaw);
+      const hz = Math.sin(yaw);
+      const dx = p.x - rh.x;
+      const dz = (p.z - rh.z) / FORE;
+      const u = dx * hx + dz * hz;
+      const v = -dx * hz + dz * hx;
+      const q = (u * u) / (a * a) + (v * v) / (bw * bw);
+      if (q >= 1) continue;
+      let nu = u;
+      let nv = v;
+      if (q < 1e-6) {
+        nv = bw;
+      } else {
+        const f = 1 / Math.sqrt(q);
+        nu = u * f;
+        nv = v * f;
+      }
+      p.x = rh.x + nu * hx - nv * hz;
+      p.z = rh.z + (nu * hz + nv * hx) * FORE;
+      const b = this.getWalkableBounds(p.x);
+      p.z = Math.max(b.minY + 12, Math.min(b.maxY - 10, p.z));
     }
   }
 
@@ -9666,6 +9734,28 @@ export class BeatEmUpEngine {
   }
 
   private drawStreetRhino(rh: StreetRhino): void {
+    const ds3 = this.getDepthScale(rh.z);
+    const sx3 = rh.x - this.cameraX;
+    const depthT = Math.max(0, Math.min(1, (rh.z - this.laneTop) / Math.max(1, this.laneBottom - this.laneTop)));
+    const walkNod = rh.state === 'PAUSE' || rh.timeScale === 0 ? 0 : Math.sin(rh.phase * Math.PI * 4) * 0.012;
+    if (
+      drawRhino3D(this.ctx, {
+        id: rh.id,
+        screenX: sx3,
+        groundY: rh.z,
+        heightPx: 250 * RHINO_DRAW_SCALE * ds3,
+        phase: rh.phase,
+        standing: rh.state === 'PAUSE',
+        yaw: rh.yaw ?? (rh.facing === 1 ? 0 : Math.PI),
+        pitch: -this.getGroundSlopeRad(rh.x) * Math.cos(rh.yaw ?? 0) + walkNod,
+        roll: rh.roll ?? 0,
+        azimuth: -((sx3 - this.viewW / 2) / this.viewW) * 0.55,
+        elevation: ((9 + 10 * depthT) * Math.PI) / 180,
+        flash: rh.hitFlash,
+        tint: rh.hitFlash > 0 && rh.hitFlash <= 0.11,
+      })
+    )
+      return;
     const f = rh.state === 'PAUSE' ? getRhinoStandFrame() : getRhinoWalkFrame(rh.phase);
     if (!f) return;
     const ctx = this.ctx;
@@ -10579,8 +10669,34 @@ export class BeatEmUpEngine {
       return;
     }
     if (this.stage5EndingTimer > 0) {
-      renderStage5EndingCutscene(ctx, this.stage5EndingTimer, this.viewW, this.viewH, this.sprites.get('quesadilla2/q_01.png'));
+      if (!this.endingHills3d) {
+        try {
+          this.endingHills3d = new ChitwanWorld3D();
+          this.endingHills3d.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
+        } catch {
+          this.endingHills3d = null;
+        }
+      }
+      const eh = this.endingHills3d;
+      eh?.updateAndRender(this.stage5EndingTimer * 36, 0, this.elapsed);
+      renderStage5EndingCutscene(ctx, this.stage5EndingTimer, this.viewW, this.viewH, this.sprites.get('quesadilla/q_01.png'), {
+        hills3d: eh && !eh.isContextLost() ? eh.canvas : null,
+        hillsOffsetY: this.viewH * 0.66 - this.laneTop + 2,
+        drawWater: (seaY) => {
+          const y = seaY / this.viewH;
+          if (!this.waterShader.render(this.elapsed, this.stage5EndingTimer * 0.05, y, y, 0, 1, 1)) return false;
+          ctx.save();
+          ctx.imageSmoothingEnabled = true;
+          ctx.drawImage(this.waterShader.canvas, 0, 0, this.viewW, this.viewH);
+          ctx.restore();
+          return true;
+        },
+      });
       return;
+    }
+    if (this.endingHills3d) {
+      this.endingHills3d.dispose();
+      this.endingHills3d = null;
     }
     ctx.save();
     if (this.screenShake > 0) {
@@ -13247,11 +13363,12 @@ export class BeatEmUpEngine {
       ctx.font = compact ? '8px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
       ctx.textAlign = 'center';
       ctx.fillText(
-        `FLY CAM  X:${Math.round(this.cameraX)}  Y:${Math.round(this.cameraY)}  •  ARROWS/WASD  •  SHIFT=FAST  •  START/ESC=MENU`,
+        `FLY CAM  X:${Math.round(this.cameraX)}  Y:${Math.round(this.cameraY)}  •  ARROWS/WASD  •  SHIFT=FAST  •  P/ESC/START=PAUSE`,
         w / 2,
         34
       );
       ctx.restore();
+      if (this.paused) this.drawPauseOverlay(ctx, w, h, compact); // fly cam skips the HUD, never the pause menu
       return;
     }
 
@@ -13804,113 +13921,7 @@ export class BeatEmUpEngine {
       this.renderBossCutscene(ctx, w, h, compact);
     }
 
-    if (this.paused) {
-      ctx.save();
-      ctx.fillStyle = 'rgba(6, 5, 14, 0.72)';
-      ctx.fillRect(0, 0, w, h);
-
-      ctx.textAlign = 'center';
-      ctx.font = compact ? 'bold 22px "Press Start 2P", monospace' : 'bold 34px "Press Start 2P", monospace';
-      ctx.strokeStyle = '#000000';
-      ctx.lineWidth = 6;
-      const titleText = this.pauseAssignMode ? (this.pauseGfxMode ? 'GRAPHICS' : 'OPTIONS') : 'PAUSED';
-      const optLayout = this.pauseAssignMode ? this.getPauseRowLayout(this.getPauseOptionsRows().length) : null;
-      const titleY = optLayout ? Math.min(compact ? h * 0.3 : h * 0.2, optLayout.startY - 24) : h * 0.35;
-      ctx.strokeText(titleText, w / 2, titleY);
-      ctx.fillStyle = '#facc15';
-      ctx.fillText(titleText, w / 2, titleY);
-
-      const btnW = compact ? 260 : 340;
-      const btnH = 44;
-      const bx = w / 2 - btnW / 2;
-
-      if (this.pauseAssignMode) {
-        const rows = this.getPauseOptionsRows();
-        const { startY, rowH, rowGap, btnW: rowW } = optLayout!;
-        const rx = w / 2 - rowW / 2;
-        rows.forEach((row, idx) => {
-          const ry = startY + idx * rowGap;
-          const selected = this.pauseAssignIdx === idx;
-          const isMax = row.id.startsWith('gfxmax_');
-          ctx.fillStyle = selected ? '#0284c7' : isMax ? '#2a1830' : '#1e293b';
-          ctx.strokeStyle = selected ? '#fde047' : isMax ? '#f472b6' : '#64748b';
-          ctx.lineWidth = selected ? 3 : 2;
-          ctx.beginPath();
-          ctx.roundRect(rx, ry, rowW, rowH, 8);
-          ctx.fill();
-          ctx.stroke();
-          ctx.font = compact ? '9px "Press Start 2P", monospace' : rowH < 32 ? '10px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
-          ctx.fillStyle = selected ? '#fef08a' : isMax ? '#fbcfe8' : '#e2e8f0';
-          ctx.fillText((selected ? '▶ ' : '') + row.label, w / 2, ry + rowH / 2 + 5);
-        });
-        ctx.font = compact ? '8px "Press Start 2P", monospace' : '9px "Press Start 2P", monospace';
-        ctx.fillStyle = '#94a3b8';
-        ctx.fillText('LEFT/RIGHT OR CLICK TO CHANGE • ESC / B: BACK', w / 2, startY + rows.length * rowGap + 14);
-      } else {
-        const startY = h * 0.44;
-        const opts = [
-          { label: 'RESUME GAME', y: startY },
-          { label: 'OPTIONS', y: startY + 56 },
-          { label: 'MAIN MENU', y: startY + 112 },
-        ];
-        opts.forEach((opt, idx) => {
-          const selected = this.pauseMenuIdx === idx;
-          ctx.fillStyle = selected ? '#dc2626' : '#1e293b';
-          ctx.strokeStyle = selected ? '#fde047' : '#64748b';
-          ctx.lineWidth = selected ? 3 : 2;
-          ctx.beginPath();
-          ctx.roundRect(bx, opt.y, btnW, btnH, 8);
-          ctx.fill();
-          ctx.stroke();
-
-          ctx.font = compact ? '10px "Press Start 2P", monospace' : '12px "Press Start 2P", monospace';
-          ctx.fillStyle = selected ? '#fef08a' : '#e2e8f0';
-          ctx.fillText((selected ? '▶ ' : '') + opt.label, w / 2, opt.y + 28);
-        });
-
-        ctx.font = compact ? '8px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
-        ctx.fillStyle = '#94a3b8';
-        ctx.fillText('UP/DOWN TO SELECT • START / ESC TO RESUME', w / 2, startY + 184);
-      }
-      if (this.pauseConfirm) {
-        const c = this.pauseConfirm;
-        const L = this.getPauseConfirmLayout();
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
-        ctx.fillRect(0, 0, w, h);
-        ctx.fillStyle = '#0f172a';
-        ctx.strokeStyle = '#facc15';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.roundRect(L.x, L.y, L.w, L.h, 12);
-        ctx.fill();
-        ctx.stroke();
-        ctx.textAlign = 'center';
-        ctx.font = compact ? 'bold 13px "Press Start 2P", monospace' : 'bold 16px "Press Start 2P", monospace';
-        ctx.fillStyle = '#facc15';
-        ctx.fillText(c.title, w / 2, L.y + 42);
-        ctx.font = compact ? '8px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
-        ctx.fillStyle = '#e2e8f0';
-        c.lines.forEach((ln, i) => ctx.fillText(ln, w / 2, L.y + 78 + i * 22));
-        const btns: Array<{ x: number; label: string; idx: 0 | 1 }> = [
-          { x: L.yesX, label: c.yes, idx: 0 },
-          { x: L.noX, label: c.no, idx: 1 },
-        ];
-        for (const b of btns) {
-          const sel = c.sel === b.idx;
-          ctx.fillStyle = sel ? (b.idx === 0 ? '#dc2626' : '#0284c7') : '#1e293b';
-          ctx.strokeStyle = sel ? '#fde047' : '#64748b';
-          ctx.lineWidth = sel ? 3 : 2;
-          ctx.beginPath();
-          ctx.roundRect(b.x, L.btnY, L.btnW, L.btnH, 8);
-          ctx.fill();
-          ctx.stroke();
-          ctx.font = compact ? '9px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
-          ctx.fillStyle = sel ? '#fef08a' : '#e2e8f0';
-          ctx.fillText((sel ? '▶ ' : '') + b.label, b.x + L.btnW / 2, L.btnY + 27);
-        }
-      }
-      ctx.restore();
-    }
+    if (this.paused) this.drawPauseOverlay(ctx, w, h, compact);
 
     // Bottom Control Prompts Bar (desktop only, and ONLY when at least one player is using Keyboard)
     const isTouchDevice = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -13950,6 +13961,114 @@ export class BeatEmUpEngine {
         px += ctx.measureText(pr.label).width + 16;
       }
     }
+  }
+
+  private drawPauseOverlay(ctx: CanvasRenderingContext2D, w: number, h: number, compact: boolean): void {
+    ctx.save();
+    ctx.fillStyle = 'rgba(6, 5, 14, 0.72)';
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.textAlign = 'center';
+    ctx.font = compact ? 'bold 22px "Press Start 2P", monospace' : 'bold 34px "Press Start 2P", monospace';
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 6;
+    const titleText = this.pauseAssignMode ? (this.pauseGfxMode ? 'GRAPHICS' : 'OPTIONS') : 'PAUSED';
+    const optLayout = this.pauseAssignMode ? this.getPauseRowLayout(this.getPauseOptionsRows().length) : null;
+    const titleY = optLayout ? Math.min(compact ? h * 0.3 : h * 0.2, optLayout.startY - 24) : h * 0.35;
+    ctx.strokeText(titleText, w / 2, titleY);
+    ctx.fillStyle = '#facc15';
+    ctx.fillText(titleText, w / 2, titleY);
+
+    const btnW = compact ? 260 : 340;
+    const btnH = 44;
+    const bx = w / 2 - btnW / 2;
+
+    if (this.pauseAssignMode) {
+      const rows = this.getPauseOptionsRows();
+      const { startY, rowH, rowGap, btnW: rowW } = optLayout!;
+      const rx = w / 2 - rowW / 2;
+      rows.forEach((row, idx) => {
+        const ry = startY + idx * rowGap;
+        const selected = this.pauseAssignIdx === idx;
+        const isMax = row.id.startsWith('gfxmax_');
+        ctx.fillStyle = selected ? '#0284c7' : isMax ? '#2a1830' : '#1e293b';
+        ctx.strokeStyle = selected ? '#fde047' : isMax ? '#f472b6' : '#64748b';
+        ctx.lineWidth = selected ? 3 : 2;
+        ctx.beginPath();
+        ctx.roundRect(rx, ry, rowW, rowH, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = compact ? '9px "Press Start 2P", monospace' : rowH < 32 ? '10px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
+        ctx.fillStyle = selected ? '#fef08a' : isMax ? '#fbcfe8' : '#e2e8f0';
+        ctx.fillText((selected ? '▶ ' : '') + row.label, w / 2, ry + rowH / 2 + 5);
+      });
+      ctx.font = compact ? '8px "Press Start 2P", monospace' : '9px "Press Start 2P", monospace';
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('LEFT/RIGHT OR CLICK TO CHANGE • ESC / B: BACK', w / 2, startY + rows.length * rowGap + 14);
+    } else {
+      const startY = h * 0.44;
+      const opts = [
+        { label: 'RESUME GAME', y: startY },
+        { label: 'OPTIONS', y: startY + 56 },
+        { label: 'MAIN MENU', y: startY + 112 },
+      ];
+      opts.forEach((opt, idx) => {
+        const selected = this.pauseMenuIdx === idx;
+        ctx.fillStyle = selected ? '#dc2626' : '#1e293b';
+        ctx.strokeStyle = selected ? '#fde047' : '#64748b';
+        ctx.lineWidth = selected ? 3 : 2;
+        ctx.beginPath();
+        ctx.roundRect(bx, opt.y, btnW, btnH, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = compact ? '10px "Press Start 2P", monospace' : '12px "Press Start 2P", monospace';
+        ctx.fillStyle = selected ? '#fef08a' : '#e2e8f0';
+        ctx.fillText((selected ? '▶ ' : '') + opt.label, w / 2, opt.y + 28);
+      });
+
+      ctx.font = compact ? '8px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('UP/DOWN TO SELECT • START / ESC TO RESUME', w / 2, startY + 184);
+    }
+    if (this.pauseConfirm) {
+      const c = this.pauseConfirm;
+      const L = this.getPauseConfirmLayout();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(L.x, L.y, L.w, L.h, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.font = compact ? 'bold 13px "Press Start 2P", monospace' : 'bold 16px "Press Start 2P", monospace';
+      ctx.fillStyle = '#facc15';
+      ctx.fillText(c.title, w / 2, L.y + 42);
+      ctx.font = compact ? '8px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
+      ctx.fillStyle = '#e2e8f0';
+      c.lines.forEach((ln, i) => ctx.fillText(ln, w / 2, L.y + 78 + i * 22));
+      const btns: Array<{ x: number; label: string; idx: 0 | 1 }> = [
+        { x: L.yesX, label: c.yes, idx: 0 },
+        { x: L.noX, label: c.no, idx: 1 },
+      ];
+      for (const b of btns) {
+        const sel = c.sel === b.idx;
+        ctx.fillStyle = sel ? (b.idx === 0 ? '#dc2626' : '#0284c7') : '#1e293b';
+        ctx.strokeStyle = sel ? '#fde047' : '#64748b';
+        ctx.lineWidth = sel ? 3 : 2;
+        ctx.beginPath();
+        ctx.roundRect(b.x, L.btnY, L.btnW, L.btnH, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = compact ? '9px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
+        ctx.fillStyle = sel ? '#fef08a' : '#e2e8f0';
+        ctx.fillText((sel ? '▶ ' : '') + b.label, b.x + L.btnW / 2, L.btnY + 27);
+      }
+    }
+    ctx.restore();
   }
 
   private drawBossAlienTransform(): void {
@@ -14736,7 +14855,7 @@ export class BeatEmUpEngine {
       sp.y += sp.vy * rdt;
       if (sp.life <= 0) ce.sparkles.splice(i, 1);
     }
-    const hoverY = this.viewW < 760 ? 145 : 118;
+    const hoverY = this.viewW < 760 ? 195 : 172; // low enough that the dome never clips the top edge / HUD
     const body = ce.bodies[ce.idx]?.en;
     if (body && (ce.phase === 'lock' || ce.phase === 'lift')) {
       for (let k = 0; k < 2; k++) {
@@ -14984,7 +15103,7 @@ export class BeatEmUpEngine {
     const cx = w / 2;
     const ufoW = compact ? 230 : 320;
     const ufoH = ufoW * 0.3; // emitter ring sits ~0.3 of the saucer's width below its centre line
-    const ufoY = (compact ? 90 : 80) + Math.sin(t * 2.2) * 5;
+    const ufoY = (compact ? 140 : 132) + Math.sin(t * 2.2) * 5;
     const boxH = compact ? 92 : 104;
     const groundY = h - boxH - 26;
     const beamHalf = compact ? 120 : 170;
@@ -15089,7 +15208,7 @@ export class BeatEmUpEngine {
     const t = ua.timer;
     const compact = this.viewW < 760;
     const targetX = ua.x - this.cameraX;
-    const hoverY = compact ? 145 : 118;
+    const hoverY = compact ? 195 : 172; // low enough that the dome never clips the top edge / HUD
 
     const hasHeliCrash = this.currentStage === 1;
     const beamStart = hasHeliCrash ? 4.1 : 1.3;
@@ -15266,7 +15385,7 @@ export class BeatEmUpEngine {
         const uw = compact ? 190 : 250;
         const uh = uw * 0.3;
         const ux = w * 0.68;
-        const uy = (compact ? 110 : 95) + Math.sin(cs.animTime * 2.4) * 7;
+        const uy = (compact ? 155 : 145) + Math.sin(cs.animTime * 2.4) * 7;
         ctx.save();
         ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
         ctx.beginPath();
