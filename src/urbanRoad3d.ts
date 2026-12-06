@@ -13,6 +13,10 @@ const DEFAULT_TEX_ASPECT = 2048 / 869;
 export class UrbanRoad3D {
   public readonly canvas: HTMLCanvasElement;
   private renderer: THREE.WebGLRenderer | null = null;
+  /** True when the GPU dropped this renderer's WebGL context (it never draws again until rebuilt). */
+  public isContextLost(): boolean {
+    return !!this.renderer?.getContext().isContextLost();
+  }
   private scene = new THREE.Scene();
   private camera = new THREE.OrthographicCamera(0, 1, 0, -1, -10, 10);
   private albedoTex: THREE.Texture;

@@ -10,6 +10,7 @@
  * All sprites are pre-keyed PNGs; flyby frames are pre-scaled + haze-tinted once into cached canvases, so the per-frame
  * cost is a handful of drawImage calls (no getImageData, no filters).
  */
+import { onCanvasCacheReset } from './canvasReset';
 import { AIRLINER_META, type AirlineId } from './airlinerMeta';
 import { BALLOON_META } from './balloonMeta';
 
@@ -39,6 +40,7 @@ export function setSkyAvoidRects(rects: SkyRect[]): void {
 // Sprite helpers
 
 const scaledCache = new Map<string, HTMLCanvasElement>();
+onCanvasCacheReset(() => scaledCache.clear());
 function getImg(name: string): HTMLImageElement | null {
   const img = imgSrc?.(name);
   return img && img.naturalWidth > 0 ? img : null;

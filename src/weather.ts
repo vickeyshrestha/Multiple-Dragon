@@ -111,6 +111,12 @@ export class WeatherSystem {
     return Math.max(0, Math.min(1, this.lightningAlpha));
   }
 
+  /** Re-bake the cloud stamps after a GPU reset wiped them. */
+  public rebakeCanvases(): void {
+    this.cloudStamps = { light: [], dark: [] };
+    this._initCloudStamps();
+  }
+
   private _initCloudStamps(): void {
     if (typeof document === 'undefined') return;
     for (let i = 0; i < 4; i++) {

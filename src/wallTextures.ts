@@ -1,3 +1,4 @@
+import { onCanvasCacheReset } from './canvasReset';
 import { getGraphicsSettings } from './graphicsSettings';
 
 /**
@@ -78,6 +79,7 @@ const LIGHT_MULTIPLY: Record<WallLight, string> = {
 
 type Baked = { src: CanvasImageSource };
 const baked = new Map<string, Baked>();
+onCanvasCacheReset(() => baked.clear());
 const MAX_BAKED = 96;
 
 function bakeWall(img: HTMLImageElement, tex: WallTex, w: number, h: number, light: WallLight, paint?: string): Baked | null {

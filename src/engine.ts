@@ -17,6 +17,7 @@ import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoonTactic, GoreChunk, GroundItem, HitSpark, ItemType, Player, SoccerBall } from './types';
 import { OnlineCoopManager, OnlinePlatform, OnlineStatePacket } from './onlineCoop';
 import { RetroWaterShader } from './waterShader';
+import { resetCanvasCaches } from './canvasReset';
 import { setWallStage } from './wallTextures';
 import { WeatherSystem } from './weather';
 
@@ -533,6 +534,13 @@ export class BeatEmUpEngine {
     this.persistence = persistence;
     this.callbacks = callbacks;
     setDistantWaterRenderer((c, x, y, w, h, cam, kind, time) => this.renderDistantWater(c, x, y, w, h, cam, kind, time));
+    this.canvas.addEventListener('contextlost', () => {
+      this.gpuLostSeen = true;
+    });
+    this.canvas.addEventListener('contextrestored', () => {
+      this.gpuLostSeen = true;
+      this.gpuCheckAt = 0;
+    });
 
     this.updateViewportMode();
     this.weather = new WeatherSystem({
@@ -1382,8 +1390,17 @@ export class BeatEmUpEngine {
       right: 'ArrowRight',
     };
     if (map[action]) {
+      const wasDown = this.keys.has(map[action]);
       if (pressed) this.keys.add(map[action]);
       else this.keys.delete(map[action]);
+      // Touch d-pad on the Continue hero picker: UP / LEFT = previous hero, DOWN / RIGHT = next (once per push)
+      const padCont = pressed && !wasDown && this.running && !this.paused && this.player.lives <= 0 ? this.slotContinues.get(this.player) : undefined;
+      const otherHeld = Object.values(map).some((k) => k !== map[action] && this.keys.has(k)); // diagonals: first direction wins
+      if (padCont && padCont.phase !== 'game_over' && !otherHeld) {
+        padCont.phase = 'hero_select';
+        padCont.heroIdx = (padCont.heroIdx + (action === 'up' || action === 'left' ? 3 : 1)) % 4;
+        this.sound.playWhoosh();
+      }
       return;
     }
     const mobileCont = pressed && this.running && this.player.lives <= 0 ? this.slotContinues.get(this.player) : undefined;
@@ -2945,6 +2962,7 @@ export class BeatEmUpEngine {
     // rAF timestamps can trail the performance.now() taken when a stage starts: never step time backwards
     const dt = Math.max(0, Math.min(0.05, (ts - this.lastTs) / 1000));
     this.lastTs = ts;
+    this.checkGpuHealth();
     // Adaptive particle budget: smoothed frame time over the 16.6 ms (60 FPS) budget trims weather / blood particles
     if (dt > 0) {
       this.frameTimeAvg += (dt * 1000 - this.frameTimeAvg) * 0.05;
@@ -7014,6 +7032,93 @@ export class BeatEmUpEngine {
   /** Torso point of the aligned 300x280 King Pakoda frames (every frame shares it). */
   private static readonly KING_PAKODA_TORSO = { x: 181.6, y: 196.9 };
   private kingPakodaFrames: { w: number; canvases: HTMLCanvasElement[] } | null = null;
+
+  // ---- GPU reset recovery (mobile): a GPU process reset wipes every cached canvas and WebGL layer ----
+  private gpuCheckAt = 0;
+  private gpuLostSeen = false;
+  private lastGpuRecovery = -1e9;
+  private gpuWatched = new WeakSet<HTMLCanvasElement>();
+
+  /** Polled ~1x/s from the loop: notices lost 2D / WebGL contexts and rebuilds everything once the GPU is back. */
+  private checkGpuHealth(): void {
+    const now = performance.now();
+    if (now < this.gpuCheckAt) return;
+    this.gpuCheckAt = now + 1000;
+    const glLayers = [this.foliage3d, this.mountains123, this.urbanRoad, this.chitwan3d, this.stage5World3d];
+    for (const l of glLayers) {
+      if (l && !this.gpuWatched.has(l.canvas)) {
+        this.gpuWatched.add(l.canvas);
+        const c = l.canvas;
+        c.addEventListener('webglcontextlost', () => {
+          // only layers still in use count (old ones are released on purpose during a rebuild)
+          if ([this.foliage3d, this.mountains123, this.urbanRoad, this.chitwan3d, this.stage5World3d].some((x) => x?.canvas === c)) this.gpuLostSeen = true;
+        });
+      }
+    }
+    if (this.ctx.isContextLost?.()) {
+      this.gpuLostSeen = true;
+      return; // wait for the browser to hand the context back
+    }
+    const glLost = glLayers.some((l) => l?.isContextLost()) || this.waterShader.isContextLost() || this.distantWaterShader.isContextLost();
+    if (!this.gpuLostSeen && !glLost) return;
+    if (now - this.lastGpuRecovery < 4000) return; // never thrash if the GPU keeps dropping contexts
+    this.recoverFromGpuReset();
+  }
+
+  /** Throw away every cached canvas and WebGL layer; all of them rebuild on their next draw. */
+  private recoverFromGpuReset(): void {
+    this.lastGpuRecovery = performance.now();
+    this.gpuLostSeen = false;
+    console.warn('[engine] GPU context reset detected: rebuilding cached canvases and 3D layers');
+    resetCanvasCaches();
+    this.filteredImageCache.clear();
+    this.vehRimCache.clear();
+    this.craterBlendCache.clear();
+    this.blastSprites.clear();
+    this.kingPakodaFrames = null;
+    this.waterMirrorCanvas = null;
+    this.vehReflCanvas = null;
+    this.vehSpecCanvas = null;
+    this.cloudShadowCanvas = null;
+    this.weather.rebakeCanvases();
+
+    // free the old WebGL contexts right away so phones near their context limit don't drop the new ones
+    for (const l of [this.foliage3d, this.mountains123, this.urbanRoad, this.chitwan3d, this.stage5World3d]) {
+      try {
+        (l as unknown as { renderer?: { forceContextLoss(): void } | null } | null)?.renderer?.forceContextLoss();
+      } catch {
+        /* already lost */
+      }
+    }
+    const stage = this.currentStage;
+    this.foliage3d = new Foliage3DEngine();
+    this.foliage3d.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
+    this.foliage3d.configureStage(stage as 1 | 2 | 3 | 4 | 5);
+    this.waterShader = new RetroWaterShader();
+    this.distantWaterShader = new RetroWaterShader();
+    if (this.mountains123) {
+      this.mountains123.dispose();
+      this.mountains123 = new Stage123Mountains3D();
+      this.mountains123.resize(this.viewW, this.viewH, this.laneTop);
+      if (stage === 1 || stage === 2 || stage === 3) this.mountains123.configureStage(stage);
+    }
+    if (this.urbanRoad) {
+      this.urbanRoad.dispose();
+      this.urbanRoad = new UrbanRoad3D();
+      this.urbanRoad.resize(this.viewW, this.viewH, this.laneTop);
+    }
+    if (this.chitwan3d) {
+      this.chitwan3d.dispose();
+      this.chitwan3d = new ChitwanWorld3D();
+      this.chitwan3d.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
+    }
+    if (this.stage5World3d) {
+      this.stage5World3d.dispose();
+      this.stage5World3d = new Stage5World3D();
+      this.stage5World3d.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
+      if (this.stage5CavePhase === 'cave_fight') this.stage5World3d.enterIcyCave(this.cameraX + this.viewW * 0.5);
+    }
+  }
   private readonly drawKingPakodaBackdrop = (): void => this.drawKingPakoda();
   /** Set the moment Vickey falls: King Pakoda flies off to the left (the UFO swoops in from the upper right). */
   private kingPakodaLeave: { t0: number; x: number; y: number } | null = null;

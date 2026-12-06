@@ -1,3 +1,4 @@
+import { onCanvasCacheReset } from './canvasReset';
 import { EnemyState, EnemyType, FighterId, PlayerState } from './types';
 import { getGraphicsSettings, isMaxFeatureOn } from './graphicsSettings';
 import { SKY_SPRITE_FILES } from './skyTraffic';
@@ -70,7 +71,7 @@ export function stampAdditiveGlow(
 }
 
 /** Return a cached solid-black offscreen silhouette canvas for the given sprite image. */
-const canvasSilhouetteCache = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+let canvasSilhouetteCache = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
 
 export function getBlackSilhouette(img: HTMLImageElement | HTMLCanvasElement): HTMLCanvasElement | null {
   const isImg = img instanceof HTMLImageElement;
@@ -105,7 +106,13 @@ export function getBlackSilhouette(img: HTMLImageElement | HTMLCanvasElement): H
   }
 }
 
-const softSilhouetteCache = new WeakMap<HTMLCanvasElement, { r: number; c: HTMLCanvasElement }>();
+let softSilhouetteCache = new WeakMap<HTMLCanvasElement, { r: number; c: HTMLCanvasElement }>();
+onCanvasCacheReset(() => {
+  silhouetteCache.clear();
+  coloredGlowCache.clear();
+  canvasSilhouetteCache = new WeakMap();
+  softSilhouetteCache = new WeakMap();
+});
 /** Blurred copy of a silhouette in source pixels; radius bucketed so a sprite is blurred once, not every frame. */
 function getSoftSilhouette(sil: HTMLCanvasElement, radiusSrcPx: number): HTMLCanvasElement {
   const r = Math.round(radiusSrcPx);

@@ -1,3 +1,4 @@
+import { onCanvasCacheReset } from './canvasReset';
 import { fillTexturedWall } from './wallTextures';
 import { stampAdditiveGlow } from './sprites';
 
@@ -11,6 +12,7 @@ export function getStage5WalkableBounds(_worldX: number, laneTop: number, laneBo
 export type QuesadillaPose = 'idle' | 'walkA' | 'walkB' | 'breath' | 'kick' | 'stomp_telegraph' | 'stomp_slam' | 'hurt' | 'down';
 
 const kaijuCache = new Map<string, HTMLCanvasElement>();
+onCanvasCacheReset(() => kaijuCache.clear());
 
 /**
  * Pre-rendered 16-bit CPS-1 / Cadillacs & Dinosaurs style Kaiju sprite ("Quesadilla").

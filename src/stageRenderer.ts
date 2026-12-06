@@ -1,4 +1,5 @@
 // Renders the 2.5D Kathmandu & Narayanhiti Palace Stage 1 backdrop with multi-layer parallax & living NPCs
+import { onCanvasCacheReset } from './canvasReset';
 import { beginSkyFrame, drawSkyBalloons, drawSkyPlanes } from './skyTraffic';
 import { GlowColorKey, stampAdditiveGlow } from './sprites';
 import { getGraphicsSettings } from './graphicsSettings';
@@ -2003,6 +2004,11 @@ export type DistantWaterRenderer = (
 let distantWaterRenderer: DistantWaterRenderer | null = null;
 /** Engine registers the WebGL distant-water renderer used for background lakes / rivers (Stages 2-4). */
 let palaceTinted: { src: string; c: HTMLCanvasElement } | null = null;
+onCanvasCacheReset(() => {
+  landmarkTinted.clear();
+  newariWindowCanvas = null;
+  palaceTinted = null;
+});
 function getPalaceTinted(img: HTMLImageElement): CanvasImageSource {
   if (palaceTinted && palaceTinted.src === img.src) return palaceTinted.c;
   const c = document.createElement('canvas');

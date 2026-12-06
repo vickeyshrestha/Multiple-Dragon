@@ -6,6 +6,9 @@
 export class RetroWaterShader {
   public readonly canvas: HTMLCanvasElement;
   private gl: WebGLRenderingContext | null = null;
+  public isContextLost(): boolean {
+    return !!this.gl?.isContextLost();
+  }
   private program: WebGLProgram | null = null;
   private uTime: WebGLUniformLocation | null = null;
   private uCamX: WebGLUniformLocation | null = null;

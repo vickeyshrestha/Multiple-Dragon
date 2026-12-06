@@ -100,6 +100,10 @@ interface WindWakerStreak {
 export class Foliage3DEngine {
   public readonly canvas: HTMLCanvasElement;
   private renderer: THREE.WebGLRenderer | null = null;
+  /** True when the GPU dropped this renderer's WebGL context (it never draws again until rebuilt). */
+  public isContextLost(): boolean {
+    return !!this.renderer?.getContext().isContextLost();
+  }
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private dirLight: THREE.DirectionalLight;
