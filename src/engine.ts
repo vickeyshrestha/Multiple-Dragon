@@ -5,7 +5,7 @@ import { Foliage3DEngine } from './foliage3d';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
 import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank } from './sprites';
 import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
-import { pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
+import { getNarayanhitiPalaceLayer, pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
 import { drawUfo3D, drawUfoGroundShadow, ensureUfoModel, ufoPortraitCanvas } from './ufo3d';
 import { acquireTankRig, charTankRig, drawTank3D, ensureTankModel, releaseTankRig, tankModelReady, type TankRig } from './tank3d';
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
@@ -19,6 +19,7 @@ import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoonTactic, GoreChunk, GroundItem, HitSpark, ItemType, Player, SoccerBall } from './types';
 import { RetroWaterShader } from './waterShader';
 import { resetCanvasCaches } from './canvasReset';
+import { drawHeli3D, drawHeliGroundShadow, ensureHeliModel, heliModelFailed, heliModelReady, type HeliDrawResult } from './heli3d';
 import { drawRhino3D, ensureRhinoModel, rhinoFootprint, rhinoModelFailed, rhinoModelReady } from './rhino3d';
 import { ensureRhinoSprites, getRhinoStandFrame, getRhinoWalkFrame, RHINO_DRAW_SCALE, rhinoSpritesReady, type StreetRhino } from './rhinoBystander';
 import { ensureGunnerSprites, getGunnerFrame, getGunnerHoldFrame, getGunnerRaiseFrame, getGunnerWalkFrame, GUNNER_DRAW_SCALE, GUNNER_MUZZLE, gunnerSpritesReady } from './mercenaryGunner';
@@ -1764,6 +1765,7 @@ export class BeatEmUpEngine {
     this.gunnerBossReinforced = false;
     this.gunnerCaveTimer = -1;
     this.buckshot = [];
+    this.resetNewsHeli();
     this.ciyaRings = [];
     this.ciyaDebris = [];
     this.ciyaKoAt = -1;
@@ -1880,6 +1882,7 @@ export class BeatEmUpEngine {
     this.mountains123?.resize(this.viewW, this.viewH, this.laneTop);
     this.foliage3d.configureStage(stage);
     if (stage === 1) void ensureMonkeySprites();
+    if (stage === 1) ensureHeliModel(); // Stage 1 boss: live 3D Nepal News chopper
     if (stage === 5) ensureRhinoModel(); // True Final Stage street bystanders (live 3D; baked sprites only as fallback)
     if (stage === 2 || stage === 4) ensureTankModel(); // live 3D tank (Stage 2 ally / Stage 4 hazard)
     setSoftShadowsByDefault(stage === 5); // open snowfield daylight: feathered silhouette shadows
@@ -3942,6 +3945,7 @@ export class BeatEmUpEngine {
   private update(dt: number): void {
     this.elapsed += dt;
     this.weather.update(dt * 60);
+    if (this.currentStage === 1) this.updateNewsHeli(dt);
 
     if (this.flyCameraMode) {
       let mx = 0;
@@ -4343,17 +4347,20 @@ export class BeatEmUpEngine {
       this.updateSparksAndItems(dt);
 
       if (this.currentStage === 1) {
-        if (!ua.bumpTriggered && ua.timer >= 1.0) {
+        const live3d = heliModelReady() && this.newsHeli.init; // the 3D chopper runs its own strike / crash FX
+        if (!ua.bumpTriggered && ua.timer >= (live3d ? 0.8 : 1.0)) {
           ua.bumpTriggered = true;
-          this.screenShake = 10;
+          this.screenShake = Math.max(this.screenShake, live3d ? 8 : 10);
           this.sound.playSlam();
-          this.spawnSpark(ua.heliX + this.cameraX, ua.heliY, 'CLANG!', '#facc15');
+          if (!live3d) this.spawnSpark(ua.heliX + this.cameraX, ua.heliY, 'CLANG!', '#facc15');
         }
         if (!ua.blastTriggered && ua.timer >= 2.85) {
           ua.blastTriggered = true;
-          this.screenShake = 14;
-          this.sound.playSlam();
-          this.sound.playKO();
+          if (!live3d) {
+            this.screenShake = 14;
+            this.sound.playSlam();
+            this.sound.playKO();
+          }
         }
         if (prevT < 7.8 && ua.timer >= 7.8) {
           this.heroSurprisedTimer = 4.0;
@@ -4424,13 +4431,15 @@ export class BeatEmUpEngine {
             Math.min(this.viewW - 105, localTargetX + Math.sin(this.elapsed * 1.15) * (compact ? 42 : 70))
           );
           const initHy = (compact ? 215 : 138) + Math.sin(this.elapsed * 2.8) * 9;
+          const nh = this.newsHeli;
+          const live = this.currentStage === 1 && heliModelReady() && nh.init ? this.newsHeliScreen(nh.x, nh.alt, nh.z) : null;
           this.ufoAbduction = {
             x: dead.x,
             z: dead.z,
             facing: dead.facing,
             timer: 0,
-            heliX: clampedX,
-            heliY: initHy,
+            heliX: live ? live.sx : clampedX,
+            heliY: live ? live.sy : initHy,
             bumpTriggered: false,
             blastTriggered: false,
           };
@@ -5447,7 +5456,8 @@ export class BeatEmUpEngine {
       if (p.stateTimer <= 0) {
         if (p.state === 'falling') {
           p.state = 'down';
-          p.stateTimer = 0.45;
+          p.stateTimer = p.downHold ?? 0.45;
+          p.downHold = undefined;
         } else if (p.state === 'down') {
           if (p.hp <= 0) {
             this.handlePlayerDeath(p, isP2);
@@ -7014,6 +7024,8 @@ export class BeatEmUpEngine {
           en.state = 'walk';
           en.x += Math.sign(dxIntro) * 155 * dt;
           if (Math.abs(dzIntro) > 8) en.z += Math.sign(dzIntro) * 75 * dt;
+          // Stage 3 sledgehammer Vickey: walk frames advance with the distance covered (no sliding walk-in)
+          if (this.isCiyaVickey(en)) en.ciyaStride = (en.ciyaStride ?? 0) + (Math.hypot(155, Math.abs(dzIntro) > 8 ? 75 : 0) * dt) / (150 / 12);
           const introB = this.getWalkableBounds(en.x);
           en.z = Math.max(introB.minY + 12, Math.min(introB.maxY - 10, en.z));
           const onScreen = en.x <= this.cameraX + this.viewW - 130;
@@ -9549,7 +9561,7 @@ export class BeatEmUpEngine {
       const z0 = rh.z;
       if (rh.hitFlash > 0) rh.hitFlash -= dt;
       // hard cutoff: the moment Quesadilla shows up, every rhino just strolls away and never comes back
-      if (cutoff && rh.state !== 'FLINCH' && rh.state !== 'STARTLED_FLEE' && rh.state !== 'LEAVING') {
+      if (cutoff && rh.state !== 'FLINCH' && rh.state !== 'STARTLED_FLEE' && rh.state !== 'LEAVING' && rh.state !== 'GORE_WINDUP' && rh.state !== 'GORE_CHARGE') {
         rh.state = 'LEAVING';
         rh.facing = rh.x - this.cameraX < this.viewW / 2 ? -1 : 1;
       }
@@ -9568,6 +9580,54 @@ export class BeatEmUpEngine {
 
       let vx = 0;
       switch (rh.state) {
+        case 'GORE_WINDUP': {
+          // head down, scraping the ground, locked on the hero who kept hitting him
+          rh.timeScale = 0;
+          rh.timer -= dt;
+          const tgt = players.find((pl) => pl.id === rh.goreTarget);
+          if (tgt) rh.facing = tgt.x >= rh.x ? 1 : -1;
+          vx = -rh.facing * 30; // rocks back before the lunge
+          if (rh.timer <= 0) {
+            rh.state = 'GORE_CHARGE';
+            rh.timer = 0.75;
+            rh.goreDone = false;
+            this.sound.playRhinoGrunt();
+            this.sound.playWhoosh();
+          }
+          break;
+        }
+        case 'GORE_CHARGE': {
+          rh.timeScale = 2.4;
+          rh.timer -= dt;
+          vx = rh.facing * 520;
+          const tgt = players.find((pl) => pl.id === rh.goreTarget);
+          if (tgt) {
+            const dzT = tgt.z - rh.z;
+            rh.z += Math.max(-220 * dt, Math.min(220 * dt, dzT));
+            const reach = 125 * this.getDepthScale(rh.z);
+            const ahead = (tgt.x - rh.x) * rh.facing;
+            if (!rh.goreDone && ahead > -40 && ahead < reach && Math.abs(dzT) < 34 && tgt.yOffset > -70 && tgt.invulnTimer <= 0 && tgt.state !== 'down' && tgt.state !== 'falling') {
+              rh.goreDone = true;
+              this.damagePlayer(32, rh.facing, true, tgt);
+              // horn toss: flung toward the screen edge, then 3 s flat on the ground
+              const edgeX = rh.facing > 0 ? this.cameraX + this.viewW - 60 : this.cameraX + 60;
+              tgt.state = 'falling';
+              tgt.stateTimer = 0.75;
+              tgt.vx = (edgeX - tgt.x) / 0.75;
+              tgt.downHold = 3.0;
+              this.screenShake = Math.max(this.screenShake, 12);
+              this.sound.playBigExplosion(0.25);
+              this.spawnSpark(tgt.x, tgt.z - 140, 'GORED!!', '#ef4444');
+              rh.timer = Math.min(rh.timer, 0.25);
+            }
+          }
+          if (rh.timer <= 0) {
+            rh.state = 'DEPRESSED_WALK';
+            rh.timer = 2 + Math.random() * 2;
+            rh.goreTarget = undefined;
+          }
+          break;
+        }
         case 'FLINCH':
           rh.timer -= dt;
           rh.timeScale = 0;
@@ -9667,7 +9727,7 @@ export class BeatEmUpEngine {
     let d = target - cur;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     if (Math.abs(Math.abs(d) - Math.PI) < 0.15) d = (Math.abs(cur) > Math.PI / 2 ? -1 : 1) * (Math.PI - 0.15); // reversal: swing round through the camera (+PI/2)
-    const maxTurn = (rh.state === 'STARTLED_FLEE' || rh.state === 'FLINCH' ? 5.5 : 2.2) * dt;
+    const maxTurn = (rh.state === 'STARTLED_FLEE' || rh.state === 'FLINCH' || rh.state === 'GORE_WINDUP' || rh.state === 'GORE_CHARGE' ? 6.5 : 2.2) * dt;
     const step = Math.max(-maxTurn, Math.min(maxTurn, d * Math.min(1, dt * 7)));
     let yaw = cur + step;
     yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
@@ -9682,6 +9742,7 @@ export class BeatEmUpEngine {
     const FORE = 0.4; // lane depth px per ground px
     for (const rh of this.streetRhinos) {
       if (p.yOffset < -95) continue; // high jump clears his back
+      if (rh.state === 'GORE_CHARGE' && rh.goreTarget === p.id && !rh.goreDone) continue;
       const ds = this.getDepthScale(rh.z);
       const fp = rhinoFootprint(250 * RHINO_DRAW_SCALE * ds);
       const a = fp.halfLen + 14;
@@ -9722,6 +9783,19 @@ export class BeatEmUpEngine {
       if (!inReach) continue;
       p.attackHitIds.add(rh.id);
       rh.hitFlash = 0.22;
+      if (rh.state === 'GORE_WINDUP' || rh.state === 'GORE_CHARGE') continue; // already coming for you
+      rh.hits = (rh.hits ?? 0) + 1;
+      if (rh.hits >= 5) {
+        // the depressed rhino has had ENOUGH: windup, then a horn charge at whoever kept hitting him
+        rh.hits = 0;
+        rh.state = 'GORE_WINDUP';
+        rh.timer = 0.55;
+        rh.goreTarget = p.id;
+        rh.facing = p.x >= rh.x ? 1 : -1;
+        this.sound.playRhinoGrunt();
+        this.spawnSpark(rh.x, rh.z - 140 * this.getDepthScale(rh.z), 'ENOUGH!!', '#f87171');
+        continue;
+      }
       rh.state = 'FLINCH';
       rh.timer = 0.15;
       rh.facing = rh.x >= p.x ? 1 : -1; // turn away from the attacker
@@ -9747,7 +9821,7 @@ export class BeatEmUpEngine {
         phase: rh.phase,
         standing: rh.state === 'PAUSE',
         yaw: rh.yaw ?? (rh.facing === 1 ? 0 : Math.PI),
-        pitch: -this.getGroundSlopeRad(rh.x) * Math.cos(rh.yaw ?? 0) + walkNod,
+        pitch: -this.getGroundSlopeRad(rh.x) * Math.cos(rh.yaw ?? 0) + walkNod + (rh.state === 'GORE_WINDUP' ? -0.13 : rh.state === 'GORE_CHARGE' ? -0.07 : 0),
         roll: rh.roll ?? 0,
         azimuth: -((sx3 - this.viewW / 2) / this.viewW) * 0.55,
         elevation: ((9 + 10 * depthT) * Math.PI) / 180,
@@ -11108,6 +11182,7 @@ export class BeatEmUpEngine {
     // Permanent special-attack craters: road decal layer, under blood / shadows / fighters
     this.drawGroundDecals();
     this.drawCiyaGroundFx();
+    this.drawNewsHeliGroundShadow();
 
     this.drawCaveBossPools();
 
@@ -11428,6 +11503,12 @@ export class BeatEmUpEngine {
       return;
     }
     if (this.currentStage !== 1) return;
+    if (!heliModelFailed() && this.drawNewsHeli3D()) return;
+    this.drawLegacyNewsHelicopter();
+  }
+
+  /** 2D fallback chopper (no WebGL / model failed). */
+  private drawLegacyNewsHelicopter(): void {
     const boss = this.enemies.find((e) => e.type === 'vickey');
     const targetPos = boss ?? this.bossTransform ?? this.bossDeadAlienPos ?? this.ufoAbduction ?? this.bossOutroPos;
     if (!targetPos) return;
@@ -11709,8 +11790,17 @@ export class BeatEmUpEngine {
 
     ctx.restore();
 
+    if (boss) this.drawNewsHeliBubble(hx, hy);
+
+    ctx.restore();
+  }
+
+  private drawNewsHeliBubble(hx: number, hy: number): void {
+    const ctx = this.ctx;
+    const compact = this.isMobilePortrait;
+    ctx.save();
     // 3. Random comic dialogue bubble next to the helicopter (only during live fight)
-    if (boss && !this.bossCutscene && !this.policeSpecial && this.newsHeliSpeech.showTimer > 0) {
+    if (!this.bossCutscene && !this.policeSpecial && this.newsHeliSpeech.showTimer > 0) {
       const msg = NEWS_HELI_LINES[this.newsHeliSpeech.lineIdx];
       ctx.font = compact ? 'bold 13px "Rajdhani", sans-serif' : 'bold 15px "Rajdhani", sans-serif';
       const textW = ctx.measureText(msg).width;
@@ -11761,6 +11851,483 @@ export class BeatEmUpEngine {
 
     ctx.restore();
   }
+
+  // ===================== Stage 1 boss: live 3D "Nepal News" helicopter =====================
+
+  private newsHeli = {
+    x: 0, alt: 330, z: -60, vx: 0, vz: 0, speed: 0, yaw: 0, pitch: 0, roll: 0, yawRate: 0, pt: 0, init: false,
+    aimX: 0, aimY: 0, aimInit: false, flash: 0, impacted: false, exploded: false,
+    crash: null as null | { sx0: number; sy0: number; L0: number; z0: number; yaw0: number },
+    last: null as null | { sx: number; sy: number; L: number; z: number; groundY: number; engineX: number; engineY: number; chinX: number; chinY: number; visible: boolean },
+    expl: null as null | { x: number; y: number; t: number },
+  };
+  private heliFx: Array<{ x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; fire: boolean; masked: boolean }> = [];
+  private heliMaskCanvas: HTMLCanvasElement | null = null;
+  private static readonly HELI_PALACE_Z = -180;
+
+  private resetNewsHeli(): void {
+    const h = this.newsHeli;
+    h.init = false;
+    h.aimInit = false;
+    h.crash = null;
+    h.expl = null;
+    h.impacted = false;
+    h.exploded = false;
+    h.flash = 0;
+    h.last = null;
+    this.heliFx = [];
+  }
+
+  private newsHeliTarget(): { x: number; z: number } | null {
+    const boss = this.enemies.find((e) => e.type === 'vickey');
+    return boss ?? this.bossTransform ?? this.bossDeadAlienPos ?? this.ufoAbduction ?? this.bossOutroPos ?? null;
+  }
+
+  /** world (x, altitude, depth z: -160 far .. +40 near) -> screen centre, length and the ground line under it */
+  private newsHeliScreen(x: number, alt: number, z: number): { sx: number; sy: number; L: number; groundY: number } {
+    const s = 1 + z / 520;
+    const groundY = this.laneTop + 90 + z * 0.5;
+    return {
+      sx: this.viewW / 2 + (x - this.cameraX - this.viewW / 2) * s,
+      sy: groundY - alt * s,
+      L: (this.isMobilePortrait ? 175 : 235) * s,
+      groundY,
+    };
+  }
+
+  private updateNewsHeli(dt: number): void {
+    const h = this.newsHeli;
+    if (this.currentStage !== 1 || !this.newsHeliTarget()) {
+      if (h.init) this.resetNewsHeli();
+      return;
+    }
+    if (h.flash > 0) h.flash = Math.max(0, h.flash - dt * 3);
+    const tgt = this.newsHeliTarget()!;
+    const tx = tgt.x - this.cameraX;
+    const ty = tgt.z;
+    if (!h.aimInit) {
+      h.aimX = tx;
+      h.aimY = ty;
+      h.aimInit = true;
+    }
+    const kA = 1 - Math.pow(1 - 0.16, Math.max(0, dt) * 60); // 0.16 gimbal lerp per 60 Hz frame
+    h.aimX += (tx - h.aimX) * kA;
+    h.aimY += (ty - h.aimY) * kA;
+    const ua = this.ufoAbduction;
+    if (!ua) {
+      // ---- free figure-eight patrol over the arena sky (never locked to the boss) ----
+      h.pt += dt;
+      const arenaCamX = this.policeSpecial ? this.policeSpecial.savedCamX : this.cameraX;
+      const w = 0.3;
+      const tx = arenaCamX + this.viewW * 0.5 + Math.sin(w * h.pt) * this.viewW * 0.32;
+      const tz = -60 + Math.sin(2 * w * h.pt) * 100;
+      const talt = 330 + Math.sin(0.9 * h.pt) * 32;
+      if (!h.init) {
+        h.x = tx;
+        h.z = tz;
+        h.alt = talt;
+        h.init = true;
+        h.yaw = 0;
+      }
+      const nvx = dt > 0 ? (tx - h.x) / dt : 0;
+      const nvz = dt > 0 ? (tz - h.z) / dt : 0;
+      h.x = tx;
+      h.z = tz;
+      h.alt = talt;
+      const speed = Math.hypot(nvx, nvz);
+      const accel = dt > 0 ? (speed - h.speed) / dt : 0;
+      h.vx = nvx;
+      h.vz = nvz;
+      h.speed = speed;
+      if (speed > 8) {
+        let d = Math.atan2(nvz, nvx) - h.yaw;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        const step = Math.max(-1.8 * dt, Math.min(1.8 * dt, d * Math.min(1, dt * 3)));
+        h.yaw = Math.atan2(Math.sin(h.yaw + step), Math.cos(h.yaw + step));
+        const rate = dt > 0 ? step / dt : 0;
+        h.yawRate += (rate - h.yawRate) * Math.min(1, dt * 4);
+      }
+      const maxRoll = (24 * Math.PI) / 180;
+      h.roll += (Math.max(-maxRoll, Math.min(maxRoll, (speed * h.yawRate) / 260)) - h.roll) * Math.min(1, dt * 3);
+      const wantPitch = -Math.max(-0.2, Math.min(0.2, accel / 260)) - Math.min(0.12, speed / 2600);
+      h.pitch += (wantPitch - h.pitch) * Math.min(1, dt * 3);
+      return;
+    }
+    // ---- UFO strike & crash (driven by the abduction timer) ----
+    const t = ua.timer;
+    if (t < 0.8) {
+      h.roll *= Math.max(0, 1 - dt * 3);
+      h.pitch += (0.06 - h.pitch) * Math.min(1, dt * 3); // flares to a hover, noticing the saucer
+      return;
+    }
+    if (!h.impacted) {
+      h.impacted = true;
+      const s = this.newsHeliScreen(h.x, h.alt, h.z);
+      h.crash = { sx0: s.sx, sy0: s.sy, L0: s.L, z0: h.z, yaw0: h.yaw };
+      h.flash = 1;
+      this.screenShake = Math.max(this.screenShake, 8);
+      this.sound.playBigExplosion(0.55);
+      this.spawnSpark(s.sx + this.cameraX, s.sy - 30, 'KRAKOOM!', '#fb923c');
+    }
+    const ct = t - 0.8;
+    if (ct >= 2.1 && !h.exploded) {
+      h.exploded = true;
+      const pal = this.newsHeliCrashPoint();
+      h.expl = { x: pal.x, y: pal.y, t: 0 };
+      this.screenShake = Math.max(this.screenShake, 14);
+      this.sound.playBigExplosion(1);
+      this.sound.playKO();
+    }
+    if (h.expl) h.expl.t += dt;
+    // smoke & flame from the engine while it falls
+    const last = h.last;
+    if (!h.exploded && last && last.visible) {
+      const masked = this.newsHeliCrashZ(ct) < BeatEmUpEngine.HELI_PALACE_Z;
+      for (let i = 0; i < 3; i++) {
+        const fire = i === 0;
+        this.heliFx.push({
+          x: last.engineX + (Math.random() - 0.5) * 8,
+          y: last.engineY + (Math.random() - 0.5) * 6,
+          vx: (Math.random() - 0.5) * 30 + 20,
+          vy: fire ? -30 - Math.random() * 30 : -45 - Math.random() * 40,
+          life: fire ? 0.35 : 1.1 + Math.random() * 0.6,
+          max: fire ? 0.35 : 1.5,
+          size: fire ? 7 + Math.random() * 5 : 8 + Math.random() * 6,
+          fire,
+          masked,
+        });
+      }
+    }
+    for (let i = this.heliFx.length - 1; i >= 0; i--) {
+      const f = this.heliFx[i];
+      f.life -= dt;
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      f.size += dt * (f.fire ? 6 : 22);
+      if (f.life <= 0) this.heliFx.splice(i, 1);
+    }
+  }
+
+  /** where the wreck ends up: behind the middle of the palace roof (screen px) */
+  private newsHeliCrashPoint(): { x: number; y: number } {
+    const pal = getNarayanhitiPalaceLayer(this.cameraX, this.laneTop, this.sprites.get('props/narayanhiti_palace.png'));
+    if (!pal) return { x: this.viewW * 0.45, y: this.laneTop - 120 };
+    return { x: Math.max(80, Math.min(this.viewW - 80, pal.x + pal.w * 0.55)), y: pal.y + pal.h * 0.62 };
+  }
+
+  private newsHeliCrashZ(ct: number): number {
+    const c = this.newsHeli.crash;
+    if (!c) return this.newsHeli.z;
+    const u = Math.max(0, Math.min(1, (ct - 0.5) / 1.6));
+    return c.z0 + (-320 - c.z0) * u;
+  }
+
+  /** Composite `draw` through an offscreen layer with the palace silhouette punched out (= behind the palace). */
+  private drawBehindPalace(draw: (g: CanvasRenderingContext2D) => void): void {
+    const main = this.ctx;
+    const cw = main.canvas.width;
+    const ch = main.canvas.height;
+    let c = this.heliMaskCanvas;
+    if (!c) c = this.heliMaskCanvas = document.createElement('canvas');
+    if (c.width !== cw || c.height !== ch) {
+      c.width = cw;
+      c.height = ch;
+    }
+    const g = c.getContext('2d')!;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'source-over';
+    g.globalAlpha = 1;
+    g.filter = 'none';
+    g.clearRect(0, 0, cw, ch);
+    g.setTransform(main.getTransform());
+    draw(g);
+    const pal = getNarayanhitiPalaceLayer(this.cameraX, this.laneTop, this.sprites.get('props/narayanhiti_palace.png'));
+    if (pal) {
+      g.globalCompositeOperation = 'destination-out';
+      g.drawImage(pal.img, pal.x, pal.y, pal.w, pal.h);
+      g.globalCompositeOperation = 'source-over';
+    }
+    main.save();
+    main.setTransform(1, 0, 0, 1, 0, 0);
+    main.drawImage(c, 0, 0);
+    main.restore();
+  }
+
+  /** current pose + screen placement (patrol, hover or crash) */
+  private newsHeliPlacement(): { sx: number; sy: number; L: number; z: number; groundY: number; yaw: number; pitch: number; roll: number; rotor: number; burn: number; visible: boolean } {
+    const h = this.newsHeli;
+    const ua = this.ufoAbduction;
+    const bob = Math.sin(this.elapsed * 2.6) * 4;
+    if (!ua || ua.timer < 0.8 || !h.crash) {
+      const s = this.newsHeliScreen(h.x, h.alt, h.z);
+      return { sx: s.sx, sy: s.sy + bob, L: s.L, z: h.z, groundY: s.groundY, yaw: h.yaw, pitch: h.pitch, roll: h.roll, rotor: 1, burn: 0, visible: true };
+    }
+    const c = h.crash;
+    const ct = ua.timer - 0.8;
+    if (ct >= 2.1) return { sx: 0, sy: 0, L: 0, z: -320, groundY: 0, yaw: 0, pitch: 0, roll: 0, rotor: 0, burn: 1, visible: false };
+    const end = this.newsHeliCrashPoint();
+    const lurch = Math.min(1, ct / 0.5);
+    const u = Math.max(0, Math.min(1, (ct - 0.5) / 1.6));
+    const ease = u * u;
+    // yaw spin ramps to ~7.5 rad/s during the impact, then holds through the tailspin
+    const spin = ct < 0.5 ? (7.5 * ct * ct) / (2 * 0.5) : 7.5 * 0.25 + 7.5 * (ct - 0.5);
+    const sx = c.sx0 - 34 * lurch + (end.x - (c.sx0 - 34)) * ease + Math.sin(ct * 9) * 6 * (1 - u);
+    const sy = c.sy0 + 14 * lurch - Math.sin(Math.min(1, u * 1.6) * Math.PI) * 70 + (end.y - c.sy0 - 14) * ease;
+    const z = this.newsHeliCrashZ(ct);
+    const s = 1 + z / 520;
+    return {
+      sx,
+      sy,
+      L: c.L0 * Math.max(0.42, s / (1 + c.z0 / 520)),
+      z,
+      groundY: this.laneTop + 90 + z * 0.5,
+      yaw: c.yaw0 + spin,
+      pitch: -0.785 * Math.min(1, Math.max(0, (ct - 0.3) / 1.0)),
+      roll: Math.PI * 0.92 * Math.min(1, Math.max(0, (ct - 0.5) / 1.6)),
+      rotor: 1 - 0.4 * u,
+      burn: Math.min(1, ct / 1.8),
+      visible: true,
+    };
+  }
+
+  /** Ground layer: the chopper's projected shadow (spinning blades included) on the street below it. */
+  private drawNewsHeliGroundShadow(): void {
+    if (this.currentStage !== 1 || !this.newsHeli.init || !heliModelReady() || !this.newsHeliTarget()) return;
+    const pl = this.newsHeliPlacement();
+    if (!pl.visible) return;
+    const behind = Math.max(0, Math.min(1, (pl.z + 150) / 60)); // fades as it recedes past the street
+    if (behind <= 0.02) return;
+    drawHeliGroundShadow(this.ctx, {
+      x: pl.sx,
+      groundY: pl.groundY,
+      lengthPx: pl.L,
+      altitudePx: pl.groundY - pl.sy,
+      yaw: pl.yaw,
+      pitch: pl.pitch,
+      roll: pl.roll,
+      time: this.realClock(),
+      rotor: pl.rotor,
+      alpha: behind,
+    });
+  }
+
+  /** Foreground: gimbal spotlight on the boss, the 3D chopper, crash smoke / fire and the behind-palace blast. */
+  private drawNewsHeli3D(): boolean {
+    if (!heliModelReady()) {
+      ensureHeliModel();
+      return false;
+    }
+    const h = this.newsHeli;
+    const target = this.newsHeliTarget();
+    if (!target || !h.init) return true;
+    const ctx = this.ctx;
+    const ua = this.ufoAbduction;
+    const pl = this.newsHeliPlacement();
+    const prev = h.last;
+
+    // 1. volumetric spotlight from the chin gimbal, aimed at the boss independently of the flight path
+    const ct = ua ? ua.timer - 0.8 : -1;
+    const lightOn = !ua || ct < 0 || (ct < 0.5 && Math.random() < 0.45);
+    if (lightOn && prev && pl.visible) {
+      const cx0 = prev.chinX;
+      const cy0 = prev.chinY;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const dx = h.aimX - cx0;
+      const dy = h.aimY - cy0;
+      const len = Math.max(1, Math.hypot(dx, dy));
+      const nx = -dy / len;
+      const ny = dx / len;
+      const spread = 78;
+      const g = ctx.createLinearGradient(cx0, cy0, h.aimX, h.aimY);
+      g.addColorStop(0, 'rgba(255, 250, 220, 0.34)');
+      g.addColorStop(0.6, 'rgba(253, 230, 138, 0.12)');
+      g.addColorStop(1, 'rgba(253, 224, 71, 0.05)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(cx0 + nx * 3, cy0 + ny * 3);
+      ctx.lineTo(cx0 - nx * 3, cy0 - ny * 3);
+      ctx.lineTo(h.aimX - nx * spread, h.aimY - ny * spread * 0.3);
+      ctx.lineTo(h.aimX + nx * spread, h.aimY + ny * spread * 0.3);
+      ctx.closePath();
+      ctx.fill();
+      // inner hot core
+      ctx.fillStyle = 'rgba(255, 252, 235, 0.08)';
+      ctx.beginPath();
+      ctx.moveTo(cx0, cy0);
+      ctx.lineTo(h.aimX - nx * spread * 0.45, h.aimY - ny * spread * 0.14);
+      ctx.lineTo(h.aimX + nx * spread * 0.45, h.aimY + ny * spread * 0.14);
+      ctx.closePath();
+      ctx.fill();
+      // light pool on the ground around the boss
+      const pg = ctx.createRadialGradient(h.aimX, h.aimY, 6, h.aimX, h.aimY, 96);
+      pg.addColorStop(0, 'rgba(255, 249, 210, 0.3)');
+      pg.addColorStop(0.6, 'rgba(253, 224, 71, 0.12)');
+      pg.addColorStop(1, 'rgba(253, 224, 71, 0)');
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.ellipse(h.aimX, h.aimY + 2, 96, 27, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // glowing searchlight lens
+      const lg = ctx.createRadialGradient(cx0, cy0, 0, cx0, cy0, 14);
+      lg.addColorStop(0, 'rgba(255,255,255,0.95)');
+      lg.addColorStop(0.4, 'rgba(254, 240, 138, 0.6)');
+      lg.addColorStop(1, 'rgba(254, 240, 138, 0)');
+      ctx.fillStyle = lg;
+      ctx.beginPath();
+      ctx.arc(cx0, cy0, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 2. the chopper itself (behind the palace once it has receded past the palace layer)
+    let res: HeliDrawResult | null = null;
+    if (pl.visible && pl.sx > -pl.L * 1.2 && pl.sx < this.viewW + pl.L * 1.2) {
+      const opts = {
+        x: pl.sx, y: pl.sy, lengthPx: pl.L, viewW: this.viewW, viewH: this.viewH,
+        yaw: pl.yaw, pitch: pl.pitch, roll: pl.roll, time: this.realClock(), rotor: pl.rotor, burn: pl.burn, flash: h.flash,
+      };
+      // depth crossfade around the palace layer: in front -> genuinely occluded by the palace silhouette
+      const m = Math.max(0, Math.min(1, (BeatEmUpEngine.HELI_PALACE_Z + 30 - pl.z) / 60));
+      if (m <= 0) res = drawHeli3D(ctx, opts);
+      else if (m >= 1) this.drawBehindPalace((g) => { res = drawHeli3D(g, opts); });
+      else {
+        this.drawBehindPalace((g) => {
+          res = drawHeli3D(g, opts);
+        });
+        ctx.save();
+        ctx.globalAlpha = 1 - m;
+        drawHeli3D(ctx, opts);
+        ctx.restore();
+      }
+    }
+    const r = res as HeliDrawResult | null;
+    h.last = r && r.ok
+      ? { sx: pl.sx, sy: pl.sy, L: pl.L, z: pl.z, groundY: pl.groundY, engineX: r.engineX, engineY: r.engineY, chinX: r.chinX, chinY: r.chinY, visible: true }
+      : prev ? { ...prev, visible: pl.visible } : null;
+
+    // 3. crash smoke & flames
+    if (this.heliFx.length > 0) {
+      const drawFx = (g: CanvasRenderingContext2D, masked: boolean) => {
+        for (const f of this.heliFx) {
+          if (f.masked !== masked) continue;
+          const a = Math.max(0, f.life / f.max);
+          if (f.fire) {
+            const fg = g.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.size);
+            fg.addColorStop(0, `rgba(255, 245, 200, ${(0.95 * a).toFixed(3)})`);
+            fg.addColorStop(0.5, `rgba(249, 115, 22, ${(0.8 * a).toFixed(3)})`);
+            fg.addColorStop(1, 'rgba(239, 68, 68, 0)');
+            g.fillStyle = fg;
+          } else {
+            g.fillStyle = `rgba(24, 24, 27, ${(0.55 * a).toFixed(3)})`;
+          }
+          g.beginPath();
+          g.arc(f.x, f.y, f.size, 0, Math.PI * 2);
+          g.fill();
+        }
+      };
+      drawFx(ctx, false);
+      if (this.heliFx.some((f) => f.masked)) this.drawBehindPalace((g) => drawFx(g, true));
+    }
+
+    // 4. impact flash at the strike point
+    if (ua && ct >= 0 && ct < 0.5 && h.crash) {
+      const k = 1 - ct / 0.5;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const fx = h.crash.sx0;
+      const fy = h.crash.sy0;
+      const fg = ctx.createRadialGradient(fx, fy, 0, fx, fy, 150 * (0.6 + 0.4 * (1 - k)));
+      fg.addColorStop(0, `rgba(255, 255, 255, ${(0.95 * k).toFixed(3)})`);
+      fg.addColorStop(0.35, `rgba(253, 186, 116, ${(0.7 * k).toFixed(3)})`);
+      fg.addColorStop(1, 'rgba(249, 115, 22, 0)');
+      ctx.fillStyle = fg;
+      ctx.fillRect(fx - 160, fy - 160, 320, 320);
+      ctx.restore();
+    }
+
+    // 5. massive behind-palace explosion
+    if (h.expl && h.expl.t < 1.6) this.drawNewsHeliExplosion(h.expl.x, h.expl.y, h.expl.t);
+
+    // 6. comic bubble during the live fight
+    const boss = this.enemies.find((e) => e.type === 'vickey');
+    if (boss && pl.visible) this.drawNewsHeliBubble(pl.sx, pl.sy - pl.L * 0.1);
+    return true;
+  }
+
+  private drawNewsHeliExplosion(ex: number, ey: number, et: number): void {
+    const k = Math.min(1, et / 1.2);
+    const fade = et < 0.15 ? et / 0.15 : Math.max(0, 1 - (et - 0.15) / 1.45);
+    this.drawBehindPalace((g) => {
+      // warm sky backlight around the palace silhouette
+      const bl = g.createRadialGradient(ex, ey, 10, ex, ey, 420);
+      bl.addColorStop(0, `rgba(255, 220, 150, ${(0.85 * fade).toFixed(3)})`);
+      bl.addColorStop(0.4, `rgba(249, 115, 22, ${(0.45 * fade).toFixed(3)})`);
+      bl.addColorStop(1, 'rgba(127, 29, 29, 0)');
+      g.fillStyle = bl;
+      g.fillRect(ex - 430, ey - 430, 860, 860);
+      // expanding fiery shockwave ring
+      const rr = 30 + k * 420;
+      g.strokeStyle = `rgba(253, 186, 116, ${(0.75 * (1 - k)).toFixed(3)})`;
+      g.lineWidth = 10 * (1 - k) + 2;
+      g.beginPath();
+      g.ellipse(ex, ey, rr, rr * 0.32, 0, 0, Math.PI * 2);
+      g.stroke();
+      // billowing dark smoke plume (behind the fire)
+      for (let i = 0; i < 7; i++) {
+        const py = ey - 30 - k * (120 + i * 26);
+        const px = ex + Math.sin(i * 1.7 + et * 1.3) * (16 + i * 6);
+        const pr = 24 + i * 9 + k * 30;
+        g.fillStyle = `rgba(28, 25, 23, ${(0.6 * Math.min(1, et / 0.3) * Math.max(0, 1 - (et - 0.6) / 1.0)).toFixed(3)})`;
+        g.beginPath();
+        g.arc(px, py, pr, 0, Math.PI * 2);
+        g.fill();
+      }
+      // rising fireball
+      for (let i = 0; i < 4; i++) {
+        const fy = ey - k * (70 + i * 34);
+        const fr = (70 - i * 10) * (0.5 + 0.5 * Math.sin(Math.min(1, et / 0.6) * Math.PI * 0.5)) * (1 - k * 0.35);
+        const fg = g.createRadialGradient(ex, fy, 4, ex, fy, Math.max(6, fr));
+        fg.addColorStop(0, `rgba(255, 250, 220, ${(0.95 * fade).toFixed(3)})`);
+        fg.addColorStop(0.45, `rgba(249, 115, 22, ${(0.85 * fade).toFixed(3)})`);
+        fg.addColorStop(1, 'rgba(185, 28, 28, 0)');
+        g.fillStyle = fg;
+        g.beginPath();
+        g.arc(ex + Math.sin(i * 2.1) * 12, fy, Math.max(6, fr), 0, Math.PI * 2);
+        g.fill();
+      }
+    });
+    // orange-red rim light on the palace edge facing the blast
+    const pal = getNarayanhitiPalaceLayer(this.cameraX, this.laneTop, this.sprites.get('props/narayanhiti_palace.png'));
+    if (pal && fade > 0.02) {
+      let c = this.heliRimCanvas;
+      if (!c) c = this.heliRimCanvas = document.createElement('canvas');
+      const w = Math.ceil(pal.w);
+      const h = Math.ceil(pal.h);
+      if (c.width !== w || c.height !== h) {
+        c.width = w;
+        c.height = h;
+      }
+      const g = c.getContext('2d')!;
+      g.globalCompositeOperation = 'source-over';
+      g.clearRect(0, 0, w, h);
+      g.drawImage(pal.img, 0, 0, w, h);
+      g.globalCompositeOperation = 'source-in';
+      const rg = g.createRadialGradient(ex - pal.x, ey - pal.y, 10, ex - pal.x, ey - pal.y, Math.max(w, h) * 0.7);
+      rg.addColorStop(0, 'rgba(255, 170, 90, 1)');
+      rg.addColorStop(0.5, 'rgba(234, 88, 12, 0.5)');
+      rg.addColorStop(1, 'rgba(120, 20, 10, 0)');
+      g.fillStyle = rg;
+      g.fillRect(0, 0, w, h);
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.45 * fade;
+      ctx.drawImage(c, pal.x, pal.y, pal.w, pal.h);
+      ctx.restore();
+    }
+  }
+  private heliRimCanvas: HTMLCanvasElement | null = null;
 
   private drawStage2TankTargeting(): void {
     const boss = this.enemies.find((e) => e.type === 'vickey' && e.hp > 0);
@@ -15219,22 +15786,25 @@ export class BeatEmUpEngine {
     let ufoX = targetX;
     let ufoY = hoverY;
     if (hasHeliCrash) {
-      if (t < 1.0) {
+      const hitT = heliModelReady() && this.newsHeli.init ? 0.8 : 1.0;
+      if (t < hitT) {
         // Swoop in to bump the news helicopter
-        const p = Math.min(1, t / 1.0);
+        const p = Math.min(1, t / hitT);
         const ease = 1 - Math.pow(1 - p, 3);
         ufoX = ua.heliX + (this.viewW - ua.heliX + 180) * (1 - ease);
         ufoY = -120 + (ua.heliY + 120) * ease;
       } else if (t < 3.4) {
-        // Hover & watch helicopter crash + blast behind mountain before moving to alien body
-        ufoX = ua.heliX + Math.sin(t * 4) * 5;
-        ufoY = ua.heliY - 12;
+        // Recoil up and away from the strike, then hover & watch the crash + blast before moving to the alien body
+        const rk = Math.min(1, (t - hitT) / 0.7);
+        const re = 1 - Math.pow(1 - rk, 3);
+        ufoX = ua.heliX + 150 * re + Math.sin(t * 4) * 5;
+        ufoY = ua.heliY - 12 - 80 * re;
       } else if (t < beamStart) {
         // Glide over to hover above the dead alien body
         const p = (t - 3.4) / (beamStart - 3.4);
         const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-        ufoX = ua.heliX + (targetX - ua.heliX) * ease;
-        ufoY = ua.heliY - 12 + (hoverY - (ua.heliY - 12)) * ease;
+        ufoX = ua.heliX + 150 + (targetX - ua.heliX - 150) * ease;
+        ufoY = ua.heliY - 92 + (hoverY - (ua.heliY - 92)) * ease;
       } else if (t >= beamEnd && t < departEnd) {
         const p = (t - beamEnd) / (departEnd - beamEnd);
         const ease = p * p;

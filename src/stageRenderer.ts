@@ -3296,3 +3296,19 @@ function drawStringLights(
   }
   ctx.restore();
 }
+
+/**
+ * Screen rect + dusk-tinted image of the Stage 1 Narayanhiti Palace exactly as drawPalaceDistrict() draws it, so
+ * effects can be occluded by the palace silhouette (destination-out with the image's alpha).
+ */
+export function getNarayanhitiPalaceLayer(
+  cameraX: number,
+  laneTop: number,
+  palaceImg?: HTMLImageElement | null
+): { img: CanvasImageSource; x: number; y: number; w: number; h: number } | null {
+  if (!palaceImg || !palaceImg.complete || palaceImg.naturalWidth === 0) return null;
+  const dw = 780;
+  const dh = Math.round((palaceImg.height / palaceImg.width) * dw);
+  const base = laneTop - 18;
+  return { img: getPalaceTinted(palaceImg), x: 7850 - cameraX + 130, y: base - dh + 4, w: dw, h: dh };
+}

@@ -207,17 +207,98 @@ function forceFullScreen(win) {
 
 let splashActive = false;
 
-const SPLASH_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-html,body{margin:0;height:100%;background:#050408;color:#e2e8f0;font-family:'Courier New',monospace;}
-.w{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;}
+/** Title art ("PRESS START" dragons + logo) from the bundled game, inlined so the splash never touches disk again. */
+function titleArtDataUrl(file) {
+  try {
+    const p = path.join(__dirname, '..', 'dist', file);
+    return `data:image/jpeg;base64,${fs.readFileSync(p).toString('base64')}`;
+  } catch {
+    return '';
+  }
+}
+
+function buildSplashHtml() {
+  const bg = titleArtDataUrl('title-bg.jpg');
+  const logo = titleArtDataUrl('title-banner.jpg');
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;background:#050408;color:#e2e8f0;font-family:'Courier New',monospace;overflow:hidden;}
+.bg{position:fixed;inset:0;background:#050408 ${bg ? `url('${bg}') center / cover no-repeat` : ''};filter:brightness(.8);}
+.w{position:relative;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;}
+.logo{width:min(560px,70vw);border-radius:10px;box-shadow:0 0 30px rgba(220,38,38,.45);}
 h1{color:#facc15;font-size:26px;letter-spacing:3px;margin:0;text-shadow:0 0 12px rgba(250,204,21,.45);}
-#s{font-size:16px;font-weight:bold;letter-spacing:1px;}
+.panel{background:rgba(5,4,8,.72);border:2px solid rgba(220,38,38,.7);border-radius:10px;padding:14px 22px;display:flex;flex-direction:column;align-items:center;gap:12px;}
+#s{font-size:16px;font-weight:bold;letter-spacing:1px;text-shadow:0 2px 4px #000;}
 .b{width:420px;max-width:80vw;height:16px;border:2px solid #38bdf8;border-radius:6px;overflow:hidden;background:#1e293b;}
 #f{width:0%;height:100%;background:linear-gradient(90deg,#0284c7,#38bdf8,#4ade80);transition:width .15s;}
-</style></head><body><div class="w"><h1>CLASH IN KATHMANDU</h1><div id="s">CHECKING FOR UPDATES...</div>
-<div class="b"><div id="f"></div></div></div>
+</style></head><body><div class="bg"></div><div class="w">${logo ? `<img class="logo" src="${logo}">` : '<h1>CLASH IN KATHMANDU</h1>'}
+<div class="panel"><div id="s">CHECKING FOR UPDATES...</div><div class="b"><div id="f"></div></div></div></div>
 <script>window.__setStatus=function(t,p){document.getElementById('s').textContent=t;if(p!==null&&p!==undefined)document.getElementById('f').style.width=p+'%';};</script>
 </body></html>`;
+}
+
+/**
+ * Windows: the old game has to exit so the silent installer can replace its files, which used to leave a few
+ * seconds with nothing on screen. This standalone splash (PowerShell + WinForms, not part of the app, so the
+ * installer never closes it) shows the PRESS START dragon art until the freshly installed game opens its window
+ * (or 90 s pass).
+ */
+function showWindowsInstallSplash(version) {
+  try {
+    const tmp = os.tmpdir();
+    const img = path.join(tmp, 'cik-update-splash.jpg');
+    fs.copyFileSync(path.join(__dirname, '..', 'dist', 'title-bg.jpg'), img);
+    const exeName = path.basename(process.execPath, '.exe').replace(/'/g, "''");
+    const ps1 = path.join(tmp, 'cik-update-splash.ps1');
+    const script = [
+      'Add-Type -AssemblyName System.Windows.Forms',
+      'Add-Type -AssemblyName System.Drawing',
+      `$img = [System.Drawing.Image]::FromFile('${img.replace(/'/g, "''")}')`,
+      '$f = New-Object System.Windows.Forms.Form',
+      "$f.FormBorderStyle = 'None'",
+      "$f.WindowState = 'Maximized'",
+      '$f.BackColor = [System.Drawing.Color]::Black',
+      '$f.TopMost = $true',
+      "$f.Text = 'Clash in Kathmandu - Updating'",
+      '$pb = New-Object System.Windows.Forms.PictureBox',
+      "$pb.Dock = 'Fill'",
+      "$pb.SizeMode = 'Zoom'",
+      '$pb.Image = $img',
+      '$lbl = New-Object System.Windows.Forms.Label',
+      "$lbl.Dock = 'Bottom'",
+      '$lbl.Height = 70',
+      "$lbl.TextAlign = 'MiddleCenter'",
+      "$lbl.Font = New-Object System.Drawing.Font('Consolas', 18, [System.Drawing.FontStyle]::Bold)",
+      '$lbl.ForeColor = [System.Drawing.Color]::FromArgb(250, 204, 21)',
+      '$lbl.BackColor = [System.Drawing.Color]::Black',
+      `$base = 'INSTALLING v${String(version).replace(/'/g, '')} - THE GAME WILL START IN A MOMENT'`,
+      '$lbl.Text = $base',
+      '$f.Controls.Add($pb)',
+      '$f.Controls.Add($lbl)',
+      '$start = Get-Date',
+      '$n = 0',
+      '$t = New-Object System.Windows.Forms.Timer',
+      '$t.Interval = 400',
+      '$t.Add_Tick({',
+      '  $script:n = ($script:n + 1) % 4',
+      "  $lbl.Text = $base + ('.' * $script:n)",
+      '  $up = $false',
+      `  try { $up = [bool](Get-Process -Name '${exeName}' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.StartTime -gt $start }) } catch {}`,
+      '  if ($up -or ((Get-Date) - $start).TotalSeconds -gt 90) { $t.Stop(); $f.Close() }',
+      '})',
+      '$t.Start()',
+      '[System.Windows.Forms.Application]::Run($f)',
+      '$img.Dispose()',
+    ].join('\r\n');
+    fs.writeFileSync(ps1, script, 'utf8');
+    spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    }).unref();
+  } catch {
+    // purely cosmetic: the update itself carries on
+  }
+}
 
 function setSplash(text, percent) {
   if (!splashActive || !mainWindow || mainWindow.isDestroyed()) return;
@@ -381,6 +462,7 @@ async function performInPlaceUpdate() {
     const destPath = path.join(tmpDir, asset.name);
     await downloadFileWithProgress(asset.browser_download_url, destPath, version);
     sendUpdateStatus({ status: 'installing', version, percent: 100 });
+    installVersion = version;
     installDownloadedPackage(destPath);
   } catch (err) {
     updateInProgress = false;
@@ -389,12 +471,14 @@ async function performInPlaceUpdate() {
 }
 
 /** Run the downloaded installer silently, exit, and relaunch the freshly installed game. */
+let installVersion = '';
 function installDownloadedPackage(destPath) {
   if (process.platform === 'win32') {
     // Launch the NSIS installer itself (a GUI exe: no console window) with the same switches electron-updater
     // uses: --updated (in-place update, reuses the existing install folder), /S (silent), --force-run (start the
     // game again when done). We exit right away so the installer never waits on a running copy.
     const args = ['--updated', '/S', '--force-run'];
+    showWindowsInstallSplash(installVersion);
     const launchElevated = () => {
       // install folder needs admin rights (e.g. Program Files): ShellExecute shows the UAC prompt
       const ps = `Start-Process -FilePath '${destPath.replace(/'/g, "''")}' -ArgumentList '${args.join("','")}' -Verb RunAs`;
@@ -427,8 +511,8 @@ function installDownloadedPackage(destPath) {
     const script = [
       `exec >/tmp/cik-update.log 2>&1`,
       `PID=${process.pid}`,
-      // wait (max ~15 s) for the running game to be fully gone before touching its bundle
-      `for i in $(seq 1 75); do kill -0 $PID 2>/dev/null || break; sleep 0.2; done`,
+      // the running game keeps showing the PRESS START splash while the new bundle is copied in (its main process
+      // and the inlined splash page are already in memory); it is closed right before the new version opens
       `mkdir -p ${q(work)}`,
       isZip
         ? `ditto -x -k ${q(destPath)} ${q(work + '/x')}`
@@ -442,6 +526,9 @@ function installDownloadedPackage(destPath) {
       `fi`,
       isZip ? `true` : `hdiutil detach ${q(work + '/x')} -quiet || true`,
       `rm -rf ${q(work)}`,
+      `kill $PID 2>/dev/null || true`,
+      `for i in $(seq 1 50); do kill -0 $PID 2>/dev/null || break; sleep 0.1; done`,
+      `kill -9 $PID 2>/dev/null || true`,
       `if [ "$OK" = 1 ]; then`,
       `  rm -f ${q(destPath)}`,
       `  open ${q(targetApp)}`,
@@ -452,7 +539,7 @@ function installDownloadedPackage(destPath) {
     ].join('\n');
     const child = spawn('/bin/sh', ['-c', script], { detached: true, stdio: 'ignore' });
     child.unref();
-    setTimeout(hardQuit, 400);
+    setTimeout(hardQuit, 120000); // safety net only: the update script closes this copy once the new one is ready
   }
 }
 
@@ -465,7 +552,7 @@ async function runLaunchUpdate() {
   if (!app.isPackaged || (process.platform !== 'win32' && process.platform !== 'darwin')) return false;
   splashActive = true;
   try {
-    await mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(SPLASH_HTML)}`);
+    await mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(buildSplashHtml())}`);
     mainWindow.show();
     const release = await fetchJson(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`, 6000);
     const latestVer = String(release.tag_name || '').replace(/^v/i, '').trim();
@@ -480,6 +567,7 @@ async function runLaunchUpdate() {
     const destPath = path.join(tmpDir, asset.name);
     await downloadFileWithProgress(asset.browser_download_url, destPath, latestVer);
     setSplash(`INSTALLING v${latestVer}... THE GAME WILL RESTART`, 100);
+    installVersion = latestVer;
     installDownloadedPackage(destPath);
     return true;
   } catch {

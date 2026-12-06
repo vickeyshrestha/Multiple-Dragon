@@ -94,6 +94,8 @@ export interface Fighter {
   stateTimer: number;
   animTime: number;
   invulnTimer: number;
+  /** knockdown hold override (seconds on the ground before getting up), consumed when landing */
+  downHold?: number;
   hitFlash: number;
 }
 
