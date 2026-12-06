@@ -35,7 +35,8 @@ export type EnemyType =
   | 'broccoli'
   | 'wakanda'
   | 'bearbahadur'
-  | 'bhim';
+  | 'bhim'
+  | 'monkey';
 
 /** Bhatbhate Bhim (Stage 2 / 3 biker): Harley harassment -> wipeout -> on-foot brawler. */
 export type BhimPhase = 'BIKE_ATTACK' | 'BIKE_ACCIDENT_SLIDE' | 'RETURN_WAIT' | 'DUST_OFF' | 'ON_FOOT';
@@ -121,6 +122,9 @@ export interface Enemy extends Fighter {
   /** Stage 3 rooftop: set once the enemy has walked inside the walls (they are clamped from then on). */
   inStage3Zone?: boolean;
   leapSpeed?: number;
+  /** Temple monkey: current baked animation + the elapsed-clock time it started (drawing only). */
+  mkAnim?: string;
+  mkStart?: number;
   attackHitPlayer: boolean;
   scoreValue: number;
   damage: number;

@@ -18,6 +18,7 @@ import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, G
 import { OnlineCoopManager, OnlinePlatform, OnlineStatePacket } from './onlineCoop';
 import { RetroWaterShader } from './waterShader';
 import { resetCanvasCaches } from './canvasReset';
+import { ensureMonkeySprites, getMonkeyFrame, MONKEY_DRAW_SCALE, monkeySpritesReady, type MonkeyAnim } from './monkeyEnemy';
 import { setWallStage } from './wallTextures';
 import { WeatherSystem } from './weather';
 
@@ -1459,6 +1460,7 @@ export class BeatEmUpEngine {
 
   private getEnemyHalfWidth(type: EnemyType): number {
     if (type === 'bhim') return 72;
+    if (type === 'monkey') return 42;
     if (type === 'quesadilla1' || type === 'quesadilla2') {
       const folder = type === 'quesadilla2' ? 'quesadilla2' : 'quesadilla';
       const qImg = this.sprites.get(`${folder}/q_01.png`);
@@ -1857,6 +1859,7 @@ export class BeatEmUpEngine {
     this.stage5World3d?.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     this.mountains123?.resize(this.viewW, this.viewH, this.laneTop);
     this.foliage3d.configureStage(stage);
+    if (stage === 1) void ensureMonkeySprites(); // bake the temple monkey frames (~1 s, once per session)
     this.stage3Phase = 'street';
     this.stage3Elevator = {
       mode: 'none',
@@ -6938,6 +6941,19 @@ export class BeatEmUpEngine {
         this.enemies.push(this.createEnemy(t, sx, sz));
       }
     }
+    if (this.currentStage === 1 && !inElevator && monkeySpritesReady() && Math.random() < 0.7) this.spawnTempleMonkey(wave);
+  }
+
+  /** Stage 1: a temple macaque scampers in from a random side with the batch. */
+  private spawnTempleMonkey(wave: WaveZone): void {
+    const { viewLeft, viewRight } = this.getViewportWorldBounds();
+    const fromRight = Math.random() < 0.5;
+    const sx = fromRight ? Math.max(viewRight, wave.lockX + this.viewW) + 90 : Math.min(viewLeft, wave.lockX) - 90;
+    const b = this.getWalkableBounds(wave.lockX + this.viewW * 0.5);
+    const sz = b.minY + 30 + Math.random() * Math.max(40, b.maxY - b.minY - 50);
+    const m = this.createEnemy('monkey', sx, sz);
+    m.aiCooldown = 0.6 + Math.random() * 0.6;
+    this.enemies.push(m);
   }
 
   private createEnemy(type: EnemyType, x: number, z: number): Enemy {
@@ -6970,6 +6986,8 @@ export class BeatEmUpEngine {
     ];
     const randomPunkName = () => punkNames[Math.floor(Math.random() * punkNames.length)];
     const randomBikerName = () => bikerPunkNames[Math.floor(Math.random() * bikerPunkNames.length)];
+    const monkeyNames = ['SWAYAMBHU SNATCHER', 'PASHUPATI PRANKSTER', 'BANDAR BAHADUR', 'MANDIR MISCHIEF', 'BANANA BANDIT', 'PRASAD PIRATE'];
+    const randomMonkeyName = () => monkeyNames[Math.floor(Math.random() * monkeyNames.length)];
     // CPU difficulty tuned 1.5x, Boss Vickey tuned 2x
     const configs: Record<EnemyType, { name: string; hp: number; dmg: number; spd: number; score: number }> = {
       thug1: { name: randomPunkName(), hp: 105, dmg: 14, spd: 180, score: 225 },
@@ -6988,6 +7006,7 @@ export class BeatEmUpEngine {
       wakanda: { name: 'WAKANDA', hp: 1500, dmg: 38, spd: 150, score: 12000 },
       bearbahadur: { name: 'BEAR BAHADUR BAZOOKA', hp: 1500, dmg: 34, spd: 145, score: 12000 },
       bhim: { name: 'BHATBHATE BHIM', hp: 390, dmg: 28, spd: 176, score: 2500 }, // tough biker: ~1.3x a heavy goon
+      monkey: { name: randomMonkeyName(), hp: 72, dmg: 9, spd: 255, score: 300 }, // fast, fragile temple macaque
     };
     const c = configs[type];
     const isAgileLady = type === 'kala' || type === 'rekha' || type === 'kalyani' || type === 'champa';
@@ -7506,6 +7525,11 @@ export class BeatEmUpEngine {
         en.facing = p.x >= en.x ? 1 : -1;
         const hb = this.getWalkableBounds(en.x);
         en.z = Math.max(hb.minY + 12, Math.min(hb.maxY - 10, en.z));
+        continue;
+      }
+
+      if (en.type === 'monkey') {
+        this.updateMonkeyAI(en, p, dt);
         continue;
       }
 
@@ -8641,6 +8665,151 @@ export class BeatEmUpEngine {
   }
 
   // ===================== Bhatbhate Bhim rendering =====================
+  /**
+   * Temple monkey AI: scampers fast to a pounce range beside the player, crouches (windup), then leaps in a low arc
+   * and bites on contact. Backs off between pounces and screeches now and then. Hurt / knockdown / KO use the
+   * shared enemy states (handled before this is called).
+   */
+  private updateMonkeyAI(en: Enemy, p: Player, dt: number): void {
+    const dx = p.x - en.x;
+    const dz = p.z - en.z;
+    const adx = Math.abs(dx);
+    const clampToArena = () => {
+      const w = this.waves.find((wv) => wv.spawned && !wv.cleared);
+      if (w) en.x = Math.max(w.lockX + 30, Math.min(w.lockX + this.viewW - 30, en.x));
+      const b = this.getWalkableBounds(en.x);
+      en.z = Math.max(b.minY + 12, Math.min(b.maxY - 10, en.z));
+    };
+
+    if (en.state === 'flying') {
+      en.stateTimer -= dt;
+      en.x += en.vx * dt;
+      clampToArena();
+      if (
+        !en.attackHitPlayer &&
+        p.invulnTimer <= 0 &&
+        p.state !== 'down' &&
+        p.state !== 'falling' &&
+        Math.abs(dz) <= Z_HIT_TOLERANCE &&
+        Math.abs(p.x - en.x) <= 50 &&
+        en.yOffset > -120
+      ) {
+        en.attackHitPlayer = true;
+        this.damagePlayer(en.damage, en.facing, false, p);
+        this.spawnSpark(en.x, en.z - 70, Math.random() < 0.5 ? 'BITE!' : 'SCRATCH!', '#f97316');
+        en.vx *= -0.35; // bounce off the victim
+      }
+      const landed = en.yOffset >= 0 && en.vy === 0 && en.stateTimer < -0.12;
+      if (landed || en.stateTimer < -1.6) {
+        en.state = 'idle';
+        en.vx = 0;
+        en.yOffset = 0;
+        en.vy = 0;
+        en.aiCooldown = (0.75 + Math.random() * 0.75) / AI_TEMPO;
+      }
+      return;
+    }
+
+    if (en.state === 'windup') {
+      en.stateTimer -= dt;
+      if (adx > 8) en.facing = dx > 0 ? 1 : -1;
+      if (en.stateTimer <= 0) {
+        en.state = 'flying';
+        en.stateTimer = 0;
+        en.vy = -420;
+        en.yOffset = -1;
+        en.vx = en.facing * Math.max(240, Math.min(430, adx * 1.85));
+        en.attackHitPlayer = false;
+        this.sound.playWhoosh();
+      }
+      return;
+    }
+
+    if (en.state === 'special') {
+      en.stateTimer -= dt;
+      if (en.stateTimer <= 0) {
+        en.state = 'idle';
+        en.aiCooldown = 0.35 / AI_TEMPO;
+      }
+      return;
+    }
+
+    // idle / walk / just recovered from a hit
+    if (adx > 22) en.facing = dx > 0 ? 1 : -1;
+    en.tacticRollCooldown = (en.tacticRollCooldown ?? 2.5) - dt;
+    const side = dx > 0 ? -1 : 1; // the side of the player the monkey is on
+    if (en.aiCooldown > 0) {
+      // regroup a little out of reach, bobbing up and down the lane
+      this.moveGoonToward(en, p.x + side * 165, p.z + Math.sin(this.elapsed * 2.2 + en.x * 0.01) * 26, en.speed * 0.55, dt, true);
+      if (adx > 22) en.facing = dx > 0 ? 1 : -1;
+      return;
+    }
+    const onScreen = en.x > this.cameraX + 20 && en.x < this.cameraX + this.viewW - 20;
+    if (onScreen && adx > 85 && adx < 255 && Math.abs(dz) < 24 && p.state !== 'down') {
+      en.state = 'windup';
+      en.stateTimer = 0.26;
+      en.facing = dx > 0 ? 1 : -1;
+      return;
+    }
+    if (onScreen && adx > 200 && en.tacticRollCooldown <= 0) {
+      en.tacticRollCooldown = 4 + Math.random() * 4;
+      if (Math.random() < 0.45) {
+        en.state = 'special';
+        en.stateTimer = 0.9;
+        this.spawnSpark(en.x, en.z - 70, 'SCREECH!', '#fde047');
+        return;
+      }
+    }
+    this.moveGoonToward(en, p.x + side * 175, p.z, en.speed, dt, false);
+    if (adx > 22) en.facing = dx > 0 ? 1 : -1;
+  }
+
+  /** Temple monkey: baked 3D-model frames (see monkeyEnemy.ts) + a soft contact shadow. */
+  private drawMonkey(en: Enemy, ds: number): void {
+    const dead = en.hp <= 0;
+    let anim: MonkeyAnim = 'idle';
+    if (en.state === 'falling' || en.state === 'down') anim = 'die';
+    else if (en.state === 'walk') anim = 'run';
+    else if (en.state === 'windup' || en.state === 'flying') anim = 'jump';
+    else if (en.state === 'special') anim = 'roar';
+    if (en.mkAnim !== anim) {
+      en.mkAnim = anim;
+      en.mkStart = this.elapsed;
+    }
+    let t = this.elapsed - (en.mkStart ?? this.elapsed);
+    if (anim === 'jump') t = en.state === 'windup' ? Math.min(t, 3 / 18) : Math.max(t, 4 / 18); // crouch, then airborne frames
+    if (anim === 'die' && !dead) {
+      // knocked down: collapse onto the side, then scramble back up during the last 0.35 s
+      const lieT = 9 / 16;
+      t = Math.min(t, lieT);
+      if (en.state === 'down' && en.stateTimer < 0.35) t = lieT * Math.max(0, en.stateTimer / 0.35);
+    }
+    if (en.state === 'hurt') t = 0;
+    const f = getMonkeyFrame(anim, t);
+    if (!f) return;
+
+    const ctx = this.ctx;
+    const s = MONKEY_DRAW_SCALE * ds;
+    const sx = en.x - this.cameraX;
+    const sy = en.z + en.yOffset * ds;
+    const air = Math.max(0.35, 1 + en.yOffset / 260);
+    ctx.save();
+    ctx.globalAlpha = 0.3 * air;
+    ctx.fillStyle = '#000';
+    ctx.beginPath();
+    ctx.ellipse(sx, en.z + 1, 36 * ds * air, 7 * ds * air, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.scale(en.facing * s, s);
+    if (en.state === 'hurt') ctx.rotate(-0.12);
+    if (en.hitFlash > 0) ctx.filter = 'brightness(2.0)';
+    ctx.drawImage(f.c, f.ox, f.oy);
+    ctx.restore();
+  }
+
   private drawBhim(en: Enemy, ds: number): void {
     const phase = en.bhimPhase ?? 'ON_FOOT';
     if (phase === 'RETURN_WAIT') return;
@@ -11532,6 +11701,10 @@ export class BeatEmUpEngine {
     }
     if (en.type === 'bhim') {
       this.drawBhim(en, ds);
+      return;
+    }
+    if (en.type === 'monkey') {
+      this.drawMonkey(en, ds);
       return;
     }
     if (en.type === 'quesadilla1' || en.type === 'quesadilla2') {
