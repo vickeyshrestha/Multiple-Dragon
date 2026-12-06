@@ -1,4 +1,5 @@
 import { drawSilhouetteShadow } from './sprites';
+import { getPreloadedImage } from './texturePreload';
 import { getGraphicsSettings } from './graphicsSettings';
 import { getDistantWaterRenderer } from './stageRenderer';
 
@@ -141,6 +142,17 @@ function bakePaddy(img: HTMLImageElement): PaddyBake | null {
 function getPaddyBake(): PaddyBake | null {
   if (paddyBake || paddyFailed) return paddyBake;
   if (!paddyImg) {
+    const pre = getPreloadedImage('/textures/stage4_chitwan_paddy_ground.jpg');
+    if (pre) {
+      paddyImg = pre;
+      try {
+        paddyBake = bakePaddy(pre);
+      } catch {
+        paddyBake = null;
+      }
+      if (!paddyBake) paddyFailed = true;
+      return paddyBake;
+    }
     paddyImg = new Image();
     paddyImg.decoding = 'async';
     paddyImg.onload = () => {

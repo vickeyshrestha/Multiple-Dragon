@@ -1,4 +1,5 @@
 import { onCanvasCacheReset } from './canvasReset';
+import { getPreloadedImage } from './texturePreload';
 import { fillTexturedWall } from './wallTextures';
 import { stampAdditiveGlow } from './sprites';
 
@@ -525,6 +526,8 @@ export function renderStage5HimalayasMustang(
 let cliffTexImg: HTMLImageElement | null = null;
 let cliffBumpImg: HTMLImageElement | null = null;
 function cliffTex(): { alb: HTMLImageElement | null; bump: HTMLImageElement | null } {
+  if (!cliffTexImg) cliffTexImg = getPreloadedImage('/textures/chitwan_hills_albedo.png');
+  if (!cliffBumpImg) cliffBumpImg = getPreloadedImage('/textures/chitwan_hills_bump.png');
   if (!cliffTexImg && typeof Image !== 'undefined') {
     cliffTexImg = new Image();
     cliffTexImg.src = '/textures/chitwan_hills_albedo.png';

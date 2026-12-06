@@ -1,4 +1,5 @@
 import './style.css';
+import { preloadStageTextures } from './texturePreload';
 import { drawUfo3D } from './ufo3d';
 import { SoundEngine } from './audio';
 import { applyGraphicsPreset, getGraphicsSettings, MAX_FEATURE_LABELS, setMaxFeature, updateGraphicsSettings, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
@@ -805,6 +806,7 @@ function renderContinueStageScreen(): void {
     if (!sprites.loaded) {
       await sprites.loadAll();
     }
+    await preloadStageTextures(stage);
     const useMulti = local2PEnabled && isPcDevice() && multiplayerCount > 1;
     engine.startNewGame(140, 100, 7, 0, null, stage, selectedFighter, {
       twoPlayer: useMulti,
@@ -880,6 +882,7 @@ function renderDevModeScreen(): void {
     if (!sprites.loaded) {
       await sprites.loadAll();
     }
+    await preloadStageTextures(stage);
     const useMulti = local2PEnabled && isPcDevice() && multiplayerCount > 1;
     engine.startNewGame(140, 100, 7, 0, null, stage, selectedFighter, {
       twoPlayer: useMulti,
@@ -1649,6 +1652,7 @@ function renderFighterSelectScreen(): void {
     setStoredPlayerName(cleanName);
     await persistence.initPlayer(cleanName);
     overlay.innerHTML = '';
+    await preloadStageTextures(1);
     engine.startNewGame(
       Math.max(140, activeSession.checkpoint_x),
       Math.max(40, activeSession.hp),

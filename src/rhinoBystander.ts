@@ -90,7 +90,7 @@ export function ensureRhinoSprites(): Promise<boolean> {
 /** yaw that turns the Sketchfab rhino to face screen-right (+X) */
 const RHINO_YAW = 0;
 
-export type StreetRhinoState = 'DEPRESSED_WALK' | 'PAUSE' | 'AVOIDING' | 'FLINCH' | 'STARTLED_FLEE' | 'LEAVING' | 'GORE_WINDUP' | 'GORE_CHARGE';
+export type StreetRhinoState = 'DEPRESSED_WALK' | 'PAUSE' | 'AVOIDING' | 'FLINCH' | 'STARTLED_FLEE' | 'LEAVING';
 
 export interface StreetRhino {
   id: string;
@@ -110,8 +110,4 @@ export interface StreetRhino {
   yaw?: number;
   roll?: number;
   yawRate?: number;
-  /** hero hits taken; the 5th one makes him charge and gore the attacker */
-  hits?: number;
-  goreTarget?: string;
-  goreDone?: boolean;
 }

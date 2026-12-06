@@ -1,4 +1,5 @@
 import { SoundEngine } from './audio';
+import { warmStageTextures } from './texturePreload';
 import { getGraphicsSettings, isMaxFeatureOn, applyGraphicsPreset, updateGraphicsSettings, setMaxFeature, MAX_FEATURE_LABELS, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
 import { CHARACTER_STORIES, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue, QUESADILLA_MINI_DEFEAT_DIALOGUE } from './characterStories';
 import { Foliage3DEngine } from './foliage3d';
@@ -1641,6 +1642,8 @@ export class BeatEmUpEngine {
       startInIcyCave?: boolean;
     }
   ): void {
+    warmStageTextures(stage);
+    if (stage < 5) warmStageTextures(stage + 1);
     this.flyCameraMode = Boolean(options?.flyCamera);
     if (options !== undefined) {
       this.oneHitKillMode = Boolean(options.oneHitKill);
@@ -2729,6 +2732,16 @@ export class BeatEmUpEngine {
     }
     if (this.policeSpecial || p.specialUses <= 0) return;
     if (['hurt', 'falling', 'down', 'recovery'].includes(p.state)) return;
+    // Boss already beaten: the outro cutscene plays where the boss fell, so a special (which pans the camera away) is
+    // locked out until the next stage, otherwise players miss the cutscene.
+    if (
+      this.bossOutroDelayTimer > 0 ||
+      this.bossCutscene ||
+      this.caveExtraction ||
+      this.enemies.some((e) => this.isBossType(e.type) && e.hp <= 0)
+    ) {
+      return;
+    }
 
     p.specialUses--;
     // Escalation: 1st = Police Truck, 2nd = Police bazooka sedan, 3rd = Army F-16, then the cycle repeats
@@ -4473,6 +4486,7 @@ export class BeatEmUpEngine {
     }
 
     this.sound.stopSpecialImpactLoop();
+    this.updateWreckedCarSmoke(dt);
     this.updateBlastFx(dt);
     this.updateSpecialGibs(dt);
     if (this.player.lives > 0) this.updatePlayer(dt, this.player, false, this.latestP1Gp);
@@ -6162,13 +6176,25 @@ export class BeatEmUpEngine {
         broccoli.hp <= 0 &&
         broccoli.state === 'down' &&
         this.caveDuoAllDown() &&
-        this.gunnerCaveTimer < 0 &&
-        this.gunnerPending === 0 &&
-        !this.enemies.some((e) => e.type === 'gunner' && e.hp > 0) &&
         this.caveVictoryDelay <= 0 &&
         !this.caveExtraction &&
         !this.bossCutscene
       ) {
+        // All three bosses are down: the fight is over. Cancel any queued mercenary and KO whoever is still standing
+        // (an off-screen or late gunner must never hold the UFO extraction hostage).
+        this.gunnerCaveTimer = -1;
+        this.gunnerPending = 0;
+        for (const other of this.enemies) {
+          if (other.hp > 0) {
+            other.hp = 0;
+            other.state = 'falling';
+            other.stateTimer = 0.35;
+            other.vx = other.x >= this.player.x ? 180 : -180;
+            this.player.koCount++;
+            this.player.score += other.scoreValue;
+            this.spawnSpark(other.x, other.z - 110, 'KO!', '#facc15');
+          }
+        }
         this.caveVictoryDelay = 1.2;
       }
     }
@@ -9561,7 +9587,7 @@ export class BeatEmUpEngine {
       const z0 = rh.z;
       if (rh.hitFlash > 0) rh.hitFlash -= dt;
       // hard cutoff: the moment Quesadilla shows up, every rhino just strolls away and never comes back
-      if (cutoff && rh.state !== 'FLINCH' && rh.state !== 'STARTLED_FLEE' && rh.state !== 'LEAVING' && rh.state !== 'GORE_WINDUP' && rh.state !== 'GORE_CHARGE') {
+      if (cutoff && rh.state !== 'FLINCH' && rh.state !== 'STARTLED_FLEE' && rh.state !== 'LEAVING') {
         rh.state = 'LEAVING';
         rh.facing = rh.x - this.cameraX < this.viewW / 2 ? -1 : 1;
       }
@@ -9580,54 +9606,6 @@ export class BeatEmUpEngine {
 
       let vx = 0;
       switch (rh.state) {
-        case 'GORE_WINDUP': {
-          // head down, scraping the ground, locked on the hero who kept hitting him
-          rh.timeScale = 0;
-          rh.timer -= dt;
-          const tgt = players.find((pl) => pl.id === rh.goreTarget);
-          if (tgt) rh.facing = tgt.x >= rh.x ? 1 : -1;
-          vx = -rh.facing * 30; // rocks back before the lunge
-          if (rh.timer <= 0) {
-            rh.state = 'GORE_CHARGE';
-            rh.timer = 0.75;
-            rh.goreDone = false;
-            this.sound.playRhinoGrunt();
-            this.sound.playWhoosh();
-          }
-          break;
-        }
-        case 'GORE_CHARGE': {
-          rh.timeScale = 2.4;
-          rh.timer -= dt;
-          vx = rh.facing * 520;
-          const tgt = players.find((pl) => pl.id === rh.goreTarget);
-          if (tgt) {
-            const dzT = tgt.z - rh.z;
-            rh.z += Math.max(-220 * dt, Math.min(220 * dt, dzT));
-            const reach = 125 * this.getDepthScale(rh.z);
-            const ahead = (tgt.x - rh.x) * rh.facing;
-            if (!rh.goreDone && ahead > -40 && ahead < reach && Math.abs(dzT) < 34 && tgt.yOffset > -70 && tgt.invulnTimer <= 0 && tgt.state !== 'down' && tgt.state !== 'falling') {
-              rh.goreDone = true;
-              this.damagePlayer(32, rh.facing, true, tgt);
-              // horn toss: flung toward the screen edge, then 3 s flat on the ground
-              const edgeX = rh.facing > 0 ? this.cameraX + this.viewW - 60 : this.cameraX + 60;
-              tgt.state = 'falling';
-              tgt.stateTimer = 0.75;
-              tgt.vx = (edgeX - tgt.x) / 0.75;
-              tgt.downHold = 3.0;
-              this.screenShake = Math.max(this.screenShake, 12);
-              this.sound.playBigExplosion(0.25);
-              this.spawnSpark(tgt.x, tgt.z - 140, 'GORED!!', '#ef4444');
-              rh.timer = Math.min(rh.timer, 0.25);
-            }
-          }
-          if (rh.timer <= 0) {
-            rh.state = 'DEPRESSED_WALK';
-            rh.timer = 2 + Math.random() * 2;
-            rh.goreTarget = undefined;
-          }
-          break;
-        }
         case 'FLINCH':
           rh.timer -= dt;
           rh.timeScale = 0;
@@ -9727,7 +9705,7 @@ export class BeatEmUpEngine {
     let d = target - cur;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     if (Math.abs(Math.abs(d) - Math.PI) < 0.15) d = (Math.abs(cur) > Math.PI / 2 ? -1 : 1) * (Math.PI - 0.15); // reversal: swing round through the camera (+PI/2)
-    const maxTurn = (rh.state === 'STARTLED_FLEE' || rh.state === 'FLINCH' || rh.state === 'GORE_WINDUP' || rh.state === 'GORE_CHARGE' ? 6.5 : 2.2) * dt;
+    const maxTurn = (rh.state === 'STARTLED_FLEE' || rh.state === 'FLINCH' ? 6.5 : 2.2) * dt;
     const step = Math.max(-maxTurn, Math.min(maxTurn, d * Math.min(1, dt * 7)));
     let yaw = cur + step;
     yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
@@ -9742,7 +9720,6 @@ export class BeatEmUpEngine {
     const FORE = 0.4; // lane depth px per ground px
     for (const rh of this.streetRhinos) {
       if (p.yOffset < -95) continue; // high jump clears his back
-      if (rh.state === 'GORE_CHARGE' && rh.goreTarget === p.id && !rh.goreDone) continue;
       const ds = this.getDepthScale(rh.z);
       const fp = rhinoFootprint(250 * RHINO_DRAW_SCALE * ds);
       const a = fp.halfLen + 14;
@@ -9783,24 +9760,13 @@ export class BeatEmUpEngine {
       if (!inReach) continue;
       p.attackHitIds.add(rh.id);
       rh.hitFlash = 0.22;
-      if (rh.state === 'GORE_WINDUP' || rh.state === 'GORE_CHARGE') continue; // already coming for you
-      rh.hits = (rh.hits ?? 0) + 1;
-      if (rh.hits >= 5) {
-        // the depressed rhino has had ENOUGH: windup, then a horn charge at whoever kept hitting him
-        rh.hits = 0;
-        rh.state = 'GORE_WINDUP';
-        rh.timer = 0.55;
-        rh.goreTarget = p.id;
-        rh.facing = p.x >= rh.x ? 1 : -1;
-        this.sound.playRhinoGrunt();
-        this.spawnSpark(rh.x, rh.z - 140 * this.getDepthScale(rh.z), 'ENOUGH!!', '#f87171');
-        continue;
-      }
       rh.state = 'FLINCH';
       rh.timer = 0.15;
       rh.facing = rh.x >= p.x ? 1 : -1; // turn away from the attacker
+      // never fights back: bolts all the way to the screen edge on the far side from the hero who hit him
+      const edgeX = rh.facing > 0 ? this.cameraX + this.viewW - 50 : this.cameraX + 50;
       rh.fleeFromX = rh.x;
-      rh.fleeDist = 220 + Math.random() * 60;
+      rh.fleeDist = Math.max(60, Math.abs(edgeX - rh.x));
       this.sound.playPunch(false);
       this.sound.playRhinoGrunt();
       this.spawnSpark(rh.x, rh.z - 120 * this.getDepthScale(rh.z), 'SNORT!', '#e5e7eb');
@@ -9821,7 +9787,7 @@ export class BeatEmUpEngine {
         phase: rh.phase,
         standing: rh.state === 'PAUSE',
         yaw: rh.yaw ?? (rh.facing === 1 ? 0 : Math.PI),
-        pitch: -this.getGroundSlopeRad(rh.x) * Math.cos(rh.yaw ?? 0) + walkNod + (rh.state === 'GORE_WINDUP' ? -0.13 : rh.state === 'GORE_CHARGE' ? -0.07 : 0),
+        pitch: -this.getGroundSlopeRad(rh.x) * Math.cos(rh.yaw ?? 0) + walkNod,
         roll: rh.roll ?? 0,
         azimuth: -((sx3 - this.viewW / 2) / this.viewW) * 0.55,
         elevation: ((9 + 10 * depthT) * Math.PI) / 180,
@@ -12983,6 +12949,49 @@ export class BeatEmUpEngine {
     ctx.restore();
   }
 
+  private wreckSmokeT = 0;
+
+  /** Smashed roadblock car (Stage 1 + Stage 2): billowing volumetric smoke keeps pouring out of the engine bay and the cabin. */
+  private updateWreckedCarSmoke(dt: number): void {
+    if (this.currentStage !== 1 && this.currentStage !== 2) return;
+    const car = this.breakables.find((b) => b.type === 'car' && b.hp <= 0);
+    if (!car) return;
+    const sx = this.projectGroundX(car.x, car.z);
+    if (sx < -300 || sx > this.viewW + 300) return;
+    this.wreckSmokeT -= dt;
+    if (this.wreckSmokeT > 0) return;
+    this.wreckSmokeT = 0.15;
+    const { topTarget, dh } = this.getCarRenderMetrics();
+    const dw = dh * (214 / 188);
+    const wx = sx + this.cameraX; // blast particles live in camera-x world space
+    const R = Math.random;
+    const scale = Math.max(0.6, dh / 300);
+    // [x offset (fraction of car width), y (fraction of car height from the top), weight]
+    const vents: Array<[number, number, number]> = [
+      [-0.27, 0.42, 0.9], // open engine bay (front)
+      [0.05, 0.3, 0.35], // gutted cabin
+      [0.3, 0.26, 0.55], // rear / trunk
+    ];
+    for (const [fx, fy, w] of vents) {
+      if (R() > w) continue;
+      const r = R();
+      this.pushBlast({
+        k: BFX.SMOKE,
+        x: wx + fx * dw + (R() - 0.5) * dw * 0.06,
+        y: topTarget + dh * fy + (R() - 0.5) * 6,
+        vx: -10 + (R() - 0.5) * 22 + Math.sin(this.elapsed * 0.7) * 8,
+        vy: (-52 - R() * 34) * scale,
+        life: 1.5 + R() * 0.8,
+        size: (7 + R() * 7) * scale,
+        c: r < 0.08 ? 3 : r < 0.4 ? 1 : 0,
+        grow: 0.45,
+      });
+    }
+    if (R() < 0.18) {
+      this.pushBlast({ k: BFX.EMBER, x: wx - 0.27 * dw + (R() - 0.5) * 20, y: topTarget + dh * 0.44, vx: (R() - 0.5) * 40, vy: -70 - R() * 60, life: 0.9 + R() * 0.5, size: 1.4 + R(), g: 110, rot: R() * 6, vr: (R() - 0.5) * 10, c: 0 });
+    }
+  }
+
   private getCarRenderMetrics(): { topTarget: number; botTarget: number; dh: number; edgeOffset: number } {
     const topTarget = this.isMobilePortrait ? this.laneTop - 65 : this.laneTop - 105;
     const botTarget = this.isMobilePortrait ? this.laneBottom + 12 : this.viewH - 10;
@@ -14933,6 +14942,8 @@ export class BeatEmUpEngine {
     };
   }
 
+  private caveDeadStuck = new Map<Enemy, number>();
+
   private caveDuoAllDown(): boolean {
     if (!this.caveDuo.triggered) return false;
     return this.enemies.filter((e) => this.isCaveCoBoss(e.type)).every((e) => e.hp <= 0 && e.state === 'down');
@@ -14968,6 +14979,33 @@ export class BeatEmUpEngine {
     const rdt = dt / 1.3;
     const cd = this.caveDuo;
     const broccoli = this.enemies.find((e) => e.type === 'broccoli');
+
+    // Dead-boss watchdog: some kill paths (specials, projectiles, 1-hit-kill mid-move) can leave a cave boss at 0 HP in
+    // an attack / jump / entrance pose that never reaches 'down', which used to block the UFO extraction forever.
+    for (const e of this.enemies) {
+      if (!(e.type === 'broccoli' || this.isCaveCoBoss(e.type))) continue;
+      if (e.hp > 0 || e.state === 'down') {
+        this.caveDeadStuck.delete(e);
+        continue;
+      }
+      if (e.state !== 'falling') {
+        e.state = 'falling';
+        e.stateTimer = 0.35;
+        e.vx = 0;
+      }
+      const t = (this.caveDeadStuck.get(e) ?? 0) + rdt;
+      this.caveDeadStuck.set(e, t);
+      if (t > 1.6) {
+        e.state = 'down';
+        e.stateTimer = 1.6;
+        e.yOffset = 0;
+        e.vy = 0;
+        e.vx = 0;
+        e.duoEnter = false;
+        e.duoPose = undefined;
+        this.caveDeadStuck.delete(e);
+      }
+    }
 
     // Persistent blood pools under every fallen cave boss (grow in, never fade)
     for (const e of this.enemies) {
