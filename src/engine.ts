@@ -23,7 +23,9 @@ import { resetCanvasCaches } from './canvasReset';
 import { drawHeli3D, drawHeliGroundShadow, ensureHeliModel, heliModelFailed, heliModelReady, type HeliDrawResult } from './heli3d';
 import { drawRhino3D, ensureRhinoModel, rhinoFootprint, rhinoModelFailed, rhinoModelReady } from './rhino3d';
 import { ensureRhinoSprites, getRhinoStandFrame, getRhinoWalkFrame, RHINO_DRAW_SCALE, rhinoSpritesReady, type StreetRhino } from './rhinoBystander';
-import { ensureGunnerSprites, getGunnerFrame, getGunnerHoldFrame, getGunnerRaiseFrame, getGunnerWalkFrame, GUNNER_DRAW_SCALE, GUNNER_MUZZLE, gunnerSpritesReady } from './mercenaryGunner';
+import { ensureGunnerSprites, getGunnerCombatFrame, getGunnerWalkFrame, GUNNER_POSE, GUNNER_SCALE, GUNNER_STRIDE_PX, gunnerSpritesReady, type GunnerFrame } from './mercenaryGunner';
+/** pump 0.20 s + raise + locked aim: the whole fair telegraph before the blast */
+const GUNNER_WINDUP = 0.65;
 import { CIYA_COMBAT, CIYA_POSE, CIYA_SCALE, CIYA_WALK, CIYA_WALK_CYCLE } from './vickeyCiya';
 import { ensureMonkeySprites, getMonkeyFrame, MONKEY_DRAW_SCALE, monkeySpritesReady, type MonkeyAnim } from './monkeyEnemy';
 import { setWallStage } from './wallTextures';
@@ -1774,6 +1776,8 @@ export class BeatEmUpEngine {
     this.ciyaKoAt = -1;
     this.buckshotHits.clear();
     this.gunFlashes = [];
+    this.gunnerSmoke = [];
+    this.gunnerSmokeT.clear();
     for (const r of this.tankRigs.values()) releaseTankRig(r);
     this.tankRigs.clear();
     if (this.pokharaTankRig) releaseTankRig(this.pokharaTankRig);
@@ -8424,6 +8428,7 @@ export class BeatEmUpEngine {
       }
     }
 
+    this.updateGunnerSmoke(dt);
     for (let i = this.gunFlashes.length - 1; i >= 0; i--) {
       this.gunFlashes[i].life -= dt;
       if (this.gunFlashes[i].life <= 0) this.gunFlashes.splice(i, 1);
@@ -8455,14 +8460,11 @@ export class BeatEmUpEngine {
   }
 
   /**
-   * Shotgunner AI: holds mid-long range (220-340 px) on the player's lane, then a fair telegraph (0.55 s: stops,
-   * racks the pump, red laser along the lane) and a buckshot blast down that lane, then a 2 s reload.
+   * Shotgunner AI: holds mid-long range (220-350 px) on the player's lane (|dz| <= 18), then a fair 0.65 s telegraph:
+   * pump rack (0.20 s) -> raise -> 180 deg locked aim with a red laser down the lane, then a dead-level buckshot blast
+   * (fire 0.14 s + recoil 0.26 s) and a 2 s reload in guard.
    */
   private updateGunnerAI(en: Enemy, p: Player, dt: number): void {
-    // weapon raise: up to the shoulder during the telegraph, held through the shot, lowered during the reload
-    const wantUp = en.state === 'windup' || en.state === 'special';
-    const r0 = en.gunRaise ?? 0;
-    en.gunRaise = wantUp ? Math.min(1, r0 + dt / 0.24) : Math.max(0, r0 - dt / 0.42);
     const dx = p.x - en.x;
     const dz = p.z - en.z;
     const adx = Math.abs(dx);
@@ -8483,18 +8485,18 @@ export class BeatEmUpEngine {
     const camMin = this.cameraX + 70;
     const camMax = this.cameraX + this.viewW - 70;
     let side = dx > 0 ? -1 : 1; // stay on the side he is already on...
-    let tx = p.x + side * 280;
+    let tx = p.x + side * 285;
     if (tx < camMin || tx > camMax) {
       side = -side as 1 | -1; // ...unless that spot is off-screen
-      tx = p.x + side * 280;
+      tx = p.x + side * 285;
     }
     tx = Math.max(camMin, Math.min(camMax, tx));
     const onScreen = en.x > camMin - 10 && en.x < camMax + 10;
-    const inRange = adx >= 220 && adx <= 340 && Math.abs(dz) <= 18;
+    const inRange = adx >= 220 && adx <= 350 && Math.abs(dz) <= 18;
     if (onScreen && inRange && en.aiCooldown <= 0 && p.state !== 'down' && p.lives > 0) {
       en.state = 'windup';
-      en.stateTimer = 0.55;
-      en.facing = dx > 0 ? 1 : -1;
+      en.stateTimer = GUNNER_WINDUP;
+      en.facing = dx > 0 ? 1 : -1; // dead-straight 0 / 180 deg, never diagonal
       this.sound.playShotgunPump();
       return;
     }
@@ -8506,123 +8508,195 @@ export class BeatEmUpEngine {
     const z0 = en.z;
     this.moveGoonToward(en, tx, p.z, en.speed, dt, false);
     if (adx > 24) en.facing = dx > 0 ? 1 : -1; // always faces his target, even while backpedalling
-    // stride phase follows the distance actually covered (runs backwards while backpedalling)
+    // stride phase follows the distance actually covered (runs backwards while backpedalling) -> zero foot-skate;
+    // at his 125 px/s pace that is ~10-12 frames/s, slowing smoothly with Math.hypot of the real motion
     const mx = en.x - x0;
     const mz = en.z - z0;
     const dist = Math.hypot(mx, mz);
     const dir = Math.abs(mx) > Math.abs(mz) * 0.3 ? Math.sign(mx) * en.facing : 1;
-    en.mkStart = (en.mkStart ?? 0) + (dir * dist) / (130 * this.getDepthScale(en.z));
+    en.mkStart = (en.mkStart ?? 0) + (dir * dist) / (GUNNER_STRIDE_PX * this.getDepthScale(en.z));
+    en.gunMoving = dist > 0.05;
   }
 
-  private gunnerMuzzle(en: Enemy): { x: number; h: number } {
-    const s = GUNNER_DRAW_SCALE * this.getDepthScale(en.z);
-    return { x: en.x + en.facing * GUNNER_MUZZLE.x * s, h: -GUNNER_MUZZLE.y * s };
+  /** The frame he is showing right now (drives drawing, the laser origin and the cigarette smoke). */
+  private gunnerFrame(en: Enemy): GunnerFrame | null {
+    if (en.state === 'falling' || en.state === 'down' || en.hp <= 0) return getGunnerCombatFrame(GUNNER_POSE.dead);
+    if (en.state === 'hurt') return getGunnerCombatFrame(GUNNER_POSE.hurt);
+    if (en.state === 'windup') {
+      const t = GUNNER_WINDUP - en.stateTimer;
+      return getGunnerCombatFrame(t < 0.2 ? GUNNER_POSE.pump : t < 0.32 ? GUNNER_POSE.raise : GUNNER_POSE.aim);
+    }
+    if (en.state === 'special') return getGunnerCombatFrame(en.stateTimer > 0.26 ? GUNNER_POSE.fire : GUNNER_POSE.recoil);
+    if (en.state === 'walk' && en.gunMoving) return getGunnerWalkFrame(en.mkStart ?? 0);
+    return getGunnerCombatFrame(GUNNER_POSE.guard);
+  }
+
+  /** A point of the current frame (source px) in world space: x, and height above the ground. */
+  private gunnerPoint(en: Enemy, f: GunnerFrame, px: number, py: number): { x: number; h: number } {
+    const s = GUNNER_SCALE * this.getDepthScale(en.z);
+    return { x: en.x + en.facing * (px - f.cx) * s, h: (f.h - py) * s - en.yOffset * this.getDepthScale(en.z) };
   }
 
   private fireGunner(en: Enemy): void {
     en.state = 'special';
-    en.stateTimer = 0.32;
-    const m = this.gunnerMuzzle(en);
+    en.stateTimer = 0.4; // fire frame 0.14 s, then recoil 0.26 s
+    const f = getGunnerCombatFrame(GUNNER_POSE.fire);
+    const m = f ? this.gunnerPoint(en, f, f.muz[0] - 70, f.muz[1]) : { x: en.x + en.facing * 60, h: 120 };
     const blast = Math.floor(Math.random() * 1e9);
     for (let k = 0; k < 5; k++) {
       this.buckshot.push({
         x: m.x,
         prevX: m.x,
-        z: en.z + (k - 2) * 2.5,
-        h: m.h + (k - 2) * 3 + (Math.random() - 0.5) * 4,
-        vx: en.facing * (1450 + Math.random() * 250),
+        z: en.z, // straight down his lane: vy = 0
+        h: m.h + (k - 2) * 2.5,
+        vx: en.facing * (1450 + k * 60),
         life: 0.7,
         blast,
       });
     }
-    this.gunFlashes.push({ x: m.x, z: en.z, h: m.h, facing: en.facing, life: 0.09 });
     this.sound.playShotgunBlast();
     this.screenShake = Math.max(this.screenShake, 4);
   }
 
-  private drawGunner(en: Enemy, ds: number): void {
-    const lying = en.state === 'falling' || en.state === 'down';
-    const raise = en.gunRaise ?? 0;
-    const walking = en.state === 'walk' && !lying && raise < 0.05;
-    // breathing: slow chest rise in the low-ready hold, shallow and steady once he is locked on target
-    const breath = this.elapsed * (raise >= 1 ? 0.32 : 0.24) + (en.id.length % 7) * 0.13;
-    let f: ReturnType<typeof getGunnerFrame> = null;
-    if (en.state === 'special' && en.stateTimer > 0.2) f = getGunnerFrame('fire');
-    else if (walking) f = getGunnerWalkFrame(en.mkStart ?? 0);
-    else if (raise >= 0.999) f = getGunnerHoldFrame('aim', breath);
-    else if (raise > 0.001) f = getGunnerRaiseFrame(raise);
-    else f = getGunnerHoldFrame('ready', breath);
-    f ??= getGunnerFrame('ready');
-    if (!f) return;
+  /** cigarette smoke wisps (world x, height above ground at spawn), per living gunner */
+  private gunnerSmoke: Array<{ x: number; z: number; y: number; vx: number; seed: number; t: number }> = [];
+  private gunnerSmokeT = new Map<string, number>();
+  private gunnerDeadAt = new WeakMap<Enemy, number>();
+
+  private updateGunnerSmoke(dt: number): void {
+    for (const en of this.enemies) {
+      if (en.type !== 'gunner') continue;
+      if (en.hp <= 0 || en.state === 'falling' || en.state === 'down') {
+        if (!this.gunnerDeadAt.has(en)) this.gunnerDeadAt.set(en, this.elapsed);
+        continue;
+      }
+      let t = (this.gunnerSmokeT.get(en.id) ?? Math.random() * 0.18) - dt;
+      if (t <= 0) {
+        t += 0.18;
+        const f = this.gunnerFrame(en);
+        if (f) {
+          const tip = this.gunnerPoint(en, f, f.cig[0] + 2, f.cig[1] - 1);
+          const n = Math.random() < 0.5 ? 1 : 2;
+          for (let k = 0; k < n; k++) this.gunnerSmoke.push({ x: tip.x, z: en.z, y: en.z - tip.h, vx: 0, seed: Math.random() * 6.28, t: 0 });
+        }
+      }
+      this.gunnerSmokeT.set(en.id, t);
+    }
+    for (let i = this.gunnerSmoke.length - 1; i >= 0; i--) {
+      const s = this.gunnerSmoke[i];
+      s.t += dt;
+      if (s.t >= 0.85) {
+        this.gunnerSmoke.splice(i, 1);
+        continue;
+      }
+      s.vx = Math.sin(this.elapsed * 3 + s.seed) * 8;
+      s.x += s.vx * dt;
+      s.y += -22 * dt;
+    }
+    if (this.gunnerSmoke.length > 160) this.gunnerSmoke.splice(0, this.gunnerSmoke.length - 160);
+  }
+
+  private drawGunnerSmoke(): void {
+    if (this.gunnerSmoke.length === 0) return;
     const ctx = this.ctx;
-    const s = GUNNER_DRAW_SCALE * ds;
-    const w = f.c.width * s;
-    const h = f.c.height * s;
-    const footPad = f.footPad * s;
+    ctx.save();
+    for (const s of this.gunnerSmoke) {
+      const k = s.t / 0.85;
+      const a = (k < 0.15 ? k / 0.15 : 1 - (k - 0.15) / 0.85) * 0.55;
+      const r = (2.2 + k * 6) * this.getDepthScale(s.z);
+      ctx.globalAlpha = Math.max(0, a);
+      ctx.fillStyle = '#e5e7eb';
+      ctx.beginPath();
+      ctx.arc(s.x - this.cameraX, s.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawGunner(en: Enemy, ds: number): void {
+    const f = this.gunnerFrame(en);
+    if (!f) return;
+    const lying = en.state === 'falling' || en.state === 'down' || en.hp <= 0;
+    const ctx = this.ctx;
+    const s = GUNNER_SCALE * ds;
+    const w = f.w * s;
+    const h = f.h * s;
     const sx = en.x - this.cameraX;
-    if (!lying) {
-      drawSilhouetteShadow(ctx, f.c, sx, en.z, w, h, {
+    if (lying) {
+      // persistent dark blood pool under the body (grows in, never fades)
+      const born = this.gunnerDeadAt.get(en) ?? this.elapsed;
+      const g = Math.min(1, (this.elapsed - born) / 2.2);
+      const rx = (16 + 50 * g) * ds;
+      const ry = (5 + 13 * g) * ds;
+      const px = sx - en.facing * w * 0.12;
+      ctx.save();
+      ctx.globalAlpha = 0.82;
+      const grad = ctx.createRadialGradient(px, en.z, 1, px, en.z, rx);
+      grad.addColorStop(0, '#2a0505');
+      grad.addColorStop(0.7, '#5b0f0f');
+      grad.addColorStop(1, 'rgba(91, 15, 15, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(px, en.z + 2, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.beginPath();
+      ctx.ellipse(sx, en.z + 1, w * 0.48, 6 * ds, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else {
+      // silhouette shadow, centred on the torso (frames are not centred on their crop)
+      drawSilhouetteShadow(ctx, f.img, sx + en.facing * (w / 2 - f.cx * s), en.z, w, h, {
         facing: en.facing,
         yOffset: en.yOffset,
         slopeRad: this.getGroundSlopeRad(en.x),
         baseAlpha: 0.4,
         scaleY: -0.28,
         skewX: -0.36,
-        footPadPx: footPad,
+        footPadPx: 0,
       });
-    } else {
-      ctx.save();
-      ctx.fillStyle = 'rgba(0,0,0,0.3)';
-      ctx.beginPath();
-      ctx.ellipse(sx - en.facing * h * 0.45, en.z + 2, h * 0.55, 10 * ds, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
     }
     ctx.save();
     ctx.translate(sx, en.z + en.yOffset * ds);
     ctx.scale(en.facing, 1);
-    let bob = 0;
-    if (lying) {
-      // knocked flat onto his back (head away from the hit), easing over during the fall
-      const k = en.state === 'falling' ? Math.min(1, Math.max(0, 1 - en.stateTimer / 0.36)) : 1;
-      ctx.translate(0, -h * 0.06 * k);
-      ctx.rotate((-Math.PI / 2) * k);
-    } else if (en.state === 'walk') {
-      const ph = (en.mkStart ?? 0) * Math.PI * 2;
-      bob = -Math.abs(Math.sin(ph)) * 3 * ds; // body rises over each planted leg (two steps per cycle)
-      ctx.rotate(Math.sin(ph) * 0.012); // slight upper-body sway
-    } else if (en.state === 'hurt') {
-      ctx.rotate(-0.17); // knockback tilt
-    } else if (en.state === 'special') {
-      const kick = Math.max(0, (en.stateTimer - 0.12) / 0.2);
-      ctx.translate(-5 * ds * kick, 0);
-      ctx.rotate(-0.07 * kick); // recoil
-    }
     if (en.hitFlash > 0) ctx.filter = 'brightness(2.0)';
-    ctx.drawImage(f.c, -w / 2, -h + footPad + bob, w, h);
+    // feet: the crop's bottom edge sits flush on the ground; x: torso centre on en.x (no slide between frames)
+    ctx.drawImage(f.img, -f.cx * s, -h + (lying ? 3 * ds : 0), w, h);
     ctx.restore();
 
-    // fair telegraph: pulsing red laser down his firing lane
-    if (en.state === 'windup' && en.hp > 0) {
-      const m = this.gunnerMuzzle(en);
+    // fair telegraph: vivid red laser dead-level down his firing lane, from the barrel tip to the target / screen edge
+    if (en.state === 'windup' && en.hp > 0 && GUNNER_WINDUP - en.stateTimer >= 0.2) {
+      const m = this.gunnerPoint(en, f, f.muz[0], f.muz[1]);
       const mx = m.x - this.cameraX;
-      const my = en.z - m.h * 1;
-      const endX = en.facing > 0 ? this.viewW + 20 : -20;
-      const pulse = 0.55 + 0.45 * Math.sin(this.elapsed * 40);
+      const my = en.z - m.h;
+      let endX = en.facing > 0 ? this.viewW + 20 : -20;
+      for (const entry of this.getAllPlayerEntries()) {
+        const pl = entry.p;
+        if (pl.lives <= 0 || Math.abs(pl.z - en.z) > 18) continue;
+        const px = pl.x - this.cameraX;
+        if ((px - mx) * en.facing > 0 && Math.abs(px - mx) < Math.abs(endX - mx)) endX = px - en.facing * 6;
+      }
+      const pulse = 0.6 + 0.4 * Math.sin(this.elapsed * 30);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = `rgba(255, 40, 40, ${(0.35 * pulse).toFixed(3)})`;
-      ctx.lineWidth = 5;
+      ctx.strokeStyle = `rgba(255, 25, 25, ${(0.28 * pulse).toFixed(3)})`;
+      ctx.lineWidth = 6;
       ctx.beginPath();
       ctx.moveTo(mx, my);
       ctx.lineTo(endX, my);
       ctx.stroke();
-      ctx.strokeStyle = `rgba(255, 140, 140, ${(0.85 * pulse).toFixed(3)})`;
-      ctx.lineWidth = 1.5;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = 'rgba(255, 25, 25, 0.85)';
+      ctx.lineWidth = 1.8;
       ctx.stroke();
-      ctx.fillStyle = `rgba(255, 220, 220, ${(0.9 * pulse).toFixed(3)})`;
+      ctx.globalCompositeOperation = 'lighter';
+      const glow = ctx.createRadialGradient(endX, my, 0, endX, my, 10 + 4 * pulse);
+      glow.addColorStop(0, `rgba(255, 220, 220, ${(0.95 * pulse).toFixed(3)})`);
+      glow.addColorStop(0.35, `rgba(255, 30, 30, ${(0.8 * pulse).toFixed(3)})`);
+      glow.addColorStop(1, 'rgba(255, 0, 0, 0)');
+      ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(mx, my, 3.5, 0, Math.PI * 2); // muzzle glint
+      ctx.arc(endX, my, 14, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -11321,6 +11395,7 @@ export class BeatEmUpEngine {
 
     drawables.sort((a, b) => a.z - b.z);
     drawables.forEach((d) => d.draw());
+    this.drawGunnerSmoke();
     this.drawHazardParticles();
     this.drawCaveDuoFx();
 

@@ -152,6 +152,8 @@ export interface Enemy extends Fighter {
   mkStart?: number;
   /** mercenary gunner: 0 = low ready .. 1 = shouldered, aimed down the sights */
   gunRaise?: number;
+  /** shotgunner actually covered ground this frame (walk cycle vs guard stance) */
+  gunMoving?: boolean;
   /** Stage 3 sledgehammer Vickey: current heavy move, slam cooldown, swing already connected, walk stride phase */
   ciyaMove?: 'swing' | 'slam';
   ciyaSlamCd?: number;
