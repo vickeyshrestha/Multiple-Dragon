@@ -5,7 +5,8 @@ import { Foliage3DEngine } from './foliage3d';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
 import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, SpriteBank } from './sprites';
 import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
-import { pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, setDistantWaterRenderer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
+import { pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
+import { acquireTankRig, charTankRig, drawTank3D, ensureTankModel, releaseTankRig, tankModelReady, type TankRig } from './tank3d';
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
 import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
 import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START, getQuesadillaCanvas, getStage5WalkableBounds, renderStage5EndingCutscene, renderStage5HimalayasMustang } from './stage5Assets';
@@ -523,6 +524,16 @@ export class BeatEmUpEngine {
   private buckshot: Array<{ x: number; prevX: number; z: number; h: number; vx: number; life: number; blast: number }> = [];
   private buckshotHits = new Set<string>();
   private gunFlashes: Array<{ x: number; z: number; h: number; facing: 1 | -1; life: number }> = [];
+  /** Live 3D tank: Stage 2 background ally (turret tracks the boss) + Stage 4 pre-downhill armored hazard */
+  private pokharaTankRig: TankRig | null = null;
+  private pokharaTankAim = { yaw: 2.2, pitch: 0 };
+  /** last drawn Stage 2 muzzle: world x + screen y (shell launch point / targeting line) */
+  private pokharaTankMuzzle: { x: number; y: number } | null = null;
+  private tankRigs = new Map<string, TankRig>();
+  private tankWave: WaveZone | null = null;
+  private tankPending = false;
+  private tankShells: Array<{ x: number; prevX: number; z: number; h: number; vx: number; travel: number; ownerId: string }> = [];
+  private tankWrecks: Array<{ id: string; x: number; z: number; rig: TankRig | null; heading: number; aimYaw: number; pitch: number; t: number; booms: number; fxT: number }> = [];
   private blastSprites = new Map<string, HTMLCanvasElement>();
   private blastQueue: Array<{ at: number; x: number; y: number; tier: 1 | 2 | 3; scale: number; crater: 0 | 1 | 2; first: boolean }> = [];
   private blastClock = 0;
@@ -548,6 +559,7 @@ export class BeatEmUpEngine {
     this.persistence = persistence;
     this.callbacks = callbacks;
     setDistantWaterRenderer((c, x, y, w, h, cam, kind, time) => this.renderDistantWater(c, x, y, w, h, cam, kind, time));
+    setPokharaTank3DDrawer((c, tx, ty) => this.drawPokharaTank3D(c, tx, ty));
     this.canvas.addEventListener('contextlost', () => {
       this.gpuLostSeen = true;
     });
@@ -1475,6 +1487,7 @@ export class BeatEmUpEngine {
     if (type === 'bhim') return 72;
     if (type === 'monkey') return 42;
     if (type === 'gunner') return 44;
+    if (type === 'tank') return this.tankHullPx(this.laneTop + 80) * 0.5;
     if (type === 'quesadilla1' || type === 'quesadilla2') {
       const folder = type === 'quesadilla2' ? 'quesadilla2' : 'quesadilla';
       const qImg = this.sprites.get(`${folder}/q_01.png`);
@@ -1781,6 +1794,16 @@ export class BeatEmUpEngine {
     this.buckshot = [];
     this.buckshotHits.clear();
     this.gunFlashes = [];
+    for (const r of this.tankRigs.values()) releaseTankRig(r);
+    this.tankRigs.clear();
+    if (this.pokharaTankRig) releaseTankRig(this.pokharaTankRig);
+    this.pokharaTankRig = null;
+    this.pokharaTankMuzzle = null;
+    this.pokharaTankAim = { yaw: 2.2, pitch: 0 };
+    this.tankWave = null;
+    this.tankPending = false;
+    this.tankShells = [];
+    this.tankWrecks = [];
     this.goPrompt = null;
     this.sound.stopSpecialImpactLoop(0.05);
     this.specialGibs = [];
@@ -1883,6 +1906,7 @@ export class BeatEmUpEngine {
     this.foliage3d.configureStage(stage);
     if (stage === 1) void ensureMonkeySprites();
     if (stage === 5) void ensureRhinoSprites(); // True Final Stage street bystanders
+    if (stage === 2 || stage === 4) ensureTankModel(); // live 3D tank (Stage 2 ally / Stage 4 hazard)
     if (stage === 1 || stage === 2 || stage === 3 || stage === 5) void ensureGunnerSprites(); // 3D mercenary shotgunner // bake the temple monkey frames (~1 s, once per session)
     this.stage3Phase = 'street';
     this.stage3Elevator = {
@@ -2099,6 +2123,12 @@ export class BeatEmUpEngine {
       const street = this.waves.filter((w) => !w.isBoss && !w.spawned && (stage !== 1 || w.lockX + this.viewW < STAGE1_ROADBLOCK_X));
       const marks = stage === 1 ? [0.25, 0.7] : [0.15, 0.5, 0.85];
       for (const m of marks) if (street.length) this.gunnerQuotaWaves.add(street[Math.min(street.length - 1, Math.floor(m * street.length))]);
+    }
+    // Stage 4 armored tank: rolls in with the last flat-street wave, right before the 20° downhill bend
+    if (stage === 4) {
+      const flat = this.waves.filter((w) => !w.isBoss && w.lockX + 300 < CHITWAN_SLOPE_START);
+      const w = flat[flat.length - 1];
+      this.tankWave = w && !w.spawned ? w : null;
     }
 
     this.running = true;
@@ -3379,6 +3409,16 @@ export class BeatEmUpEngine {
         en.bikeHitAnim = 0;
         this.spawnSpark(en.x, en.z - 180, 'WIPEOUT!!', '#facc15');
       }
+      return;
+    }
+    if (en.type === 'tank') {
+      // armor plate: reduced special damage, never staggered, no gore
+      const dmg = Math.ceil(en.maxHp * 0.3 * tierMult);
+      en.hp = Math.max(1, en.hp - dmg);
+      en.hitFlash = 0.45;
+      this.spawnBlast(1, en.x, en.z - 30, 0.8);
+      this.spawnSpark(en.x, en.z - 170, `${label} -${dmg}!`, '#ef4444');
+      p.score += Math.round(en.scoreValue * 0.25);
       return;
     }
     const isBoss = this.isBossType(en.type);
@@ -5055,6 +5095,7 @@ export class BeatEmUpEngine {
     this.updateEnemies(dt);
     if (this.currentStage === 5 || this.streetRhinos.length > 0) this.updateStreetRhinos(dt);
     this.updateGunnerSystem(dt);
+    if (this.currentStage === 4) this.updateTankSystem(dt);
     this.updateCaveDuo(dt);
     this.clampStage3Enemies();
     this.updateSparksAndItems(dt);
@@ -5105,6 +5146,7 @@ export class BeatEmUpEngine {
         if (boss) {
           this.tankState.facing = boss.x >= tankCenterX ? 1 : -1;
         }
+        if (this.cameraX >= 7250) this.updatePokharaTankAim(dt); // 3D turret + barrel track the live boss
         if (this.tankState.muzzleFlash > 0) {
           this.tankState.muzzleFlash = Math.max(0, this.tankState.muzzleFlash - dt * 2.5);
         }
@@ -5132,8 +5174,9 @@ export class BeatEmUpEngine {
             this.tankState.muzzleFlash = 1.0;
             this.tankState.smokeTimer = 1.6;
             this.sound.playSlam();
-            const tankBarrelWorldX = tankCenterX + this.tankState.facing * 106;
-            const tankBarrelWorldY = this.laneTop - 16 - 64;
+            const m3 = this.pokharaTankMuzzle;
+            const tankBarrelWorldX = m3 ? m3.x : tankCenterX + this.tankState.facing * 106;
+            const tankBarrelWorldY = m3 ? m3.y : this.laneTop - 16 - 64;
             this.tankState.shell = {
               sx: tankBarrelWorldX,
               sy: tankBarrelWorldY,
@@ -6292,6 +6335,10 @@ export class BeatEmUpEngine {
     if (this.streetRhinos.length > 0) this.checkStreetRhinoHits(p, reach, isSpecial);
 
     for (const en of this.enemies) {
+      if (en.type === 'tank') {
+        if (en.hp > 0 && !p.attackHitIds.has(en.id)) this.checkTankHit(p, en, reach, isSpecial, isFinisher, isP2, baseDmg);
+        continue;
+      }
       if (en.state === 'down' || en.hp <= 0 || p.attackHitIds.has(en.id)) continue;
       if (Math.abs(en.z - p.z) > Z_HIT_TOLERANCE + (isSpecial ? 24 : 0)) continue;
       if (this.isBhimMounted(en)) {
@@ -6986,6 +7033,10 @@ export class BeatEmUpEngine {
       this.gunnerQuotaWaves.delete(wave);
       this.spawnGunner();
     }
+    if (wave === this.tankWave) {
+      this.tankWave = null;
+      this.spawnTank();
+    }
   }
 
   /** Stage 1: a temple macaque scampers in from a random side with the batch. */
@@ -7054,6 +7105,7 @@ export class BeatEmUpEngine {
       bhim: { name: 'BHATBHATE BHIM', hp: 390, dmg: 28, spd: 176, score: 2500 }, // tough biker: ~1.3x a heavy goon
       monkey: { name: randomMonkeyName(), hp: 72, dmg: 9, spd: 255, score: 300 }, // fast, fragile temple macaque
       gunner: { name: randomGunnerName(), hp: 85, dmg: 16, spd: 125, score: 650 }, // 3D mercenary shotgunner (ranged)
+      tank: { name: 'ARMORED TANK', hp: 280, dmg: 28, spd: 45, score: 2500 }, // Stage 4 live-3D armored hazard
     };
     const c = configs[type];
     const isAgileLady = type === 'kala' || type === 'rekha' || type === 'kalyani' || type === 'champa';
@@ -7461,6 +7513,11 @@ export class BeatEmUpEngine {
       if (en.aiCooldown > 0) en.aiCooldown -= dt;
       if (this.isBhimMounted(en)) {
         this.updateBhimBike(en, aliveList, dt);
+        continue;
+      }
+      if (en.type === 'tank') {
+        // armored: never staggered / knocked down by the generic hit paths
+        if (this.updateTankAI(en, aliveList, dt)) this.enemies.splice(i, 1);
         continue;
       }
 
@@ -9038,6 +9095,543 @@ export class BeatEmUpEngine {
       ctx.fill();
       ctx.restore();
     }
+  }
+
+  // ===================== Live 3D tank (Stage 2 ally + Stage 4 armored hazard) =====================
+
+  /** Shared turret easing: yaw/pitch toward a target, 0.08 per 60 Hz frame (frame-rate independent). */
+  private easeTankAim(aim: { aimYaw?: number; yaw?: number; pitch: number }, yaw: number, pitch: number, dt: number): void {
+    const k = 1 - Math.pow(1 - 0.08, Math.max(0, dt) * 60);
+    const cur = aim.aimYaw ?? aim.yaw ?? 0;
+    let d = yaw - cur;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    const next = cur + d * k;
+    if (aim.aimYaw !== undefined) aim.aimYaw = next;
+    else aim.yaw = next;
+    aim.pitch += (pitch - aim.pitch) * k;
+  }
+
+  /** 2.5D lane depth (screen px) -> world depth toward the camera, for turret yaw. */
+  private static readonly TANK_DEPTH_K = 2.4;
+
+  /** Stage 2: the background ally's turret tracks the live boss every frame (gameplay untouched). */
+  private updatePokharaTankAim(dt: number): void {
+    const boss = this.enemies.find((e) => e.type === 'vickey' && e.hp > 0);
+    const tankX = 7850 + (this.viewW < 760 ? 290 : 465);
+    const tankZ = this.laneTop - 12;
+    const hull = this.pokharaTankHullPx();
+    let yaw = 2.2;
+    let pitch = 0.04;
+    if (boss) {
+      const dx = boss.x - tankX;
+      const dz = (boss.z - tankZ) * BeatEmUpEngine.TANK_DEPTH_K;
+      yaw = Math.atan2(dz, dx);
+      const ds = this.getDepthScale(boss.z);
+      const targetH = 70 * ds - boss.yOffset; // chest; follows jumps / knock-ups
+      pitch = Math.max(-0.14, Math.min(0.32, Math.atan2(targetH - hull * 0.3, Math.max(80, Math.hypot(dx, dz)))));
+    }
+    this.easeTankAim(this.pokharaTankAim, yaw, pitch, dt);
+  }
+
+  private pokharaTankHullPx(): number {
+    return this.viewW < 760 ? 165 : 205;
+  }
+
+  /** stageRenderer callback: draws the 3D ally tank in place of the 2D sprite (null -> 2D fallback). */
+  private drawPokharaTank3D(ctx: CanvasRenderingContext2D, tx: number, ty: number) {
+    if (!tankModelReady()) return null;
+    if (!this.pokharaTankRig) this.pokharaTankRig = acquireTankRig();
+    const rig = this.pokharaTankRig;
+    if (!rig) return null;
+    const flash = this.tankState.muzzleFlash;
+    const res = drawTank3D(ctx, rig, {
+      screenX: tx,
+      groundY: ty - 2,
+      hullPx: this.pokharaTankHullPx(),
+      heading: 2.2, // parked three-quarters toward the viewer; the turret does the tracking
+      aimYaw: this.pokharaTankAim.yaw,
+      pitch: this.pokharaTankAim.pitch,
+      recoil: flash > 0 ? Math.min(1, flash * 1.25) ** 2 : 0,
+    });
+    if (!res.ok) return null;
+    this.pokharaTankMuzzle = { x: res.muzzleX + this.cameraX, y: res.muzzleY };
+    return { ok: true, muzzleX: res.muzzleX, muzzleY: res.muzzleY, facing: -1 as const };
+  }
+
+  /** Stage 4 tank hull length (px) at a lane depth: ~2.2x a fighter's height, turret roof ~1.4x with sights. */
+  private tankHullPx(z: number): number {
+    // full size on desktop; scales down with narrow (portrait phone) views so the fight still has room around it
+    const base = Math.min(400, Math.max(200, this.viewW * 0.42));
+    return base * Math.sqrt(this.getDepthScale(z));
+  }
+
+  private spawnTank(): void {
+    if (!tankModelReady()) {
+      this.tankPending = true;
+      return;
+    }
+    const hl = this.tankHullPx(this.laneTop + 80) * 0.5;
+    const x = CHITWAN_SLOPE_START - hl - 10; // parked at the top of the downhill bend; rolls into the fight from there
+    const b = this.getWalkableBounds(x);
+    const z = b.minY + (b.maxY - b.minY) * (0.35 + Math.random() * 0.3);
+    const t = this.createEnemy('tank', x, z);
+    t.facing = -1;
+    t.aiCooldown = 2.2;
+    t.tank = {
+      heading: Math.PI,
+      headingTarget: Math.PI,
+      aimYaw: Math.PI,
+      pitch: 0,
+      recoil: 0,
+      behindT: 0,
+      beepAt: 0,
+      rumbleT: 0,
+      crushCd: {},
+      vx: 0,
+      cruise: 35 + Math.random() * 20,
+    };
+    this.enemies.push(t);
+    this.spawnSpark(this.cameraX + this.viewW * 0.5, this.laneTop + 40, 'ARMORED TANK INCOMING!', '#f97316');
+  }
+
+  /** Muzzle in world x + height above the tank's ground (from the last 3D draw, else an estimate). */
+  private tankMuzzleOf(en: Enemy): { x: number; h: number } {
+    const tk = en.tank;
+    if (tk?.muzzle) return tk.muzzle;
+    const fwd = tk && Math.cos(tk.headingTarget) < 0 ? -1 : 1;
+    const hull = this.tankHullPx(en.z);
+    return { x: en.x + fwd * hull * 0.65, h: hull * 0.3 };
+  }
+
+  /** Returns true once destroyed (the caller removes it from the enemy list; a wreck stays on the road). */
+  private updateTankAI(en: Enemy, players: Player[], dt: number): boolean {
+    const tk = en.tank;
+    if (!tk) return true;
+    en.yOffset = 0;
+    en.vy = 0;
+    en.vx = 0;
+    if (en.hp <= 0) {
+      this.destroyTank(en);
+      return true;
+    }
+    if (en.state === 'hurt' || en.state === 'falling' || en.state === 'down') {
+      en.state = 'idle';
+      en.stateTimer = 0;
+    }
+    for (const k of Object.keys(tk.crushCd)) {
+      tk.crushCd[k] -= dt;
+      if (tk.crushCd[k] <= 0) delete tk.crushCd[k];
+    }
+    tk.recoil = Math.max(0, tk.recoil - dt * 2.4);
+    const hull = this.tankHullPx(en.z);
+    const hl = hull * 0.5;
+
+    // slow pivot turn (heading eases toward its target)
+    const dh = tk.headingTarget - tk.heading;
+    if (Math.abs(dh) > 1e-3) tk.heading += Math.sign(dh) * Math.min(Math.abs(dh), dt * 1.9);
+    const pivoting = Math.abs(tk.headingTarget - tk.heading) > 0.01;
+    const fwd: 1 | -1 = Math.cos(tk.headingTarget) >= 0 ? 1 : -1;
+    en.facing = fwd;
+
+    let p: Player | null = null;
+    let bd = Infinity;
+    for (const pl of players) {
+      const d = Math.abs(pl.x - en.x) + Math.abs(pl.z - en.z) * 2 + (pl.state === 'down' ? 400 : 0);
+      if (d < bd) {
+        bd = d;
+        p = pl;
+      }
+    }
+    let vx = 0;
+    const onScreen = en.x + hl > this.cameraX && en.x - hl < this.cameraX + this.viewW;
+    if (p) {
+      const dx = p.x - en.x;
+      if (en.state === 'windup' || en.state === 'special') {
+        // locked down the lane: barrel along the firing lane at chest height
+        const dist = 520;
+        this.easeTankAim(tk, fwd > 0 ? 0 : Math.PI, Math.max(-0.1, Math.min(0.2, Math.atan2(90 - hull * 0.3, dist))), dt);
+        en.stateTimer -= dt;
+        if (en.state === 'windup') {
+          const el = 1.5 - en.stateTimer;
+          if (el >= tk.beepAt) {
+            this.sound.playLockOnBeep(Math.min(1, el / 1.5));
+            tk.beepAt += Math.max(0.1, 0.42 - el * 0.24);
+          }
+          if (en.stateTimer <= 0) this.fireTankShell(en);
+        } else if (en.stateTimer <= 0) {
+          en.state = 'idle';
+          en.aiCooldown = 2.4 + Math.random() * 1.2;
+        }
+      } else {
+        // turret keeps tracking the target while the hull repositions
+        const dzd = (p.z - en.z) * BeatEmUpEngine.TANK_DEPTH_K;
+        const th = 90 * this.getDepthScale(p.z) - p.yOffset;
+        this.easeTankAim(tk, Math.atan2(dzd, dx), Math.max(-0.12, Math.min(0.3, Math.atan2(th - hull * 0.3, Math.max(80, Math.hypot(dx, dzd))))), dt);
+        const behind = dx * fwd < -hl * 0.4;
+        tk.behindT = behind && !pivoting ? tk.behindT + dt : 0;
+        if (tk.behindT > 1.3) {
+          tk.headingTarget = fwd > 0 ? Math.PI : 0;
+          tk.behindT = 0;
+        }
+        const inLane = Math.abs(p.z - en.z) <= 28;
+        const inFront = dx * fwd > hl * 0.75;
+        const fullyOnScreen = en.x - hl * 0.6 > this.cameraX && en.x + hl * 0.6 < this.cameraX + this.viewW;
+        if (!pivoting && inLane && inFront && fullyOnScreen && en.aiCooldown <= 0 && p.state !== 'down' && p.state !== 'falling') {
+          en.state = 'windup';
+          en.stateTimer = 1.5;
+          tk.beepAt = 0;
+          en.targetPlayerId = p.id;
+        } else if (!pivoting) {
+          // hold ~300-560 px in front of the target and creep toward its lane
+          const want = p.x - fwd * 430;
+          const err = want - en.x;
+          if (Math.abs(err) > 70) vx = Math.sign(err) * tk.cruise;
+          const dz = p.z - en.z;
+          if (Math.abs(dz) > 5) en.z += Math.sign(dz) * Math.min(Math.abs(dz), 24 * dt);
+          en.state = vx !== 0 ? 'walk' : 'idle';
+        } else {
+          en.state = 'walk';
+        }
+      }
+    }
+    // stay on the flat street (never onto the downhill bend) and inside the locked screen
+    const minX = this.cameraX + hl * 0.55;
+    const maxX = Math.min(this.cameraX + this.viewW - hl * 0.55, CHITWAN_SLOPE_START - hl - 10);
+    if (vx !== 0 && en.x >= minX - 1 && en.x <= maxX + 1) {
+      const nx = Math.max(minX, Math.min(maxX, en.x + vx * dt));
+      vx = (nx - en.x) / Math.max(1e-4, dt);
+      en.x = nx;
+    } else if (en.x > maxX + 1 || en.x < minX - 1) {
+      // rolling into the fight area from off-screen
+      const dirIn = en.x > maxX ? -1 : 1;
+      vx = dirIn * Math.max(tk.cruise, 60);
+      en.x = dirIn < 0 ? Math.max(maxX, en.x + vx * dt) : Math.min(minX, en.x + vx * dt);
+      if (en.state !== 'windup' && en.state !== 'special') en.state = 'walk';
+    }
+    const b = this.getWalkableBounds(en.x);
+    en.z = Math.max(b.minY + 30, Math.min(b.maxY - 24, en.z));
+    tk.vx = vx;
+    tk.rumbleT -= dt;
+    if (tk.rumbleT <= 0 && onScreen) {
+      tk.rumbleT = 0.22;
+      this.sound.playTankRumble(Math.abs(vx) > 4 || pivoting ? 0.85 : 0.35);
+    }
+    this.tankCrushAndBlock(en, hl, dt);
+    return false;
+  }
+
+  /** Crush anything (players AND goons) in the driving path; the hull is solid for everyone else. */
+  private tankCrushAndBlock(en: Enemy, hl: number, _dt: number): void {
+    const tk = en.tank!;
+    const band = 26;
+    const moving = Math.abs(tk.vx) > 4;
+    const dir: 1 | -1 = tk.vx >= 0 ? 1 : -1;
+    const pushOut = (e: { x: number; z: number }) => {
+      const b = this.getWalkableBounds(e.x);
+      let nz = e.z >= en.z ? en.z + band + 1 : en.z - band - 1;
+      if (nz > b.maxY - 10 || nz < b.minY + 12) nz = e.z >= en.z ? en.z - band - 1 : en.z + band + 1;
+      e.z = Math.max(b.minY + 12, Math.min(b.maxY - 10, nz));
+    };
+    for (const { p: pl } of this.getAllPlayerEntries()) {
+      if (pl.lives <= 0 || Math.abs(pl.z - en.z) > band || Math.abs(pl.x - en.x) > hl + 12) continue;
+      if (pl.yOffset < -60) continue; // sailing over the hull
+      const ahead = dir * (pl.x - en.x) > hl * 0.15;
+      if (moving && ahead && !tk.crushCd[pl.id] && pl.invulnTimer <= 0 && pl.state !== 'down' && pl.state !== 'falling') {
+        tk.crushCd[pl.id] = 1.1;
+        this.damagePlayer(18, dir, true, pl);
+        pl.x = en.x + dir * (hl + 26);
+        this.spawnSpark(pl.x, pl.z - 120, 'CRUSHED!', '#f97316');
+      } else {
+        pushOut(pl);
+      }
+    }
+    for (const o of this.enemies) {
+      if (o === en || o.type === 'tank' || o.hp <= 0 || o.state === 'down') continue;
+      if (Math.abs(o.z - en.z) > band || Math.abs(o.x - en.x) > hl + 12 || o.yOffset < -60) continue;
+      const ahead = dir * (o.x - en.x) > hl * 0.15;
+      if (moving && ahead && !tk.crushCd[o.id] && o.state !== 'falling' && !this.isBhimMounted(o)) {
+        tk.crushCd[o.id] = 1.1;
+        o.hp = Math.max(0, o.hp - 30);
+        o.hitFlash = 0.2;
+        o.armor = 0;
+        o.state = 'falling';
+        o.stateTimer = 0.45;
+        o.vx = dir * 320;
+        o.x = en.x + dir * (hl + 20);
+        this.sound.playPunch(true);
+        this.spawnSpark(o.x, o.z - 110, 'CRUSHED!', '#f97316');
+        this.spawnBlood(o.x, o.z - 80, o.z, dir, 12);
+      } else if (o.state !== 'falling') {
+        pushOut(o);
+      }
+    }
+  }
+
+  private fireTankShell(en: Enemy): void {
+    const tk = en.tank!;
+    en.state = 'special';
+    en.stateTimer = 0.55;
+    tk.recoil = 1;
+    const fwd: 1 | -1 = Math.cos(tk.headingTarget) >= 0 ? 1 : -1;
+    const m = this.tankMuzzleOf(en);
+    this.tankShells.push({ x: m.x, prevX: m.x, z: en.z, h: m.h, vx: fwd * 1150, travel: 0, ownerId: en.id });
+    // orange muzzle blast + smoke
+    const my = en.z - m.h;
+    this.pushBlast({ k: BFX.FLASH, x: m.x, y: my, life: 0.1, size: 120, c: 0 });
+    this.pushBlast({ k: BFX.FIREBALL, x: m.x + fwd * 18, y: my, vx: fwd * 220, life: 0.22, size: 42, c: 0, grow: 1.3 });
+    for (let i = 0; i < 4; i++) {
+      this.pushBlast({ k: BFX.SMOKE, x: m.x + fwd * (10 + i * 14), y: my - Math.random() * 10, vx: fwd * (60 + Math.random() * 60), vy: -30 - Math.random() * 40, life: 1.2 + Math.random() * 0.6, size: 22 + Math.random() * 16, c: 0, grow: 0.8 });
+    }
+    this.sound.playBazookaFire();
+    this.screenShake = Math.max(this.screenShake, 7);
+  }
+
+  /** Spawn queue, shells (hit players AND goons), wreck explosions + persistent smoke / flames. */
+  private updateTankSystem(dt: number): void {
+    if (this.tankPending && tankModelReady() && !this.bossCutscene) {
+      this.tankPending = false;
+      this.spawnTank();
+    }
+    for (let i = this.tankShells.length - 1; i >= 0; i--) {
+      const s = this.tankShells[i];
+      s.prevX = s.x;
+      s.x += s.vx * dt;
+      s.travel += Math.abs(s.vx) * dt;
+      const lo = Math.min(s.prevX, s.x) - 18;
+      const hi = Math.max(s.prevX, s.x) + 18;
+      let hitX: number | null = null;
+      for (const { p: pl } of this.getAllPlayerEntries()) {
+        if (pl.lives <= 0 || pl.state === 'down' || pl.invulnTimer > 0) continue;
+        if (pl.x < lo || pl.x > hi || Math.abs(pl.z - s.z) > 26) continue;
+        hitX = pl.x;
+        break;
+      }
+      if (hitX === null) {
+        for (const o of this.enemies) {
+          if (o.type === 'tank' || o.hp <= 0 || o.state === 'down') continue;
+          if (o.x < lo || o.x > hi || Math.abs(o.z - s.z) > 26) continue;
+          hitX = o.x;
+          break;
+        }
+      }
+      const offScreen = s.x < this.cameraX - 80 || s.x > this.cameraX + this.viewW + 80;
+      if (hitX !== null || s.travel > 1250) {
+        this.explodeTankShell(hitX ?? s.x, s.z, s.vx > 0 ? 1 : -1);
+        this.tankShells.splice(i, 1);
+      } else if (offScreen) {
+        this.tankShells.splice(i, 1);
+      }
+    }
+    for (const wk of this.tankWrecks) {
+      wk.t += dt;
+      const hull = this.tankHullPx(wk.z);
+      const seq = [0, 0.3, 0.62, 0.95, 1.4];
+      while (wk.booms < seq.length && wk.t >= seq[wk.booms]) {
+        const last = wk.booms === seq.length - 1;
+        const bx = wk.x + (Math.random() - 0.5) * hull * (last ? 0.2 : 0.8);
+        const by = wk.z - hull * (last ? 0.12 : 0.05 + Math.random() * 0.2);
+        this.spawnBlast(last ? 2 : 1, bx, by, last ? 1.1 : 0.85);
+        this.sound.playTankShellBoom();
+        this.screenShake = Math.max(this.screenShake, last ? 14 : 8);
+        if (wk.booms === 1 && wk.rig) charTankRig(wk.rig);
+        wk.booms++;
+      }
+      // persistent dark smoke + licking flames from the hull (only while near the screen)
+      if (wk.x < this.cameraX - 400 || wk.x > this.cameraX + this.viewW + 400) continue;
+      wk.fxT -= dt;
+      if (wk.fxT <= 0) {
+        wk.fxT = 0.17;
+        const R = Math.random;
+        this.pushBlast({ k: BFX.SMOKE, x: wk.x + (R() - 0.3) * hull * 0.35, y: wk.z - hull * 0.3, vx: -16 + (R() - 0.5) * 26, vy: -60 - R() * 45, life: 1.8 + R() * 0.9, size: 20 + R() * 20, c: R() < 0.25 ? 3 : R() < 0.7 ? 1 : 0, grow: 0.7 });
+        for (const fx of [-0.18, 0.12]) {
+          if (R() < 0.75) {
+            this.pushBlast({ k: BFX.FIREBALL, x: wk.x + fx * hull + (R() - 0.5) * 12, y: wk.z - hull * 0.26 - R() * 8, vy: -50 - R() * 40, life: 0.35 + R() * 0.2, size: 11 + R() * 10, c: 0, grow: 0.4 });
+          }
+        }
+        if (R() < 0.3) {
+          this.pushBlast({ k: BFX.EMBER, x: wk.x + (R() - 0.5) * hull * 0.3, y: wk.z - hull * 0.3, vx: (R() - 0.5) * 60, vy: -90 - R() * 80, life: 1 + R() * 0.6, size: 1.5 + R(), g: 120, rot: R() * 6, vr: (R() - 0.5) * 10, c: 0 });
+        }
+      }
+    }
+  }
+
+  /** HE round detonation: heavy AoE to players AND goons in the blast. */
+  private explodeTankShell(x: number, z: number, dir: 1 | -1): void {
+    this.spawnBlast(1, x, z, 1.2);
+    this.sound.playTankShellBoom();
+    this.screenShake = Math.max(this.screenShake, 10);
+    const RX = 120;
+    const RZ = 48;
+    for (const { p: pl } of this.getAllPlayerEntries()) {
+      if (pl.lives <= 0 || pl.state === 'down' || pl.invulnTimer > 0) continue;
+      if (Math.abs(pl.x - x) > RX || Math.abs(pl.z - z) > RZ) continue;
+      const d: 1 | -1 = pl.x === x ? dir : pl.x > x ? 1 : -1;
+      this.damagePlayer(28, d, true, pl);
+    }
+    for (const o of this.enemies) {
+      if (o.type === 'tank' || o.hp <= 0 || o.state === 'down' || this.isBhimMounted(o)) continue;
+      if (Math.abs(o.x - x) > RX || Math.abs(o.z - z) > RZ) continue;
+      const d: 1 | -1 = o.x === x ? dir : o.x > x ? 1 : -1;
+      o.hp = Math.max(0, o.hp - 50);
+      o.hitFlash = 0.3;
+      o.armor = 0;
+      o.state = 'falling';
+      o.stateTimer = 0.5;
+      o.vx = d * 300;
+      this.spawnGore(o.x, o.z - 80, o.z, 6);
+      this.spawnSpark(o.x, o.z - 120, '-50', '#f97316');
+    }
+  }
+
+  private destroyTank(en: Enemy): void {
+    const tk = en.tank!;
+    const rig = this.tankRigs.get(en.id) ?? null;
+    this.tankRigs.delete(en.id);
+    this.tankWrecks.push({ id: en.id, x: en.x, z: en.z, rig, heading: tk.heading, aimYaw: tk.aimYaw, pitch: Math.min(tk.pitch, -0.05), t: 0, booms: 0, fxT: 0.3 });
+    this.spawnSpark(en.x, en.z - 200, 'TANK DESTROYED!', '#facc15');
+  }
+
+  /** Player melee on the tank: wide hull hitbox; super-armor shrugs off light jabs (chip damage, no stagger ever). */
+  private checkTankHit(p: Player, en: Enemy, reach: number, isSpecial: boolean, isFinisher: boolean, isP2: boolean, baseDmg: number): void {
+    if (Math.abs(en.z - p.z) > Z_HIT_TOLERANCE + 16 + (isSpecial ? 24 : 0)) return;
+    const hl = this.tankHullPx(en.z) * 0.5;
+    const near = en.x - hl;
+    const far = en.x + hl;
+    let hit: boolean;
+    if (p.x >= near && p.x <= far) hit = true;
+    else if (isSpecial) hit = Math.min(Math.abs(p.x - near), Math.abs(p.x - far)) <= reach;
+    else {
+      const edge = p.facing > 0 ? near - p.x : p.x - far;
+      hit = edge >= -42 && edge <= reach;
+    }
+    if (!hit) return;
+    p.attackHitIds.add(en.id);
+    const light = p.state === 'punch1' || p.state === 'punch2';
+    const dmg = this.oneHitKillMode ? en.hp : light ? Math.max(3, Math.round(baseDmg * 0.35)) : baseDmg;
+    en.hp = Math.max(0, en.hp - dmg);
+    en.hitFlash = light ? 0.08 : 0.16;
+    p.score += light ? 10 : 40;
+    p.specialCharge = Math.min(100, p.specialCharge + (light ? 3 : 8));
+    const heavy = isFinisher || isSpecial || p.state === 'punch3';
+    this.sound.playMetalClang();
+    if (heavy) this.sound.playPunch(true);
+    this.screenShake = heavy ? 7 : 3;
+    this.vibratePlayerPad(isP2, heavy ? 0.55 : 0.2, heavy ? 0.75 : 0.35, heavy ? 120 : 60);
+    const ix = Math.max(near, Math.min(far, p.x + p.facing * 40));
+    const iy = en.z - 70 - Math.random() * 40;
+    this.spawnSpark(ix, iy - 20, light ? 'CLANG!' : heavy ? 'KRAANG!' : 'DENT!', light ? '#cbd5e1' : '#facc15');
+    for (let k = 0; k < (heavy ? 12 : 6); k++) {
+      this.hazardParticles.push({ x: ix, y: iy, vx: (Math.random() - 0.5) * 320, vy: -120 - Math.random() * 200, life: 0.35, max: 0.35, size: 2, kind: 2 });
+    }
+    const snap = { id: en.id, name: en.name, hp: Math.max(0, en.hp), maxHp: en.maxHp, isBoss: false, timer: en.hp <= 0 ? 1.4 : 4.2 };
+    if (isP2) this.p2TargetEnemy = snap;
+    else this.p1TargetEnemy = snap;
+    if (en.hp <= 0) {
+      p.koCount++;
+      p.score += en.scoreValue;
+      this.sound.playKO();
+    }
+  }
+
+  private drawTankEnemy(en: Enemy): void {
+    const tk = en.tank;
+    if (!tk) return;
+    let rig = this.tankRigs.get(en.id);
+    if (!rig) {
+      const r = acquireTankRig();
+      if (!r) return;
+      rig = r;
+      this.tankRigs.set(en.id, rig);
+    }
+    const hull = this.tankHullPx(en.z);
+    const moving = Math.abs(tk.vx) > 4 || Math.abs(tk.headingTarget - tk.heading) > 0.01;
+    const vib = Math.sin(this.elapsed * 30) * (moving ? 1.5 : 0.6);
+    const res = drawTank3D(this.ctx, rig, {
+      screenX: en.x - this.cameraX,
+      groundY: en.z,
+      hullPx: hull,
+      heading: tk.heading,
+      aimYaw: tk.aimYaw,
+      pitch: tk.pitch,
+      recoil: tk.recoil * tk.recoil,
+      flash: en.hitFlash > 0 ? 1 : 0,
+      vibY: vib,
+    });
+    if (!res.ok) return;
+    tk.muzzle = { x: res.muzzleX + this.cameraX, h: en.z - res.muzzleY };
+
+    // laser target sight down the firing lane during the 1.5 s lock-on
+    if (en.state === 'windup' && en.hp > 0) {
+      const ctx = this.ctx;
+      const fwd = Math.cos(tk.headingTarget) >= 0 ? 1 : -1;
+      const mx = res.muzzleX;
+      const my = res.muzzleY;
+      const endX = fwd > 0 ? this.viewW + 20 : -20;
+      const urgency = Math.min(1, (1.5 - en.stateTimer) / 1.5);
+      const pulse = 0.55 + 0.45 * Math.sin(this.elapsed * (24 + urgency * 30));
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `rgba(255, 30, 30, ${(0.3 * pulse + 0.1).toFixed(3)})`;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(mx, my);
+      ctx.lineTo(endX, my);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255, 150, 150, ${(0.8 * pulse + 0.2).toFixed(3)})`;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      // ground strip marking the lane that will be hit
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = `rgba(239, 68, 68, ${(0.1 + 0.12 * pulse).toFixed(3)})`;
+      const gx0 = Math.min(mx, endX);
+      ctx.fillRect(gx0, en.z - 22, Math.abs(endX - mx), 44);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = `rgba(255, 220, 220, ${(0.9 * pulse).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(mx, my, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private drawTankWreck(wk: { x: number; z: number; rig: TankRig | null; heading: number; aimYaw: number; pitch: number; t: number }): void {
+    if (!wk.rig) return;
+    const sink = Math.min(1, wk.t / 0.8);
+    drawTank3D(this.ctx, wk.rig, {
+      screenX: wk.x - this.cameraX,
+      groundY: wk.z + sink * 3,
+      hullPx: this.tankHullPx(wk.z),
+      heading: wk.heading,
+      aimYaw: wk.aimYaw + 0.35 * sink, // turret knocked askew by the blasts
+      pitch: wk.pitch - 0.1 * sink, // barrel slumped
+      flash: wk.t < 1.5 ? Math.max(0, Math.sin(wk.t * 20)) * 0.6 : 0,
+    });
+  }
+
+  /** Glowing HE rounds streaking down their lane. */
+  private drawTankShells(): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const s of this.tankShells) {
+      const x = s.x - this.cameraX;
+      const y = s.z - s.h;
+      const tail = Math.sign(s.vx) * 90;
+      const g = ctx.createLinearGradient(x - tail, y, x, y);
+      g.addColorStop(0, 'rgba(255, 120, 30, 0)');
+      g.addColorStop(1, 'rgba(255, 220, 140, 0.95)');
+      ctx.strokeStyle = g;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(x - tail, y);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 245, 210, 1)';
+      ctx.beginPath();
+      ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   /** Buckshot tracers + additive muzzle flashes. */
@@ -10667,6 +11261,14 @@ export class BeatEmUpEngine {
       if (rh.x < this.cameraX - 300 || rh.x > this.cameraX + this.viewW + 300) continue;
       drawables.push({ z: rh.z, draw: () => this.drawStreetRhino(rh) });
     }
+    for (const wk of this.tankWrecks) {
+      if (wk.x < this.cameraX - 500 || wk.x > this.cameraX + this.viewW + 500) continue;
+      drawables.push({ z: wk.z - 0.5, draw: () => this.drawTankWreck(wk) });
+    }
+    if (this.tankShells.length > 0) {
+      const zTop = Math.max(...this.tankShells.map((s) => s.z)) + 1;
+      drawables.push({ z: zTop, draw: () => this.drawTankShells() });
+    }
     if (this.cutsceneActor) {
       const actor = this.cutsceneActor;
       drawables.push({ z: actor.z, draw: () => this.drawEnemy(actor) });
@@ -11234,8 +11836,9 @@ export class BeatEmUpEngine {
     const t = this.elapsed;
     const bx = boss.x - this.cameraX;
     const by = boss.z - 68;
-    const tankBarrelX = 7850 + (this.viewW < 760 ? 290 : 465) + this.tankState.facing * 106 - this.cameraX;
-    const tankBarrelY = this.laneTop - 16 - 64;
+    const m3 = this.pokharaTankMuzzle;
+    const tankBarrelX = (m3 ? m3.x : 7850 + (this.viewW < 760 ? 290 : 465) + this.tankState.facing * 106) - this.cameraX;
+    const tankBarrelY = m3 ? m3.y : this.laneTop - 16 - 64;
 
     ctx.save();
     // Dashed targeting line from background tank barrel to the boss crosshair
@@ -12240,6 +12843,10 @@ export class BeatEmUpEngine {
     }
     if (en.type === 'gunner') {
       this.drawGunner(en, ds);
+      return;
+    }
+    if (en.type === 'tank') {
+      this.drawTankEnemy(en);
       return;
     }
     if (en.type === 'quesadilla1' || en.type === 'quesadilla2') {

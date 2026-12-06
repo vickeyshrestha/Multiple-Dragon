@@ -2329,6 +2329,17 @@ function drawPokharaLakeside(
   }
 }
 
+/** Live 3D replacement for the Pokhara background tank (set by the engine); returns null / ok=false to fall back. */
+export type PokharaTank3DDrawer = (
+  ctx: CanvasRenderingContext2D,
+  tx: number,
+  ty: number
+) => { ok: boolean; muzzleX: number; muzzleY: number; facing: 1 | -1 } | null;
+let pokharaTank3D: PokharaTank3DDrawer | null = null;
+export function setPokharaTank3DDrawer(fn: PokharaTank3DDrawer | null): void {
+  pokharaTank3D = fn;
+}
+
 function drawPokharaBackgroundTank(
   ctx: CanvasRenderingContext2D,
   tx: number,
@@ -2339,6 +2350,41 @@ function drawPokharaBackgroundTank(
   tankSmoke = 0,
   colonelShout = false
 ): void {
+  const r3 = pokharaTank3D?.(ctx, tx, ty);
+  if (r3?.ok) {
+    ctx.save();
+    // muzzle flash + drifting cannon smoke at the 3D barrel tip
+    if (muzzleFlash > 0) {
+      const r = 22 + muzzleFlash * 26;
+      const grad = ctx.createRadialGradient(r3.muzzleX, r3.muzzleY, 2, r3.muzzleX, r3.muzzleY, r);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.4, '#facc15');
+      grad.addColorStop(0.8, '#ef4444');
+      grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(r3.muzzleX, r3.muzzleY, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    if (tankSmoke > 0) {
+      const sp = 1 - Math.min(1, tankSmoke / 1.6);
+      for (let s = 0; s < 5; s++) {
+        const sx = r3.muzzleX + (sp * (10 + s * 9) + Math.sin(time * 3 + s) * 3) * (s % 2 ? 1 : -1) * 0.6;
+        const sy = r3.muzzleY - sp * (20 + s * 12) + Math.sin(time * 5 + s) * 3;
+        const sr = (7 + s * 3) * (0.7 + sp * 1.1);
+        ctx.fillStyle = `rgba(214, 220, 228, ${((1 - sp) * 0.5).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    drawNepalFlag(ctx, tx - r3.facing * 40, ty - 128, time);
+    drawArmyColonel(ctx, tx - r3.facing * 132, ty + 2, r3.facing, time, colonelShout);
+    ctx.restore();
+    return;
+  }
   ctx.save();
   // Ground shadow
   ctx.fillStyle = 'rgba(0,0,0,0.5)';

@@ -37,7 +37,29 @@ export type EnemyType =
   | 'bearbahadur'
   | 'bhim'
   | 'monkey'
-  | 'gunner';
+  | 'gunner'
+  | 'tank';
+
+/** Stage 4 armored tank hazard (live 3D turret / barrel state). */
+export interface TankBrain {
+  /** chassis heading: 0 = facing screen-right, PI = screen-left (eases through a pivot turn) */
+  heading: number;
+  headingTarget: number;
+  aimYaw: number;
+  pitch: number;
+  recoil: number;
+  /** seconds the target has stayed behind the tank (pivot-turn trigger) */
+  behindT: number;
+  /** next lock-on beep (seconds into the telegraph) */
+  beepAt: number;
+  rumbleT: number;
+  crushCd: Record<string, number>;
+  /** current drive velocity (px/s) for crush / vibration */
+  vx: number;
+  cruise: number;
+  /** muzzle from the last 3D draw: world x + height above the tank's ground line */
+  muzzle?: { x: number; h: number };
+}
 
 /** Bhatbhate Bhim (Stage 2 / 3 biker): Harley harassment -> wipeout -> on-foot brawler. */
 export type BhimPhase = 'BIKE_ATTACK' | 'BIKE_ACCIDENT_SLIDE' | 'RETURN_WAIT' | 'DUST_OFF' | 'ON_FOOT';
@@ -126,6 +148,7 @@ export interface Enemy extends Fighter {
   /** Temple monkey: current baked animation + the elapsed-clock time it started (drawing only). */
   mkAnim?: string;
   mkStart?: number;
+  tank?: TankBrain;
   attackHitPlayer: boolean;
   scoreValue: number;
   damage: number;

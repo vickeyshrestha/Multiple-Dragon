@@ -740,6 +740,70 @@ export class SoundEngine {
     o.stop(now + 0.42);
   }
 
+  /** One pulse of a diesel tank engine (call every ~0.2 s while it drives): low chug + track clatter. */
+  playTankRumble(intensity = 1): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const v = Math.max(0.05, Math.min(1, intensity));
+    this.sfxNoise(now, 0.24, 'lowpass', 110, 1.6, 0.34 * v, 0.02);
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(46 + Math.random() * 6, now);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 180;
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.16 * v, now + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+    o.connect(lp);
+    lp.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.25);
+    if (Math.random() < 0.6) this.sfxNoise(now + 0.08, 0.05, 'bandpass', 1500, 3, 0.07 * v, 0.003); // track links
+  }
+
+  /** Targeting lock-on blip (higher pitch = closer to firing). */
+  playLockOnBeep(urgency = 0): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'square';
+    o.frequency.setValueAtTime(1180 + urgency * 520, now);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.09, now + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.1);
+  }
+
+  /** Tank cannon round detonating: crack + deep boom + debris hiss. */
+  playTankShellBoom(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.sfxNoise(now, 0.1, 'highpass', 1400, 0.7, 0.5, 0.001);
+    this.sfxNoise(now, 1.1, 'lowpass', 300, 0.7, 0.85, 0.004);
+    this.sfxNoise(now + 0.05, 0.8, 'bandpass', 2400, 0.8, 0.12, 0.05);
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(90, now);
+    o.frequency.exponentialRampToValueAtTime(28, now + 0.7);
+    g.gain.setValueAtTime(0.7, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.8);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.82);
+  }
+
   /** Deep male KO grunt. */
   playKoGrunt(): void {
     const ctx = this.ensureCtx();
