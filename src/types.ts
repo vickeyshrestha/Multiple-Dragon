@@ -148,6 +148,8 @@ export interface Enemy extends Fighter {
   /** Temple monkey: current baked animation + the elapsed-clock time it started (drawing only). */
   mkAnim?: string;
   mkStart?: number;
+  /** mercenary gunner: 0 = low ready .. 1 = shouldered, aimed down the sights */
+  gunRaise?: number;
   tank?: TankBrain;
   attackHitPlayer: boolean;
   scoreValue: number;

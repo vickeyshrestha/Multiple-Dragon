@@ -1,4 +1,5 @@
 import './style.css';
+import { drawUfo3D } from './ufo3d';
 import { SoundEngine } from './audio';
 import { applyGraphicsPreset, getGraphicsSettings, MAX_FEATURE_LABELS, setMaxFeature, updateGraphicsSettings, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
 import { CHARACTER_STORIES, CharacterStory } from './characterStories';
@@ -1276,11 +1277,14 @@ function renderCreditsScreen(onDone: () => void, skipLabel = 'SKIP ▶'): void {
         <div class="credits-role">HEAVY ARTILLERY &amp; BAD AIMING</div>
         <div class="credits-name">NEPAL POLICE BAZOOKA &amp; TANK SQUAD</div>
 
+        <div class="credits-role">3D UFO MODEL</div>
+        <div class="credits-name">"UFO DOODLE" BY RE1MONSEN (SKETCHFAB) &bull; CC BY 4.0</div>
+
         <div class="credits-role">SPECIAL THANKS</div>
         <div class="credits-name">POKHARA LAKESIDE CAFE &amp; BOUDHA HOT AIR BALLOONS</div>
 
         <div class="credits-role">TO BE CONTINUED...</div>
-        <div class="credits-name">VICKEY DAI RETURNS SOON &bull; ONLINE CO-OP!</div>
+        <div class="credits-name">VICKEY DAI RETURNS SOON &bull; MORE CHAOS!</div>
       </div>
       <button id="btn-skip-credits" class="prologue-skip-btn">${skipLabel}</button>
     </div>
@@ -2328,7 +2332,10 @@ function showManojComicPrologue(onDone: () => void): void {
         cCtx.lineTo(615, h - 28);
         cCtx.closePath();
         cCtx.fill();
-        drawSpriteFit(cCtx, 'props/ufo.png', 525, ufoY + 52, 85, false);
+        // live 3D saucer (old sprite only while the model streams in)
+        if (!drawUfo3D(cCtx, { key: 'story', x: 525, y: ufoY + 10, width: 176, time: performance.now() / 1000, elevDeg: -10, beam: 0.8 })) {
+          drawSpriteFit(cCtx, 'props/ufo.png', 525, ufoY + 52, 85, false);
+        }
         drawSpriteFit(cCtx, 'vickey_01.png', 485, h - 24, 225, true);
         drawSpriteFit(cCtx, 'vickey_04.png', 575, h - 24, 225, true);
         // Chelsea mini sign on clone

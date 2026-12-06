@@ -74,6 +74,54 @@ function scaledSprite(name: string, w: number, haze: string | null): HTMLCanvasE
  * Draw an airliner frame. (cx, cy) = centre of the frame-0 silhouette; every frame is registered to it.
  * dir 1 = flying right (sprite default), -1 = mirrored. angle > 0 = nose down.
  */
+/** nav / anti-collision light anchors in frame-0 UV space (u: tail 0 -> nose 1, v: top 0 -> bottom 1) */
+const LIGHT_UV: Record<AirlineId, { wing: [number, number]; tail: [number, number]; beacon: [number, number] }> = {
+  nepal_airlines_a350: { wing: [0.33, 0.31], tail: [0.05, 0.6], beacon: [0.6, 0.4] },
+  yeti_airlines: { wing: [0.31, 0.34], tail: [0.09, 0.08], beacon: [0.62, 0.42] },
+  buddha_air: { wing: [0.32, 0.33], tail: [0.08, 0.1], beacon: [0.62, 0.42] },
+};
+
+/** Steady airliner lighting: red beacon pulse + white double-flash strobes (wingtip, tail). */
+function drawAirlinerLights(
+  ctx: CanvasRenderingContext2D,
+  airline: AirlineId,
+  cx: number,
+  cy: number,
+  width: number,
+  dir: 1 | -1,
+  angle: number,
+  t: number
+): void {
+  const f0 = AIRLINER_META[airline].frames[0];
+  const s = width / f0.w;
+  const uv = LIGHT_UV[airline];
+  const ph = t % 1.3; // strobe cycle: two quick flashes
+  const strobe = ph < 0.06 || (ph > 0.16 && ph < 0.22) ? 1 : 0;
+  const beacon = Math.max(0, Math.sin(t * 5.2)) ** 6;
+  if (!strobe && beacon < 0.05) return;
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (dir < 0) ctx.scale(-1, 1);
+  if (angle) ctx.rotate(angle);
+  ctx.globalCompositeOperation = 'lighter';
+  const dot = (u: number, v: number, r: number, col: string, a: number) => {
+    const x = (u - 0.5) * f0.w * s;
+    const y = (v - 0.5) * f0.h * s;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(${col}, ${a.toFixed(2)})`);
+    g.addColorStop(1, `rgba(${col}, 0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  };
+  const r = Math.max(2.5, width * 0.035);
+  if (strobe) {
+    dot(uv.wing[0], uv.wing[1], r, '255, 255, 255', 0.95);
+    dot(uv.tail[0], uv.tail[1], r * 0.8, '255, 255, 255', 0.8);
+  }
+  if (beacon >= 0.05) dot(uv.beacon[0], uv.beacon[1], r * 0.9, '255, 60, 50', 0.85 * beacon);
+  ctx.restore();
+}
+
 export function drawAirliner(
   ctx: CanvasRenderingContext2D,
   airline: AirlineId,
@@ -613,8 +661,10 @@ export function drawSkyPlanes(ctx: CanvasRenderingContext2D, kind: SkyKind, time
     }
     // smoothed pitch from the actual climb rate: level in cruise, nose up/down only while changing altitude
     const angle = p.pitch;
-    const frame = Math.floor(time * 7 + p.phase) & 1; // strobes blink, props spin
-    drawAirliner(ctx, p.airline, frame, cx, p.y + bob, p.w, p.dir, angle, 0.95, HAZE[kind], true);
+    // ONE airframe sprite only: the alternate frames are separate renders whose outline doesn't line up, and
+    // swapping them made the wings / fuselage jitter like flapping. Lights blink procedurally on top instead.
+    drawAirliner(ctx, p.airline, 0, cx, p.y + bob, p.w, p.dir, angle, 0.95, HAZE[kind], true);
+    drawAirlinerLights(ctx, p.airline, cx, p.y + bob, p.w, p.dir, angle, time + p.phase);
   }
 }
 

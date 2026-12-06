@@ -52,6 +52,8 @@ export interface TankDrawOpts {
   vibY?: number;
   /** draw the dark contact oval under the tracks (default true) */
   contactShadow?: boolean;
+  /** real-time soft shadow cast by hull / turret / barrel onto the ground + self-shadowing (default true) */
+  castShadow?: boolean;
 }
 
 export interface TankDrawResult {
@@ -75,11 +77,30 @@ const scene = new THREE.Scene();
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -5000, 5000);
 const tmpV = new THREE.Vector3();
 
+/** shadow-casting sun: high, upper-left and slightly BEHIND the scene, so the cast shadow falls down-right toward the
+ *  viewer like the fighters' shadows (the front key light below does the shading) */
+const SUN_DIR = new THREE.Vector3(-0.85, 1.5, -0.55).normalize();
+const sun = new THREE.DirectionalLight(0xffe6c4, 0.45);
+/** invisible ground that only shows the cast shadow (composited with the tank's alpha) */
+const shadowGround = new THREE.Mesh(
+  new THREE.PlaneGeometry(1, 1),
+  new THREE.ShadowMaterial({ color: 0x000000, opacity: 0.5, transparent: true, depthWrite: false })
+);
 {
   scene.add(new THREE.HemisphereLight(0xfff4e0, 0x4a4036, 1.55));
-  const sun = new THREE.DirectionalLight(0xffe6c4, 2.5);
-  sun.position.set(-1.2, 2.2, 2.0);
+  sun.position.copy(SUN_DIR).multiplyScalar(2000);
+  sun.castShadow = true;
+  sun.shadow.bias = -0.0006;
   scene.add(sun);
+  scene.add(sun.target);
+  const key = new THREE.DirectionalLight(0xffe6c4, 2.2);
+  key.position.set(-1.2, 2.2, 2.0);
+  scene.add(key);
+  shadowGround.rotation.x = -Math.PI / 2;
+  shadowGround.position.y = 0.5; // a hair above y=0 so it never z-fights the track bottoms
+  shadowGround.receiveShadow = true;
+  shadowGround.renderOrder = -1;
+  scene.add(shadowGround);
   const rim = new THREE.DirectionalLight(0xc8d8ff, 0.9);
   rim.position.set(1.5, 1.2, -1.5);
   scene.add(rim);
@@ -131,8 +152,8 @@ async function loadTemplate(): Promise<void> {
   gltf.scene.traverse((o) => {
     const m = o as THREE.Mesh;
     if (m.isMesh) {
-      m.castShadow = false;
-      m.receiveShadow = false;
+      m.castShadow = true; // real-time ground shadow + self-shadowing (turret onto deck, barrel onto hull)
+      m.receiveShadow = true;
       m.frustumCulled = false;
       meshes.push(m);
     }
@@ -296,7 +317,8 @@ function getRenderer(): THREE.WebGLRenderer | null {
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.1;
-      renderer.shadowMap.enabled = false;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     } catch {
       renderer = null;
       return null;
@@ -350,6 +372,33 @@ export function drawTank3D(ctx: CanvasRenderingContext2D, rig: TankRig, o: TankD
   if (root.parent !== scene) scene.add(root);
   root.updateMatrixWorld(true);
 
+  // real-time soft shadow: shadow camera fitted around this tank (world units = CSS px)
+  const shadows = o.castShadow !== false;
+  r.shadowMap.enabled = shadows;
+  shadowGround.visible = shadows;
+  if (shadows) {
+    const mapSize = isTouchDevice() ? 512 : 1024;
+    if (sun.shadow.mapSize.x !== mapSize) {
+      sun.shadow.mapSize.set(mapSize, mapSize);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+    }
+    const sc = sun.shadow.camera;
+    sc.left = -L * 0.95;
+    sc.right = L * 0.95;
+    sc.top = L * 0.95;
+    sc.bottom = -L * 0.95;
+    sc.near = 1;
+    sc.far = L * 6;
+    sc.updateProjectionMatrix();
+    sun.position.copy(SUN_DIR).multiplyScalar(L * 3);
+    sun.target.position.set(0, 0, 0);
+    sun.target.updateMatrixWorld();
+    sun.shadow.normalBias = L * 0.0025;
+    shadowGround.scale.set(L * 2.4, L * 2.4, 1);
+    shadowGround.updateMatrixWorld();
+  }
+
   // ground point (0,0,0) lands `above` px from the top of the canvas
   camera.left = -cssW / 2;
   camera.right = cssW / 2;
@@ -375,8 +424,9 @@ export function drawTank3D(ctx: CanvasRenderingContext2D, rig: TankRig, o: TankD
     const ry = (L * (0.5 * s + 0.22 * c)) * Math.sin(ELEV) + 6;
     ctx.save();
     const g = ctx.createRadialGradient(o.screenX, o.groundY, 0, o.screenX, o.groundY, 1);
-    g.addColorStop(0, 'rgba(0,0,0,0.55)');
-    g.addColorStop(0.7, 'rgba(0,0,0,0.35)');
+    const k = o.castShadow !== false ? 0.55 : 1; // the cast shadow carries most of the darkening now
+    g.addColorStop(0, `rgba(0,0,0,${(0.55 * k).toFixed(2)})`);
+    g.addColorStop(0.7, `rgba(0,0,0,${(0.35 * k).toFixed(2)})`);
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.translate(o.screenX, o.groundY);
     ctx.scale(rx * 1.08, ry * 1.25);

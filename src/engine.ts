@@ -6,6 +6,7 @@ import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, pad
 import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, SpriteBank } from './sprites';
 import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
 import { pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
+import { drawUfo3D, drawUfoGroundShadow, ensureUfoModel, ufoPortraitCanvas } from './ufo3d';
 import { acquireTankRig, charTankRig, drawTank3D, ensureTankModel, releaseTankRig, tankModelReady, type TankRig } from './tank3d';
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
 import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, preloadChitwanPaddy, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
@@ -19,7 +20,7 @@ import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, G
 import { RetroWaterShader } from './waterShader';
 import { resetCanvasCaches } from './canvasReset';
 import { ensureRhinoSprites, getRhinoStandFrame, getRhinoWalkFrame, RHINO_DRAW_SCALE, rhinoSpritesReady, type StreetRhino } from './rhinoBystander';
-import { ensureGunnerSprites, getGunnerFrame, getGunnerWalkFrame, GUNNER_DRAW_SCALE, GUNNER_MUZZLE, gunnerSpritesReady, type GunnerPose } from './mercenaryGunner';
+import { ensureGunnerSprites, getGunnerFrame, getGunnerHoldFrame, getGunnerRaiseFrame, getGunnerWalkFrame, GUNNER_DRAW_SCALE, GUNNER_MUZZLE, gunnerSpritesReady } from './mercenaryGunner';
 import { ensureMonkeySprites, getMonkeyFrame, MONKEY_DRAW_SCALE, monkeySpritesReady, type MonkeyAnim } from './monkeyEnemy';
 import { setWallStage } from './wallTextures';
 import { WeatherSystem } from './weather';
@@ -1874,6 +1875,7 @@ export class BeatEmUpEngine {
     if (stage === 1) void ensureMonkeySprites();
     if (stage === 5) void ensureRhinoSprites(); // True Final Stage street bystanders
     if (stage === 2 || stage === 4) ensureTankModel(); // live 3D tank (Stage 2 ally / Stage 4 hazard)
+    ensureUfoModel(); // live 3D UFO (boss abductions, epilogues, cave extraction, true ending)
     if (stage === 1 || stage === 2 || stage === 3 || stage === 5) void ensureGunnerSprites(); // 3D mercenary shotgunner // bake the temple monkey frames (~1 s, once per session)
     this.stage3Phase = 'street';
     this.stage3Elevator = {
@@ -8384,6 +8386,10 @@ export class BeatEmUpEngine {
    * racks the pump, red laser along the lane) and a buckshot blast down that lane, then a 2 s reload.
    */
   private updateGunnerAI(en: Enemy, p: Player, dt: number): void {
+    // weapon raise: up to the shoulder during the telegraph, held through the shot, lowered during the reload
+    const wantUp = en.state === 'windup' || en.state === 'special';
+    const r0 = en.gunRaise ?? 0;
+    en.gunRaise = wantUp ? Math.min(1, r0 + dt / 0.24) : Math.max(0, r0 - dt / 0.42);
     const dx = p.x - en.x;
     const dz = p.z - en.z;
     const adx = Math.abs(dx);
@@ -8463,11 +8469,17 @@ export class BeatEmUpEngine {
 
   private drawGunner(en: Enemy, ds: number): void {
     const lying = en.state === 'falling' || en.state === 'down';
-    let pose: GunnerPose = 'ready';
-    if (en.state === 'windup') pose = 'aim';
-    else if (en.state === 'special') pose = en.stateTimer > 0.2 ? 'fire' : 'aim';
-    const walking = en.state === 'walk' && !lying;
-    const f = (walking ? getGunnerWalkFrame(en.mkStart ?? 0) : null) ?? getGunnerFrame(pose);
+    const raise = en.gunRaise ?? 0;
+    const walking = en.state === 'walk' && !lying && raise < 0.05;
+    // breathing: slow chest rise in the low-ready hold, shallow and steady once he is locked on target
+    const breath = this.elapsed * (raise >= 1 ? 0.32 : 0.24) + (en.id.length % 7) * 0.13;
+    let f: ReturnType<typeof getGunnerFrame> = null;
+    if (en.state === 'special' && en.stateTimer > 0.2) f = getGunnerFrame('fire');
+    else if (walking) f = getGunnerWalkFrame(en.mkStart ?? 0);
+    else if (raise >= 0.999) f = getGunnerHoldFrame('aim', breath);
+    else if (raise > 0.001) f = getGunnerRaiseFrame(raise);
+    else f = getGunnerHoldFrame('ready', breath);
+    f ??= getGunnerFrame('ready');
     if (!f) return;
     const ctx = this.ctx;
     const s = GUNNER_DRAW_SCALE * ds;
@@ -10196,15 +10208,15 @@ export class BeatEmUpEngine {
       return;
     }
     if (this.broccoliEpilogueTimer > 0) {
-      renderChitwanEpilogue(ctx, this.broccoliEpilogueTimer, this.viewW, this.viewH, this.sprites.get('props/ufo.png'), 'broccoli');
+      renderChitwanEpilogue(ctx, this.broccoliEpilogueTimer, this.viewW, this.viewH, (x, y, w) => this.drawUfo('epilogue', x, y, w), 'broccoli');
       return;
     }
     if (this.broccoliEpilogueTimer > 0) {
-      renderChitwanEpilogue(ctx, this.broccoliEpilogueTimer, this.viewW, this.viewH, this.sprites.get('props/ufo.png'), 'broccoli');
+      renderChitwanEpilogue(ctx, this.broccoliEpilogueTimer, this.viewW, this.viewH, (x, y, w) => this.drawUfo('epilogue', x, y, w), 'broccoli');
       return;
     }
     if (this.epilogueTimer > 0) {
-      renderChitwanEpilogue(ctx, this.epilogueTimer, this.viewW, this.viewH, this.sprites.get('props/ufo.png'));
+      renderChitwanEpilogue(ctx, this.epilogueTimer, this.viewW, this.viewH, (x, y, w) => this.drawUfo('epilogue', x, y, w));
       return;
     }
     if (this.stage5EndingTimer > 0) {
@@ -14426,6 +14438,24 @@ export class BeatEmUpEngine {
     }
   }
 
+  /** The live 3D UFO (falls back to the old sprite only while the model streams in / without WebGL). */
+  private drawUfo(key: string, x: number, y: number, w: number, opts: { alpha?: number; beam?: number; elevDeg?: number } = {}): void {
+    const ctx = this.ctx;
+    if (drawUfo3D(ctx, { key, x, y, width: w, time: this.realClock(), viewH: this.viewH, ...opts })) return;
+    const img = this.sprites.get('props/ufo.png');
+    if (!img) return;
+    const h = img.height * (w / img.width);
+    ctx.save();
+    if (opts.alpha !== undefined) ctx.globalAlpha *= opts.alpha;
+    ctx.drawImage(img, x - w / 2, y - h / 2, w, h);
+    ctx.restore();
+  }
+
+  /** wall-clock seconds (keeps the saucer spinning through paused / cutscene frames where elapsed stands still) */
+  private realClock(): number {
+    return performance.now() / 1000;
+  }
+
   private drawCaveExtraction(): void {
     const ce = this.caveExtraction;
     if (!ce) return;
@@ -14512,11 +14542,11 @@ export class BeatEmUpEngine {
       }
     }
 
-    const ufoImg = this.sprites.get('props/ufo.png');
-    if (ufoImg) {
+    {
       const ufoW = compact ? 210 : 270;
-      const ufoH = ufoImg.height * (ufoW / ufoImg.width);
-      ctx.drawImage(ufoImg, ufoSX - ufoW / 2, ufoSY - ufoH / 2, ufoW, ufoH);
+      const beamOn = body && (ce.phase === 'lock' || ce.phase === 'lift' || ce.phase === 'flash') ? 1 : 0;
+      if (body) drawUfoGroundShadow(ctx, ufoSX, body.z + 4, ufoW, body.z - ufoSY);
+      this.drawUfo('cave', ufoSX, ufoSY, ufoW, { beam: beamOn });
     }
 
     // White-cyan capture flash at the top of the beam
@@ -14584,9 +14614,8 @@ export class BeatEmUpEngine {
     }
 
     const cx = w / 2;
-    const ufoImg = this.sprites.get('props/ufo.png');
     const ufoW = compact ? 230 : 320;
-    const ufoH = ufoImg ? ufoImg.height * (ufoW / ufoImg.width) : 90;
+    const ufoH = ufoW * 0.3; // emitter ring sits ~0.3 of the saucer's width below its centre line
     const ufoY = (compact ? 90 : 80) + Math.sin(t * 2.2) * 5;
     const boxH = compact ? 92 : 104;
     const groundY = h - boxH - 26;
@@ -14634,7 +14663,8 @@ export class BeatEmUpEngine {
       ctx.drawImage(alien, 0, -alien.height * s * 0.5, alien.width * s, alien.height * s);
       ctx.restore();
     }
-    if (ufoImg) ctx.drawImage(ufoImg, cx - ufoW / 2, ufoY - ufoH / 2, ufoW, ufoH);
+    drawUfoGroundShadow(ctx, cx, groundY, ufoW, groundY - ufoY, 0.7);
+    this.drawUfo('ending', cx, ufoY, ufoW, { beam: 1 });
 
     // Bottom arcade dialogue box with typewriter text
     const bx = compact ? 10 : 40;
@@ -14742,7 +14772,6 @@ export class BeatEmUpEngine {
       }
     }
 
-    const ufoImg = this.sprites.get('props/ufo.png');
     const isBroccoliAbduct = this.currentStage === 5 && this.stage5CavePhase === 'cave_fight';
     const alienImg = isBroccoliAbduct ? this.sprites.get('broccoli/kd_04.png') : this.sprites.get('boss_alien_dead.png');
     const ds = this.getDepthScale(ua.z);
@@ -14802,13 +14831,11 @@ export class BeatEmUpEngine {
       ctx.restore();
     }
 
-    if (ufoImg) {
+    {
       const ufoW = compact ? 210 : 270;
-      const ufoH = ufoImg.height * (ufoW / ufoImg.width);
       const bob = Math.sin(t * 4.5) * 4;
-      ctx.save();
-      ctx.drawImage(ufoImg, ufoX - ufoW / 2, ufoY - ufoH / 2 + bob, ufoW, ufoH);
-      ctx.restore();
+      drawUfoGroundShadow(ctx, ufoX, groundY + 4, ufoW, groundY - ufoY);
+      this.drawUfo('abduct', ufoX, ufoY + bob, ufoW, { beam: t >= beamStart && t < beamEnd ? 1 : 0 });
     }
   }
 
@@ -14867,10 +14894,9 @@ export class BeatEmUpEngine {
     );
 
     if (cs.mode === 'apology') {
-      const ufo = this.sprites.get('props/ufo.png');
-      if (ufo) {
+      {
         const uw = compact ? 190 : 250;
-        const uh = (ufo.height / ufo.width) * uw;
+        const uh = uw * 0.3;
         const ux = w * 0.68;
         const uy = (compact ? 110 : 95) + Math.sin(cs.animTime * 2.4) * 7;
         ctx.save();
@@ -14882,15 +14908,15 @@ export class BeatEmUpEngine {
         ctx.lineTo(ux - 95, h * 0.65);
         ctx.closePath();
         ctx.fill();
-        ctx.drawImage(ufo, ux - uw / 2, uy - uh / 2, uw, uh);
         ctx.restore();
+        this.drawUfo('apology', ux, uy, uw, { beam: 0.6 });
       }
     }
 
     const activeS5Boss = this.currentStage === 5 ? this.waves.find((w) => w.spawned && !w.cleared && w.isBoss) : undefined;
     const rightPortrait =
       cs.mode === 'apology'
-        ? this.sprites.get('props/ufo.png')
+        ? (ufoPortraitCanvas(this.realClock()) ?? this.sprites.get('props/ufo.png'))
         : this.currentStage === 5 && this.stage5CavePhase === 'cave_fight'
           ? this.sprites.get('broccoli/walk_01.png')
           : this.currentStage === 5

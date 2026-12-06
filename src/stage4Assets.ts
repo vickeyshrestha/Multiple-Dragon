@@ -963,7 +963,8 @@ export function renderChitwanEpilogue(
   t: number,
   viewW: number,
   viewH: number,
-  ufoImg?: HTMLImageElement,
+  /** live 3D saucer drawer (x, y, width) */
+  drawUfo?: (x: number, y: number, w: number) => void,
   mode: 'chitwan' | 'broccoli' = 'chitwan'
 ): void {
   ctx.save();
@@ -1064,10 +1065,8 @@ export function renderChitwanEpilogue(
     const ux = viewW * 0.25 + (moonX - viewW * 0.25) * ease;
     const uy = horizonY - 80 + (moonY - (horizonY - 80)) * ease;
     const uScale = Math.max(0.06, 1 - ease * 0.92);
-    if (ufoImg) {
-      const uw = 210 * uScale;
-      const uh = (ufoImg.height / ufoImg.width) * uw;
-      ctx.drawImage(ufoImg, ux - uw / 2, uy - uh / 2, uw, uh);
+    if (drawUfo) {
+      drawUfo(ux, uy, 210 * uScale);
     } else {
       ctx.fillStyle = '#38bdf8';
       ctx.beginPath();

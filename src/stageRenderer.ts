@@ -2322,8 +2322,10 @@ function drawPokharaLakeside(
     drawNepalFlag(ctx, plazaX + 631, base - 236, time, weatherLevel);
 
     // Background Military Tank stationed behind the arena! (shifted inward on narrow mobile screens so tank & colonel fit)
-    if (cameraX >= 7250) {
-      const tankOffset = viewW < 760 ? 290 : 465;
+    // drawn whenever any part of it (hull + barrel + smoke) is inside the view: rolls in with the scenery, never pops
+    const tankOffset = viewW < 760 ? 290 : 465;
+    const tankSX = plazaX + tankOffset;
+    if (tankSX > -320 && tankSX < viewW + 320) {
       drawPokharaBackgroundTank(ctx, plazaX + tankOffset, base + 4, time, tankMuzzleFlash, tankFacing, tankSmoke, colonelShout);
     }
   }

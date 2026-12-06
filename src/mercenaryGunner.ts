@@ -9,10 +9,14 @@ import * as THREE from 'three';
 import { bakeModelSprites, type BakedFrame } from './modelSprites';
 
 export type GunnerPose = 'ready' | 'aim' | 'fire';
-type GunnerClip = GunnerPose | 'walk';
+/** baked clips: breathing loops for the low-ready and aimed holds, the raise to the shoulder, recoil, walk */
+type GunnerClip = 'ready' | 'raise' | 'aim' | 'fire' | 'walk';
 
 export const GUNNER_DRAW_SCALE = 0.46;
 const WALK_FRAMES = 10;
+const READY_FRAMES = 6;
+const RAISE_FRAMES = 6;
+const AIM_FRAMES = 6;
 
 let frames: Record<GunnerClip, BakedFrame[]> | null = null;
 let loading: Promise<boolean> | null = null;
@@ -21,28 +25,64 @@ export function gunnerSpritesReady(): boolean {
   return frames !== null;
 }
 
+const pick = (list: BakedFrame[] | undefined, cycles: number): BakedFrame | null => {
+  if (!list || list.length === 0) return null;
+  const i = Math.floor((((cycles % 1) + 1) % 1) * list.length) % list.length;
+  return list[i];
+};
+
+/** Static pose (first frame); kept for callers that only need a representative frame. */
 export function getGunnerFrame(pose: GunnerPose): BakedFrame | null {
   return frames?.[pose][0] ?? null;
 }
 
-/** Stride frame (gun held at the hip) for a walk phase in cycles (any real number). */
+/** Stride frame (gun held at low ready) for a walk phase in cycles (any real number). */
 export function getGunnerWalkFrame(cycles: number): BakedFrame | null {
-  const list = frames?.walk;
+  return pick(frames?.walk, cycles);
+}
+
+/** Breathing hold: 'ready' (low ready) or 'aim' (shouldered, aimed down the sights); breath in cycles. */
+export function getGunnerHoldFrame(pose: 'ready' | 'aim', breathCycles: number): BakedFrame | null {
+  return pick(frames?.[pose], breathCycles);
+}
+
+/** Raise from low ready (0) to aimed down sights (1). */
+export function getGunnerRaiseFrame(k: number): BakedFrame | null {
+  const list = frames?.raise;
   if (!list || list.length === 0) return null;
-  const i = Math.floor((((cycles % 1) + 1) % 1) * list.length) % list.length;
-  return list[i];
+  return list[Math.max(0, Math.min(list.length - 1, Math.round(k * (list.length - 1))))];
 }
 
 /**
- * The rig is unusable (identity bones, no clips), so the walk is baked by deforming the body meshes directly: leg
- * vertices below the hips rotate about the hip line (near leg vs far leg split smoothly across the body depth, so the
- * coat never tears), with a knee bend on the forward-swinging leg.
+ * The rig is unusable (identity bones, no clips), so all motion is baked by deforming the body meshes directly:
+ * - legs: vertices below the hips rotate about the hip line (near vs far leg split smoothly across the body depth),
+ *   with a knee bend on the forward-swinging leg;
+ * - arms: the A-pose arms are found from the mesh itself (principal axis of everything well outside the torso) and
+ *   re-posed with a two-bone shoulder / elbow solve so both hands sit on the shotgun (low ready ... aimed down sights);
+ * - breathing: chest swells a touch and the shoulders / arms / head rise and settle.
  */
-interface LegDeformer {
-  apply(phase: number | null): void;
+interface Arm {
+  side: 1 | -1;
+  S: THREE.Vector3; // shoulder
+  dir: THREE.Vector3; // rest arm axis (shoulder -> hand), unit
+  len: number;
+  upper: number; // upper-arm length (forearm = len - upper)
 }
-function makeLegDeformer(model: THREE.Object3D, skip: THREE.Object3D | null): LegDeformer {
-  const parts: Array<{ attr: THREE.BufferAttribute; orig: Float32Array; S: Float32Array; inv: THREE.Matrix4 }> = [];
+export interface BodyPose {
+  /** walk phase in radians (null = legs at rest) */
+  walk: number | null;
+  /** hand targets in body-relative units of H (x forward, y up from the feet, z toward the camera); null = rest */
+  near: THREE.Vector3 | null;
+  far: THREE.Vector3 | null;
+  /** -1..1 breath (chest swell + shoulder rise) */
+  breath: number;
+}
+interface BodyDeformer {
+  H: number;
+  apply(pose: BodyPose): void;
+}
+function makeBodyDeformer(model: THREE.Object3D, skip: THREE.Object3D | null): BodyDeformer {
+  const parts: Array<{ attr: THREE.BufferAttribute; orig: Float32Array; S: Float32Array; inv: THREE.Matrix4; armW: Float32Array; armSide: Int8Array; armT: Float32Array }> = [];
   const box = new THREE.Box3();
   model.updateMatrixWorld(true);
   model.traverse((o) => {
@@ -71,61 +111,162 @@ function makeLegDeformer(model: THREE.Object3D, skip: THREE.Object3D | null): Le
       S[i * 3 + 2] = v.z;
       box.expandByPoint(v);
     }
-    parts.push({ attr, orig, S, inv: m.matrixWorld.clone().invert() });
+    parts.push({ attr, orig, S, inv: m.matrixWorld.clone().invert(), armW: new Float32Array(n), armSide: new Int8Array(n), armT: new Float32Array(n) });
   });
   const H = Math.max(1e-6, box.max.y - box.min.y);
   const cx = (box.min.x + box.max.x) / 2;
   const cz = (box.min.z + box.max.z) / 2;
-  const hipY = box.min.y + 0.47 * H;
-  const kneeY = box.min.y + 0.25 * H;
-  const v = new THREE.Vector3();
+  const y0 = box.min.y;
+  const hipY = y0 + 0.47 * H;
+  const kneeY = y0 + 0.25 * H;
   const smooth = (e0: number, e1: number, x: number) => {
     const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
     return t * t * (3 - 2 * t);
   };
+
+  // ---- find both arms: principal axis of the points clearly outside the torso, per side ----
+  const arms: Arm[] = [];
+  for (const side of [1, -1] as const) {
+    const pts: number[] = [];
+    for (const p of parts) {
+      for (let i = 0; i < p.S.length; i += 3) {
+        if (side * (p.S[i + 2] - cz) > 0.21 * H && p.S[i + 1] > hipY) pts.push(p.S[i], p.S[i + 1], p.S[i + 2]);
+      }
+    }
+    if (pts.length < 30) continue;
+    const c = new THREE.Vector3();
+    for (let i = 0; i < pts.length; i += 3) c.add(new THREE.Vector3(pts[i], pts[i + 1], pts[i + 2]));
+    c.multiplyScalar(3 / pts.length);
+    // covariance + power iteration
+    const C = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < pts.length; i += 3) {
+      const d = [pts[i] - c.x, pts[i + 1] - c.y, pts[i + 2] - c.z];
+      for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) C[r * 3 + q] += d[r] * d[q];
+    }
+    let d = new THREE.Vector3(0, -1, side);
+    for (let it = 0; it < 30; it++) {
+      d = new THREE.Vector3(C[0] * d.x + C[1] * d.y + C[2] * d.z, C[3] * d.x + C[4] * d.y + C[5] * d.z, C[6] * d.x + C[7] * d.y + C[8] * d.z).normalize();
+    }
+    if (d.z * side < 0) d.negate(); // shoulder -> hand points away from the body
+    // shoulder: where the axis crosses 0.15 H off the body centre; hand: farthest point along the axis
+    const tS = (cz + side * 0.15 * H - c.z) / (Math.abs(d.z) > 1e-4 ? d.z : 1e-4);
+    const S0 = c.clone().addScaledVector(d, tS);
+    let tMax = 0;
+    for (let i = 0; i < pts.length; i += 3) tMax = Math.max(tMax, (pts[i] - S0.x) * d.x + (pts[i + 1] - S0.y) * d.y + (pts[i + 2] - S0.z) * d.z);
+    arms.push({ side, S: S0, dir: d, len: tMax, upper: tMax * 0.47 });
+  }
+  // per-vertex arm membership (rest pose): which arm, how much, and where along it
+  for (const p of parts) {
+    for (let i = 0, j = 0; i < p.S.length; i += 3, j++) {
+      const x = p.S[i];
+      const y = p.S[i + 1];
+      const z = p.S[i + 2];
+      for (const arm of arms) {
+        const w = smooth(0.1 * H, 0.165 * H, arm.side * (z - cz)) * smooth(hipY - 0.02 * H, hipY + 0.04 * H, y);
+        if (w <= 0) continue;
+        p.armW[j] = w;
+        p.armSide[j] = arm.side;
+        p.armT[j] = (x - arm.S.x) * arm.dir.x + (y - arm.S.y) * arm.dir.y + (z - arm.S.z) * arm.dir.z;
+      }
+    }
+  }
+
+  // two-bone solve -> rotations for the upper arm and forearm
+  const solve = (arm: Arm, target: THREE.Vector3) => {
+    const a = arm.upper;
+    const b = arm.len - arm.upper;
+    const T = new THREE.Vector3(cx + target.x * H, y0 + target.y * H, cz + target.z * H);
+    const toT = T.clone().sub(arm.S);
+    const dist = Math.max(Math.abs(a - b) + 1e-4, Math.min(a + b - 1e-4, toT.length()));
+    const u = toT.normalize();
+    const cosA = (a * a + dist * dist - b * b) / (2 * a * dist);
+    const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+    // elbow hangs down and a little out to the side / back
+    const pole = new THREE.Vector3(-0.25, -1, arm.side * 0.55);
+    const pp = pole.addScaledVector(u, -pole.dot(u)).normalize();
+    const E = arm.S.clone().addScaledVector(u, a * cosA).addScaledVector(pp, a * sinA);
+    const Hd = arm.S.clone().addScaledVector(u, dist);
+    const qU = new THREE.Quaternion().setFromUnitVectors(arm.dir, E.clone().sub(arm.S).normalize());
+    const qF = new THREE.Quaternion().setFromUnitVectors(arm.dir, Hd.clone().sub(E).normalize());
+    const E0 = arm.S.clone().addScaledVector(arm.dir, a);
+    return { qU, qF, E, E0 };
+  };
+
+  const v = new THREE.Vector3();
+  const vu = new THREE.Vector3();
+  const vf = new THREE.Vector3();
   return {
-    apply(phase) {
+    H,
+    apply(pose) {
+      const sols = new Map<number, ReturnType<typeof solve>>();
+      for (const arm of arms) {
+        const t = arm.side > 0 ? pose.near : pose.far;
+        if (t) sols.set(arm.side, solve(arm, t));
+      }
+      const rise = 0.006 * H * pose.breath;
+      const swell = 0.016 * pose.breath;
+      const walk = pose.walk;
       for (const p of parts) {
         const arr = p.attr.array as Float32Array;
-        if (phase === null) {
-          arr.set(p.orig);
-          p.attr.needsUpdate = true;
-          continue;
-        }
-        const A = 0.4; // hip swing (rad)
-        const near = A * Math.sin(phase);
-        const far = -near;
-        // knee flex on whichever leg is swinging forward (foot lifts clear of the ground)
-        const kneeNear = 0.55 * Math.max(0, Math.cos(phase));
-        const kneeFar = 0.55 * Math.max(0, -Math.cos(phase));
-        for (let i = 0; i < p.orig.length; i += 3) {
+        for (let i = 0, j = 0; i < p.orig.length; i += 3, j++) {
           let x = p.S[i];
           let y = p.S[i + 1];
-          const z = p.S[i + 2];
-          const w = smooth(hipY + 0.05 * H, hipY - 0.07 * H, y); // 1 on the legs, 0 on the torso
-          if (w <= 0) {
-            arr[i] = p.orig[i];
-            arr[i + 1] = p.orig[i + 1];
-            arr[i + 2] = p.orig[i + 2];
-            continue;
+          let z = p.S[i + 2];
+          const aw = p.armW[j];
+          // legs (never the hands that hang down near the hips)
+          if (walk !== null) {
+            const w = smooth(hipY + 0.05 * H, hipY - 0.07 * H, y) * (1 - aw);
+            if (w > 0) {
+              const A = 0.4; // hip swing (rad)
+              const near = A * Math.sin(walk);
+              const far = -near;
+              const kneeNear = 0.55 * Math.max(0, Math.cos(walk));
+              const kneeFar = 0.55 * Math.max(0, -Math.cos(walk));
+              const s = smooth(cz - 0.05 * H, cz + 0.05 * H, z); // 0 = far leg, 1 = near leg
+              const kb = (kneeFar + (kneeNear - kneeFar) * s) * smooth(kneeY + 0.03 * H, kneeY - 0.05 * H, y);
+              if (kb > 0) {
+                const dx = x - cx;
+                const dy = y - kneeY;
+                const c = Math.cos(-kb);
+                const sn = Math.sin(-kb);
+                x = cx + dx * c - dy * sn;
+                y = kneeY + dx * sn + dy * c;
+              }
+              const ang = (far + (near - far) * s) * w;
+              const dx = x - cx;
+              const dy = y - hipY;
+              const c = Math.cos(ang);
+              const sn = Math.sin(ang);
+              x = cx + dx * c - dy * sn;
+              y = hipY + dx * sn + dy * c;
+            }
           }
-          const s = smooth(cz - 0.05 * H, cz + 0.05 * H, z); // 0 = far leg, 1 = near leg
-          // knee bend first (lower leg about the knee, heel goes back), then the whole leg about the hip
-          const kb = (kneeFar + (kneeNear - kneeFar) * s) * smooth(kneeY + 0.03 * H, kneeY - 0.05 * H, y);
-          if (kb > 0) {
-            const dx = x - cx;
-            const dy = y - kneeY;
-            const c = Math.cos(-kb);
-            const sn = Math.sin(-kb);
-            x = cx + dx * c - dy * sn;
-            y = kneeY + dx * sn + dy * c;
+          // arms
+          if (aw > 0) {
+            const sol = sols.get(p.armSide[j]);
+            const arm = p.armSide[j] > 0 ? arms.find((r) => r.side > 0) : arms.find((r) => r.side < 0);
+            if (sol && arm) {
+              v.set(x, y, z);
+              vu.copy(v).sub(arm.S).applyQuaternion(sol.qU).add(arm.S);
+              vf.copy(v).sub(sol.E0).applyQuaternion(sol.qF).add(sol.E);
+              const fw = smooth(arm.upper - 0.05 * H, arm.upper + 0.05 * H, p.armT[j]);
+              const nx = vu.x + (vf.x - vu.x) * fw;
+              const ny = vu.y + (vf.y - vu.y) * fw;
+              const nz = vu.z + (vf.z - vu.z) * fw;
+              x += (nx - x) * aw;
+              y += (ny - y) * aw;
+              z += (nz - z) * aw;
+            }
           }
-          const ang = (far + (near - far) * s) * w;
-          const dx = x - cx;
-          const dy = y - hipY;
-          const c = Math.cos(ang);
-          const sn = Math.sin(ang);
-          v.set(cx + dx * c - dy * sn, hipY + dx * sn + dy * c, z).applyMatrix4(p.inv);
+          // breathing: chest swells, everything above the waist rises a touch
+          if (pose.breath !== 0) {
+            const up = smooth(y0 + 0.5 * H, y0 + 0.78 * H, p.S[i + 1]);
+            const chest = up * (1 - smooth(y0 + 0.8 * H, y0 + 0.88 * H, p.S[i + 1])) * (1 - aw);
+            x += (x - cx) * swell * chest;
+            z += (z - cz) * swell * 0.6 * chest;
+            y += rise * up * (1 - aw); // arms follow the breath through their hand targets
+          }
+          v.set(x, y, z).applyMatrix4(p.inv);
           arr[i] = v.x;
           arr[i + 1] = v.y;
           arr[i + 2] = v.z;
@@ -150,12 +291,20 @@ export function ensureGunnerSprites(): Promise<boolean> {
     let bodyH = 1;
     let scene: THREE.Scene | null = null;
     const FIT_PX = 400;
-    let legs: LegDeformer | null = null;
+    let body: BodyDeformer | null = null;
+    // hold poses (units of body height; x forward from the body centre, y up from the feet, z toward the camera):
+    // trigger-hand grip point and barrel angle (rad, + = muzzle up). The support hand is derived from the gun.
+    const READY = { hand: new THREE.Vector3(0.075, 0.555, 0.1), barrel: -0.36, gunZ: 0.1 };
+    const AIM = { hand: new THREE.Vector3(0.16, 0.772, 0.075), barrel: 0, gunZ: 0.075 };
+    const GRIP_AT = 0.3; // trigger grip along the gun from the butt (0) to the muzzle (1)
+    const FORE_AT = 0.62; // pump / fore-end
+    const ease = (t: number) => t * t * (3 - 2 * t);
     loading = bakeModelSprites<GunnerClip>({
       url: '/assets/models/mercenary_gunner.glb',
       clips: {
-        ready: { frames: 1, loop: false },
-        aim: { frames: 1, loop: false },
+        ready: { frames: READY_FRAMES, loop: true },
+        raise: { frames: RAISE_FRAMES, loop: false },
+        aim: { frames: AIM_FRAMES, loop: true },
         fire: { frames: 1, loop: false },
         walk: { frames: WALK_FRAMES, loop: true },
       },
@@ -191,35 +340,59 @@ export function ensureGunnerSprites(): Promise<boolean> {
         }
         const bb = new THREE.Box3().setFromObject(model, true);
         bodyH = bb.max.y - bb.min.y;
-        legs = makeLegDeformer(model, gun);
+        body = makeBodyDeformer(model, gun);
       },
       pose: (_model, clip, k) => {
-        legs?.apply(clip === 'walk' ? (k / WALK_FRAMES) * Math.PI * 2 : null);
+        // clip -> hold blend (0 low ready .. 1 aimed), breath, recoil
+        let blend = 0;
+        let breath = 0;
+        let kick = 0;
+        let walk: number | null = null;
+        if (clip === 'walk') walk = (k / WALK_FRAMES) * Math.PI * 2;
+        else if (clip === 'ready') breath = Math.sin((k / READY_FRAMES) * Math.PI * 2);
+        else if (clip === 'raise') blend = ease(k / (RAISE_FRAMES - 1));
+        else if (clip === 'aim') {
+          blend = 1;
+          breath = 0.45 * Math.sin((k / AIM_FRAMES) * Math.PI * 2); // shallow breath while holding the sights
+        } else if (clip === 'fire') {
+          blend = 1;
+          kick = 1;
+        }
+        const L = gunLen / Math.max(1e-6, bodyH); // gun length in body heights
+        const rise = 0.006 * breath;
+        const barrel = READY.barrel + (AIM.barrel - READY.barrel) * blend + kick * 0.13;
+        const hand = READY.hand.clone().lerp(AIM.hand, blend);
+        hand.x -= kick * 0.035; // recoil shoves the shoulder back
+        hand.y += kick * 0.012 + rise;
+        const gunZ = READY.gunZ + (AIM.gunZ - READY.gunZ) * blend;
+        const axis = new THREE.Vector3(Math.cos(barrel), Math.sin(barrel), 0);
+        // support hand under the pump: along the barrel from the grip, reaching across the body
+        const support = hand.clone().addScaledVector(axis, (FORE_AT - GRIP_AT) * L);
+        support.y -= 0.004 + 0.034 * blend; // cradles the pump from below once the gun is shouldered
+        support.z = gunZ - 0.03;
+        body?.apply({ walk, near: hand, far: support, breath });
         if (!gun || !scene) return;
-        const key: GunnerPose = clip === 'walk' ? 'ready' : clip;
         const g = gun as THREE.Mesh;
         if (!g.parent) scene.add(g);
-        // the prop already points +X after the yaw but sags ~14 deg muzzle-down: level it, then tilt for the pose
-        const tilt = 0.25 + (key === 'ready' ? -0.45 : key === 'fire' ? 0.28 : 0);
-        const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), tilt);
+        // the prop already points +X after the yaw but sags ~14 deg muzzle-down: level it (+0.25), then the barrel angle
+        const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.25 + barrel);
         q.multiply(gunQ);
         g.quaternion.copy(q);
         g.scale.copy(gunS);
-        // place the gun's centre so the grip sits at the near hip (hip-fire stance), barrel out in front
-        const back = key === 'fire' ? 0.04 * bodyH : 0;
-        const hipY = (key === 'ready' ? 0.47 : 0.53) * bodyH;
-        g.position.set(0.03 * bodyH + gunLen * 0.3 - back, hipY, 0.11 * bodyH);
+        // gun centre: from the grip, half a gun minus the grip offset along the barrel; sits just above the hand
+        const centre = hand.clone().addScaledVector(axis, (0.5 - GRIP_AT) * L);
+        centre.y += 0.022 - 0.06 * blend; // the box centre sits above the grip once the gun is level
+        g.position.set(0, 0, 0);
         g.updateMatrixWorld(true);
-        // centre the actual bounding box on that point (the mesh origin is not at its centre)
         const c = new THREE.Box3().setFromObject(g, true).getCenter(new THREE.Vector3());
-        g.position.x += 0.03 * bodyH + gunLen * 0.3 - back - c.x;
-        g.position.y += hipY - c.y;
-        g.position.z += 0.11 * bodyH - c.z;
+        g.position.set(centre.x * bodyH - c.x, centre.y * bodyH - c.y, gunZ * bodyH - c.z);
         g.updateMatrixWorld(true);
-        if (key === 'aim') {
+        if (clip === 'aim' && k === 0) {
+          // muzzle = front end of the placed barrel (top of the box at the front)
           const ppm = FIT_PX / bodyH;
-          GUNNER_MUZZLE.x = (0.03 * bodyH + gunLen * 0.8) * ppm;
-          GUNNER_MUZZLE.y = -hipY * ppm - 6;
+          const gb = new THREE.Box3().setFromObject(g, true);
+          GUNNER_MUZZLE.x = gb.max.x * ppm;
+          GUNNER_MUZZLE.y = -(gb.max.y - 0.012 * bodyH) * ppm;
         }
       },
     })
@@ -234,4 +407,9 @@ export function ensureGunnerSprites(): Promise<boolean> {
       });
   }
   return loading;
+}
+
+/** debug: every baked clip */
+export function __debugFrames(): Record<string, BakedFrame[]> {
+  return (frames ?? {}) as Record<string, BakedFrame[]>;
 }
