@@ -153,6 +153,12 @@ export function setDynamicShadowLight(light: { deviceX: number; viewWDevice: num
  * Draw a real-time ground-projected silhouette shadow anchored at (groundX, groundY).
  * Supports jump-height shrinking/fading and sloped terrain alignment.
  */
+/** Stages without a dynamic light (open daylight, e.g. the True Final snowfield) can still ask for feathered shadows. */
+let softShadowsByDefault = false;
+export function setSoftShadowsByDefault(on: boolean): void {
+  softShadowsByDefault = on;
+}
+
 export function drawSilhouetteShadow(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement | HTMLCanvasElement,
@@ -193,6 +199,10 @@ export function drawSilhouetteShadow(
     scaleY = -(0.2 + Math.min(0.55, and * 0.62));
     baseAlpha = 0.48 - Math.min(0.1, and * 0.12);
     soft = true;
+  }
+  if (!soft && softShadowsByDefault) {
+    soft = true; // daylight: same sun-angle projection, just a feathered penumbra and a slightly lighter core
+    baseAlpha *= 0.92;
   }
   // feathered penumbra: pre-blurred silhouette cached per sprite (a per-entity ctx.filter blur each frame is costly)
   const shadowSrc = soft ? getSoftSilhouette(sil, Math.max(1, Math.min(6, (2 * sil.width) / Math.max(1, Math.abs(drawW))))) : sil;
@@ -408,6 +418,7 @@ export class SpriteBank {
     for (let i = 1; i <= 8; i++) files.push(`champa/champa_combat_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 31; i++) files.push(`mahanayak/mahanayak_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 9; i++) files.push(`vickey_${String(i).padStart(2, '0')}.png`);
+    for (let i = 0; i < 8; i++) files.push(`vickey_ciya/walk_${i}.png`, `vickey_ciya/combat_${i}.png`); // Stage 3 tuxedo + sledgehammer
     for (let i = 1; i <= 9; i++) files.push(`enemy_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 39; i++) files.push(`exp_${String(i).padStart(2, '0')}.png`);
 

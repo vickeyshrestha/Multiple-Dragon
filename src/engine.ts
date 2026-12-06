@@ -3,7 +3,7 @@ import { getGraphicsSettings, isMaxFeatureOn, applyGraphicsPreset, updateGraphic
 import { CHARACTER_STORIES, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue, QUESADILLA_MINI_DEFEAT_DIALOGUE } from './characterStories';
 import { Foliage3DEngine } from './foliage3d';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
-import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, SpriteBank } from './sprites';
+import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank } from './sprites';
 import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
 import { pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
 import { drawUfo3D, drawUfoGroundShadow, ensureUfoModel, ufoPortraitCanvas } from './ufo3d';
@@ -21,6 +21,7 @@ import { RetroWaterShader } from './waterShader';
 import { resetCanvasCaches } from './canvasReset';
 import { ensureRhinoSprites, getRhinoStandFrame, getRhinoWalkFrame, RHINO_DRAW_SCALE, rhinoSpritesReady, type StreetRhino } from './rhinoBystander';
 import { ensureGunnerSprites, getGunnerFrame, getGunnerHoldFrame, getGunnerRaiseFrame, getGunnerWalkFrame, GUNNER_DRAW_SCALE, GUNNER_MUZZLE, gunnerSpritesReady } from './mercenaryGunner';
+import { CIYA_COMBAT, CIYA_POSE, CIYA_SCALE, CIYA_WALK, CIYA_WALK_CYCLE } from './vickeyCiya';
 import { ensureMonkeySprites, getMonkeyFrame, MONKEY_DRAW_SCALE, monkeySpritesReady, type MonkeyAnim } from './monkeyEnemy';
 import { setWallStage } from './wallTextures';
 import { WeatherSystem } from './weather';
@@ -1760,6 +1761,9 @@ export class BeatEmUpEngine {
     this.gunnerBossReinforced = false;
     this.gunnerCaveTimer = -1;
     this.buckshot = [];
+    this.ciyaRings = [];
+    this.ciyaDebris = [];
+    this.ciyaKoAt = -1;
     this.buckshotHits.clear();
     this.gunFlashes = [];
     for (const r of this.tankRigs.values()) releaseTankRig(r);
@@ -1875,6 +1879,7 @@ export class BeatEmUpEngine {
     if (stage === 1) void ensureMonkeySprites();
     if (stage === 5) void ensureRhinoSprites(); // True Final Stage street bystanders
     if (stage === 2 || stage === 4) ensureTankModel(); // live 3D tank (Stage 2 ally / Stage 4 hazard)
+    setSoftShadowsByDefault(stage === 5); // open snowfield daylight: feathered silhouette shadows
     ensureUfoModel(); // live 3D UFO (boss abductions, epilogues, cave extraction, true ending)
     if (stage === 1 || stage === 2 || stage === 3 || stage === 5) void ensureGunnerSprites(); // 3D mercenary shotgunner // bake the temple monkey frames (~1 s, once per session)
     this.stage3Phase = 'street';
@@ -4511,6 +4516,7 @@ export class BeatEmUpEngine {
     this.updateEnemies(dt);
     if (this.currentStage === 5 || this.streetRhinos.length > 0) this.updateStreetRhinos(dt);
     this.updateGunnerSystem(dt);
+    this.updateCiyaSystem(dt);
     if (this.currentStage === 4) this.updateTankSystem(dt);
     this.updateCaveDuo(dt);
     this.clampStage3Enemies();
@@ -5532,8 +5538,8 @@ export class BeatEmUpEngine {
       if (this.stage3Phase === 'street') {
         zoneMaxX = 1860;
       } else if (this.stage3Phase === 'elevator') {
-        minX = 2130;
-        zoneMaxX = 2970;
+        minX = this.cameraX; // real walls: elevatorXBounds(p.z) below
+        zoneMaxX = this.cameraX + this.viewW;
       } else {
         minX = Math.max(minX, 3425);
         zoneMaxX = 4460;
@@ -5546,6 +5552,11 @@ export class BeatEmUpEngine {
     p.x = Math.max(minX, Math.min(maxX, p.x));
     const pBounds = this.getWalkableBounds(p.x);
     p.z = Math.max(pBounds.minY + 12, Math.min(pBounds.maxY - 10, p.z));
+    if (this.currentStage === 3 && this.stage3Phase === 'elevator') {
+      // Cabin walls follow the drawn perspective floor (depends on screen width): never on the side walls
+      const eb = this.elevatorXBounds(p.z);
+      p.x = Math.max(eb.min, Math.min(eb.max, p.x));
+    }
 
     const bossVictoryWave = this.waves.find((w) => w.spawned && !w.cleared);
     if (bossVictoryWave?.isBoss && bossVictoryWave.bossKind !== 'mini' && (this.enemies.find((e) => this.isBossType(e.type))?.hp ?? 1) <= 0) {
@@ -6449,7 +6460,8 @@ export class BeatEmUpEngine {
       const sz = waveBounds.minY + 35 + ((i * 53) % Math.max(80, waveBounds.maxY - waveBounds.minY - 60));
       if (inElevator) {
         // In Stage 3 elevator, enemies drop straight down from the roof hatch
-        const sx = 2230 + ((i + 0.5) / Math.max(1, count)) * 640 + (Math.random() - 0.5) * 40;
+        const eb = this.elevatorXBounds(sz, 70);
+        const sx = eb.min + ((i + 0.5) / Math.max(1, count)) * Math.max(0, eb.max - eb.min) + (Math.random() - 0.5) * 40;
         const en = this.createEnemy(t, sx, sz);
         en.yOffset = -540 - i * 85;
         en.vy = 160;
@@ -6837,9 +6849,20 @@ export class BeatEmUpEngine {
     ctx.restore();
   }
 
+  /**
+   * Stage 3 elevator cabin floor edges in world x at depth z. Mirrors renderStage3Elevator's trapezoid
+   * (back edge viewW*0.22..0.78 at laneTop, full width at viewH) so it holds on any screen aspect.
+   */
+  private elevatorXBounds(z: number, margin = 42): { min: number; max: number } {
+    const winX = this.viewW * 0.22;
+    const t = Math.max(0, Math.min(1, (z - this.laneTop) / Math.max(1, this.viewH - this.laneTop)));
+    const inset = winX * (1 - t) + margin;
+    return { min: this.cameraX + inset, max: this.cameraX + this.viewW - inset };
+  }
+
   private stage3ZoneX(): { min: number; max: number } | null {
     if (this.currentStage !== 3) return null;
-    if (this.stage3Phase === 'elevator') return { min: 2130, max: 2970 };
+    if (this.stage3Phase === 'elevator') return { min: this.cameraX, max: this.cameraX + this.viewW };
     if (this.stage3Phase === 'rooftop') return { min: 3425, max: 4460 };
     return null;
   }
@@ -6858,6 +6881,10 @@ export class BeatEmUpEngine {
       if (en.yOffset >= 0 || elevator) {
         const b = this.getWalkableBounds(en.x);
         en.z = Math.max(b.minY + 12, Math.min(b.maxY - 10, en.z));
+      }
+      if (elevator) {
+        const eb = this.elevatorXBounds(en.z);
+        en.x = Math.max(eb.min, Math.min(eb.max, en.x));
       }
     };
     for (const en of this.enemies) clampOne(en);
@@ -7076,6 +7103,10 @@ export class BeatEmUpEngine {
       }
       if (en.type === 'gunner') {
         this.updateGunnerAI(en, p, dt);
+        continue;
+      }
+      if (this.isCiyaVickey(en)) {
+        this.updateCiyaVickeyAI(en, p, dt, aliveList);
         continue;
       }
 
@@ -8555,6 +8586,340 @@ export class BeatEmUpEngine {
     }
   }
 
+  // ===================== Stage 3 Ciya Cafe boss: tuxedo Vickey with a sledgehammer =====================
+
+  /** Live slam shockwaves (world x/z of the hammer impact) + stone debris thrown by each impact. */
+  private ciyaRings: Array<{ x: number; z: number; t: number; hit: Set<string> }> = [];
+  private ciyaDebris: Array<{ x: number; z: number; h: number; vx: number; vh: number; vz: number; life: number; c: string }> = [];
+  private ciyaKoAt = -1;
+
+  private isCiyaVickey(en: Enemy): boolean {
+    return en.type === 'vickey' && this.currentStage === 3;
+  }
+
+  private ciyaIdle(en: Enemy, cooldown: number): void {
+    en.state = 'idle';
+    en.stateTimer = 0;
+    en.armor = 0;
+    en.ciyaMove = undefined;
+    en.aiCooldown = cooldown;
+  }
+
+  private updateCiyaVickeyAI(en: Enemy, p: Player, dt: number, players: Player[]): void {
+    en.ciyaSlamCd = (en.ciyaSlamCd ?? 3.5) - dt;
+    const st = en.state;
+    if (en.ciyaMove && (st === 'windup' || st === 'punch' || st === 'slam' || st === 'special')) {
+      en.stateTimer -= dt;
+      if (en.ciyaMove === 'swing') {
+        if (st === 'windup' && en.stateTimer <= 0) {
+          en.state = 'punch'; // active: lunge forward behind the hammer head
+          en.stateTimer = 0.22;
+          en.ciyaHit = false;
+          en.x += en.facing * 18;
+        } else if (st === 'punch') {
+          this.ciyaSwingHit(en, players);
+          if (en.stateTimer <= 0) {
+            en.state = 'special'; // recovery: hammer drags back to low ready
+            en.stateTimer = 0.55;
+          }
+        } else if (st === 'special' && en.stateTimer <= 0) {
+          this.ciyaIdle(en, 0.3);
+        }
+      } else if (st === 'windup' && en.stateTimer <= 0) {
+        en.state = 'slam';
+        en.stateTimer = 0.24;
+        en.armor = 0;
+        this.ciyaSlamImpact(en);
+      } else if (st === 'slam' && en.stateTimer <= 0) {
+        en.state = 'special';
+        en.stateTimer = 0.62;
+      } else if (st === 'special' && en.stateTimer <= 0) {
+        this.ciyaIdle(en, 0.35);
+      }
+      return;
+    }
+
+    en.armor = 0;
+    en.ciyaMove = undefined;
+    if (en.state !== 'idle' && en.state !== 'walk') en.state = 'idle';
+    const dx = p.x - en.x;
+    const dz = p.z - en.z;
+    const adx = Math.abs(dx);
+    if (adx > 20) en.facing = dx > 0 ? 1 : -1;
+    en.aiCooldown -= dt;
+
+    if (en.aiCooldown <= 0) {
+      const close = players.filter((pl) => Math.hypot(pl.x - en.x, (pl.z - en.z) / 0.42) < 230 && pl.yOffset > -40);
+      const surrounded = close.some((pl) => pl.x < en.x - 25) && close.some((pl) => pl.x > en.x + 25);
+      const midRange = adx >= 140 && adx <= 300 && Math.abs(dz) <= 100;
+      if (en.ciyaSlamCd <= 0 && (midRange || surrounded)) {
+        // ground slam: overhead telegraph with a glint on the hammer head
+        en.ciyaMove = 'slam';
+        en.state = 'windup';
+        en.stateTimer = 0.55;
+        en.armor = 1;
+        en.ciyaSlamCd = 5.5 + Math.random() * 1.0;
+        this.sound.playWhoosh();
+        return;
+      }
+      if (adx <= 125 && Math.abs(dz) <= 22) {
+        en.ciyaMove = 'swing';
+        en.state = 'windup';
+        en.stateTimer = 0.38;
+        this.sound.playWhoosh();
+        return;
+      }
+    }
+
+    // approach to swing range on his current side, lining up the lane first
+    const side = dx >= 0 ? -1 : 1;
+    const tx = p.x + side * 100;
+    const ex = tx - en.x;
+    const baseSpeed = Math.min(en.speed, 150);
+    let mvx = 0;
+    let mvz = 0;
+    if (Math.abs(ex) > 10) mvx = Math.sign(ex) * baseSpeed;
+    if (Math.abs(dz) > 6) mvz = Math.sign(dz) * Math.min(Math.abs(dz) / dt, baseSpeed * 0.6);
+    en.x += mvx * dt;
+    en.z += mvz * dt;
+    const b = this.getWalkableBounds(en.x);
+    en.z = Math.max(b.minY + 12, Math.min(b.maxY - 10, en.z));
+    const moved = Math.hypot(mvx, mvz) * dt;
+    if (moved > 0.01) {
+      en.state = 'walk';
+      // walk frames advance by distance covered: 12 FPS at his cruise speed, slower/faster with movement
+      en.ciyaStride = (en.ciyaStride ?? 0) + moved / (baseSpeed / 12);
+    } else {
+      en.state = 'idle';
+    }
+  }
+
+  private ciyaSwingHit(en: Enemy, players: Player[]): void {
+    if (en.ciyaHit) return;
+    for (const pl of players) {
+      const rel = (pl.x - en.x) * en.facing;
+      if (rel < 5 || rel > 135) continue; // 130 px wide arc in front of him
+      if (Math.abs(pl.z - en.z) > 22) continue;
+      if (pl.yOffset < -60) continue;
+      if (pl.invulnTimer > 0 || pl.state === 'down' || pl.state === 'falling') continue;
+      en.ciyaHit = true;
+      this.damagePlayer(en.damage, en.facing, true, pl);
+      pl.vx = en.facing * 340;
+      this.screenShake = Math.max(this.screenShake, 5);
+      this.spawnSpark(pl.x, pl.z - 120, 'BONK!', '#facc15');
+    }
+  }
+
+  private ciyaSlamImpact(en: Enemy): void {
+    const ix = en.x + en.facing * 112;
+    this.sound.playSlam();
+    this.sound.playMetalClang(0, 0.08);
+    this.screenShake = Math.max(this.screenShake, 6.2); // decays 28/s -> ~0.22 s
+    this.ciyaRings.push({ x: ix, z: en.z, t: 0, hit: new Set() });
+    const cols = ['#78716c', '#a8a29e', '#57534e', '#fde68a', '#d6d3d1'];
+    for (let i = 0; i < 16; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 90 + Math.random() * 220;
+      this.ciyaDebris.push({
+        x: ix, z: en.z, h: 4,
+        vx: Math.cos(a) * sp, vz: Math.sin(a) * sp * 0.4, vh: 220 + Math.random() * 300,
+        life: 0.7 + Math.random() * 0.4, c: cols[i % cols.length],
+      });
+    }
+  }
+
+  private updateCiyaSystem(dt: number): void {
+    if (this.ciyaRings.length === 0 && this.ciyaDebris.length === 0) return;
+    const players = this.getAllPlayerEntries()
+      .map((e) => e.p)
+      .filter((pl) => pl.lives > 0);
+    const boss = this.enemies.find((e) => this.isCiyaVickey(e));
+    for (let i = this.ciyaRings.length - 1; i >= 0; i--) {
+      const r = this.ciyaRings[i];
+      r.t += dt;
+      if (r.t >= 0.65) { this.ciyaRings.splice(i, 1); continue; }
+      const rad = 20 + (240 - 20) * (r.t / 0.65);
+      for (const pl of players) {
+        if (r.hit.has(pl.id)) continue;
+        const d = Math.hypot(pl.x - r.x, (pl.z - r.z) / 0.42);
+        if (Math.abs(d - rad) > 22) continue;
+        if (pl.yOffset < -10) continue; // jumped the wave
+        if (pl.invulnTimer > 0 || pl.state === 'down' || pl.state === 'falling') continue;
+        r.hit.add(pl.id);
+        const dir: 1 | -1 = pl.x >= r.x ? 1 : -1;
+        this.damagePlayer(Math.round((boss?.damage ?? 44) * 0.75), dir, true, pl);
+        pl.vx = dir * 300;
+      }
+    }
+    for (let i = this.ciyaDebris.length - 1; i >= 0; i--) {
+      const d = this.ciyaDebris[i];
+      d.life -= dt;
+      d.x += d.vx * dt;
+      d.z += d.vz * dt;
+      d.vh -= 1100 * dt;
+      d.h = Math.max(0, d.h + d.vh * dt);
+      if (d.h === 0) { d.vx *= 0.8; d.vz *= 0.8; d.vh = Math.abs(d.vh) * 0.25; }
+      if (d.life <= 0) this.ciyaDebris.splice(i, 1);
+    }
+  }
+
+  /** Ground layer: golden-cyan shockwave rings flattened onto the floor, then the debris chips. */
+  private drawCiyaGroundFx(): void {
+    if (this.ciyaRings.length === 0 && this.ciyaDebris.length === 0) return;
+    const ctx = this.ctx;
+    ctx.save();
+    for (const r of this.ciyaRings) {
+      const k = r.t / 0.65;
+      const sx = r.x - this.cameraX;
+      const fade = 1 - k;
+      ctx.globalCompositeOperation = 'lighter';
+      for (let j = 0; j < 3; j++) {
+        const rad = 20 + 220 * k - j * 16;
+        if (rad <= 4) continue;
+        const a = fade * (j === 0 ? 0.95 : j === 1 ? 0.55 : 0.3);
+        ctx.strokeStyle = j === 1 ? `rgba(103, 232, 249, ${a.toFixed(3)})` : `rgba(253, 224, 71, ${a.toFixed(3)})`;
+        ctx.lineWidth = (j === 0 ? 6 : 3.5) * (1 - k * 0.5);
+        ctx.beginPath();
+        ctx.ellipse(sx, r.z, rad, rad * 0.42, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (k < 0.3) {
+        ctx.fillStyle = `rgba(255, 244, 200, ${(0.5 * (1 - k / 0.3)).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(sx, r.z, 46, 46 * 0.42, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    for (const d of this.ciyaDebris) {
+      const sx = d.x - this.cameraX;
+      ctx.globalAlpha = Math.min(1, d.life / 0.25);
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.fillRect(sx - 2, d.z - 1, 4, 2);
+      ctx.fillStyle = d.c;
+      ctx.fillRect(sx - 2.5, d.z - d.h - 2.5, 5, 5);
+    }
+    ctx.restore();
+  }
+
+  /** Persistent dark blood pool under the KO'd boss: grows once, then stays perfectly still. */
+  private drawCiyaBloodPool(sx: number, groundY: number, ds: number, facing: number): void {
+    if (this.ciyaKoAt < 0) this.ciyaKoAt = this.elapsed;
+    const g = Math.min(1, (this.elapsed - this.ciyaKoAt) / 1.8);
+    const k = 1 - (1 - g) * (1 - g);
+    const ctx = this.ctx;
+    const cx = sx - facing * 150 * ds;
+    ctx.save();
+    ctx.fillStyle = 'rgba(58, 6, 10, 0.88)';
+    ctx.beginPath();
+    ctx.ellipse(cx, groundY + 3, (24 + 70 * k) * ds, (6 + 15 * k) * ds, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(92, 12, 18, 0.7)';
+    ctx.beginPath();
+    ctx.ellipse(cx + facing * 22 * ds, groundY + 2, (12 + 38 * k) * ds, (3 + 7 * k) * ds, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** Lying KO pose (flat on his back, head away from the hit). */
+  private drawCiyaLying(sx: number, groundY: number, ds: number, facing: number, k = 1, alpha = 1, flash = false): void {
+    const f = CIYA_COMBAT[CIYA_POSE.guard];
+    const img = this.sprites.get(f.name);
+    if (!img) return;
+    const s = CIYA_SCALE * ds;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(sx, groundY);
+    ctx.scale(facing, 1);
+    ctx.translate(0, -f.w * s * 0.22 * k);
+    ctx.rotate((-Math.PI / 2) * k);
+    if (flash) ctx.filter = 'brightness(2.0)';
+    ctx.drawImage(img, -f.cx * s, -(f.h - f.pad) * s, f.w * s, f.h * s);
+    ctx.restore();
+  }
+
+  /** Draws the Stage 3 boss body + shadow; returns his visible height in screen px (for the BOSS badge). */
+  private drawCiyaVickey(en: Enemy, ds: number): number {
+    const ctx = this.ctx;
+    const sx = en.x - this.cameraX;
+    const s = CIYA_SCALE * ds;
+    const lying = en.state === 'falling' || en.state === 'down';
+    if (lying) {
+      const k = en.state === 'falling' ? Math.min(1, Math.max(0, 1 - en.stateTimer / 0.36)) : 1;
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.beginPath();
+      ctx.ellipse(sx - en.facing * 120 * ds * k, en.z + 2, (40 + 100 * k) * ds, 10 * ds, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      if (en.hp <= 0 && k >= 1) this.drawCiyaBloodPool(sx, en.z, ds, en.facing);
+      this.drawCiyaLying(sx, en.z + en.yOffset * ds, ds, en.facing, k, 1, en.hitFlash > 0);
+      return 0;
+    }
+    let f = CIYA_COMBAT[CIYA_POSE.guard];
+    let tilt = 0;
+    let breathe = 1;
+    if (en.state === 'walk') {
+      const cyc = CIYA_WALK_CYCLE;
+      f = CIYA_WALK[cyc[Math.floor(en.ciyaStride ?? 0) % cyc.length]];
+    } else if (en.state === 'hurt') {
+      f = CIYA_WALK[1];
+      tilt = -0.17;
+    } else if (en.ciyaMove === 'swing') {
+      f = CIYA_COMBAT[en.state === 'windup' ? CIYA_POSE.swingWindup : en.state === 'punch' ? CIYA_POSE.swingActive : CIYA_POSE.recover];
+    } else if (en.ciyaMove === 'slam') {
+      f = CIYA_COMBAT[en.state === 'windup' ? CIYA_POSE.slamWindup : en.state === 'slam' ? CIYA_POSE.slamImpact : CIYA_POSE.recover];
+    } else {
+      breathe = 1 + Math.sin(this.elapsed * 2.6) * 0.008;
+    }
+    const img = this.sprites.get(f.name);
+    if (!img) return 0;
+    const w = f.w * s;
+    const h = f.h * s;
+    const footPad = f.pad * s;
+    const anchorShift = (f.cx - f.w / 2) * s * en.facing; // shadow helper centres the image: offset by torso cx
+    drawSilhouetteShadow(ctx, img, sx - anchorShift, en.z, w, h, {
+      facing: en.facing,
+      yOffset: en.yOffset,
+      slopeRad: this.getGroundSlopeRad(en.x),
+      baseAlpha: 0.4,
+      scaleY: -0.28,
+      skewX: -0.36,
+      footPadPx: footPad,
+    });
+    ctx.save();
+    ctx.translate(sx, en.z + en.yOffset * ds);
+    ctx.scale(en.facing, breathe);
+    if (tilt) ctx.rotate(tilt);
+    if (en.hitFlash > 0) ctx.filter = 'brightness(2.0)';
+    ctx.drawImage(img, -f.cx * s, -(f.h - f.pad) * s, w, h);
+    ctx.restore();
+
+    // overhead slam telegraph: a glint sweeping over the raised hammer head
+    if (en.ciyaMove === 'slam' && en.state === 'windup') {
+      const prog = 1 - en.stateTimer / 0.55;
+      const gx = sx - en.facing * 71 * ds; // hammer head held behind his head (combat frame 5)
+      const gy = en.z - 238 * ds;
+      const r = (10 + 16 * Math.sin(Math.min(1, prog) * Math.PI)) * ds;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.translate(gx, gy);
+      ctx.rotate(prog * 2.4);
+      ctx.fillStyle = 'rgba(255, 250, 220, 0.95)';
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const rr = i % 2 === 0 ? r : r * 0.18;
+        const a = (i / 8) * Math.PI * 2;
+        ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    return (f.h - f.pad) * s;
+  }
+
   // ===================== Live 3D tank (Stage 2 ally + Stage 4 armored hazard) =====================
 
   /** Shared turret easing: yaw/pitch toward a target, 0.08 per 60 Hz frame (frame-rate independent). */
@@ -9310,13 +9675,7 @@ export class BeatEmUpEngine {
     const h = f.c.height * s;
     const footPad = f.footPad * s;
     const sx = rh.x - this.cameraX;
-    // dark contact oval under the feet + the shared real-time silhouette / soft shadow
-    ctx.save();
-    ctx.fillStyle = 'rgba(0,0,0,0.28)';
-    ctx.beginPath();
-    ctx.ellipse(sx, rh.z + 1, w * 0.36, 9 * ds, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    // real shape shadow only (soft silhouette projected from the rhino itself)
     drawSilhouetteShadow(ctx, f.c, sx, rh.z, w, h, {
       facing: rh.facing,
       yOffset: 0,
@@ -10632,6 +10991,7 @@ export class BeatEmUpEngine {
 
     // Permanent special-attack craters: road decal layer, under blood / shadows / fighters
     this.drawGroundDecals();
+    this.drawCiyaGroundFx();
 
     this.drawCaveBossPools();
 
@@ -12428,18 +12788,21 @@ export class BeatEmUpEngine {
     const sx = en.x - this.cameraX + attackOffset;
     const sy = en.z + en.yOffset * ds + walkBob + footPad;
 
-    // Real-time projected silhouette shadow pinned to groundY (en.z), shrinking/fading on jump & aligned on slope
-    drawSilhouetteShadow(this.ctx, img, sx, en.z, img.width * scale, img.height * scale, {
-      facing: en.facing,
-      yOffset: en.yOffset,
-      slopeRad: this.getGroundSlopeRad(en.x),
-      baseAlpha: 0.4,
-      scaleY: -0.28,
-      skewX: -0.36,
-      footPadPx: footPad,
-    });
+    const ciyaH = this.isCiyaVickey(en) ? this.drawCiyaVickey(en, ds) : -1; // Stage 3: tuxedo + sledgehammer sheets
+    if (ciyaH < 0) {
+      // Real-time projected silhouette shadow pinned to groundY (en.z), shrinking/fading on jump & aligned on slope
+      drawSilhouetteShadow(this.ctx, img, sx, en.z, img.width * scale, img.height * scale, {
+        facing: en.facing,
+        yOffset: en.yOffset,
+        slopeRad: this.getGroundSlopeRad(en.x),
+        baseAlpha: 0.4,
+        scaleY: -0.28,
+        skewX: -0.36,
+        footPadPx: footPad,
+      });
 
-    this.drawSprite(img, sx, sy, scale, en.facing, en.hitFlash > 0, koRot);
+      this.drawSprite(img, sx, sy, scale, en.facing, en.hitFlash > 0, koRot);
+    }
     if (en.yOffset >= -6 && this.isInChitwanRiver(en.x, en.z)) {
       this.ctx.save();
       this.ctx.fillStyle = 'rgba(14, 165, 233, 0.34)';
@@ -12451,7 +12814,7 @@ export class BeatEmUpEngine {
 
     // Stylish "BOSS" crown badge above Boss head
     if (isBoss && en.hp > 0) {
-      const badgeY = sy - img.height * scale - 22 + Math.sin(this.elapsed * 4.5) * 3;
+      const badgeY = (ciyaH >= 0 ? en.z + en.yOffset * ds - ciyaH : sy - img.height * scale) - 22 + Math.sin(this.elapsed * 4.5) * 3;
       const bw = 76;
       const bh = 22;
       const ctx = this.ctx;
@@ -13611,6 +13974,8 @@ export class BeatEmUpEngine {
     ctx.ellipse(sx, sy + 4, 62 * ds, 12 * ds, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    const ciya3 = this.currentStage === 3;
+    if (ciya3) this.drawCiyaBloodPool(sx, sy, ds, pos.facing); // persistent pool stays through the whole outro
     if (deadAlien) {
       if (alienImg) {
         ctx.save();
@@ -13645,7 +14010,8 @@ export class BeatEmUpEngine {
 
     if (!bt) {
       // During outro dialogue before transformation: Vickey lies defeated
-      if (humanImg) {
+      if (ciya3) this.drawCiyaLying(sx, sy, ds, pos.facing);
+      else if (humanImg) {
         this.drawSprite(humanImg, sx, sy, 1.42 * ds, pos.facing, false);
       }
       ctx.restore();
@@ -13672,7 +14038,9 @@ export class BeatEmUpEngine {
 
     // Cross-fade & organic stretch between human sprite (0..0.6) and alien sprite (0.35..1.0)
     const humanAlpha = Math.max(0, 1 - progress / 0.6);
-    if (humanImg && humanAlpha > 0.01) {
+    if (ciya3 && humanAlpha > 0.01) {
+      this.drawCiyaLying(sx + jitter, sy, ds, pos.facing, 1, humanAlpha);
+    } else if (humanImg && humanAlpha > 0.01) {
       ctx.save();
       ctx.globalAlpha = humanAlpha;
       ctx.translate(sx + jitter, sy);

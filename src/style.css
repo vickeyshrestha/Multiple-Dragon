@@ -941,7 +941,7 @@ body.desktop-app .arcade-shell {
   top: 100%;
   width: min(640px, 92%);
   text-align: center;
-  animation: credits-scroll 22s linear forwards;
+  animation: credits-scroll 46s linear forwards;
   padding-bottom: 40px;
 }
 
@@ -970,11 +970,14 @@ body.desktop-app .arcade-shell {
 }
 
 @keyframes credits-scroll {
+  /* scrolls its own full height past the screen, however long the list is */
   0% {
     top: 98%;
+    transform: translateY(0);
   }
   100% {
-    top: -155%;
+    top: 0%;
+    transform: translateY(-100%);
   }
 }
 

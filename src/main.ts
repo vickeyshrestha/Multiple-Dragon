@@ -1259,32 +1259,83 @@ function renderCreditsScreen(onDone: () => void, skipLabel = 'SKIP ▶'): void {
         <div class="credits-role">DIRECTED BY</div>
         <div class="credits-name">VICKEY SHRESTHA</div>
 
+        <div class="credits-role">WRITTEN BY</div>
+        <div class="credits-name">VICKEY SHRESTHA (AT 3 AM, AFTER TWO CHIYAS)</div>
+
         <div class="credits-role">PRODUCED BY</div>
-        <div class="credits-name">VICKEY SHRESTHA</div>
+        <div class="credits-name">VICKEY SHRESTHA (BUDGET: ONE PLATE OF MOMO)</div>
 
         <div class="credits-role">EXECUTIVE MOMO SUPERVISOR</div>
         <div class="credits-name">VICKEY SHRESTHA (PAID IN BUFF MOMOS)</div>
 
-        <div class="credits-role">STUNT DOUBLES &amp; ALIEN CLONES</div>
-        <div class="credits-name">VICKEY'S CLONE &amp; HIS TWIN FROM LAKESIDE</div>
+        <div class="credits-role">LEAD PROGRAMMER</div>
+        <div class="credits-name">VICKEY SHRESTHA</div>
+
+        <div class="credits-role">SENIOR BUG CREATOR</div>
+        <div class="credits-name">VICKEY SHRESTHA</div>
+
+        <div class="credits-role">JUNIOR BUG FIXER</div>
+        <div class="credits-name">ALSO VICKEY SHRESTHA (UNDERPAID)</div>
+
+        <div class="credits-role">ART DIRECTION &amp; STICK FIGURES</div>
+        <div class="credits-name">VICKEY SHRESTHA</div>
+
+        <div class="credits-role">3D MODELS, UFOs &amp; SUSPICIOUSLY SAD RHINOS</div>
+        <div class="credits-name">VICKEY SHRESTHA</div>
+
+        <div class="credits-role">MUSIC, SOUND FX &amp; DRAMATIC GRUNTS</div>
+        <div class="credits-name">VICKEY SHRESTHA (INTO A PILLOW)</div>
+
+        <div class="credits-role">THE VILLAIN</div>
+        <div class="credits-name">VICKEY SHRESTHA</div>
+
+        <div class="credits-role">THE OTHER VILLAIN</div>
+        <div class="credits-name">VICKEY SHRESTHA IN A TUXEDO WITH A SLEDGEHAMMER</div>
+
+        <div class="credits-role">ALL THREE CLONES</div>
+        <div class="credits-name">VICKEY, VICKEY &amp; THE TWIN FROM LAKESIDE (ALSO VICKEY)</div>
+
+        <div class="credits-role">ALIEN CAPTAIN</div>
+        <div class="credits-name">VICKEY SHRESTHA (VOICE CRACKED ON PURPOSE)</div>
+
+        <div class="credits-role">STUNT DOUBLE</div>
+        <div class="credits-name">VICKEY SHRESTHA (NO STUNTS WERE PERFORMED SAFELY)</div>
 
         <div class="credits-role">LEAD KATHMANDU TRAFFIC CONSULTANT</div>
-        <div class="credits-name">KOTESHWOR CHOWK (STILL STUCK SINCE 2024)</div>
+        <div class="credits-name">VICKEY SHRESTHA (STILL STUCK AT KOTESHWOR SINCE 2024)</div>
 
-        <div class="credits-role">MISSING JACKET &amp; UNNATI INVESTIGATOR</div>
-        <div class="credits-name">SAROJ (FLYING ECONOMY FROM CANADA)</div>
+        <div class="credits-role">TANK DRIVER</div>
+        <div class="credits-name">VICKEY SHRESTHA (NO LICENSE)</div>
 
-        <div class="credits-role">HEAVY ARTILLERY &amp; BAD AIMING</div>
-        <div class="credits-name">NEPAL POLICE BAZOOKA &amp; TANK SQUAD</div>
+        <div class="credits-role">RHINO WRANGLER</div>
+        <div class="credits-name">VICKEY SHRESTHA (THE RHINOS ARE FINE, JUST SAD)</div>
 
-        <div class="credits-role">3D UFO MODEL</div>
-        <div class="credits-name">"UFO DOODLE" BY RE1MONSEN (SKETCHFAB) &bull; CC BY 4.0</div>
+        <div class="credits-role">CATERING</div>
+        <div class="credits-name">VICKEY SHRESTHA'S KITCHEN (CHOWMEIN ONLY)</div>
+
+        <div class="credits-role">QUALITY ASSURANCE</div>
+        <div class="credits-name">VICKEY SHRESTHA ("IT WORKS ON MY MACHINE")</div>
+
+        <div class="credits-role">LEGAL DEPARTMENT</div>
+        <div class="credits-name">VICKEY SHRESTHA (HAS WATCHED ONE COURTROOM DRAMA)</div>
+
+        <div class="credits-role">MARKETING BUDGET</div>
+        <div class="credits-name">RS. 0 &bull; MANAGED BY VICKEY SHRESTHA</div>
+
+        <div class="credits-role">NO ANIMALS WERE HARMED</div>
+        <div class="credits-name">EXCEPT VICKEY'S SLEEP SCHEDULE</div>
 
         <div class="credits-role">SPECIAL THANKS</div>
-        <div class="credits-name">POKHARA LAKESIDE CAFE &amp; BOUDHA HOT AIR BALLOONS</div>
+        <div class="credits-name">VICKEY SHRESTHA, FOR THANKING HIMSELF</div>
+
+        <div class="credits-role">VERY SPECIAL THANKS</div>
+        <div class="credits-name">YOU, FOR PLAYING A GAME MADE BY ONE GUY AND A LOT OF CHIYA</div>
 
         <div class="credits-role">TO BE CONTINUED...</div>
         <div class="credits-name">VICKEY DAI RETURNS SOON &bull; MORE CHAOS!</div>
+
+        <div class="credits-role">&copy; VICKEY SHRESTHA</div>
+        <div class="credits-name">ALL RIGHTS RESERVED. ALL WRONGS ALSO RESERVED.</div>
       </div>
       <button id="btn-skip-credits" class="prologue-skip-btn">${skipLabel}</button>
     </div>
@@ -1305,7 +1356,7 @@ function renderCreditsScreen(onDone: () => void, skipLabel = 'SKIP ▶'): void {
       finish();
     }
   };
-  const timer = window.setTimeout(finish, 22200);
+  const timer = window.setTimeout(finish, 46200);
   window.addEventListener('keydown', onKey);
   document.getElementById('btn-skip-credits')?.addEventListener('click', finish);
 }
