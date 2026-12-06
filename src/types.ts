@@ -36,7 +36,8 @@ export type EnemyType =
   | 'wakanda'
   | 'bearbahadur'
   | 'bhim'
-  | 'monkey';
+  | 'monkey'
+  | 'gunner';
 
 /** Bhatbhate Bhim (Stage 2 / 3 biker): Harley harassment -> wipeout -> on-foot brawler. */
 export type BhimPhase = 'BIKE_ATTACK' | 'BIKE_ACCIDENT_SLIDE' | 'RETURN_WAIT' | 'DUST_OFF' | 'ON_FOOT';

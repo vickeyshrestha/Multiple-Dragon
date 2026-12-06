@@ -18,6 +18,8 @@ import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, G
 import { OnlineCoopManager, OnlinePlatform, OnlineStatePacket } from './onlineCoop';
 import { RetroWaterShader } from './waterShader';
 import { resetCanvasCaches } from './canvasReset';
+import { ensureRhinoSprites, getRhinoStandFrame, getRhinoWalkFrame, RHINO_DRAW_SCALE, rhinoSpritesReady, type StreetRhino } from './rhinoBystander';
+import { ensureGunnerSprites, getGunnerFrame, GUNNER_DRAW_SCALE, GUNNER_MUZZLE, gunnerSpritesReady, type GunnerPose } from './mercenaryGunner';
 import { ensureMonkeySprites, getMonkeyFrame, MONKEY_DRAW_SCALE, monkeySpritesReady, type MonkeyAnim } from './monkeyEnemy';
 import { setWallStage } from './wallTextures';
 import { WeatherSystem } from './weather';
@@ -510,6 +512,17 @@ export class BeatEmUpEngine {
   private gibSceneKey = '';
   /** Defeated goons stay lying on the street (render only; removed from all AI / wave logic). */
   private corpses: Enemy[] = [];
+  /** True Final Stage opening street: passive 'depressed' 3D rhino bystanders (cut off at the first Quesadilla) */
+  private streetRhinos: StreetRhino[] = [];
+  private streetRhinoNextSpawnCamX = 0;
+  /** 3D mercenary shotgunner: guaranteed street waves, pending spawns (waiting on the bake), boss reinforcements */
+  private gunnerQuotaWaves = new Set<WaveZone>();
+  private gunnerPending = 0;
+  private gunnerBossReinforced = false;
+  private gunnerCaveTimer = -1;
+  private buckshot: Array<{ x: number; prevX: number; z: number; h: number; vx: number; life: number; blast: number }> = [];
+  private buckshotHits = new Set<string>();
+  private gunFlashes: Array<{ x: number; z: number; h: number; facing: 1 | -1; life: number }> = [];
   private blastSprites = new Map<string, HTMLCanvasElement>();
   private blastQueue: Array<{ at: number; x: number; y: number; tier: 1 | 2 | 3; scale: number; crater: 0 | 1 | 2; first: boolean }> = [];
   private blastClock = 0;
@@ -1461,6 +1474,7 @@ export class BeatEmUpEngine {
   private getEnemyHalfWidth(type: EnemyType): number {
     if (type === 'bhim') return 72;
     if (type === 'monkey') return 42;
+    if (type === 'gunner') return 44;
     if (type === 'quesadilla1' || type === 'quesadilla2') {
       const folder = type === 'quesadilla2' ? 'quesadilla2' : 'quesadilla';
       const qImg = this.sprites.get(`${folder}/q_01.png`);
@@ -1759,6 +1773,14 @@ export class BeatEmUpEngine {
     this.policeSpecial = null;
     this.permanentDecals = [];
     this.corpses = [];
+    this.streetRhinos = [];
+    this.streetRhinoNextSpawnCamX = this.cameraX + 180;
+    this.gunnerPending = 0;
+    this.gunnerBossReinforced = false;
+    this.gunnerCaveTimer = -1;
+    this.buckshot = [];
+    this.buckshotHits.clear();
+    this.gunFlashes = [];
     this.goPrompt = null;
     this.sound.stopSpecialImpactLoop(0.05);
     this.specialGibs = [];
@@ -1859,7 +1881,9 @@ export class BeatEmUpEngine {
     this.stage5World3d?.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     this.mountains123?.resize(this.viewW, this.viewH, this.laneTop);
     this.foliage3d.configureStage(stage);
-    if (stage === 1) void ensureMonkeySprites(); // bake the temple monkey frames (~1 s, once per session)
+    if (stage === 1) void ensureMonkeySprites();
+    if (stage === 5) void ensureRhinoSprites(); // True Final Stage street bystanders
+    if (stage === 1 || stage === 2 || stage === 3 || stage === 5) void ensureGunnerSprites(); // 3D mercenary shotgunner // bake the temple monkey frames (~1 s, once per session)
     this.stage3Phase = 'street';
     this.stage3Elevator = {
       mode: 'none',
@@ -2067,6 +2091,14 @@ export class BeatEmUpEngine {
         w.spawned = true;
         w.cleared = true;
       }
+    }
+    // Mercenary gunner quotas: Stage 1 = 2 street waves (early-mid + mid-late, all before the roadblock car),
+    // Stage 2 = 3 (early / mid / late lakeside). Spread over the waves still ahead, so checkpoint restarts keep them.
+    this.gunnerQuotaWaves.clear();
+    if (stage === 1 || stage === 2) {
+      const street = this.waves.filter((w) => !w.isBoss && !w.spawned && (stage !== 1 || w.lockX + this.viewW < STAGE1_ROADBLOCK_X));
+      const marks = stage === 1 ? [0.25, 0.7] : [0.15, 0.5, 0.85];
+      for (const m of marks) if (street.length) this.gunnerQuotaWaves.add(street[Math.min(street.length - 1, Math.floor(m * street.length))]);
     }
 
     this.running = true;
@@ -5021,6 +5053,8 @@ export class BeatEmUpEngine {
     this.updateKtmHazard(dt);
     this.updateWavesAndCamera();
     this.updateEnemies(dt);
+    if (this.currentStage === 5 || this.streetRhinos.length > 0) this.updateStreetRhinos(dt);
+    this.updateGunnerSystem(dt);
     this.updateCaveDuo(dt);
     this.clampStage3Enemies();
     this.updateSparksAndItems(dt);
@@ -6255,6 +6289,8 @@ export class BeatEmUpEngine {
       }
     }
 
+    if (this.streetRhinos.length > 0) this.checkStreetRhinoHits(p, reach, isSpecial);
+
     for (const en of this.enemies) {
       if (en.state === 'down' || en.hp <= 0 || p.attackHitIds.has(en.id)) continue;
       if (Math.abs(en.z - p.z) > Z_HIT_TOLERANCE + (isSpecial ? 24 : 0)) continue;
@@ -6336,6 +6372,7 @@ export class BeatEmUpEngine {
         p.koCount++;
         p.score += en.scoreValue;
         this.sound.playKO();
+        if (en.type === 'gunner') this.sound.playKoGrunt();
         if (en.type !== 'mahanayak') {
           // Resident Evil-style expanding blood pool on death
           this.addBloodPool({
@@ -6615,6 +6652,9 @@ export class BeatEmUpEngine {
         broccoli.hp <= 0 &&
         broccoli.state === 'down' &&
         this.caveDuoAllDown() &&
+        this.gunnerCaveTimer < 0 &&
+        this.gunnerPending === 0 &&
+        !this.enemies.some((e) => e.type === 'gunner' && e.hp > 0) &&
         this.caveVictoryDelay <= 0 &&
         !this.caveExtraction &&
         !this.bossCutscene
@@ -6942,6 +6982,10 @@ export class BeatEmUpEngine {
       }
     }
     if (this.currentStage === 1 && !inElevator && monkeySpritesReady() && Math.random() < 0.7) this.spawnTempleMonkey(wave);
+    if (this.gunnerQuotaWaves.has(wave)) {
+      this.gunnerQuotaWaves.delete(wave);
+      this.spawnGunner();
+    }
   }
 
   /** Stage 1: a temple macaque scampers in from a random side with the batch. */
@@ -6988,6 +7032,8 @@ export class BeatEmUpEngine {
     const randomBikerName = () => bikerPunkNames[Math.floor(Math.random() * bikerPunkNames.length)];
     const monkeyNames = ['SWAYAMBHU SNATCHER', 'PASHUPATI PRANKSTER', 'BANDAR BAHADUR', 'MANDIR MISCHIEF', 'BANANA BANDIT', 'PRASAD PIRATE'];
     const randomMonkeyName = () => monkeyNames[Math.floor(Math.random() * monkeyNames.length)];
+    const gunnerNames = ['BUCKSHOT BHAIRAB', 'SHOTGUN SHAMSHER', 'MERC MILAN', 'PUMP-ACTION PRAKASH', 'SLUG SUNDAR'];
+    const randomGunnerName = () => gunnerNames[Math.floor(Math.random() * gunnerNames.length)];
     // CPU difficulty tuned 1.5x, Boss Vickey tuned 2x
     const configs: Record<EnemyType, { name: string; hp: number; dmg: number; spd: number; score: number }> = {
       thug1: { name: randomPunkName(), hp: 105, dmg: 14, spd: 180, score: 225 },
@@ -7007,6 +7053,7 @@ export class BeatEmUpEngine {
       bearbahadur: { name: 'BEAR BAHADUR BAZOOKA', hp: 1500, dmg: 34, spd: 145, score: 12000 },
       bhim: { name: 'BHATBHATE BHIM', hp: 390, dmg: 28, spd: 176, score: 2500 }, // tough biker: ~1.3x a heavy goon
       monkey: { name: randomMonkeyName(), hp: 72, dmg: 9, spd: 255, score: 300 }, // fast, fragile temple macaque
+      gunner: { name: randomGunnerName(), hp: 85, dmg: 16, spd: 125, score: 650 }, // 3D mercenary shotgunner (ranged)
     };
     const c = configs[type];
     const isAgileLady = type === 'kala' || type === 'rekha' || type === 'kalyani' || type === 'champa';
@@ -7530,6 +7577,10 @@ export class BeatEmUpEngine {
 
       if (en.type === 'monkey') {
         this.updateMonkeyAI(en, p, dt);
+        continue;
+      }
+      if (en.type === 'gunner') {
+        this.updateGunnerAI(en, p, dt);
         continue;
       }
 
@@ -8764,6 +8815,473 @@ export class BeatEmUpEngine {
     if (adx > 22) en.facing = dx > 0 ? 1 : -1;
   }
 
+  // ===================== 3D Mercenary Shotgun Villain =====================
+
+  /** Bring a gunner in from a screen edge (queued until his sprites are baked, so a quota is never lost). */
+  private spawnGunner(): void {
+    if (!gunnerSpritesReady()) {
+      this.gunnerPending++;
+      return;
+    }
+    const { viewLeft, viewRight } = this.getViewportWorldBounds();
+    const fromRight = Math.random() < 0.6;
+    const x = fromRight ? viewRight + 90 : viewLeft - 90;
+    const b = this.getWalkableBounds(Math.max(viewLeft, Math.min(viewRight, x)));
+    const g = this.createEnemy('gunner', x, b.minY + 30 + Math.random() * Math.max(40, b.maxY - b.minY - 60));
+    g.aiCooldown = 1.2;
+    this.enemies.push(g);
+  }
+
+  /** Pending / boss-fight spawns + buckshot flight and damage (players only: no friendly fire). */
+  private updateGunnerSystem(dt: number): void {
+    if (this.gunnerPending > 0 && gunnerSpritesReady() && !this.bossCutscene) {
+      this.gunnerPending--;
+      this.spawnGunner();
+    }
+    // Stage 3 rooftop boss: one reinforcement once the boss is below ~75% HP
+    if (this.currentStage === 3 && !this.gunnerBossReinforced && !this.bossIntroPending && !this.bossCutscene) {
+      const boss = this.enemies.find((e) => e.type === 'vickey' && e.hp > 0);
+      if (boss && boss.hp <= boss.maxHp * 0.75) {
+        this.gunnerBossReinforced = true;
+        this.spawnGunner();
+        this.spawnSpark(this.cameraX + this.viewW * 0.5, this.laneTop + 40, 'MERCENARY BACKUP!', '#f97316');
+      }
+    }
+    // True Final cave: one reinforcement shortly after Wakanda + Bear Bahadur join Broccoli
+    if (this.gunnerCaveTimer >= 0 && !this.bossCutscene) {
+      this.gunnerCaveTimer -= dt;
+      if (this.gunnerCaveTimer < 0) {
+        this.spawnGunner();
+        this.spawnSpark(this.cameraX + this.viewW * 0.5, this.laneTop + 40, 'MERCENARY BACKUP!', '#f97316');
+      }
+    }
+
+    for (let i = this.gunFlashes.length - 1; i >= 0; i--) {
+      this.gunFlashes[i].life -= dt;
+      if (this.gunFlashes[i].life <= 0) this.gunFlashes.splice(i, 1);
+    }
+    if (this.buckshot.length === 0) return;
+    const players = this.getAllPlayerEntries()
+      .map((e) => e.p)
+      .filter((pl) => pl.lives > 0);
+    for (let i = this.buckshot.length - 1; i >= 0; i--) {
+      const b = this.buckshot[i];
+      b.prevX = b.x;
+      b.x += b.vx * dt;
+      b.life -= dt;
+      const lo = Math.min(b.prevX, b.x);
+      const hi = Math.max(b.prevX, b.x);
+      for (const pl of players) {
+        const key = `${b.blast}:${pl.id}`;
+        if (this.buckshotHits.has(key)) continue;
+        if (pl.x < lo - 14 || pl.x > hi + 14) continue;
+        if (Math.abs(pl.z - b.z) > 20) continue; // sidestep the lane...
+        if (pl.yOffset < -45) continue; // ...or jump over the blast
+        if (pl.invulnTimer > 0 || pl.state === 'down' || pl.state === 'falling') continue;
+        this.buckshotHits.add(key);
+        this.damagePlayer(16, b.vx > 0 ? 1 : -1, true, pl);
+      }
+      if (b.life <= 0 || b.x < this.cameraX - 80 || b.x > this.cameraX + this.viewW + 80) this.buckshot.splice(i, 1);
+    }
+    if (this.buckshot.length === 0) this.buckshotHits.clear();
+  }
+
+  /**
+   * Shotgunner AI: holds mid-long range (220-340 px) on the player's lane, then a fair telegraph (0.55 s: stops,
+   * racks the pump, red laser along the lane) and a buckshot blast down that lane, then a 2 s reload.
+   */
+  private updateGunnerAI(en: Enemy, p: Player, dt: number): void {
+    const dx = p.x - en.x;
+    const dz = p.z - en.z;
+    const adx = Math.abs(dx);
+    if (en.state === 'windup') {
+      en.stateTimer -= dt;
+      if (en.stateTimer <= 0) this.fireGunner(en);
+      return;
+    }
+    if (en.state === 'special') {
+      en.stateTimer -= dt;
+      if (en.stateTimer <= 0) {
+        en.state = 'idle';
+        en.aiCooldown = 2.0; // reload
+      }
+      return;
+    }
+    if (adx > 24) en.facing = dx > 0 ? 1 : -1;
+    const camMin = this.cameraX + 70;
+    const camMax = this.cameraX + this.viewW - 70;
+    let side = dx > 0 ? -1 : 1; // stay on the side he is already on...
+    let tx = p.x + side * 280;
+    if (tx < camMin || tx > camMax) {
+      side = -side as 1 | -1; // ...unless that spot is off-screen
+      tx = p.x + side * 280;
+    }
+    tx = Math.max(camMin, Math.min(camMax, tx));
+    const onScreen = en.x > camMin - 10 && en.x < camMax + 10;
+    const inRange = adx >= 220 && adx <= 340 && Math.abs(dz) <= 18;
+    if (onScreen && inRange && en.aiCooldown <= 0 && p.state !== 'down' && p.lives > 0) {
+      en.state = 'windup';
+      en.stateTimer = 0.55;
+      en.facing = dx > 0 ? 1 : -1;
+      this.sound.playShotgunPump();
+      return;
+    }
+    if (Math.abs(tx - en.x) < 10 && Math.abs(dz) < 6) {
+      en.state = 'idle';
+      return;
+    }
+    this.moveGoonToward(en, tx, p.z, en.speed, dt, false);
+    if (adx > 24) en.facing = dx > 0 ? 1 : -1; // always faces his target, even while backpedalling
+  }
+
+  private gunnerMuzzle(en: Enemy): { x: number; h: number } {
+    const s = GUNNER_DRAW_SCALE * this.getDepthScale(en.z);
+    return { x: en.x + en.facing * GUNNER_MUZZLE.x * s, h: -GUNNER_MUZZLE.y * s };
+  }
+
+  private fireGunner(en: Enemy): void {
+    en.state = 'special';
+    en.stateTimer = 0.32;
+    const m = this.gunnerMuzzle(en);
+    const blast = Math.floor(Math.random() * 1e9);
+    for (let k = 0; k < 5; k++) {
+      this.buckshot.push({
+        x: m.x,
+        prevX: m.x,
+        z: en.z + (k - 2) * 2.5,
+        h: m.h + (k - 2) * 3 + (Math.random() - 0.5) * 4,
+        vx: en.facing * (1450 + Math.random() * 250),
+        life: 0.7,
+        blast,
+      });
+    }
+    this.gunFlashes.push({ x: m.x, z: en.z, h: m.h, facing: en.facing, life: 0.09 });
+    this.sound.playShotgunBlast();
+    this.screenShake = Math.max(this.screenShake, 4);
+  }
+
+  private drawGunner(en: Enemy, ds: number): void {
+    const lying = en.state === 'falling' || en.state === 'down';
+    let pose: GunnerPose = 'ready';
+    if (en.state === 'windup') pose = 'aim';
+    else if (en.state === 'special') pose = en.stateTimer > 0.2 ? 'fire' : 'aim';
+    const f = getGunnerFrame(pose);
+    if (!f) return;
+    const ctx = this.ctx;
+    const s = GUNNER_DRAW_SCALE * ds;
+    const w = f.c.width * s;
+    const h = f.c.height * s;
+    const footPad = f.footPad * s;
+    const sx = en.x - this.cameraX;
+    if (!lying) {
+      drawSilhouetteShadow(ctx, f.c, sx, en.z, w, h, {
+        facing: en.facing,
+        yOffset: en.yOffset,
+        slopeRad: this.getGroundSlopeRad(en.x),
+        baseAlpha: 0.4,
+        scaleY: -0.28,
+        skewX: -0.36,
+        footPadPx: footPad,
+      });
+    } else {
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.beginPath();
+      ctx.ellipse(sx - en.facing * h * 0.45, en.z + 2, h * 0.55, 10 * ds, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.translate(sx, en.z + en.yOffset * ds);
+    ctx.scale(en.facing, 1);
+    let bob = 0;
+    if (lying) {
+      // knocked flat onto his back (head away from the hit), easing over during the fall
+      const k = en.state === 'falling' ? Math.min(1, Math.max(0, 1 - en.stateTimer / 0.36)) : 1;
+      ctx.translate(0, -h * 0.06 * k);
+      ctx.rotate((-Math.PI / 2) * k);
+    } else if (en.state === 'walk') {
+      bob = -Math.abs(Math.sin(en.animTime * 9)) * 4 * ds; // stride bob
+      ctx.rotate(Math.sin(en.animTime * 9) * 0.025); // upper-body sway
+    } else if (en.state === 'hurt') {
+      ctx.rotate(-0.17); // knockback tilt
+    } else if (en.state === 'special') {
+      const kick = Math.max(0, (en.stateTimer - 0.12) / 0.2);
+      ctx.translate(-5 * ds * kick, 0);
+      ctx.rotate(-0.07 * kick); // recoil
+    }
+    if (en.hitFlash > 0) ctx.filter = 'brightness(2.0)';
+    ctx.drawImage(f.c, -w / 2, -h + footPad + bob, w, h);
+    ctx.restore();
+
+    // fair telegraph: pulsing red laser down his firing lane
+    if (en.state === 'windup' && en.hp > 0) {
+      const m = this.gunnerMuzzle(en);
+      const mx = m.x - this.cameraX;
+      const my = en.z - m.h * 1;
+      const endX = en.facing > 0 ? this.viewW + 20 : -20;
+      const pulse = 0.55 + 0.45 * Math.sin(this.elapsed * 40);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `rgba(255, 40, 40, ${(0.35 * pulse).toFixed(3)})`;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(mx, my);
+      ctx.lineTo(endX, my);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255, 140, 140, ${(0.85 * pulse).toFixed(3)})`;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = `rgba(255, 220, 220, ${(0.9 * pulse).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(mx, my, 3.5, 0, Math.PI * 2); // muzzle glint
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  /** Buckshot tracers + additive muzzle flashes. */
+  private drawBuckshot(): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const b of this.buckshot) {
+      const x = b.x - this.cameraX;
+      const y = b.z - b.h;
+      const tail = Math.sign(b.vx) * 46;
+      const g = ctx.createLinearGradient(x - tail, y, x, y);
+      g.addColorStop(0, 'rgba(255, 170, 60, 0)');
+      g.addColorStop(1, 'rgba(255, 230, 160, 0.95)');
+      ctx.strokeStyle = g;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x - tail, y);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+    }
+    const glow = getFireGlowTexture();
+    for (const fl of this.gunFlashes) {
+      const x = fl.x - this.cameraX;
+      const y = fl.z - fl.h;
+      const a = Math.min(1, fl.life / 0.09);
+      if (glow) {
+        ctx.globalAlpha = a;
+        ctx.drawImage(glow, x - 34, y - 34, 68, 68);
+      }
+      ctx.globalAlpha = a;
+      ctx.fillStyle = 'rgba(255, 210, 120, 0.95)';
+      ctx.beginPath();
+      ctx.moveTo(x, y - 6);
+      ctx.lineTo(x + fl.facing * 34, y);
+      ctx.lineTo(x, y + 6);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // ===================== True Final Stage: 'depressed' 3D rhino street bystanders =====================
+
+  /** The first Quesadilla encounter has begun (its boss wave spawned, or we are past it / in the cave). */
+  private hasMetQuesadilla(): boolean {
+    return this.stage5CavePhase !== 'outdoor' || this.waves.some((w) => w.isBoss && w.bossKind === 'mini' && w.spawned);
+  }
+
+  private updateStreetRhinos(dt: number): void {
+    const cutoff = this.currentStage !== 5 || this.hasMetQuesadilla();
+    const miniWave = this.waves.find((w) => w.isBoss && w.bossKind === 'mini');
+    const streetEnd = miniWave ? miniWave.lockX - 140 : 5100;
+
+    // ---- spawning: 1-2 every ~650-900 px of forward scroll, max 2 alive, strictly before the first Quesadilla
+    if (!cutoff && rhinoSpritesReady() && this.streetRhinos.length < 2 && this.cameraX >= this.streetRhinoNextSpawnCamX) {
+      const n = this.streetRhinos.length === 0 && Math.random() < 0.3 ? 2 : 1;
+      for (let i = 0; i < n; i++) {
+        const x = this.cameraX + this.viewW + 170 + i * 300;
+        if (x > streetEnd) break;
+        const b = this.getWalkableBounds(x);
+        const facing: 1 | -1 = Math.random() < 0.7 ? -1 : 1; // mostly ambling toward the hero
+        this.streetRhinos.push({
+          id: `street_rhino_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+          x,
+          z: b.minY + 26 + Math.random() * Math.max(30, b.maxY - b.minY - 50),
+          facing,
+          state: 'DEPRESSED_WALK',
+          timer: 2 + Math.random() * 3,
+          phase: Math.random(),
+          timeScale: 0.55,
+          hitFlash: 0,
+          fleeFromX: x,
+          fleeDist: 250,
+          avoidZ: 0,
+        });
+      }
+      this.streetRhinoNextSpawnCamX = this.cameraX + 650 + Math.random() * 250;
+    }
+
+    const players = this.getAllPlayerEntries()
+      .map((e) => e.p)
+      .filter((pl) => pl.lives > 0);
+    for (let i = this.streetRhinos.length - 1; i >= 0; i--) {
+      const rh = this.streetRhinos[i];
+      if (rh.hitFlash > 0) rh.hitFlash -= dt;
+      // hard cutoff: the moment Quesadilla shows up, every rhino just strolls away and never comes back
+      if (cutoff && rh.state !== 'FLINCH' && rh.state !== 'STARTLED_FLEE' && rh.state !== 'LEAVING') {
+        rh.state = 'LEAVING';
+        rh.facing = rh.x - this.cameraX < this.viewW / 2 ? -1 : 1;
+      }
+
+      // nearest hero (for touch avoidance)
+      let near: Player | null = null;
+      let nearD = Infinity;
+      for (const pl of players) {
+        const d = Math.abs(pl.x - rh.x);
+        if (d < nearD) {
+          nearD = d;
+          near = pl;
+        }
+      }
+      const touching = !!near && nearD <= 105 && Math.abs(near.z - rh.z) <= 34;
+
+      let vx = 0;
+      switch (rh.state) {
+        case 'FLINCH':
+          rh.timer -= dt;
+          rh.timeScale = 0;
+          if (rh.timer <= 0) {
+            rh.state = 'STARTLED_FLEE';
+            rh.timeScale = 1.9;
+          }
+          break;
+        case 'STARTLED_FLEE':
+          rh.timeScale = 1.9;
+          vx = rh.facing * 230;
+          if (Math.abs(rh.x - rh.fleeFromX) >= rh.fleeDist) {
+            rh.state = cutoff ? 'LEAVING' : 'DEPRESSED_WALK';
+            rh.timer = 2 + Math.random() * 2.5;
+          }
+          break;
+        case 'LEAVING':
+          rh.timeScale = 0.55;
+          vx = rh.facing * 38;
+          break;
+        case 'AVOIDING': {
+          rh.timeScale = 0.75;
+          vx = rh.facing * 52; // gently curve on past the hero
+          const dzA = rh.avoidZ - rh.z;
+          rh.z += Math.max(-70, Math.min(70, dzA * 3)) * dt;
+          if (!near || nearD > 150 || Math.abs(near.z - rh.z) > 60) {
+            rh.state = 'DEPRESSED_WALK';
+            rh.timer = 1.5 + Math.random() * 2;
+          }
+          break;
+        }
+        case 'PAUSE':
+          rh.timeScale = 0;
+          rh.timer -= dt;
+          if (rh.timer <= 0) {
+            rh.state = 'DEPRESSED_WALK';
+            rh.timer = 2.5 + Math.random() * 3;
+          }
+          break;
+        default: {
+          // DEPRESSED_WALK
+          rh.timeScale = 0.55;
+          vx = rh.facing * 38;
+          rh.timer -= dt;
+          if (rh.timer <= 0) {
+            const r = Math.random();
+            if (r < 0.22) {
+              rh.state = 'PAUSE';
+              rh.timer = 1.2; // stop and stare at the ground
+            } else if (r < 0.36) {
+              rh.facing = rh.facing === 1 ? -1 : 1; // gently turn back
+            }
+            if (rh.state === 'DEPRESSED_WALK') rh.timer = 2.5 + Math.random() * 3;
+          }
+          // never wander into the Quesadilla arena
+          if (rh.facing === 1 && rh.x > streetEnd) rh.facing = -1;
+        }
+      }
+      // a hero walking into him: steer around towards the more open street lane (never pushes the hero)
+      if (touching && near && (rh.state === 'DEPRESSED_WALK' || rh.state === 'PAUSE')) {
+        const b = this.getWalkableBounds(rh.x);
+        const roomUp = near.z - (b.minY + 12);
+        const roomDown = b.maxY - 10 - near.z;
+        rh.avoidZ = roomUp > roomDown ? Math.max(b.minY + 14, near.z - 62) : Math.min(b.maxY - 12, near.z + 62);
+        rh.state = 'AVOIDING';
+        if (Math.abs(near.x - rh.x) < 30) rh.facing = rh.x >= near.x ? 1 : -1;
+      }
+
+      // two rhinos never walk through each other: drift apart across the lanes
+      for (const other of this.streetRhinos) {
+        if (other === rh || Math.abs(other.x - rh.x) > 250 || Math.abs(other.z - rh.z) > 46) continue;
+        rh.z += (rh.z >= other.z ? 1 : -1) * 40 * dt;
+      }
+      rh.x += vx * dt;
+      rh.phase += dt * rh.timeScale;
+      const b = this.getWalkableBounds(rh.x);
+      rh.z = Math.max(b.minY + 12, Math.min(b.maxY - 10, rh.z));
+      // gone for good once well off-screen
+      if (rh.x < this.cameraX - 480 || rh.x > this.cameraX + this.viewW + 700) this.streetRhinos.splice(i, 1);
+    }
+  }
+
+  /** Any hero attack (punch / kick / weapon / jump attack / special) startles a rhino: flinch, then trot off. */
+  private checkStreetRhinoHits(p: Player, reach: number, isSpecial: boolean): void {
+    for (const rh of this.streetRhinos) {
+      if (p.attackHitIds.has(rh.id) || rh.state === 'FLINCH') continue;
+      if (Math.abs(rh.z - p.z) > Z_HIT_TOLERANCE + 10 + (isSpecial ? 24 : 0)) continue;
+      const half = 120 * this.getDepthScale(rh.z); // long body: generous horizontal hurtbox
+      const dx = rh.x - p.x;
+      const inReach = isSpecial ? Math.abs(dx) <= reach + half : dx * p.facing >= -half && dx * p.facing <= reach + half;
+      if (!inReach) continue;
+      p.attackHitIds.add(rh.id);
+      rh.hitFlash = 0.22;
+      rh.state = 'FLINCH';
+      rh.timer = 0.15;
+      rh.facing = rh.x >= p.x ? 1 : -1; // turn away from the attacker
+      rh.fleeFromX = rh.x;
+      rh.fleeDist = 220 + Math.random() * 60;
+      this.sound.playPunch(false);
+      this.sound.playRhinoGrunt();
+      this.spawnSpark(rh.x, rh.z - 120 * this.getDepthScale(rh.z), 'SNORT!', '#e5e7eb');
+    }
+  }
+
+  private drawStreetRhino(rh: StreetRhino): void {
+    const f = rh.state === 'PAUSE' ? getRhinoStandFrame() : getRhinoWalkFrame(rh.phase);
+    if (!f) return;
+    const ctx = this.ctx;
+    const ds = this.getDepthScale(rh.z);
+    const s = RHINO_DRAW_SCALE * ds;
+    const w = f.c.width * s;
+    const h = f.c.height * s;
+    const footPad = f.footPad * s;
+    const sx = rh.x - this.cameraX;
+    // dark contact oval under the feet + the shared real-time silhouette / soft shadow
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.beginPath();
+    ctx.ellipse(sx, rh.z + 1, w * 0.36, 9 * ds, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    drawSilhouetteShadow(ctx, f.c, sx, rh.z, w, h, {
+      facing: rh.facing,
+      yOffset: 0,
+      slopeRad: this.getGroundSlopeRad(rh.x),
+      baseAlpha: 0.38,
+      scaleY: -0.26,
+      skewX: -0.36,
+      footPadPx: footPad,
+    });
+    ctx.save();
+    ctx.translate(sx, rh.z);
+    ctx.scale(rh.facing, 1);
+    if (rh.hitFlash > 0) ctx.filter = rh.hitFlash > 0.11 ? 'brightness(2.2)' : 'sepia(1) saturate(6) hue-rotate(-50deg) brightness(1.1)';
+    ctx.drawImage(f.c, -w / 2, -h + footPad, w, h);
+    ctx.restore();
+  }
+
   /** Temple monkey: baked 3D-model frames (see monkeyEnemy.ts) + a soft contact shadow. */
   private drawMonkey(en: Enemy, ds: number): void {
     const dead = en.hp <= 0;
@@ -8792,21 +9310,26 @@ export class BeatEmUpEngine {
     const s = MONKEY_DRAW_SCALE * ds;
     const sx = en.x - this.cameraX;
     const sy = en.z + en.yOffset * ds;
-    const air = Math.max(0.35, 1 + en.yOffset / 260);
-    ctx.save();
-    ctx.globalAlpha = 0.3 * air;
-    ctx.fillStyle = '#000';
-    ctx.beginPath();
-    ctx.ellipse(sx, en.z + 1, 36 * ds * air, 7 * ds * air, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    const w = f.c.width * s;
+    const h = f.c.height * s;
+    const footPad = f.footPad * s;
+    // same real-time projected silhouette (soft penumbra on MAX shadows) as the heroes and goons
+    drawSilhouetteShadow(ctx, f.c, sx, en.z, w, h, {
+      facing: en.facing,
+      yOffset: en.yOffset,
+      slopeRad: this.getGroundSlopeRad(en.x),
+      baseAlpha: 0.4,
+      scaleY: -0.28,
+      skewX: -0.36,
+      footPadPx: footPad,
+    });
 
     ctx.save();
     ctx.translate(sx, sy);
-    ctx.scale(en.facing * s, s);
+    ctx.scale(en.facing, 1);
     if (en.state === 'hurt') ctx.rotate(-0.12);
     if (en.hitFlash > 0) ctx.filter = 'brightness(2.0)';
-    ctx.drawImage(f.c, f.ox, f.oy);
+    ctx.drawImage(f.c, -w / 2, -h + footPad, w, h);
     ctx.restore();
   }
 
@@ -10135,6 +10658,14 @@ export class BeatEmUpEngine {
     }
     for (const en of this.enemies) {
       drawables.push({ z: en.z, draw: () => this.drawEnemy(en) });
+    }
+    if (this.buckshot.length > 0 || this.gunFlashes.length > 0) {
+      const zTop = Math.max(0, ...this.buckshot.map((b) => b.z), ...this.gunFlashes.map((g) => g.z)) + 1;
+      drawables.push({ z: zTop, draw: () => this.drawBuckshot() });
+    }
+    for (const rh of this.streetRhinos) {
+      if (rh.x < this.cameraX - 300 || rh.x > this.cameraX + this.viewW + 300) continue;
+      drawables.push({ z: rh.z, draw: () => this.drawStreetRhino(rh) });
     }
     if (this.cutsceneActor) {
       const actor = this.cutsceneActor;
@@ -11705,6 +12236,10 @@ export class BeatEmUpEngine {
     }
     if (en.type === 'monkey') {
       this.drawMonkey(en, ds);
+      return;
+    }
+    if (en.type === 'gunner') {
+      this.drawGunner(en, ds);
       return;
     }
     if (en.type === 'quesadilla1' || en.type === 'quesadilla2') {
@@ -13324,6 +13859,7 @@ export class BeatEmUpEngine {
     this.spawnSpark(this.cameraX + this.viewW * 0.5, this.laneTop + 30, 'TREMOR!!', '#f97316');
     this.spawnSpark(this.cameraX + 120, midZ - 150, 'WAKANDA!', '#f97316');
     this.spawnSpark(this.cameraX + this.viewW - 120, midZ - 150, 'BEAR BAHADUR!', '#38bdf8');
+    this.gunnerCaveTimer = 2.5; // a mercenary shotgunner joins shortly after the duo
   }
 
   private updateCaveDuo(dt: number): void {

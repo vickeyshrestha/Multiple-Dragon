@@ -662,6 +662,108 @@ export class SoundEngine {
     }
   }
 
+  /** Short noise burst through a filter (building block for the creature / gun SFX below). */
+  private sfxNoise(start: number, dur: number, type: BiquadFilterType, freq: number, q: number, peak: number, attack = 0.005): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = freq;
+    f.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.exponentialRampToValueAtTime(peak, start + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    src.connect(f);
+    f.connect(g);
+    g.connect(ctx.destination);
+    src.start(start);
+    src.stop(start + dur + 0.02);
+  }
+
+  /** Low throaty snort-grunt (startled rhino). */
+  playRhinoGrunt(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(92, now);
+    o.frequency.exponentialRampToValueAtTime(58, now + 0.42);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 420;
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.32, now + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+    o.connect(lp);
+    lp.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.5);
+    this.sfxNoise(now, 0.22, 'bandpass', 380, 1.2, 0.22, 0.01); // nostril snort
+  }
+
+  /** Shotgun pump-rack: two metallic clacks. */
+  playShotgunPump(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.sfxNoise(now, 0.07, 'bandpass', 2600, 4, 0.3, 0.002);
+    this.sfxNoise(now + 0.16, 0.08, 'bandpass', 2100, 4, 0.34, 0.002);
+  }
+
+  /** Heavy shotgun blast: sharp crack + low boom tail. */
+  playShotgunBlast(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.sfxNoise(now, 0.12, 'highpass', 1800, 0.7, 0.55, 0.001);
+    this.sfxNoise(now, 0.55, 'lowpass', 520, 0.8, 0.7, 0.003);
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(120, now);
+    o.frequency.exponentialRampToValueAtTime(38, now + 0.35);
+    g.gain.setValueAtTime(0.5, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.42);
+  }
+
+  /** Deep male KO grunt. */
+  playKoGrunt(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(150, now);
+    o.frequency.exponentialRampToValueAtTime(82, now + 0.38);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 600;
+    bp.Q.value = 1.4;
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.28, now + 0.025);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
+    o.connect(bp);
+    bp.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.45);
+  }
+
   /** Reverse thrust / reverse-pitch props after touchdown: a rising-then-fading broadband roar. */
   playReverseThrust(dur = 2): void {
     const ctx = this.ensureCtx();
