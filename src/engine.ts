@@ -8,7 +8,7 @@ import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, t
 import { pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
 import { acquireTankRig, charTankRig, drawTank3D, ensureTankModel, releaseTankRig, tankModelReady, type TankRig } from './tank3d';
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
-import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
+import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, preloadChitwanPaddy, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
 import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START, getQuesadillaCanvas, getStage5WalkableBounds, renderStage5EndingCutscene, renderStage5HimalayasMustang } from './stage5Assets';
 import { Stage5World3D } from './stage5_3d';
 import { Stage123Mountains3D } from './mountains123_3d';
@@ -16,11 +16,10 @@ import { ChitwanWorld3D } from './chitwan3d';
 import { UrbanRoad3D } from './urbanRoad3d';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoonTactic, GoreChunk, GroundItem, HitSpark, ItemType, Player, SoccerBall } from './types';
-import { OnlineCoopManager, OnlinePlatform, OnlineStatePacket } from './onlineCoop';
 import { RetroWaterShader } from './waterShader';
 import { resetCanvasCaches } from './canvasReset';
 import { ensureRhinoSprites, getRhinoStandFrame, getRhinoWalkFrame, RHINO_DRAW_SCALE, rhinoSpritesReady, type StreetRhino } from './rhinoBystander';
-import { ensureGunnerSprites, getGunnerFrame, GUNNER_DRAW_SCALE, GUNNER_MUZZLE, gunnerSpritesReady, type GunnerPose } from './mercenaryGunner';
+import { ensureGunnerSprites, getGunnerFrame, getGunnerWalkFrame, GUNNER_DRAW_SCALE, GUNNER_MUZZLE, gunnerSpritesReady, type GunnerPose } from './mercenaryGunner';
 import { ensureMonkeySprites, getMonkeyFrame, MONKEY_DRAW_SCALE, monkeySpritesReady, type MonkeyAnim } from './monkeyEnemy';
 import { setWallStage } from './wallTextures';
 import { WeatherSystem } from './weather';
@@ -37,8 +36,6 @@ interface ExtraPlayerSlot {
   usesMainKeys: boolean;
   respawnDropPending: boolean;
   targetEnemy: { id: string; name: string; hp: number; maxHp: number; isBoss: boolean; timer: number } | null;
-  onlinePeerId?: string;
-  onlineName?: string;
 }
 
 interface StreetTrash {
@@ -246,22 +243,6 @@ export class BeatEmUpEngine {
   private bossVoiceTimer = 1.2;
   private bossVoiceBag: Array<1 | 2 | 3 | 4 | 5> = [];
   private lastBossVoice: number = 0;
-  private onlineCoop: OnlineCoopManager | null = null;
-  private onlineRole: 'none' | 'host' | 'guest' = 'none';
-  private onlineRoomCode = '';
-  private onlineHostName = 'HOST';
-  private onlinePlatform: OnlinePlatform = 'web';
-  private onlineGuestSlotNum: 2 | 3 | 4 = 2;
-  private onlineStateTimer = 0;
-  private onlineLobbyTimer = 0;
-  private onlineInputTimer = 0;
-  private onlineRemoteInputs = new Map<string, { mx: number; mz: number; punch: boolean; kick: boolean; jump: boolean; special: boolean }>();
-  private onlineTargetCamX = 0;
-  private onlineTargetPlayers = new Map<string, { x: number; z: number; yOffset: number }>();
-  private onlineTargetEnemies = new Map<string, { x: number; z: number; yOffset: number }>();
-  private onlineGuestPendingAction = { punch: false, kick: false, jump: false, special: false };
-  private onlineLastSentMx = 0;
-  private onlineLastSentMz = 0;
   private readonly isMacOS = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent);
 
   private keys = new Set<string>();
@@ -1096,7 +1077,6 @@ export class BeatEmUpEngine {
 
     // Update any already-joined local co-op players immediately
     for (const ep of this.extraPlayers) {
-      if (ep.onlinePeerId) continue;
       const num = ep.id === 'player2' ? 2 : ep.id === 'player3' ? 3 : 4;
       ep.device = arr[num - 1];
       ep.brand = ep.device === 'keyboard' ? 'keyboard' : 'xbox';
@@ -1249,7 +1229,7 @@ export class BeatEmUpEngine {
 
           // Per-player Continue / Hero Re-select on Keyboard when dead while teammates are alive
           const kbContPlayer =
-            this.onlineRole !== 'guest' && (this.p1Device === 'any' || this.p1Device === 'keyboard') && this.slotContinues.has(this.player)
+            (this.p1Device === 'any' || this.p1Device === 'keyboard') && this.slotContinues.has(this.player)
               ? this.player
               : this.extraPlayers.find((s) => s.device === 'keyboard' && this.slotContinues.has(s.player))?.player;
           if (kbContPlayer) {
@@ -1312,13 +1292,7 @@ export class BeatEmUpEngine {
           }
           if (this.bossIntroPending) return;
 
-          const p1AllowsKb = this.onlineRole !== 'guest' && (this.p1Device === 'any' || this.p1Device === 'keyboard');
-          if (this.onlineRole === 'guest') {
-            if (code === 'KeyZ') this.onlineGuestPendingAction.punch = true;
-            if (code === 'KeyX') this.onlineGuestPendingAction.kick = true;
-            if (code === 'KeyC' || code === 'Space') this.onlineGuestPendingAction.jump = true;
-            if (code === 'KeyA') this.onlineGuestPendingAction.special = true;
-          }
+          const p1AllowsKb = this.p1Device === 'any' || this.p1Device === 'keyboard';
           if (p1AllowsKb && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyZ', 'KeyX', 'KeyC', 'KeyA', 'Space'].includes(code)) {
             this.p1ActiveBrand = 'keyboard';
           }
@@ -1450,13 +1424,6 @@ export class BeatEmUpEngine {
       return;
     }
     if (pressed && this.running && !this.paused) {
-      if (this.onlineRole === 'guest') {
-        if (action === 'atk') this.onlineGuestPendingAction.punch = true;
-        if (action === 'kick') this.onlineGuestPendingAction.kick = true;
-        if (action === 'jmp') this.onlineGuestPendingAction.jump = true;
-        if (action === 'spc') this.onlineGuestPendingAction.special = true;
-        return;
-      }
       if (this.stageIntroCutscene) {
         if (this.stageIntroCutscene.timer >= 0.6 && action === 'atk') {
           this.stageIntroCutscene = null;
@@ -1982,6 +1949,7 @@ export class BeatEmUpEngine {
       this.urbanRoad = null;
     }
     if (stage === 4) {
+      preloadChitwanPaddy();
       if (!this.chitwan3d) {
         this.chitwan3d = new ChitwanWorld3D();
       }
@@ -2150,426 +2118,6 @@ export class BeatEmUpEngine {
       this.mountains123.dispose();
       this.mountains123 = null;
     }
-    if (this.onlineCoop && this.onlineRole !== 'none') {
-      void this.onlineCoop.leaveRoom();
-    }
-    this.onlineRole = 'none';
-    this.onlineCoop = null;
-    this.onlineRemoteInputs.clear();
-  }
-
-  public configureOnlineHost(
-    coop: OnlineCoopManager,
-    roomCode: string,
-    hostName: string,
-    platform: OnlinePlatform
-  ): void {
-    this.onlineCoop = coop;
-    this.onlineRole = 'host';
-    this.onlineRoomCode = roomCode;
-    this.onlineHostName = hostName;
-    this.onlinePlatform = platform;
-    this.onlineStateTimer = 0;
-    this.onlineLobbyTimer = 0;
-    this.onlineRemoteInputs.clear();
-    void this.publishOnlineLobbyState();
-  }
-
-  public configureOnlineGuest(
-    coop: OnlineCoopManager,
-    roomCode: string,
-    slotNum: 2 | 3 | 4,
-    fighter: FighterId,
-    hostFighter: FighterId,
-    stage: 1 | 2 | 3 | 4 | 5,
-    platform: OnlinePlatform
-  ): void {
-    this.onlineCoop = coop;
-    this.onlineRole = 'guest';
-    this.onlineRoomCode = roomCode;
-    this.onlineGuestSlotNum = slotNum;
-    this.onlinePlatform = platform;
-    this.onlineInputTimer = 0;
-    this.onlineTargetPlayers.clear();
-    this.onlineTargetEnemies.clear();
-    this.onlineTargetCamX = 0;
-    this.startNewGame(140, 100, 7, 0, null, stage, hostFighter);
-    this.stageIntroCutscene = null;
-    const slotIds = ['player2', 'player3', 'player4'] as const;
-    const slotLabels = ['P2', 'P3', 'P4'] as const;
-    const slotColors = ['#38bdf8', '#4ade80', '#f472b6'];
-    const idx = slotNum - 2;
-    const pl = this.createPlayer(140, 100, 5, 0, slotIds[idx]);
-    this.extraPlayers = [
-      {
-        id: slotIds[idx],
-        label: slotLabels[idx],
-        color: slotColors[idx],
-        player: pl,
-        fighter,
-        device: 'any',
-        brand: 'keyboard',
-        latestGp: null,
-        usesMainKeys: false,
-        respawnDropPending: false,
-        targetEnemy: null,
-        onlinePeerId: coop.peerId,
-      },
-    ];
-  }
-
-  public handleOnlineJoinRequest(peerId: string, name: string, preferredFighter: FighterId): void {
-    if (this.onlineRole !== 'host' || !this.onlineCoop) return;
-    const existing = this.extraPlayers.find((e) => e.onlinePeerId === peerId);
-    if (existing) {
-      const slotNum = (existing.id === 'player2' ? 2 : existing.id === 'player3' ? 3 : 4) as 2 | 3 | 4;
-      this.onlineCoop.sendJoinAccept({
-        peerId,
-        accepted: true,
-        slotNum,
-        fighter: existing.fighter,
-        hostFighter: this.selectedFighter,
-        stage: this.currentStage,
-      });
-      this.onlineCoop.sendHostState(this.buildOnlineStatePacket());
-      return;
-    }
-
-    if (this.extraPlayers.length >= 3) {
-      this.onlineCoop.sendJoinAccept({ peerId, accepted: false, reason: 'Room is full (4/4).' });
-      return;
-    }
-
-    const takenNums = new Set<number>(this.extraPlayers.map((e) => (e.id === 'player2' ? 2 : e.id === 'player3' ? 3 : 4)));
-    const slotNum = ([2, 3, 4] as const).find((n) => !takenNums.has(n));
-    if (!slotNum) {
-      this.onlineCoop.sendJoinAccept({ peerId, accepted: false, reason: 'No open slot.' });
-      return;
-    }
-
-    const avail = this.getAvailableFighters();
-    const fighter = avail.includes(preferredFighter) ? preferredFighter : (avail[0] ?? 'kiran');
-    const slotIds = ['player2', 'player3', 'player4'] as const;
-    const slotLabels = ['P2', 'P3', 'P4'] as const;
-    const slotColors = ['#38bdf8', '#4ade80', '#f472b6'];
-    const idx = slotNum - 2;
-    const spawnX = Math.max(this.cameraX + 55, Math.min(this.cameraX + this.viewW - 55, this.player.x - 45 * (slotNum - 1)));
-    const newPlayer = this.createPlayer(spawnX, 100, 5, 0, slotIds[idx]);
-    newPlayer.z = Math.min(this.laneBottom - 20, Math.max(this.laneTop + 20, this.player.z + 18 * (slotNum - 1)));
-    newPlayer.specialUses = 3; // a new challenger always starts with full specials
-    newPlayer.invulnTimer = 2.0;
-
-    this.extraPlayers.push({
-      id: slotIds[idx],
-      label: slotLabels[idx],
-      color: slotColors[idx],
-      player: newPlayer,
-      fighter,
-      device: 'any',
-      brand: 'keyboard',
-      latestGp: null,
-      usesMainKeys: false,
-      respawnDropPending: false,
-      targetEnemy: null,
-      onlinePeerId: peerId,
-      onlineName: name,
-    });
-    if (fighter === 'striker' && !this.soccerBalls.some((b) => b.owner === slotIds[idx])) {
-      this.soccerBalls.push(this.createSoccerBall(slotIds[idx], newPlayer));
-    }
-    this.sound.playGoChime();
-    this.spawnSpark(newPlayer.x, newPlayer.z - 125, `${name || slotLabels[idx]} JOINED!`, slotColors[idx]);
-
-    this.onlineCoop.sendJoinAccept({
-      peerId,
-      accepted: true,
-      slotNum,
-      fighter,
-      hostFighter: this.selectedFighter,
-      stage: this.currentStage,
-    });
-    this.onlineCoop.sendHostState(this.buildOnlineStatePacket());
-    void this.publishOnlineLobbyState();
-  }
-
-  public handleOnlineGuestInput(peerId: string, mx: number, mz: number, punch: boolean, kick: boolean, jump: boolean, special: boolean): void {
-    if (this.onlineRole !== 'host') return;
-    const prev = this.onlineRemoteInputs.get(peerId) ?? { mx: 0, mz: 0, punch: false, kick: false, jump: false, special: false };
-    this.onlineRemoteInputs.set(peerId, {
-      mx,
-      mz,
-      punch: prev.punch || punch,
-      kick: prev.kick || kick,
-      jump: prev.jump || jump,
-      special: prev.special || special,
-    });
-  }
-
-  public handleOnlinePeerLeft(peerId: string): void {
-    if (this.onlineRole !== 'host') return;
-    const idx = this.extraPlayers.findIndex((e) => e.onlinePeerId === peerId);
-    if (idx >= 0) {
-      const removed = this.extraPlayers[idx];
-      this.extraPlayers.splice(idx, 1);
-      this.onlineRemoteInputs.delete(peerId);
-      this.spawnSpark(removed.player.x, removed.player.z - 100, `${removed.label} LEFT`, '#94a3b8');
-      void this.publishOnlineLobbyState();
-    }
-  }
-
-  public applyOnlineHostState(snap: OnlineStatePacket): void {
-    if (this.onlineRole !== 'guest') return;
-    if (snap.stage !== this.currentStage) {
-      this.currentStage = snap.stage;
-      this.stageIntroCutscene = null;
-      if (snap.stage === 2) this.weather.setPreset('rain');
-      else if (snap.stage === 5) this.weather.setPreset('snow');
-      else this.weather.resetForStage(true);
-      this.sound.startMusic(snap.stage);
-      this.foliage3d.configureStage(snap.stage);
-    }
-    this.stage3Phase = snap.stage3Phase;
-    this.selectedFighter = snap.hostFighter;
-    this.onlineTargetCamX = snap.cameraX;
-    this.elapsed = snap.elapsed;
-    this.paused = snap.paused;
-    this.goArrowTimer = snap.goArrowTimer;
-    this.bossIntroPending = snap.bossIntroPending;
-
-    const p1Snap = snap.players.find((pl) => pl.slotNum === 1);
-    if (p1Snap) {
-      this.onlineTargetPlayers.set('p1', { x: p1Snap.x, z: p1Snap.z, yOffset: p1Snap.yOffset });
-      if (Math.abs(this.player.x - p1Snap.x) > 220) {
-        this.player.x = p1Snap.x;
-        this.player.z = p1Snap.z;
-      }
-      this.player.facing = p1Snap.facing;
-      this.player.state = p1Snap.state;
-      this.player.hp = p1Snap.hp;
-      this.player.maxHp = p1Snap.maxHp;
-      this.player.lives = p1Snap.lives;
-      this.player.score = p1Snap.score;
-      this.player.koCount = p1Snap.koCount;
-      this.player.specialUses = p1Snap.specialUses;
-      this.player.specialTier = p1Snap.specialTier ?? 1;
-      this.player.invulnTimer = p1Snap.invulnTimer;
-      this.player.hitFlash = p1Snap.hitFlash;
-      this.player.soccerKickStep = p1Snap.soccerKickStep;
-      if (this.player.lives <= 0 && !this.slotContinues.has(this.player)) {
-        this.slotContinues.set(this.player, { phase: 'game_over', timer: 0, heroIdx: 0, navDir: 0, navTime: 0 });
-      } else if (this.player.lives > 0) {
-        this.slotContinues.delete(this.player);
-      }
-    }
-
-    const slotIds = ['player2', 'player3', 'player4'] as const;
-    const slotLabels = ['P2', 'P3', 'P4'] as const;
-    const slotColors = ['#38bdf8', '#4ade80', '#f472b6'];
-    const remoteExtras = snap.players.filter((pl) => pl.slotNum > 1);
-    this.extraPlayers = remoteExtras.map((rp) => {
-      const idx = rp.slotNum - 2;
-      const existing = this.extraPlayers.find((e) => e.id === slotIds[idx]);
-      const pObj = existing?.player ?? this.createPlayer(rp.x, rp.hp, rp.lives, rp.score, slotIds[idx]);
-      const isMe = rp.peerId === this.onlineCoop?.peerId;
-      this.onlineTargetPlayers.set(slotIds[idx], { x: rp.x, z: rp.z, yOffset: rp.yOffset });
-      if (!isMe) {
-        if (Math.abs(pObj.x - rp.x) > 220) {
-          pObj.x = rp.x;
-          pObj.z = rp.z;
-        }
-        pObj.facing = rp.facing;
-        pObj.state = rp.state;
-      } else {
-        // Gentle reconciliation for local Guest prediction only if drift > 70px or knocked down/hurt
-        const drift = Math.hypot(pObj.x - rp.x, pObj.z - rp.z);
-        if (drift > 70 || ['hurt', 'falling', 'down', 'recovery'].includes(rp.state)) {
-          pObj.x += (rp.x - pObj.x) * 0.35;
-          pObj.z += (rp.z - pObj.z) * 0.35;
-          pObj.state = rp.state;
-          pObj.facing = rp.facing;
-        }
-      }
-      pObj.hp = rp.hp;
-      pObj.maxHp = rp.maxHp;
-      pObj.lives = rp.lives;
-      pObj.score = rp.score;
-      pObj.koCount = rp.koCount;
-      pObj.specialUses = rp.specialUses;
-      pObj.specialTier = rp.specialTier ?? 1;
-      pObj.invulnTimer = rp.invulnTimer;
-      pObj.hitFlash = rp.hitFlash;
-      pObj.soccerKickStep = rp.soccerKickStep;
-      return {
-        id: slotIds[idx],
-        label: slotLabels[idx],
-        color: slotColors[idx],
-        player: pObj,
-        fighter: rp.fighter,
-        device: 'any' as DeviceChoice,
-        brand: 'keyboard',
-        latestGp: null,
-        usesMainKeys: false,
-        respawnDropPending: false,
-        targetEnemy: null,
-        onlinePeerId: rp.peerId,
-        onlineName: rp.name,
-      };
-    });
-
-    const nextEnemies: Enemy[] = [];
-    for (const re of snap.enemies) {
-      const prev = this.enemies.find((e) => e.id === re.id);
-      this.onlineTargetEnemies.set(re.id, { x: re.x, z: re.z, yOffset: re.yOffset });
-      if (prev) {
-        if (Math.abs(prev.x - re.x) > 200) {
-          prev.x = re.x;
-          prev.z = re.z;
-        }
-        prev.facing = re.facing;
-        prev.state = re.state;
-        prev.hp = re.hp;
-        prev.maxHp = re.maxHp;
-        prev.hitFlash = re.hitFlash;
-        nextEnemies.push(prev);
-      } else {
-        const created = this.createEnemy(re.type, re.x, re.z);
-        created.id = re.id;
-        created.name = re.name;
-        created.yOffset = re.yOffset;
-        created.facing = re.facing;
-        created.state = re.state;
-        created.hp = re.hp;
-        created.maxHp = re.maxHp;
-        created.hitFlash = re.hitFlash;
-        nextEnemies.push(created);
-      }
-    }
-    this.enemies = nextEnemies;
-
-    this.items = snap.items.map((it) => ({
-      id: it.id,
-      type: it.type,
-      x: it.x,
-      z: it.z,
-      bobPhase: 0,
-      ttl: 99,
-    }));
-    this.breakables = snap.breakables.map((b) => ({
-      id: b.id,
-      type: b.type,
-      x: b.x,
-      z: b.z,
-      hp: b.hp,
-      hitFlash: 0,
-      dropType: 'momo',
-    }));
-  }
-
-  private async publishOnlineLobbyState(): Promise<void> {
-    if (this.onlineRole !== 'host' || !this.onlineCoop) return;
-    await this.onlineCoop.publishHostRoom({
-      roomCode: this.onlineRoomCode,
-      hostName: this.onlineHostName,
-      hostFighter: this.selectedFighter,
-      stage: this.currentStage,
-      playerCount: 1 + this.extraPlayers.length,
-      maxPlayers: 4,
-      inGame: this.running,
-      platform: this.onlinePlatform,
-      takenFighters: [this.selectedFighter, ...this.extraPlayers.map((e) => e.fighter)],
-      updatedAt: Date.now(),
-    });
-  }
-
-  private buildOnlineStatePacket(): OnlineStatePacket {
-    const players = [
-      {
-        slotNum: 1 as const,
-        peerId: this.onlineCoop?.peerId ?? 'host',
-        name: this.onlineHostName,
-        fighter: this.selectedFighter,
-        x: Math.round(this.player.x),
-        z: Math.round(this.player.z),
-        yOffset: Math.round(this.player.yOffset),
-        vx: Math.round(this.player.vx),
-        vy: Math.round(this.player.vy),
-        facing: this.player.facing,
-        state: this.player.state,
-        animTime: Number(this.player.animTime.toFixed(2)),
-        hp: Math.round(this.player.hp),
-        maxHp: this.player.maxHp,
-        lives: this.player.lives,
-        score: this.player.score,
-        koCount: this.player.koCount,
-        specialUses: this.player.specialUses,
-        specialTier: this.player.specialTier ?? 1,
-        invulnTimer: Number(this.player.invulnTimer.toFixed(2)),
-        hitFlash: Number(this.player.hitFlash.toFixed(2)),
-        soccerKickStep: this.player.soccerKickStep,
-      },
-      ...this.extraPlayers.map((ep) => ({
-        slotNum: (ep.id === 'player2' ? 2 : ep.id === 'player3' ? 3 : 4) as 2 | 3 | 4,
-        peerId: ep.onlinePeerId ?? ep.id,
-        name: ep.onlineName ?? ep.label,
-        fighter: ep.fighter,
-        x: Math.round(ep.player.x),
-        z: Math.round(ep.player.z),
-        yOffset: Math.round(ep.player.yOffset),
-        vx: Math.round(ep.player.vx),
-        vy: Math.round(ep.player.vy),
-        facing: ep.player.facing,
-        state: ep.player.state,
-        animTime: Number(ep.player.animTime.toFixed(2)),
-        hp: Math.round(ep.player.hp),
-        maxHp: ep.player.maxHp,
-        lives: ep.player.lives,
-        score: ep.player.score,
-        koCount: ep.player.koCount,
-        specialUses: ep.player.specialUses,
-        specialTier: ep.player.specialTier ?? 1,
-        invulnTimer: Number(ep.player.invulnTimer.toFixed(2)),
-        hitFlash: Number(ep.player.hitFlash.toFixed(2)),
-        soccerKickStep: ep.player.soccerKickStep,
-      })),
-    ];
-
-    return {
-      t: Date.now(),
-      stage: this.currentStage,
-      stage3Phase: this.stage3Phase,
-      cameraX: Math.round(this.cameraX),
-      elapsed: Number(this.elapsed.toFixed(2)),
-      paused: this.paused,
-      goArrowTimer: Number(this.goArrowTimer.toFixed(2)),
-      bossIntroPending: this.bossIntroPending,
-      hostFighter: this.selectedFighter,
-      players,
-      enemies: this.enemies.map((e) => ({
-        id: e.id,
-        type: e.type,
-        name: e.name,
-        x: Math.round(e.x),
-        z: Math.round(e.z),
-        yOffset: Math.round(e.yOffset),
-        facing: e.facing,
-        state: e.state,
-        animTime: Number(e.animTime.toFixed(2)),
-        hp: Math.round(e.hp),
-        maxHp: e.maxHp,
-        hitFlash: Number(e.hitFlash.toFixed(2)),
-      })),
-      items: this.items.map((it) => ({ id: it.id, type: it.type, x: Math.round(it.x), z: Math.round(it.z) })),
-      breakables: this.breakables.map((b) => ({ id: b.id, type: b.type, x: Math.round(b.x), z: Math.round(b.z), hp: b.hp })),
-      balls: this.soccerBalls.map((b) => ({
-        owner: b.owner,
-        x: Math.round(b.x),
-        z: Math.round(b.z),
-        yOffset: Math.round(b.yOffset),
-        active: b.mode !== 'possessed',
-      })),
-      bossCutscene: null,
-      stageIntro: null,
-    };
   }
 
   public togglePause(): boolean {
@@ -2930,98 +2478,6 @@ export class BeatEmUpEngine {
     }
   }
 
-  private updateOnlineGuestLoop(dt: number): void {
-    // Poll local controller 0 + keyboard + touch controls and send to Host
-    const gp = !this.isMobilePortrait ? pollGamepad(0) : null;
-    let mx = 0;
-    let mz = 0;
-    if (this.keys.has('ArrowLeft')) mx -= 1;
-    if (this.keys.has('ArrowRight')) mx += 1;
-    if (this.keys.has('ArrowUp')) mz -= 1;
-    if (this.keys.has('ArrowDown')) mz += 1;
-    if (gp && gp.connected && (gp.mx !== 0 || gp.mz !== 0)) {
-      mx = gp.mx;
-      mz = gp.mz;
-    }
-
-    const pPressed = Boolean(gp?.punchPressed || this.onlineGuestPendingAction.punch);
-    const kPressed = Boolean(gp?.kickPressed || this.onlineGuestPendingAction.kick);
-    const jPressed = Boolean(gp?.jumpPressed || this.onlineGuestPendingAction.jump);
-    const sPressed = Boolean(gp?.specialPressed || this.onlineGuestPendingAction.special);
-    this.onlineGuestPendingAction = { punch: false, kick: false, jump: false, special: false };
-
-    // Immediate local prediction for the Guest's own character (zero input lag)
-    const mySlot = this.extraPlayers.find((e) => e.onlinePeerId === this.onlineCoop?.peerId);
-    if (mySlot && mySlot.player.lives > 0 && !['hurt', 'falling', 'down', 'recovery', 'special'].includes(mySlot.player.state)) {
-      const mp = mySlot.player;
-      if (mx !== 0) mp.facing = mx > 0 ? 1 : -1;
-      mp.x = Math.max(this.cameraX + 35, Math.min(this.cameraX + this.viewW - 35, mp.x + mx * 290 * dt));
-      mp.z = Math.max(this.laneTop + 12, Math.min(this.laneBottom - 10, mp.z + mz * 185 * dt));
-      if (mp.yOffset === 0 && ['idle', 'walk'].includes(mp.state)) {
-        mp.state = mx !== 0 || mz !== 0 ? 'walk' : 'idle';
-      }
-      if (pPressed) mp.state = 'punch1';
-      else if (kPressed) mp.state = 'kick';
-    }
-
-    const inputChanged = mx !== this.onlineLastSentMx || mz !== this.onlineLastSentMz;
-    this.onlineInputTimer -= dt;
-    if (inputChanged || pPressed || kPressed || jPressed || sPressed || this.onlineInputTimer <= 0) {
-      this.onlineInputTimer = 0.16;
-      this.onlineLastSentMx = mx;
-      this.onlineLastSentMz = mz;
-      this.onlineCoop?.sendGuestInput({
-        peerId: this.onlineCoop.peerId,
-        mx,
-        mz,
-        punch: pPressed,
-        kick: kPressed,
-        jump: jPressed,
-        special: sPressed,
-      });
-    }
-
-    // Smooth 60fps interpolation toward Host's latest state snapshot for remote players & enemies
-    const lerpAmt = Math.min(1, dt * 15);
-    this.cameraX += (this.onlineTargetCamX - this.cameraX) * lerpAmt;
-
-    const p1T = this.onlineTargetPlayers.get('p1');
-    if (p1T) {
-      this.player.x += (p1T.x - this.player.x) * lerpAmt;
-      this.player.z += (p1T.z - this.player.z) * lerpAmt;
-      this.player.yOffset += (p1T.yOffset - this.player.yOffset) * lerpAmt;
-    }
-    this.player.animTime += dt;
-
-    for (const ep of this.extraPlayers) {
-      if (ep !== mySlot) {
-        const t = this.onlineTargetPlayers.get(ep.id);
-        if (t) {
-          ep.player.x += (t.x - ep.player.x) * lerpAmt;
-          ep.player.z += (t.z - ep.player.z) * lerpAmt;
-          ep.player.yOffset += (t.yOffset - ep.player.yOffset) * lerpAmt;
-        }
-      }
-      ep.player.animTime += dt;
-    }
-
-    for (const en of this.enemies) {
-      const t = this.onlineTargetEnemies.get(en.id);
-      if (t) {
-        en.x += (t.x - en.x) * lerpAmt;
-        en.z += (t.z - en.z) * lerpAmt;
-        en.yOffset += (t.yOffset - en.yOffset) * lerpAmt;
-      }
-      en.animTime += dt;
-    }
-
-    this.weather.update(dt);
-    if (this.currentStage !== 3 && !this.epilogueTimer) {
-      this.foliage3d.updateAndRender(dt, this.cameraX, this.weather.preset === 'rain', this.weather.isLightningActive());
-      this.updateStreetTrash(dt);
-    }
-  }
-
   private loop(ts: number): void {
     if (!this.running) return;
     // rAF timestamps can trail the performance.now() taken when a stage starts: never step time backwards
@@ -3037,95 +2493,53 @@ export class BeatEmUpEngine {
     }
 
     try {
-      if (this.onlineRole === 'guest') {
-        this.updateOnlineGuestLoop(dt);
-        this.render();
-      } else {
-        this.pollControllers();
-        if (this.paused || !this.running) this.sound.stopSpecialImpactLoop(0.15); // restarts on resume while bombarding
-        if (!this.paused) {
-          if (this.onlineRole === 'host') {
-            for (const slot of this.extraPlayers) {
-              if (!slot.onlinePeerId) continue;
-              const rem = this.onlineRemoteInputs.get(slot.onlinePeerId);
-              if (rem) {
-                if (this.bossCutscene && rem.punch) {
-                  this.advanceBossCutscene();
-                  rem.punch = false;
-                  continue;
-                }
-                if (slot.player.lives > 0) {
-                  if (rem.punch) this.handleAttackPress(slot.player);
-                  if (rem.kick) this.handleKickPress(slot.player);
-                  if (rem.jump) this.handleJumpPress(slot.player);
-                  if (rem.special) this.handleSpecialPress(slot.player);
-                }
-                rem.punch = false;
-                rem.kick = false;
-                rem.jump = false;
-                rem.special = false;
-              }
+      this.pollControllers();
+      if (this.paused || !this.running) this.sound.stopSpecialImpactLoop(0.15); // restarts on resume while bombarding
+      if (!this.paused) {
+        for (const [, cont] of this.slotContinues.entries()) {
+          if (cont.phase === 'countdown') {
+            const secBefore = Math.floor(cont.timer);
+            cont.timer -= dt;
+            const secAfter = Math.floor(cont.timer);
+            if (secAfter !== secBefore && secAfter >= 0) this.sound.playContinueTick(secAfter <= 3);
+            if (cont.timer <= 0) {
+              cont.phase = 'game_over';
+              cont.timer = 0;
             }
           }
-          for (const [, cont] of this.slotContinues.entries()) {
-            if (cont.phase === 'countdown') {
-              const secBefore = Math.floor(cont.timer);
-              cont.timer -= dt;
-              const secAfter = Math.floor(cont.timer);
-              if (secAfter !== secBefore && secAfter >= 0) this.sound.playContinueTick(secAfter <= 3);
-              if (cont.timer <= 0) {
-                cont.phase = 'game_over';
-                cont.timer = 0;
-              }
-            }
-          }
-          const anyAliveOrContinuing = this.getAllPlayerEntries().some((e) => {
-            if (e.p.lives > 0) return true;
-            const c = this.slotContinues.get(e.p);
-            return c !== undefined && c.phase !== 'game_over';
+        }
+        const anyAliveOrContinuing = this.getAllPlayerEntries().some((e) => {
+          if (e.p.lives > 0) return true;
+          const c = this.slotContinues.get(e.p);
+          return c !== undefined && c.phase !== 'game_over';
+        });
+        if (!anyAliveOrContinuing) {
+          const lp = this.player;
+          this.stop();
+          void this.persistence.saveSessionCheckpoint({
+            sessionId: this.sessionId,
+            checkpointX: lp.x,
+            score: lp.score,
+            hp: 0,
+            lives: 0,
+            status: 'game_over',
           });
-          if (!anyAliveOrContinuing) {
-            const lp = this.player;
-            this.stop();
-            void this.persistence.saveSessionCheckpoint({
-              sessionId: this.sessionId,
-              checkpointX: lp.x,
-              score: lp.score,
-              hp: 0,
-              lives: 0,
-              status: 'game_over',
-            });
-            this.callbacks.onGameOver({
-              score: lp.score,
-              koCount: lp.koCount,
-              timeSeconds: Math.round(this.elapsed),
-              bossDefeated: false,
-            });
-            return;
-          }
-          let simDt = dt * 1.3;
-          if (this.hitStop > 0) {
-            this.hitStop = Math.max(0, this.hitStop - dt);
-            simDt *= 0.08; // brief impact freeze
-          }
-          this.update(simDt);
+          this.callbacks.onGameOver({
+            score: lp.score,
+            koCount: lp.koCount,
+            timeSeconds: Math.round(this.elapsed),
+            bossDefeated: false,
+          });
+          return;
         }
-        if (this.onlineRole === 'host' && this.onlineCoop) {
-          if (this.extraPlayers.length > 0) {
-            this.onlineStateTimer -= dt;
-            if (this.onlineStateTimer <= 0) {
-              this.onlineStateTimer = 0.066;
-              this.onlineCoop.sendHostState(this.buildOnlineStatePacket());
-            }
-          }
-          this.onlineLobbyTimer -= dt;
-          if (this.onlineLobbyTimer <= 0) {
-            this.onlineLobbyTimer = 5.0;
-            void this.publishOnlineLobbyState();
-          }
+        let simDt = dt * 1.3;
+        if (this.hitStop > 0) {
+          this.hitStop = Math.max(0, this.hitStop - dt);
+          simDt *= 0.08; // brief impact freeze
         }
-        this.render();
+        this.update(simDt);
       }
+      this.render();
     } catch (err) {
       console.error('Game loop error:', err);
     }
@@ -5737,7 +5151,8 @@ export class BeatEmUpEngine {
           // Splash shockwave hits nearby ground enemies on spike bounce
           for (const en of this.enemies) {
             if (en.hp <= 0 || en.state === 'down' || ball.hitIds.has(en.id) || this.isBhimMounted(en)) continue;
-            if (Math.hypot(en.x - ball.x, en.z - ball.z) <= 68 && en.yOffset > -40) {
+            const reachX = en.type === 'tank' ? Math.max(0, Math.abs(en.x - ball.x) - this.tankHullPx(en.z) * 0.5) : en.x - ball.x;
+            if (Math.hypot(reachX, en.z - ball.z) <= 68 && en.yOffset > -40) {
               this.applyBallHitEnemy(ball, p, en);
             }
           }
@@ -5762,8 +5177,8 @@ export class BeatEmUpEngine {
         for (const en of this.enemies) {
           if (en.hp <= 0 || en.state === 'down' || ball.hitIds.has(en.id) || this.isBhimMounted(en)) continue;
           if (Math.abs(en.z - ball.z) > 40) continue;
-          if (Math.abs(en.x - ball.x) > 36) continue;
-          if (Math.abs(en.yOffset - ball.yOffset) > 95) continue;
+          if (Math.abs(en.x - ball.x) > (en.type === 'tank' ? this.tankHullPx(en.z) * 0.5 + 10 : 36)) continue;
+          if (Math.abs(en.yOffset - ball.yOffset) > (en.type === 'tank' ? 160 : 95)) continue;
           this.applyBallHitEnemy(ball, p, en);
           hitEnemy = true;
           break;
@@ -5857,6 +5272,33 @@ export class BeatEmUpEngine {
     // Count ONLY opponent hits toward the 4-hit Bicycle Kick combo (not crates/cars/misses)
     if (!ball.isBicycle) {
       p.soccerHitCombo = Math.min(3, p.soccerHitCombo + 1);
+    }
+
+    if (en.type === 'tank') {
+      // armor plate: metal clang + sparks (never blood), light shots only chip it, nothing staggers it
+      const dmg = this.oneHitKillMode ? en.hp : isKnockdown ? ball.power : Math.max(3, Math.round(ball.power * 0.35));
+      en.hp = Math.max(0, en.hp - dmg);
+      en.hitFlash = isKnockdown ? 0.16 : 0.08;
+      this.sound.playSoccerHit();
+      this.sound.playMetalClang();
+      this.screenShake = Math.max(this.screenShake, isKnockdown ? 8 : 3);
+      this.vibratePlayerPad(p.id === 'player2', isKnockdown ? 0.55 : 0.2, 0.7, isKnockdown ? 120 : 60);
+      const hl = this.tankHullPx(en.z) * 0.5;
+      const ix = Math.max(en.x - hl, Math.min(en.x + hl, ball.x));
+      const iy = en.z - 60 - Math.random() * 40;
+      this.spawnSpark(ix, iy - 20, ball.isBicycle ? `GOAL! -${dmg}` : isKnockdown ? `KRAANG! -${dmg}` : 'CLANG!', ball.isBicycle ? '#facc15' : '#cbd5e1');
+      for (let k = 0; k < (isKnockdown ? 12 : 6); k++) {
+        this.hazardParticles.push({ x: ix, y: iy, vx: (Math.random() - 0.5) * 320, vy: -120 - Math.random() * 200, life: 0.35, max: 0.35, size: 2, kind: 2 });
+      }
+      const snap = { id: en.id, name: en.name, hp: en.hp, maxHp: en.maxHp, isBoss: false, timer: en.hp <= 0 ? 1.4 : 2.5 };
+      if (p.id === 'player2') this.p2TargetEnemy = snap;
+      else this.p1TargetEnemy = snap;
+      if (en.hp <= 0) {
+        p.koCount++;
+        p.score += en.scoreValue;
+        this.sound.playKO();
+      }
+      return;
     }
 
     en.hp = this.oneHitKillMode ? 0 : Math.max(0, en.hp - ball.power);
@@ -6044,12 +5486,6 @@ export class BeatEmUpEngine {
           if (this.keys.has('ArrowRight')) mx += 1;
           if (this.keys.has('ArrowUp')) mz -= 1;
           if (this.keys.has('ArrowDown')) mz += 1;
-        }
-      } else if (slot?.onlinePeerId) {
-        const rem = this.onlineRemoteInputs.get(slot.onlinePeerId);
-        if (rem) {
-          mx = rem.mx;
-          mz = rem.mz;
         }
       } else if (slot?.device === 'keyboard') {
         if (this.keys.has('ArrowLeft')) mx -= 1;
@@ -8987,8 +8423,16 @@ export class BeatEmUpEngine {
       en.state = 'idle';
       return;
     }
+    const x0 = en.x;
+    const z0 = en.z;
     this.moveGoonToward(en, tx, p.z, en.speed, dt, false);
     if (adx > 24) en.facing = dx > 0 ? 1 : -1; // always faces his target, even while backpedalling
+    // stride phase follows the distance actually covered (runs backwards while backpedalling)
+    const mx = en.x - x0;
+    const mz = en.z - z0;
+    const dist = Math.hypot(mx, mz);
+    const dir = Math.abs(mx) > Math.abs(mz) * 0.3 ? Math.sign(mx) * en.facing : 1;
+    en.mkStart = (en.mkStart ?? 0) + (dir * dist) / (130 * this.getDepthScale(en.z));
   }
 
   private gunnerMuzzle(en: Enemy): { x: number; h: number } {
@@ -9022,7 +8466,8 @@ export class BeatEmUpEngine {
     let pose: GunnerPose = 'ready';
     if (en.state === 'windup') pose = 'aim';
     else if (en.state === 'special') pose = en.stateTimer > 0.2 ? 'fire' : 'aim';
-    const f = getGunnerFrame(pose);
+    const walking = en.state === 'walk' && !lying;
+    const f = (walking ? getGunnerWalkFrame(en.mkStart ?? 0) : null) ?? getGunnerFrame(pose);
     if (!f) return;
     const ctx = this.ctx;
     const s = GUNNER_DRAW_SCALE * ds;
@@ -9058,8 +8503,9 @@ export class BeatEmUpEngine {
       ctx.translate(0, -h * 0.06 * k);
       ctx.rotate((-Math.PI / 2) * k);
     } else if (en.state === 'walk') {
-      bob = -Math.abs(Math.sin(en.animTime * 9)) * 4 * ds; // stride bob
-      ctx.rotate(Math.sin(en.animTime * 9) * 0.025); // upper-body sway
+      const ph = (en.mkStart ?? 0) * Math.PI * 2;
+      bob = -Math.abs(Math.sin(ph)) * 3 * ds; // body rises over each planted leg (two steps per cycle)
+      ctx.rotate(Math.sin(ph) * 0.012); // slight upper-body sway
     } else if (en.state === 'hurt') {
       ctx.rotate(-0.17); // knockback tilt
     } else if (en.state === 'special') {
@@ -14088,24 +13534,6 @@ export class BeatEmUpEngine {
           ctx.fillText((sel ? '▶ ' : '') + b.label, b.x + L.btnW / 2, L.btnY + 27);
         }
       }
-      ctx.restore();
-    }
-
-    if (this.onlineRole !== 'none') {
-      ctx.save();
-      const badgeW = compact ? 225 : 275;
-      const bx = w - badgeW - 12;
-      const by = compact ? h - 30 : h - 32;
-      ctx.fillStyle = 'rgba(12, 9, 20, 0.86)';
-      this.fillRoundedRect(ctx, bx, by, badgeW, 24, 5);
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 1.5;
-      this.strokeRoundedRect(ctx, bx, by, badgeW, 24, 5);
-      ctx.font = compact ? '7px "Press Start 2P", monospace' : '8px "Press Start 2P", monospace';
-      ctx.fillStyle = '#fde047';
-      ctx.textAlign = 'center';
-      const roleTxt = this.onlineRole === 'host' ? 'HOST' : `P${this.onlineGuestSlotNum}`;
-      ctx.fillText(`ONLINE(EXP) ROOM:${this.onlineRoomCode} [${roleTxt}]`, bx + badgeW / 2, by + 16);
       ctx.restore();
     }
 

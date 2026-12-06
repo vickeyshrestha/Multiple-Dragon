@@ -54,6 +54,196 @@ export function getChitwanWalkableBounds(
   return { minY: laneTop + drop, maxY: laneBottom + drop };
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Rice-paddy ground on the approach to and along the downhill slope (replaces the plain green field there).
+// The photo is baked ONCE into a world-anchored offscreen strip (mirror-tiled, tinted, edge feathers in its alpha);
+// each frame it is drawn in thin rows whose horizontal parallax grows toward the road, so it reads as a receding
+// 2.5D ground plane that never slides against the world. Characters / props are drawn later by the engine.
+// ---------------------------------------------------------------------------------------------------------------
+const PADDY_X0 = CHITWAN_SLOPE_START - 800; // world x where the paddies begin (feathered in)
+const PADDY_X1 = CHITWAN_SLOPE_END + 400; // world x where they end (feathered out)
+const PADDY_TILE_W = 1150; // world px per photo tile at the near (road-side) depth
+const PADDY_Q = 0.75; // baked canvas px per world px
+const PADDY_FEATHER = 56; // world px edge blend into the surrounding grass
+const PADDY_ROW = 4; // screen px per perspective row
+const PADDY_K_FAR = 0.62; // horizontal scale / parallax of the farthest row (horizon side)
+const PADDY_K_SPAN = 430; // screen px from the far edge to reach k = 1
+interface PaddyBake {
+  canvas: HTMLCanvasElement;
+  glints: Array<{ bx: number; by: number; seed: number }>;
+}
+let paddyImg: HTMLImageElement | null = null;
+let paddyBake: PaddyBake | null = null;
+let paddyFailed = false;
+
+function bakePaddy(img: HTMLImageElement): PaddyBake | null {
+  const tileW = Math.round(PADDY_TILE_W * PADDY_Q);
+  const tileH = Math.round((tileW * img.naturalHeight) / img.naturalWidth);
+  const w = Math.ceil((PADDY_X1 - PADDY_X0) * PADDY_Q);
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = tileH;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  // Mirror-tile so neighbouring copies meet on matching edges (no seams)
+  for (let n = 0, x = 0; x < w; n++, x += tileW) {
+    g.save();
+    if (n % 2 === 1) {
+      g.translate(x + tileW, 0);
+      g.scale(-1, 1);
+      g.drawImage(img, 0, 0, tileW, tileH);
+    } else {
+      g.drawImage(img, x, 0, tileW, tileH);
+    }
+    g.restore();
+  }
+  // Warm-green grade so it sits in the sunny Chitwan palette
+  g.fillStyle = 'rgba(35, 65, 25, 0.12)';
+  g.fillRect(0, 0, w, tileH);
+  // Water-shimmer glint anchors: sample bright, bluish pixels (the flooded channels) before the alpha feathers
+  const glints: PaddyBake['glints'] = [];
+  try {
+    const data = g.getImageData(0, 0, w, tileH).data;
+    let seed = 1337;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let tries = 0; tries < 6000 && glints.length < 70; tries++) {
+      const bx = Math.floor(rnd() * w);
+      const by = Math.floor(rnd() * tileH);
+      const i = (by * w + bx) * 4;
+      const r = data[i];
+      const gg = data[i + 1];
+      const b = data[i + 2];
+      if (b > 150 && b > gg + 8 && b > r + 30) glints.push({ bx, by, seed: rnd() * 100 });
+    }
+  } catch {
+    // tainted / unavailable pixel read: no glints
+  }
+  // Feathered edges (alpha): left / right into the grass, top into the far jungle ground
+  g.globalCompositeOperation = 'destination-in';
+  const f = PADDY_FEATHER * PADDY_Q;
+  const hx = g.createLinearGradient(0, 0, w, 0);
+  hx.addColorStop(0, 'rgba(0,0,0,0)');
+  hx.addColorStop(f / w, 'rgba(0,0,0,1)');
+  hx.addColorStop(1 - f / w, 'rgba(0,0,0,1)');
+  hx.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = hx;
+  g.fillRect(0, 0, w, tileH);
+  const vy = g.createLinearGradient(0, 0, 0, tileH);
+  vy.addColorStop(0, 'rgba(0,0,0,0)');
+  vy.addColorStop(Math.min(0.5, 46 / tileH), 'rgba(0,0,0,1)');
+  vy.addColorStop(1, 'rgba(0,0,0,1)');
+  g.fillStyle = vy;
+  g.fillRect(0, 0, w, tileH);
+  g.globalCompositeOperation = 'source-over';
+  return { canvas: c, glints };
+}
+
+function getPaddyBake(): PaddyBake | null {
+  if (paddyBake || paddyFailed) return paddyBake;
+  if (!paddyImg) {
+    paddyImg = new Image();
+    paddyImg.decoding = 'async';
+    paddyImg.onload = () => {
+      try {
+        paddyBake = paddyImg ? bakePaddy(paddyImg) : null;
+      } catch {
+        paddyBake = null;
+      }
+      if (!paddyBake) paddyFailed = true;
+    };
+    paddyImg.onerror = () => {
+      paddyFailed = true;
+    };
+    paddyImg.src = '/textures/stage4_chitwan_paddy_ground.jpg';
+  }
+  return null;
+}
+
+/** Start loading the paddy texture early (e.g. when Stage 4 begins) so it is ready before the slope. */
+export function preloadChitwanPaddy(): void {
+  getPaddyBake();
+}
+
+function drawPaddyGround(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  viewW: number,
+  viewH: number,
+  yTop: number,
+  topAt: (wx: number) => number,
+  elapsed: number,
+  glints: boolean
+): void {
+  // Viewport cull (far rows see the widest world span: 1 / K_FAR)
+  const cx = viewW * 0.5;
+  const reach = (cx + 40) / PADDY_K_FAR;
+  if (cameraX + cx + reach < PADDY_X0 || cameraX + cx - reach > PADDY_X1) return;
+  const bake = getPaddyBake();
+  if (!bake) return;
+  const src = bake.canvas;
+  let yBot = yTop;
+  for (let x = 0; x <= viewW + 48; x += 48) yBot = Math.max(yBot, topAt(cameraX + x) + 8);
+  yBot = Math.min(viewH, yBot);
+  if (yBot - yTop < 2) return;
+
+  ctx.save();
+  // Clip to the jungle-ground band: far edge .. road top edge (the road + its grass verge draw over the seam)
+  ctx.beginPath();
+  ctx.moveTo(0, yTop);
+  ctx.lineTo(viewW + 24, yTop);
+  for (let x = viewW + 24; x >= 0; x -= 24) ctx.lineTo(x, topAt(cameraX + x) + 6);
+  ctx.closePath();
+  ctx.clip();
+
+  const kAt = (y: number) => Math.min(1.12, PADDY_K_FAR + ((1 - PADDY_K_FAR) * (y - yTop)) / PADDY_K_SPAN);
+  const maxSy = src.height - 1;
+  for (let y = Math.floor(yTop); y < yBot; y += PADDY_ROW) {
+    const k = kAt(y + PADDY_ROW * 0.5);
+    // world x span visible on this row, clipped to the paddy strip
+    const wxL = Math.max(PADDY_X0, cameraX + cx - cx / k);
+    const wxR = Math.min(PADDY_X1, cameraX + cx + (viewW - cx) / k);
+    if (wxR <= wxL) continue;
+    const sy = Math.min(maxSy, (y - yTop) * PADDY_Q);
+    const sh = Math.max(1, Math.min(maxSy + 1 - sy, PADDY_ROW * PADDY_Q));
+    ctx.drawImage(
+      src,
+      (wxL - PADDY_X0) * PADDY_Q,
+      sy,
+      (wxR - wxL) * PADDY_Q,
+      sh,
+      cx + (wxL - cameraX - cx) * k,
+      y,
+      (wxR - wxL) * k,
+      PADDY_ROW + 0.6 // tiny overlap hides row seams
+    );
+  }
+
+  // Subtle water-shimmer glints riding on the flooded channels (world-anchored, twinkling)
+  if (glints) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = '#ffffff';
+    for (const gl of bake.glints) {
+      const y = yTop + gl.by / PADDY_Q;
+      if (y >= yBot) continue;
+      const tw = Math.sin(elapsed * 2.1 + gl.seed);
+      if (tw < 0.55) continue;
+      const k = kAt(y);
+      const wx = PADDY_X0 + gl.bx / PADDY_Q;
+      const sx = cx + (wx - cameraX - cx) * k;
+      if (sx < -8 || sx > viewW + 8) continue;
+      const edge = Math.min(wx - PADDY_X0, PADDY_X1 - wx);
+      if (edge < PADDY_FEATHER) continue;
+      ctx.globalAlpha = ((tw - 0.55) / 0.45) * 0.42;
+      ctx.beginPath();
+      ctx.ellipse(sx, y, 3.2 * k, 1.1 * k, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  ctx.restore();
+}
+
 export function renderChitwanStage(
   ctx: CanvasRenderingContext2D,
   cameraX: number,
@@ -171,6 +361,7 @@ export function renderChitwanStage(
   grassGrad.addColorStop(1, '#15803d');
   ctx.fillStyle = grassGrad;
   ctx.fill();
+  drawPaddyGround(ctx, cameraX, viewW, viewH, hillBase + 18, topAt, elapsed, gfx.weatherAndShaders !== 'LOW');
 
   // 3. Chitwan Safari Lodges, Tharu Huts, Jungle Palms, Wildlife & Cheering NPCs
   const segW = 460;

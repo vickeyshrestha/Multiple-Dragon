@@ -7,7 +7,6 @@ import { BeatEmUpEngine } from './engine';
 import { DeviceChoice, getConnectedGamepads, padHardwareName, pollGamepad } from './gamepad';
 import { SpriteBank } from './sprites';
 import { focusGraphicsPreview, mountGraphicsPreview, type PreviewFeature } from './graphicsPreview';
-import { OnlineCoopManager, OnlinePool, OnlineRoomInfo, detectOnlinePlatform, generateRoomCode } from './onlineCoop';
 import { GamePersistence, getStoredPlayerName, setStoredPlayerName } from './supabaseClient';
 import { FighterId, HighScoreRow, SavedSession } from './types';
 
@@ -21,6 +20,7 @@ interface DesktopUpdatePayload {
 interface AndroidAppUpdaterPlugin {
   getAppVersion: () => Promise<{ version: string }>;
   downloadAndInstallApk: (opts: { url: string }) => Promise<void>;
+  exitApp?: () => Promise<void>;
   addListener: (
     event: 'updateProgress',
     cb: (data: { status: 'downloading' | 'installing'; percent?: number }) => void
@@ -337,7 +337,6 @@ async function toggleFullscreen(): Promise<void> {
 const sprites = new SpriteBank();
 const sound = new SoundEngine();
 const persistence = new GamePersistence();
-const onlineCoop = new OnlineCoopManager();
 
 let activeSession: SavedSession | null = null;
 let topScores: HighScoreRow[] = [];
@@ -679,7 +678,7 @@ function renderMainMenuScreen(): void {
               ? 'background:linear-gradient(180deg,#16a34a 0%,#14532d 100%);border-color:#4ade80;'
               : 'opacity:0.42;cursor:not-allowed;filter:grayscale(1);'
           }">${canContinue ? `CONTINUE (STAGE ${stageSave.unlockedStage} UNLOCKED)` : 'CONTINUE'}</button>
-          ${devModeUnlocked || window.desktopApp?.isDesktop ? '<button id="menu-dev" class="arcade-btn" style="background:linear-gradient(180deg,#7c3aed 0%,#4c1d95 100%);border-color:#c084fc;">DEV MODE (STAGE SELECT)</button>' : ''}
+          ${devModeUnlocked ? '<button id="menu-dev" class="arcade-btn" style="background:linear-gradient(180deg,#7c3aed 0%,#4c1d95 100%);border-color:#c084fc;">DEV MODE (STAGE SELECT)</button>' : ''}
           <button id="menu-options" class="arcade-btn secondary">OPTIONS</button>
           ${
             nativeWrap
@@ -690,7 +689,6 @@ function renderMainMenuScreen(): void {
                 }</button>`
               : ''
           }
-          <button id="menu-multi" class="arcade-btn" style="background:linear-gradient(180deg,#0284c7 0%,#0c4a6e 100%);border-color:#38bdf8;">ONLINE MULTIPLAYER (EXPERIMENTAL)</button>
           <button id="menu-credits" class="arcade-btn secondary">CREDITS</button>
           <button id="menu-scores" class="arcade-btn secondary">HIGH SCORES</button>
           <button id="menu-admin" class="arcade-btn secondary">ADMIN</button>
@@ -721,9 +719,6 @@ function renderMainMenuScreen(): void {
   document.getElementById('menu-update')?.addEventListener('click', () => {
     void runInAppUpdateFlow();
   });
-  document.getElementById('menu-multi')?.addEventListener('click', () => {
-    void renderOnlineMultiplayerScreen();
-  });
   document.getElementById('menu-credits')?.addEventListener('click', () => {
     renderCreditsScreen(() => renderMainMenuScreen(), 'BACK TO MENU');
   });
@@ -736,265 +731,21 @@ function renderMainMenuScreen(): void {
   document.getElementById('menu-exit')?.addEventListener('click', () => {
     if (window.desktopApp?.isDesktop) {
       void window.desktopApp.quitApp();
-    } else {
+      return;
+    }
+    const updater = window.Capacitor?.Plugins?.AppUpdater;
+    if (updater && typeof updater.exitApp === 'function') {
+      sound.stopMusic();
+      void updater.exitApp().catch(() => undefined);
+      return;
+    }
+    {
       window.close();
       sound.stopMusic();
       sound.playIntroMusic();
       renderPressEnterScreen();
     }
   });
-}
-
-async function renderOnlineMultiplayerScreen(): Promise<void> {
-  clearPressEnterListener();
-  await checkLatestReleaseOnLaunch();
-  const curVersion = window.desktopApp?.version || CURRENT_APP_VERSION;
-  if (availableUpdateVersion && isNewerVersion(availableUpdateVersion, curVersion)) {
-    overlay.innerHTML = `
-      <div class="press-start-bg">
-        <div class="panel" style="background:rgba(10,6,16,0.94);border-color:#ef4444;max-width:540px;">
-          <div class="arcade-title" style="color:#facc15;">UPDATE REQUIRED</div>
-          <div class="subtitle" style="color:#fca5a5;">ONLINE MULTIPLAYER REQUIRES THE LATEST VERSION</div>
-          <p style="font-family:'Rajdhani',sans-serif;font-size:15px;line-height:1.45;color:#e2e8f0;margin:12px 0 18px;font-weight:600;">
-            Your version: <b>v${escapeHtml(curVersion)}</b><br/>
-            Latest version: <b style="color:#4ade80;">v${escapeHtml(availableUpdateVersion)}</b><br/><br/>
-            To keep all players in sync, please update to the latest version before hosting or joining Online Multiplayer.
-          </p>
-          <div class="btn-row" style="justify-content:center;">
-            ${
-              isNativeWrapper()
-                ? `<button id="btn-online-do-update" class="arcade-btn">UPDATE TO v${escapeHtml(availableUpdateVersion)}</button>`
-                : `<button id="btn-online-reload" class="arcade-btn">REFRESH TO LATEST VERSION</button>`
-            }
-            <button id="btn-online-back" class="arcade-btn secondary">BACK TO MENU</button>
-          </div>
-        </div>
-      </div>
-    `;
-    document.getElementById('btn-online-do-update')?.addEventListener('click', () => {
-      void runInAppUpdateFlow();
-    });
-    document.getElementById('btn-online-reload')?.addEventListener('click', () => {
-      window.location.reload();
-    });
-    document.getElementById('btn-online-back')?.addEventListener('click', () => {
-      renderMainMenuScreen();
-    });
-    return;
-  }
-
-  const isPc = isPcDevice();
-  const pool: OnlinePool = isPc ? 'desktop' : 'mobile';
-  const platform = detectOnlinePlatform(isPc);
-  const storedName = getStoredPlayerName();
-  let statusMsg = 'READY • PICK HERO & HOST OR JOIN';
-
-  const renderRoomsList = (rooms: OnlineRoomInfo[]) => {
-    const wrap = document.getElementById('online-rooms-list');
-    if (!wrap) return;
-    if (rooms.length === 0) {
-      wrap.innerHTML = '<div style="color:#94a3b8;font-size:11px;padding:8px;">NO OPEN ROOMS YET — HOST ONE OR CLICK QUICK MATCH!</div>';
-      return;
-    }
-    wrap.innerHTML = rooms
-      .map(
-        (r) => `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:rgba(15,23,42,0.9);border:1px solid #334155;border-radius:6px;margin-bottom:6px;flex-wrap:wrap;">
-        <div style="text-align:left;font-size:11px;">
-          <div style="color:#fde047;font-weight:700;">ROOM ${escapeHtml(r.roomCode)} • ${escapeHtml(r.hostName)} (${escapeHtml(r.platform.toUpperCase())})</div>
-          <div style="color:#cbd5e1;font-size:10px;">HERO: ${escapeHtml((CHARACTER_STORIES[r.hostFighter]?.displayName ?? r.hostFighter).toUpperCase())} • STAGE ${r.stage} • ${r.playerCount}/${r.maxPlayers} PLAYERS ${r.inGame ? '• IN PROGRESS (DROP-IN)' : ''}</div>
-        </div>
-        <button class="arcade-btn online-join-btn" data-code="${escapeHtml(r.roomCode)}" style="padding:6px 10px;font-size:10px;" ${r.playerCount >= r.maxPlayers ? 'disabled' : ''}>
-          ${r.playerCount >= r.maxPlayers ? 'FULL' : 'JOIN'}
-        </button>
-      </div>`
-      )
-      .join('');
-
-    wrap.querySelectorAll<HTMLButtonElement>('.online-join-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const code = btn.dataset.code || '';
-        if (code) void joinOnlineRoomByCode(code);
-      });
-    });
-  };
-
-  const setStatus = (msg: string, isErr = false) => {
-    statusMsg = msg;
-    const el = document.getElementById('online-status-msg');
-    if (el) {
-      el.textContent = msg;
-      el.style.color = isErr ? '#f87171' : '#38bdf8';
-    }
-  };
-
-  overlay.innerHTML = `
-    <div class="press-start-bg">
-      <div class="panel" style="background:rgba(10,6,16,0.92);border-color:#38bdf8;max-width:680px;max-height:92vh;overflow-y:auto;">
-        <div class="arcade-title" style="color:#38bdf8;">ONLINE MULTIPLAYER</div>
-        <div class="subtitle" style="color:#fde047;">EXPERIMENTAL • 4 PLAYERS • ${isPc ? 'WINDOWS / MAC / BROWSER CROSS-PLAY' : 'MOBILE SERVER & MATCHMAKING'}</div>
-
-        <div style="background:rgba(15,23,42,0.85);border:1px solid #334155;border-radius:8px;padding:10px 12px;margin-bottom:10px;text-align:left;font-size:11px;display:flex;flex-direction:column;gap:8px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span style="color:#fde047;font-weight:700;">TAG &amp; HERO:</span>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <input id="online-name" type="text" maxlength="14" value="${escapeHtml(storedName)}" style="background:#0f172a;color:#fff;border:1px solid #475569;padding:5px 8px;border-radius:4px;width:120px;font-family:'Press Start 2P',monospace;font-size:9px;" />
-              <select id="online-hero" style="background:#0f172a;color:#fff;border:1px solid #475569;padding:5px 8px;border-radius:4px;">
-                <option value="saroj" ${selectedFighter === 'saroj' ? 'selected' : ''}>SAROJ</option>
-                <option value="kiran" ${selectedFighter === 'kiran' ? 'selected' : ''}>KIRAN</option>
-                <option value="striker" ${selectedFighter === 'striker' ? 'selected' : ''}>MANOJ (LFC)</option>
-                <option value="khukuri" ${selectedFighter === 'khukuri' ? 'selected' : ''}>ABHAS DHAUBANJAR</option>
-              </select>
-            </div>
-          </div>
-          <div style="color:#94a3b8;font-size:10px;">
-            • Story follows the <b>Host's character</b>. Friends can join anytime—even mid-stage!
-          </div>
-        </div>
-
-        <div class="btn-row" style="margin-bottom:10px;">
-          <button id="btn-online-host" class="arcade-btn">HOST OPEN MATCH</button>
-          <button id="btn-online-quick" class="arcade-btn" style="background:linear-gradient(180deg,#059669 0%,#064e3b 100%);border-color:#34d399;">QUICK MATCH</button>
-          <button id="btn-online-refresh" class="arcade-btn secondary">REFRESH LIST</button>
-        </div>
-
-        <div id="online-status-msg" style="font-family:'Press Start 2P',monospace;font-size:9px;color:#38bdf8;margin-bottom:8px;">${escapeHtml(statusMsg)}</div>
-
-        <div style="background:rgba(15,23,42,0.75);border:1px solid #1e293b;border-radius:8px;padding:10px;margin-bottom:10px;max-height:210px;overflow-y:auto;">
-          <div style="font-size:10px;color:#fde047;font-weight:700;margin-bottom:6px;">OPEN ${pool.toUpperCase()} MATCHES (NO CODE NEEDED):</div>
-          <div id="online-rooms-list"><div style="color:#94a3b8;font-size:11px;">SEARCHING FOR OPEN MATCHES...</div></div>
-        </div>
-
-        <div class="btn-row">
-          <button id="btn-online-back" class="arcade-btn secondary">BACK TO MENU</button>
-        </div>
-      </div>
-    </div>
-  `;
-
-  const getOnlineNameAndHero = () => {
-    const nameEl = document.getElementById('online-name') as HTMLInputElement | null;
-    const heroEl = document.getElementById('online-hero') as HTMLSelectElement | null;
-    const cleanName = (nameEl?.value.trim().toUpperCase() || getStoredPlayerName()).slice(0, 14);
-    const hero = (heroEl?.value as FighterId) || selectedFighter;
-    selectedFighter = hero;
-    setStoredPlayerName(cleanName);
-    return { cleanName, hero };
-  };
-
-  const hostOnlineGame = async () => {
-    if (!onlineCoop.isAvailable()) {
-      setStatus('ONLINE SERVER UNAVAILABLE (CHECK CONNECTION)', true);
-      return;
-    }
-    const { cleanName, hero } = getOnlineNameAndHero();
-    const roomCode = generateRoomCode();
-    setStatus('CREATING OPEN MATCH...');
-    try {
-      await onlineCoop.openLobby(pool, () => {});
-      await onlineCoop.joinRoom(pool, roomCode, 'host', {
-        onJoinRequest: (req) => {
-          engine.handleOnlineJoinRequest(req.peerId, req.name, req.preferredFighter);
-        },
-        onGuestInput: (inp) => {
-          engine.handleOnlineGuestInput(inp.peerId, inp.mx, inp.mz, inp.punch, inp.kick, inp.jump, inp.special);
-        },
-        onPeerLeft: (peerId) => {
-          engine.handleOnlinePeerLeft(peerId);
-        },
-      });
-      await persistence.initPlayer(cleanName);
-      if (!sprites.loaded) await sprites.loadAll();
-      sound.unlockAllAudio();
-      overlay.innerHTML = '';
-      engine.startNewGame(140, 100, 7, 0, null, 1, hero, {
-        playerCount: 1,
-        p1Device: isPcDevice() ? p1DeviceChoice : 'any',
-        slotDevices: [p2DeviceChoice, p3DeviceChoice, p4DeviceChoice],
-      });
-      engine.configureOnlineHost(onlineCoop, roomCode, cleanName, platform);
-    } catch (err) {
-      setStatus(`HOST FAILED: ${err instanceof Error ? err.message : 'ERROR'}`, true);
-    }
-  };
-
-  const joinOnlineRoomByCode = async (rawCode: string) => {
-    const code = rawCode.trim().toUpperCase();
-    if (!code) {
-      setStatus('ENTER A ROOM CODE FIRST', true);
-      return;
-    }
-    if (!onlineCoop.isAvailable()) {
-      setStatus('ONLINE SERVER UNAVAILABLE', true);
-      return;
-    }
-    const { cleanName, hero } = getOnlineNameAndHero();
-    setStatus(`JOINING ROOM ${code}...`);
-    try {
-      let joined = false;
-      await onlineCoop.joinRoom(pool, code, 'guest', {
-        onJoinAccept: async (acc) => {
-          if (acc.peerId !== onlineCoop.peerId) return;
-          if (!acc.accepted || !acc.slotNum || !acc.fighter || !acc.hostFighter || !acc.stage) {
-            setStatus(acc.reason || 'JOIN REJECTED', true);
-            await onlineCoop.leaveRoom();
-            return;
-          }
-          joined = true;
-          await persistence.initPlayer(cleanName);
-          if (!sprites.loaded) await sprites.loadAll();
-          sound.unlockAllAudio();
-          await onlineCoop.closeLobby();
-          overlay.innerHTML = '';
-          engine.configureOnlineGuest(onlineCoop, code, acc.slotNum, acc.fighter, acc.hostFighter, acc.stage, platform);
-        },
-        onHostState: (snap) => {
-          engine.applyOnlineHostState(snap);
-        },
-      });
-      onlineCoop.sendJoinRequest({
-        peerId: onlineCoop.peerId,
-        name: cleanName,
-        preferredFighter: hero,
-        platform,
-        version: curVersion,
-      });
-      setTimeout(() => {
-        if (!joined && document.getElementById('online-status-msg')) {
-          setStatus(`NO RESPONSE FROM HOST IN ROOM ${code}`, true);
-        }
-      }, 5000);
-    } catch (err) {
-      setStatus(`JOIN FAILED: ${err instanceof Error ? err.message : 'ERROR'}`, true);
-    }
-  };
-
-  document.getElementById('btn-online-host')?.addEventListener('click', () => {
-    void hostOnlineGame();
-  });
-  document.getElementById('btn-online-quick')?.addEventListener('click', () => {
-    const open = onlineCoop.rooms.find((r) => r.playerCount < r.maxPlayers);
-    if (open) {
-      void joinOnlineRoomByCode(open.roomCode);
-    } else {
-      void hostOnlineGame();
-    }
-  });
-  document.getElementById('btn-online-refresh')?.addEventListener('click', () => {
-    void onlineCoop.openLobby(pool, (rooms) => renderRoomsList(rooms));
-  });
-  document.getElementById('btn-online-back')?.addEventListener('click', () => {
-    void onlineCoop.closeLobby();
-    renderMainMenuScreen();
-  });
-
-  if (!onlineCoop.isAvailable()) {
-    setStatus('ONLINE SERVER NOT CONFIGURED', true);
-    renderRoomsList([]);
-  } else {
-    await onlineCoop.openLobby(pool, (rooms) => renderRoomsList(rooms));
-    renderRoomsList(onlineCoop.rooms);
-  }
 }
 
 function renderContinueStageScreen(): void {

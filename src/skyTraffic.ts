@@ -144,6 +144,16 @@ class SkyAvoider {
   add(r: SkyRect): void {
     this.obstacles.push(r);
   }
+  /** True when a w x h box centred at (cx, y) clears every obstacle within `look` px horizontally. */
+  isClear(cx: number, y: number, w: number, h: number, look: number): boolean {
+    const l = cx - w / 2 - look;
+    const r = cx + w / 2 + look;
+    for (const o of this.obstacles) {
+      if (o.x1 <= l || o.x0 >= r) continue;
+      if (Math.min(o.y1 + MARGIN, y + h / 2) - Math.max(o.y0 - MARGIN, y - h / 2) > 0) return false;
+    }
+    return true;
+  }
   /** Nearest clear centre-y for a w x h object at cx, considering obstacles within `look` px horizontally. */
   findY(cx: number, y0: number, w: number, h: number, yMin: number, yMax: number, look: number): number {
     const l = cx - w / 2 - look;
@@ -234,6 +244,13 @@ interface Plane {
   off: number;
   y: number;
   vy: number;
+  /** avoidance: committed altitude offset target, vertical rate of the offset, seconds the cruise lane has been clear */
+  tgt: number;
+  vOff: number;
+  clearT: number;
+  seen: boolean;
+  /** smoothed nose pitch (rad) */
+  pitch: number;
   phase: number;
   trail: number[]; // flat [sx, y, sx, y, ...] newest last
   trailT: number;
@@ -350,6 +367,11 @@ function spawnPlane(st: SkyState, kind: SkyKind, time: number): void {
     off: 0,
     y: baseY,
     vy: 0,
+    tgt: 0,
+    vOff: 0,
+    clearT: 0,
+    seen: false,
+    pitch: 0,
     phase: Math.random() * 10,
     trail: [],
     trailT: 0,
@@ -442,7 +464,7 @@ function updatePlanes(st: SkyState, kind: SkyKind, time: number, dt: number): vo
     p.baseY += p.vyc * dt;
     const cb = cruiseBounds(st);
     if (p.baseY < cb.lo || p.baseY > cb.hi) {
-      p.vyc = -p.vyc;
+      p.vyc = 0; // reached the cruise band edge: level off (never bounce back)
       p.baseY = Math.max(cb.lo, Math.min(cb.hi, p.baseY));
     }
     const cx = p.sx - st.cameraX * PLANE_PAR;
@@ -453,10 +475,37 @@ function updatePlanes(st: SkyState, kind: SkyKind, time: number, dt: number): vo
   }
   for (const p of st.planes) {
     const cx = p.sx - st.cameraX * PLANE_PAR;
-    const hBox = p.h + 6; // includes the air-current bob
+    const w = p.w + 8;
+    const hBox = p.h + 6;
     const prevY = p.y;
-    p.y = st.avoider.place(`plane${p.id}`, cx, p.baseY, p.w + 8, hBox, yMin, yMax, 300, 58, dt);
-    if (dt > 0) p.vy = p.vy * 0.85 + ((p.y - prevY) / dt) * 0.15;
+    // Airliner-style avoidance: look far ahead, COMMIT to one altitude change (no flip-flopping over/under), ease
+    // into it with a gentle spring at a capped climb rate, and only return to cruise once the lane has stayed clear.
+    const LOOK = 460;
+    const want = st.avoider.findY(cx, p.baseY, w, hBox, yMin, yMax, LOOK) - p.baseY;
+    if (!p.seen) {
+      p.seen = true; // spawns off-screen: start on a clear altitude
+      p.tgt = want;
+      p.off = want;
+      p.vOff = 0;
+    } else if (!st.avoider.isClear(cx, p.baseY + p.tgt, w, hBox, LOOK)) {
+      p.tgt = want; // committed altitude is no longer clear: pick the nearest clear one
+      p.clearT = 0;
+    } else if (p.tgt !== 0) {
+      p.clearT = st.avoider.isClear(cx, p.baseY, w, hBox, LOOK) ? p.clearT + dt : 0;
+      if (p.clearT > 1.8) p.tgt = 0; // back down / up to the cruise lane, just as smoothly
+    }
+    if (dt > 0) {
+      const wn = 0.9; // critically damped spring (~4 s to settle), climb rate capped like a real airliner
+      const acc = wn * wn * (p.tgt - p.off) - 2 * wn * p.vOff;
+      p.vOff = Math.max(-26, Math.min(26, p.vOff + acc * dt));
+      p.off += p.vOff * dt;
+    }
+    p.y = p.baseY + p.off;
+    st.avoider.add({ x0: cx - w / 2, y0: p.y - hBox / 2, x1: cx + w / 2, y1: p.y + hBox / 2, tag: `plane${p.id}` });
+    if (dt > 0) p.vy = p.vy * 0.9 + ((p.y - prevY) / dt) * 0.1;
+    // nose follows the climb rate smoothly (level in cruise; at most ~5 degrees)
+    const pitchTarget = Math.max(-0.09, Math.min(0.09, Math.atan2(p.vy, p.speed)));
+    p.pitch += (pitchTarget - p.pitch) * Math.min(1, dt * 2.5);
     // contrail sample (sky space) at the tail
     p.trailT += dt;
     if (p.trailT >= 0.08) {
@@ -538,7 +587,7 @@ export function drawSkyPlanes(ctx: CanvasRenderingContext2D, kind: SkyKind, time
   for (const p of st.planes) {
     const cx = p.sx - st.cameraX * PLANE_PAR;
     if (cx < -p.w - 40 || cx > st.viewW + p.w + 40) continue;
-    const bob = Math.sin(time * 1.8 + p.phase) * 2.5;
+    const bob = Math.sin(time * 0.7 + p.phase) * 0.6; // barely-there air current, not a bounce
     // contrail: faint, fading behind the tail
     const n = p.trail.length / 2;
     if (n >= 2) {
@@ -562,12 +611,8 @@ export function drawSkyPlanes(ctx: CanvasRenderingContext2D, kind: SkyKind, time
       }
       ctx.restore();
     }
-    // pitch follows the climb / descent (3..6 degrees), nose down when descending
-    const deg = Math.PI / 180;
-    const vy = p.vy + p.vyc * 0.0001;
-    const raw = Math.atan2(vy, p.speed);
-    const mag = Math.max(3 * deg, Math.min(6 * deg, Math.abs(raw)));
-    const angle = (vy >= 0 ? 1 : -1) * mag;
+    // smoothed pitch from the actual climb rate: level in cruise, nose up/down only while changing altitude
+    const angle = p.pitch;
     const frame = Math.floor(time * 7 + p.phase) & 1; // strobes blink, props spin
     drawAirliner(ctx, p.airline, frame, cx, p.y + bob, p.w, p.dir, angle, 0.95, HAZE[kind], true);
   }
@@ -620,7 +665,7 @@ export function debugSkyState(kind: SkyKind): { planes: SkyRect[]; balloons: Sky
   return {
     planes: st.planes.map((p) => {
       const cx = p.sx - st.cameraX * PLANE_PAR;
-      return { x0: cx - p.w / 2, y0: p.y - p.h / 2, x1: cx + p.w / 2, y1: p.y + p.h / 2 };
+      return { x0: cx - p.w / 2, y0: p.y - p.h / 2, x1: cx + p.w / 2, y1: p.y + p.h / 2, tag: `plane${p.id}` };
     }),
     balloons: st.balloons.map((b) => ({ x0: b.x - b.w / 2, y0: b.y - b.h / 2, x1: b.x + b.w / 2, y1: b.y + b.h / 2 })),
     obstacles: st.avoider.obstacles.slice(),

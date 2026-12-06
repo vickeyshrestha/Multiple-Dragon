@@ -36,6 +36,18 @@ public class AppUpdaterPlugin extends Plugin {
         }
     }
 
+    /** EXIT GAME: close the activity, drop it from recents and end the process. */
+    @PluginMethod
+    public void exitApp(PluginCall call) {
+        call.resolve();
+        getActivity().runOnUiThread(() -> {
+            getActivity().finishAndRemoveTask();
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                android.os.Process.killProcess(android.os.Process.myPid());
+            }, 250);
+        });
+    }
+
     @PluginMethod
     public void downloadAndInstallApk(PluginCall call) {
         String downloadUrl = call.getString("url");

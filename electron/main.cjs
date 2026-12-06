@@ -170,8 +170,34 @@ function isWindowFullScreen(win) {
   if (!win || win.isDestroyed()) return true;
   return process.platform === 'darwin' ? win.isSimpleFullScreen() || win.isFullScreen() : win.isFullScreen();
 }
+/** Set once the app is exiting: the keep-fullscreen handlers must not fight the window closing. */
+let quitting = false;
+
+/**
+ * Exit for real on every desktop OS. app.quit() can be vetoed (a window re-entering fullscreen while it closes,
+ * a page unload handler), which left the game running on Exit and the old version alive during an update.
+ */
+function hardQuit() {
+  if (quitting) return;
+  quitting = true;
+  try {
+    if (localServer) localServer.close();
+  } catch {
+    // ignore
+  }
+  for (const w of BrowserWindow.getAllWindows()) {
+    try {
+      w.removeAllListeners();
+      w.destroy();
+    } catch {
+      // already gone
+    }
+  }
+  app.exit(0);
+}
+
 function forceFullScreen(win) {
-  if (!win || win.isDestroyed()) return;
+  if (quitting || !win || win.isDestroyed()) return;
   if (process.platform === 'darwin') {
     if (!win.isSimpleFullScreen()) win.setSimpleFullScreen(true);
   } else if (!win.isFullScreen()) {
@@ -260,21 +286,16 @@ function selectReleaseAsset(assets) {
     return assets.find((a) => /\.exe$/i.test(a.name) && !/\.blockmap$/i.test(a.name)) || null;
   }
   if (process.platform === 'darwin') {
-    const dmgs = assets.filter((a) => /\.dmg$/i.test(a.name));
-    if (process.arch === 'arm64') {
-      return (
-        dmgs.find((a) => /(arm64|aarch64)/i.test(a.name)) ||
-        dmgs.find((a) => !/(x64|x86_64|intel)/i.test(a.name)) ||
-        dmgs[0] ||
-        null
-      );
-    }
-    return (
-      dmgs.find((a) => /(x64|intel|x86_64)/i.test(a.name)) ||
-      dmgs.find((a) => !/(arm64|aarch64)/i.test(a.name)) ||
-      dmgs[0] ||
-      null
-    );
+    // prefer the .zip (plain extract, no disk image to mount), fall back to the .dmg
+    const pickArch = (list) => {
+      if (process.arch === 'arm64') {
+        return list.find((a) => /(arm64|aarch64)/i.test(a.name)) || list.find((a) => !/(x64|x86_64|intel)/i.test(a.name)) || null;
+      }
+      return list.find((a) => /(x64|intel|x86_64)/i.test(a.name)) || list.find((a) => !/(arm64|aarch64)/i.test(a.name)) || null;
+    };
+    const zips = assets.filter((a) => /-mac-.*\.zip$/i.test(a.name) && !/\.blockmap$/i.test(a.name));
+    const dmgs = assets.filter((a) => /\.dmg$/i.test(a.name) && !/\.blockmap$/i.test(a.name));
+    return pickArch(zips) || pickArch(dmgs) || dmgs[0] || null;
   }
   return null;
 }
@@ -367,56 +388,72 @@ async function performInPlaceUpdate() {
   }
 }
 
-/** Run the downloaded installer silently, quit, and relaunch the freshly installed game. */
+/** Run the downloaded installer silently, exit, and relaunch the freshly installed game. */
 function installDownloadedPackage(destPath) {
-    if (process.platform === 'win32') {
-      const installDir = path.dirname(process.execPath);
-      const batPath = path.join(os.tmpdir(), `cik-update-${Date.now()}.cmd`);
-      fs.writeFileSync(
-        batPath,
-        [
-          '@echo off',
-          'ping 127.0.0.1 -n 3 >nul',
-          `"${destPath}" /S /D=${installDir}`,
-          // relaunch only if the installer didn't already start the game
-          `tasklist /FI "IMAGENAME eq ${path.basename(process.execPath)}" 2>nul | find /I "${path.basename(process.execPath)}" >nul || start "" "${process.execPath}"`,
-          `del "${destPath}" >nul 2>&1`,
-          'del "%~f0"',
-        ].join('\r\n')
-      );
-      const child = spawn('cmd.exe', ['/c', batPath], { detached: true, stdio: 'ignore', windowsHide: true });
-      child.unref();
-      setTimeout(() => app.quit(), 350);
-    } else if (process.platform === 'darwin') {
-      // Resolve running .app bundle path dynamically from process.execPath
-      let targetApp = path.resolve(process.execPath, '..', '..', '..');
-      if (!targetApp.endsWith('.app')) {
-        const idx = process.execPath.indexOf('.app/');
-        if (idx !== -1) targetApp = process.execPath.slice(0, idx + 4);
+  if (process.platform === 'win32') {
+    // Launch the NSIS installer itself (a GUI exe: no console window) with the same switches electron-updater
+    // uses: --updated (in-place update, reuses the existing install folder), /S (silent), --force-run (start the
+    // game again when done). We exit right away so the installer never waits on a running copy.
+    const args = ['--updated', '/S', '--force-run'];
+    const launchElevated = () => {
+      // install folder needs admin rights (e.g. Program Files): ShellExecute shows the UAC prompt
+      const ps = `Start-Process -FilePath '${destPath.replace(/'/g, "''")}' -ArgumentList '${args.join("','")}' -Verb RunAs`;
+      try {
+        spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', ps], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      } catch {
+        // nothing else we can do; the old version keeps working
       }
-      const mountPoint = path.join('/tmp', `cik-update-mnt-${Date.now()}`);
-      const script = [
-        'sleep 1',
-        `mkdir -p "${mountPoint}"`,
-        `hdiutil attach -nobrowse -quiet -mountpoint "${mountPoint}" "${destPath}"`,
-        `SRC_APP=$(find "${mountPoint}" -maxdepth 2 -name "*.app" -print -quit)`,
-        'if [ -n "$SRC_APP" ]; then',
-        `  rm -rf "${targetApp}"`,
-        `  ditto "$SRC_APP" "${targetApp}"`,
-        `  xattr -cr "${targetApp}" || true`,
-        'fi',
-        `hdiutil detach "${mountPoint}" -quiet || true`,
-        `rmdir "${mountPoint}" 2>/dev/null || true`,
-        `rm -f "${destPath}"`,
-        `open -n "${targetApp}"`,
-      ].join(' && ');
-      const child = spawn('/bin/sh', ['-c', script], {
-        detached: true,
-        stdio: 'ignore',
-      });
+    };
+    try {
+      const child = spawn(destPath, args, { detached: true, stdio: 'ignore', windowsHide: true });
+      child.on('error', launchElevated); // EACCES / elevation required
       child.unref();
-      setTimeout(() => app.quit(), 350);
+    } catch {
+      launchElevated();
     }
+    setTimeout(hardQuit, 600);
+    return;
+  }
+  if (process.platform === 'darwin') {
+    let targetApp = path.resolve(process.execPath, '..', '..', '..');
+    if (!targetApp.endsWith('.app')) {
+      const idx = process.execPath.indexOf('.app/');
+      if (idx !== -1) targetApp = process.execPath.slice(0, idx + 4);
+    }
+    const work = path.join('/tmp', `cik-update-${Date.now()}`);
+    const isZip = /\.zip$/i.test(destPath);
+    const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+    // One statement per line (the old ' && '-joined version produced "then && ..." -> sh syntax error -> nothing ran)
+    const script = [
+      `exec >/tmp/cik-update.log 2>&1`,
+      `PID=${process.pid}`,
+      // wait (max ~15 s) for the running game to be fully gone before touching its bundle
+      `for i in $(seq 1 75); do kill -0 $PID 2>/dev/null || break; sleep 0.2; done`,
+      `mkdir -p ${q(work)}`,
+      isZip
+        ? `ditto -x -k ${q(destPath)} ${q(work + '/x')}`
+        : `hdiutil attach -nobrowse -noverify -noautoopen -mountpoint ${q(work + '/x')} ${q(destPath)}`,
+      `SRC_APP=$(find ${q(work + '/x')} -maxdepth 2 -name '*.app' -print -quit)`,
+      `if [ -n "$SRC_APP" ] && rm -rf ${q(targetApp)} && ditto "$SRC_APP" ${q(targetApp)}; then`,
+      `  xattr -dr com.apple.quarantine ${q(targetApp)} 2>/dev/null || true`,
+      `  OK=1`,
+      `else`,
+      `  OK=0`,
+      `fi`,
+      isZip ? `true` : `hdiutil detach ${q(work + '/x')} -quiet || true`,
+      `rm -rf ${q(work)}`,
+      `if [ "$OK" = 1 ]; then`,
+      `  rm -f ${q(destPath)}`,
+      `  open ${q(targetApp)}`,
+      `else`,
+      // could not replace the app (e.g. no write access): hand the download to Finder for a manual install
+      `  open ${q(destPath)}`,
+      `fi`,
+    ].join('\n');
+    const child = spawn('/bin/sh', ['-c', script], { detached: true, stdio: 'ignore' });
+    child.unref();
+    setTimeout(hardQuit, 400);
+  }
 }
 
 /**
@@ -529,7 +566,7 @@ ipcMain.handle('is-fullscreen', () => {
 });
 
 ipcMain.handle('quit-app', () => {
-  app.quit();
+  hardQuit();
 });
 
 ipcMain.handle('check-for-updates', async () => {
@@ -568,7 +605,6 @@ app.on('window-all-closed', () => {
     localServer.close();
     localServer = null;
   }
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
+  // a fullscreen game has no dock-only state worth keeping: closing the window ends the game on every OS
+  hardQuit();
 });
