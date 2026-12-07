@@ -1005,13 +1005,12 @@ export class Stage5World3D {
       { mat: yakAdultMat, w: 184, h: 120 },
       { mat: yakYoungMat, w: 96, h: 90 },
       { mat: yakAdultMat, w: 184, h: 120 },
-      { mat: yakYoungMat, w: 96, h: 90 },
-      { mat: yakAdultMat, w: 184, h: 120 },
     ];
 
     for (let i = 0; i < yakConfigs.length; i++) {
       const cfg = yakConfigs[i];
-      const yx = STAGE5_ZONE2_START + 680 + i * 980;
+      // in the open gaps between houses (odd gaps; the stupas stand in the even ones), clear of every wall & door
+      const yx = STAGE5_ZONE2_START + 220 + (1 + i * 2) * 620 + 382;
       const root = new THREE.Group();
 
       const planeGeo = new THREE.PlaneGeometry(cfg.w, cfg.h);
@@ -1029,7 +1028,7 @@ export class Stage5World3D {
 
       // Graze on the snow strip behind the street (house level), so they
       // share the houses' ground plane and never slide against the lane.
-      root.position.set(yx, this.propGroundY, backEdge.z - 14 - (i % 2) * 10);
+      root.position.set(yx, this.propGroundY, backEdge.z - 4 - (i % 2) * 4);
       this.scene.add(root);
       this.yaks.push({ root, plane, worldX: yx, phase: i * 1.4 });
     }
