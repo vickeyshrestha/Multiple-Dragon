@@ -15,6 +15,8 @@ type MusicKey =
   | 'broccoli'
   | 'quesadilla1'
   | 'quesadilla2'
+  | 'shmup'
+  | 'shmupBoss'
   | 'ending';
 /** Global background-music loudness multiplier (+20%). */
 const BGM_GAIN = 1.2;
@@ -33,6 +35,8 @@ const MUSIC: Record<MusicKey, { src: string; volume: number }> = {
   quesadilla1: { src: '/audio/quesadilla_miniboss.mp3', volume: 0.5 }, // first Quesadilla encounter
   quesadilla2: { src: '/audio/boss.mp3', volume: 0.5 }, // two-headed Quesadilla
   ending: { src: '/audio/ending.mp3', volume: 0.45 },
+  shmup: { src: '/audio/stage1_2.mp3', volume: 0.45 }, // Stage 1-2 aerial pursuit
+  shmupBoss: { src: '/audio/stage1_2_boss.mp3', volume: 0.48 }, // Stage 1-2 Alienship fight
 };
 
 export class SoundEngine {
@@ -338,6 +342,12 @@ export class SoundEngine {
     const st = this.currentStage;
     const key: MusicKey = st === 5 ? (miniBoss ? 'quesadilla1' : 'quesadilla2') : (`boss${st}` as MusicKey);
     this.playBossTrack(key, miniBoss);
+  }
+
+  /** Stage 1-2 aerial shmup: flight BGM, or the Alienship fight track. */
+  playShmupMusic(boss: boolean): void {
+    this.currentStage = 1;
+    this.playBossTrack(boss ? 'shmupBoss' : 'shmup', !boss);
   }
 
   /** True Final Stage boss: Broccoli under the icy cave. */
@@ -1406,6 +1416,123 @@ export class SoundEngine {
     g.connect(ctx.destination);
     src.start(at);
     src.stop(at + dur + 0.02);
+  }
+
+  // ---------- Stage 1-2 aerial shmup SFX (one shared 1 s noise buffer: no per-shot allocation) ----------
+  private shmupNoise: AudioBuffer | null = null;
+  private shmupLastShot = 0;
+
+  private shmupNoiseBurst(ctx: AudioContext, at: number, dur: number, type: BiquadFilterType, f0: number, f1: number, vol: number): void {
+    if (!this.shmupNoise) {
+      const len = ctx.sampleRate;
+      this.shmupNoise = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = this.shmupNoise.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = this.shmupNoise;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.setValueAtTime(f0, at);
+    f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), at + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol, at);
+    g.gain.exponentialRampToValueAtTime(0.001, at + dur);
+    src.connect(f);
+    f.connect(g);
+    g.connect(ctx.destination);
+    src.start(at, Math.random() * 0.5);
+    src.stop(at + dur + 0.02);
+  }
+
+  /** Vulcan stream: a soft, throttled tick (auto-fire would otherwise drown everything). */
+  playShmupShot(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (now - this.shmupLastShot < 0.09) return;
+    this.shmupLastShot = now;
+    this.shmupNoiseBurst(ctx, now, 0.05, 'bandpass', 2600, 1400, 0.035);
+  }
+
+  /** Enemy craft popping: small = drone, big = gunship / carrier. */
+  playShmupBoom(big = false): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.shmupNoiseBurst(ctx, now, big ? 0.7 : 0.28, 'lowpass', big ? 1800 : 2600, big ? 90 : 240, big ? 0.32 : 0.14);
+    if (big) {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(80, now);
+      o.frequency.exponentialRampToValueAtTime(30, now + 0.5);
+      g.gain.setValueAtTime(0.35, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+      o.connect(g);
+      g.connect(ctx.destination);
+      o.start(now);
+      o.stop(now + 0.6);
+    }
+  }
+
+  /** Radio squelch + static crackle that opens each pilot's transmission. */
+  playRadioChirp(alien = false): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'square';
+    o.frequency.setValueAtTime(alien ? 260 : 1320, now);
+    o.frequency.setValueAtTime(alien ? 190 : 1760, now + 0.05);
+    g.gain.setValueAtTime(0.045, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.13);
+    this.shmupNoiseBurst(ctx, now + 0.02, alien ? 0.6 : 0.22, 'bandpass', alien ? 900 : 2400, alien ? 400 : 1800, alien ? 0.09 : 0.05);
+  }
+
+  /** Power-up capsule grab: bright rising arpeggio. */
+  playPowerUp(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [660, 880, 1320].forEach((f, i) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(f, now + i * 0.06);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.setValueAtTime(0.09, now + i * 0.06);
+      g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.16);
+      o.connect(g);
+      g.connect(ctx.destination);
+      o.start(now + i * 0.06);
+      o.stop(now + i * 0.06 + 0.18);
+    });
+  }
+
+  /** Score star pickup (throttled sparkle). */
+  private shmupLastStar = 0;
+  playStarPickup(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (now - this.shmupLastStar < 0.05) return;
+    this.shmupLastStar = now;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(1900 + Math.random() * 500, now);
+    g.gain.setValueAtTime(0.03, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.08);
   }
 
   /** Shoulder-fired bazooka: sharp crack + whoosh of the back-blast + low thump. */

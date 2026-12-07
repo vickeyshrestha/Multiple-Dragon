@@ -1,0 +1,2604 @@
+/**
+ * STAGE 1-2: "HIMALAYAN PURSUIT" - vertical-scrolling bullet-hell aerial shmup bridging Stage 1 (Kathmandu) and
+ * Stage 2 (Pokhara). Self-contained: the engine hands it the canvas context, per-player input and a finish callback.
+ *
+ * - P1 flies the live 3D fighter (fighterJet3d), P2-P4 the chroma-keyed 2x4 sprite-sheet jets (8 frames each)
+ * - auto-fire vulcan (1 -> 3 -> 5 -> 7 way), plasma laser, homing missiles, Giga bombs / shields from capsules
+ * - ~3 minutes of escalating waves (drones, twin-wing interceptors, gunships, mini-carriers) with readable patterns
+ * - mid-boss CHOVAR KO PUTALI (live 3D mushroom dragon) that dives below / rises through the jets' flight plane
+ * - Alienship boss (live 3D UFO) that, at 25% HP, freezes every bullet into stars and rockets toward the lens
+ * - Star Fox-style radio chatter (shmupRadio) on a timeline
+ * Everything is pooled (bullets, shots, stars, particles) so a dense screen costs no allocations per frame.
+ */
+import { drawJet3D, ensureJetModel } from './fighterJet3d';
+import { drawUfo3D, ensureUfoModel, ufoPortraitCanvas } from './ufo3d';
+import { CHOVAR_SPAN, chovarPortrait, chovarProject, chovarUnproject, ensureChovarModel, planeDepth, renderChovar, type ChovarFrame } from './chovarDragon3d';
+import { ShmupRadio, type RadioLine } from './shmupRadio';
+import type { SoundEngine } from './audio';
+import type { FighterId, Player } from './types';
+
+const TAU = Math.PI * 2;
+const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+const R = Math.random;
+
+export interface ShmupPilotInfo {
+  p: Player;
+  fighter: FighterId;
+  label: string;
+  color: string;
+  slotIdx: number;
+}
+
+export interface ShmupHost {
+  host: HTMLElement;
+  canvas: HTMLCanvasElement;
+  sound: SoundEngine;
+  view(): { w: number; h: number };
+  pilots(): ShmupPilotInfo[];
+  /** analog/digital movement for a slot, -1..1 each axis */
+  move(slotIdx: number): { mx: number; my: number };
+  /** just-pressed gamepad buttons for a slot */
+  padEdges(slotIdx: number): { bomb: boolean; skip: boolean };
+  /** slot uses the keyboard (bomb on A / Space) */
+  usesKeyboard(slotIdx: number): boolean;
+  finish(): void;
+}
+
+const ASSETS = {
+  bg: '/sprites/shmup/stage1_2_jungle_cloud_bg.webp',
+  clouds: '/sprites/shmup/stage1_2_cloud_layer.webp',
+  jets: ['/sprites/shmup/jet_player2_crimson.webp', '/sprites/shmup/jet_player3_blue.webp', '/sprites/shmup/jet_player4_emerald.webp'],
+};
+const imgCache = new Map<string, HTMLImageElement>();
+function img(src: string): HTMLImageElement {
+  let i = imgCache.get(src);
+  if (!i) {
+    i = new Image();
+    i.decoding = 'async';
+    i.src = src;
+    imgCache.set(src, i);
+  }
+  return i;
+}
+const ready = (i: HTMLImageElement | null | undefined): i is HTMLImageElement => !!i && i.complete && i.naturalWidth > 0;
+
+/** Warm every Stage 1-2 asset (call when Stage 1 starts so the hand-off is instant). */
+export function ensureShmupAssets(): void {
+  img(ASSETS.bg);
+  img(ASSETS.clouds);
+  for (const j of ASSETS.jets) img(j);
+  ensureJetModel();
+  ensureUfoModel();
+  ensureChovarModel();
+}
+
+// ---------------------------------------------------------------- pooled entities
+interface Bullet { on: boolean; x: number; y: number; vx: number; vy: number; r: number; c: number; ax: number; ay: number; life: number; grow: number }
+interface Shot { on: boolean; x: number; y: number; vx: number; vy: number; dmg: number; owner: number; kind: 0 | 1 }
+interface Missile { on: boolean; x: number; y: number; vx: number; vy: number; owner: number; life: number }
+interface Star { on: boolean; x: number; y: number; vx: number; vy: number; t: number; val: number }
+interface Boom { on: boolean; x: number; y: number; size: number; t: number; dur: number; kind: 0 | 1 | 2 }
+interface Spark { on: boolean; x: number; y: number; vx: number; vy: number; life: number; max: number; c: string }
+interface RiseBall { on: boolean; x0: number; y0: number; x1: number; y1: number; d0: number; t: number; dur: number }
+type CapKind = 'P' | 'L' | 'M' | 'B';
+interface Capsule { on: boolean; x: number; y: number; vx: number; vy: number; kind: CapKind; t: number }
+type EType = 'drone' | 'interceptor' | 'gunship' | 'carrier';
+interface Enemy {
+  on: boolean; type: EType; x: number; y: number; vx: number; vy: number; hp: number; max: number; r: number; t: number;
+  sx: number; sy: number; a: number; b: number; side: number; fireT: number; fireT2: number; flash: number; drop: CapKind | null;
+  ang: number; done: boolean; path: number;
+}
+function pool<T>(n: number, mk: () => T): T[] {
+  const a: T[] = [];
+  for (let i = 0; i < n; i++) a.push(mk());
+  return a;
+}
+function take<T extends { on: boolean }>(arr: T[]): T | null {
+  for (let i = 0; i < arr.length; i++) if (!arr[i].on) return arr[i];
+  return null;
+}
+
+interface Pilot {
+  info: ShmupPilotInfo;
+  idx: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  bank: number;
+  state: 'fly' | 'boom' | 'wait' | 'enter';
+  t: number;
+  invuln: number;
+  spread: number; // 1..4 (1 / 3 / 5 / 7 ways)
+  laser: number; // 0 = vulcan, 1..3 = laser level
+  missiles: number; // 0..3
+  bombs: number;
+  shield: number;
+  fireT: number;
+  missileT: number;
+  muzzle: number;
+  sheet: HTMLImageElement | null;
+  laserHitY: number;
+}
+
+// enemy bullet palette (Giga Wing-style readable colours); 5 = fire
+const BULLET_COLORS: Array<[string, string]> = [
+  ['#ff4fd8', '#ffd1f5'],
+  ['#22d3ee', '#d6fbff'],
+  ['#facc15', '#fff7c2'],
+  ['#a3e635', '#f0ffd0'],
+  ['#a855f7', '#efe2ff'],
+  ['#ff6a1a', '#fff1c4'],
+];
+
+const FIGHTER_NAMES: Record<FighterId, string> = { saroj: 'SAROJ', kiran: 'KIRAN', striker: 'MANOJ', khukuri: 'ABHAS' };
+const ALL_FIGHTERS: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
+const WING_COLORS = ['#facc15', '#38bdf8', '#f472b6', '#4ade80'];
+
+// ------------------------------------------------------------------ radio script
+type Who = 1 | 2 | 3 | 4 | 'ALIEN' | 'CHOVAR';
+const S1: Array<[Who, string]> = [
+  [1, 'Target acquired! Keep eyes on that giant circular Alienship!'],
+  [2, 'We’re really pursuing an outer-space vessel? In Nepal? In this Economy?!'],
+  [3, 'Bro, how are we even FLYING? We were on the Kathmandu highway two minutes ago!'],
+  [1, "Oh, I forgot to tell you guys... I'm a 'Dhani dad ko eklo choro' (Rich Dad’s only son)!"],
+  [4, 'Wait, what does that have to do with supersonic combat aircraft?'],
+  [1, "It means I've owned a private, fully weaponized Fighter Jet squadron this whole time! Time to put Dad's bank account to good use!"],
+  [2, 'A private jet? And you made me sit on a rooftop during the Kathmandu Boss Fight?!'],
+  [3, 'Hey, look on the bright side! At least this jet has working air conditioning, right?'],
+];
+const S2: Array<[Who, string]> = [
+  [4, "Enemy squadron coming in fast! They're flying... triangular boxes?!"],
+  [1, 'Aba, break out the ammo! Teach these extraterrestrials how we handle unwelcome guests!'],
+  [2, 'Wait, are they shooting gold coins or plasma?'],
+  [3, "If they shoot gold, don't dodge! My wallet is as empty as my fuel gauge!"],
+  [4, 'Watch your six! A giant drone is coming from the cloud banks!'],
+  [2, "Hey P1, can your dad's private military buy us some armor? These lasers look expensive."],
+  [1, 'Aba, shut up and grab the Upgrade Capsules! Look, they drop power-ups!'],
+];
+const S3: Array<[Who, string]> = [
+  [3, 'Whoa! I just grabbed a capsule! My blue lasers are sweeping the whole mountain!'],
+  [4, 'Wow, so your jet gets the upgrade while mine shoots a single sad lane of fire?'],
+  [1, "That's high-level budgeting, guys! Try flying closer to the glowing cargo containers!"],
+  [2, 'I don’t think these aliens know they’re dealing with VIPs from Kathmandu. We should send them a billing invoice!'],
+];
+const S4: Array<[Who, string]> = [
+  [4, 'The terrain is changing... Look at those sprawling green paddy fields and terraced mountains below!'],
+  [3, "Beautiful. It would be a 10/10 vacation if there weren't 500 lasers on my screen!"],
+  [2, "P1, is your dad's name on any of those lands below? Since you're so rich."],
+  [1, "Maybe... but right now my dad’s money is the only thing keeping these afterburners on! Avoid those cloud pockets, they're hiding gunships!"],
+];
+const S5: Array<[Who, string]> = [
+  [4, 'Friction is rising! Heavy gunships are flanking!'],
+  [2, "I think I see the target... No, wait, that's just a huge mountain of metal."],
+  [3, "That's them! The Alienship! The Big Round One!"],
+  [1, "Alright team, lock and load. This is for all of Nepal... and for the fuel bill I'm about to send my father!"],
+];
+const S6: Array<[Who, string]> = [
+  [4, 'Alienship is overhead! The size of that radar is insane!'],
+  [1, "Focus fire on the outer shields! Don't let their radial bullet curtains trap you!"],
+  [2, 'Who designed this circular geometry? They must be using illegal hacks!'],
+  [3, 'Keep moving left and right! Do the Giga-wing weave!'],
+];
+const S_ALIEN: Array<[Who, string]> = [['ALIEN', '(Radio Static) ...EARTHLINGS... I AM NOT YOUR REAL ENEMY...']];
+const S7: Array<[Who, string]> = [
+  [2, 'Aba! It just shot straight into outer space?!'],
+  [3, "And it said it's not our real enemy? Then why was it shooting thousands of geometric bullets at us?!"],
+  [4, "Wait, it's heading West... toward Pokhara!"],
+  [1, "We're pursuing! But wait... I can't let anyone in Pokhara see my private Fighter Jet. It's too flashy!"],
+  [2, 'You literally just blew up fifty alien fighters over the Himalayas, and now you care about being discreet?!'],
+  [1, "Okay, I will stop by Pokhara, but I cannot let everyone see my fighter jet there. So I better take local plane."],
+  [1, "Logistics, guys! We'll hide the jets in the mountain ridges. I'll take a local passenger flight into Pokhara Lakeside. No one will suspect a 'Dhani dad ko eklo choro' there!"],
+  [3, "Excellent. I hope the local flight has snacks. I'm starving!"],
+  [4, 'Next stop, Pokhara Lakeside! Let’s meet the contact!'],
+];
+const S_MID_IN: Array<[Who, string]> = [
+  ['CHOVAR', "GRRRAAAH! Who dares buzz over Chovar gorge?! I'll roast you tin birds like sekuwa!"],
+  [1, "A flying mushroom dragon?! That's Chovar ko Putali! Stay out of his fire!"],
+  [4, "He keeps diving under the clouds! We can only hit him when he climbs up to our altitude!"],
+];
+const S_MID_DOWN: Array<[Who, string]> = [[3, 'Chovar ko Putali is spiralling down into the gorge! Mushroom soup tonight, boys!']];
+const S_MID_FLEE: Array<[Who, string]> = [[2, "He dove back into Chovar gorge... that putali isn't done with us, I can feel it."]];
+
+type MidMode = 'enter' | 'stalk' | 'rise' | 'breath' | 'slamWarn' | 'slam' | 'sink' | 'strafe' | 'die' | 'flee';
+
+// ------------------------------------------------------------------ the stage
+export class ShmupStage {
+  private ctx!: CanvasRenderingContext2D;
+  private W = 1280;
+  private H = 720;
+  private u = 1;
+  private time = 0;
+  private waveClock = 0;
+  private phase: 'intro' | 'flight' | 'midboss' | 'bossEnter' | 'boss' | 'retreat' | 'outro' | 'fade' = 'intro';
+  private phaseT = 0;
+  private scroll = 0;
+  private cloudScroll = 0;
+  private scrollSpeed = 70;
+  private shake = 0;
+  private flash = 0;
+  private fadeIn = 1;
+  private fadeOut = 0;
+  private radio: ShmupRadio;
+  private pilots: Pilot[] = [];
+  private bullets = pool<Bullet>(1100, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, r: 6, c: 0, ax: 0, ay: 0, life: 0, grow: 0 }));
+  private fire = pool<Bullet>(320, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, r: 8, c: 5, ax: 0, ay: 0, life: 0, grow: 0 }));
+  private shots = pool<Shot>(520, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, dmg: 1, owner: 0, kind: 0 }));
+  private missiles = pool<Missile>(72, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, owner: 0, life: 0 }));
+  private stars = pool<Star>(800, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, t: 0, val: 50 }));
+  private booms = pool<Boom>(90, () => ({ on: false, x: 0, y: 0, size: 60, t: 0, dur: 0.6, kind: 0 }));
+  private sparks = pool<Spark>(360, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, c: '#fff' }));
+  private rise = pool<RiseBall>(40, () => ({ on: false, x0: 0, y0: 0, x1: 0, y1: 0, d0: 30, t: 0, dur: 1 }));
+  private caps = pool<Capsule>(16, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, kind: 'P' as CapKind, t: 0 }));
+  private enemies = pool<Enemy>(64, () => ({
+    on: false, type: 'drone' as EType, x: 0, y: 0, vx: 0, vy: 0, hp: 1, max: 1, r: 20, t: 0, sx: 0, sy: 0, a: 0, b: 0, side: 1,
+    fireT: 0, fireT2: 0, flash: 0, drop: null as CapKind | null, ang: 0, done: false, path: 0,
+  }));
+  private events: Array<{ t: number; run: () => void; done?: boolean }> = [];
+  private radioCues: Array<{ t: number; lines: Array<[Who, string]>; clock: 'stage' | 'wave'; done?: boolean }> = [];
+  private orbs: HTMLCanvasElement[] = [];
+  private enemySprites = new Map<EType, HTMLCanvasElement>();
+  private flameSprite: HTMLCanvasElement | null = null;
+  private dragX = 0;
+  private dragY = 0;
+  private dragging = false;
+  private lastPX = 0;
+  private lastPY = 0;
+  private alienPortrait = '';
+  private chovarPortraitUrl = '';
+  private speakers = new Map<number, { name: string; portrait: string; color: string }>();
+  private killCount = 0;
+  private hudStageT = 8;
+  // boss (Alienship)
+  private boss = { on: false, x: 0, y: 0, w: 380, hp: 1, max: 1, t: 0, a: 0, fA: 0, fB: 0, fC: 0, flash: 0, b: 0, mode: 'enter' as 'enter' | 'fight' | 'retreat' | 'gone', elev: 62, scale: 1, alpha: 1, rt: 0 };
+  private ufoBuf: HTMLCanvasElement | null = null;
+  // mid-boss (Chovar ko Putali): world units, depth = distance below the lens
+  private mid = {
+    on: false, mode: 'enter' as MidMode,
+    t: 0, life: 0, x: 0, y: 0, depth: 60, vx: 0, vy: 0, vd: 0, heading: 0, roll: 0, pitch: 0, hp: 1, max: 1, hurt: 0,
+    cycle: 0, fireT: 0, tx: 0, ty: 0, td: 0, aimSX: 0, aimSY: 0, strafeDir: 1, spinV: 0, frame: null as ChovarFrame | null, defeated: false, roarT: 0,
+  };
+  private onPointerDown = (e: PointerEvent) => this.pointerDown(e);
+  private onPointerMove = (e: PointerEvent) => this.pointerMove(e);
+  private onPointerUp = () => {
+    this.dragging = false;
+  };
+
+  constructor(private hostApi: ShmupHost) {
+    ensureShmupAssets();
+    this.radio = new ShmupRadio(hostApi.host, hostApi.sound);
+    const c = hostApi.canvas.getContext('2d');
+    if (c) this.ctx = c;
+    this.buildSprites();
+    const infos = hostApi.pilots();
+    const used = new Set<FighterId>(infos.map((i) => i.fighter));
+    const spare = ALL_FIGHTERS.filter((f) => !used.has(f));
+    for (let n = 1; n <= 4; n++) {
+      const real = infos[n - 1];
+      const f = real ? real.fighter : spare.shift() ?? 'kiran';
+      this.speakers.set(n, { name: `P${n} · ${FIGHTER_NAMES[f]}`, portrait: `/portraits/${f}.jpg`, color: real ? real.color : WING_COLORS[n - 1] });
+    }
+    infos.forEach((info, i) => {
+      this.pilots.push({
+        info, idx: i, x: 0, y: 0, vx: 0, vy: 0, bank: 0, state: 'enter', t: 0, invuln: 3, spread: 1, laser: 0, missiles: 0,
+        bombs: 2, shield: 0, fireT: 0, missileT: 0, muzzle: 0, sheet: i === 0 ? null : img(ASSETS.jets[(i - 1) % 3]), laserHitY: 0,
+      });
+    });
+    this.view();
+    this.pilots.forEach((p) => this.placeForEntry(p, 1.0));
+    this.buildTimeline();
+    hostApi.canvas.addEventListener('pointerdown', this.onPointerDown);
+    window.addEventListener('pointermove', this.onPointerMove);
+    window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerUp);
+    hostApi.sound.playShmupMusic(false);
+    hostApi.sound.playJetRoar(2.4);
+  }
+
+  destroy(): void {
+    this.radio.destroy();
+    this.hostApi.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerUp);
+  }
+
+  // ------------------------------------------------------------ input
+  /** Keyboard / virtual-button edge from the engine. */
+  onKey(code: string): void {
+    if (code === 'KeyZ' || code === 'Enter') {
+      this.radio.skip();
+      return;
+    }
+    if (code === 'KeyA' || code === 'Space' || code === 'KeyX' || code === 'KeyC') {
+      for (const p of this.pilots) if (this.hostApi.usesKeyboard(p.info.slotIdx)) this.bomb(p);
+    }
+  }
+
+  private pointerDown(e: PointerEvent): void {
+    if (e.pointerType === 'mouse') return; // desktop flies with keys / pads
+    this.dragging = true;
+    this.lastPX = e.clientX;
+    this.lastPY = e.clientY;
+  }
+
+  private pointerMove(e: PointerEvent): void {
+    if (!this.dragging) return;
+    const rect = this.hostApi.canvas.getBoundingClientRect();
+    const k = this.W / Math.max(1, rect.width);
+    this.dragX += (e.clientX - this.lastPX) * k * 1.3;
+    this.dragY += (e.clientY - this.lastPY) * k * 1.3;
+    this.lastPX = e.clientX;
+    this.lastPY = e.clientY;
+  }
+
+  // ------------------------------------------------------------ setup
+  private view(): void {
+    const v = this.hostApi.view();
+    this.W = v.w;
+    this.H = v.h;
+    this.u = Math.max(0.62, Math.min(v.w, v.h) / 720);
+  }
+
+  private placeForEntry(p: Pilot, delay: number): void {
+    const n = this.pilots.length;
+    const slotX = n === 1 ? 0.5 : 0.5 + (p.idx - (n - 1) / 2) * 0.16;
+    p.x = this.W * slotX;
+    p.y = this.H + 120 * this.u;
+    p.state = 'enter';
+    p.t = -delay;
+  }
+
+  private buildSprites(): void {
+    const mkOrb = (core: string, hi: string) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 32;
+      const g = c.getContext('2d');
+      if (!g) return c;
+      const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+      gr.addColorStop(0, '#ffffff');
+      gr.addColorStop(0.32, hi);
+      gr.addColorStop(0.55, core);
+      gr.addColorStop(0.78, core + '88');
+      gr.addColorStop(1, core + '00');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 32, 32);
+      return c;
+    };
+    this.orbs = BULLET_COLORS.map(([a, b]) => mkOrb(a, b));
+    // exhaust flame (additive)
+    {
+      const c = document.createElement('canvas');
+      c.width = 32;
+      c.height = 96;
+      const g = c.getContext('2d');
+      if (g) {
+        const gr = g.createLinearGradient(0, 0, 0, 96);
+        gr.addColorStop(0, 'rgba(255,255,255,0.95)');
+        gr.addColorStop(0.2, 'rgba(125,249,255,0.9)');
+        gr.addColorStop(0.6, 'rgba(56,130,255,0.45)');
+        gr.addColorStop(1, 'rgba(30,60,255,0)');
+        g.fillStyle = gr;
+        g.beginPath();
+        g.moveTo(6, 0);
+        g.quadraticCurveTo(16, 110, 26, 0);
+        g.fill();
+      }
+      this.flameSprite = c;
+    }
+    const sprite = (type: EType, size: number, draw: (g: CanvasRenderingContext2D, s: number) => void) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = size;
+      const g = c.getContext('2d');
+      if (g) {
+        g.translate(size / 2, size / 2);
+        draw(g, size / 2);
+      }
+      this.enemySprites.set(type, c);
+    };
+    const glow = (g: CanvasRenderingContext2D, r: number, col: string) => {
+      const gr = g.createRadialGradient(0, 0, 0, 0, 0, r);
+      gr.addColorStop(0, '#ffffff');
+      gr.addColorStop(0.35, col);
+      gr.addColorStop(1, col + '00');
+      g.fillStyle = gr;
+      g.beginPath();
+      g.arc(0, 0, r, 0, TAU);
+      g.fill();
+    };
+    // drone: the "triangular box" - an alien tetra-drone, nose pointing +x (rotated to its heading when drawn)
+    sprite('drone', 72, (g, s) => {
+      g.fillStyle = '#3b1d5e';
+      g.strokeStyle = '#c084fc';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(s * 0.9, 0);
+      g.lineTo(-s * 0.7, -s * 0.72);
+      g.lineTo(-s * 0.4, 0);
+      g.lineTo(-s * 0.7, s * 0.72);
+      g.closePath();
+      g.fill();
+      g.stroke();
+      g.fillStyle = '#6d28d9';
+      g.beginPath();
+      g.moveTo(s * 0.55, 0);
+      g.lineTo(-s * 0.35, -s * 0.36);
+      g.lineTo(-s * 0.35, s * 0.36);
+      g.closePath();
+      g.fill();
+      glow(g, s * 0.32, '#22d3ee');
+    });
+    // twin-wing interceptor
+    sprite('interceptor', 96, (g, s) => {
+      for (const sd of [-1, 1]) {
+        g.fillStyle = '#0f3a3a';
+        g.strokeStyle = '#2dd4bf';
+        g.lineWidth = 3;
+        g.beginPath();
+        g.moveTo(s * 0.2, sd * s * 0.12);
+        g.lineTo(-s * 0.85, sd * s * 0.92);
+        g.lineTo(-s * 0.45, sd * s * 0.3);
+        g.lineTo(-s * 0.6, sd * s * 0.12);
+        g.closePath();
+        g.fill();
+        g.stroke();
+      }
+      g.fillStyle = '#134e4a';
+      g.beginPath();
+      g.ellipse(0, 0, s * 0.8, s * 0.2, 0, 0, TAU);
+      g.fill();
+      g.strokeStyle = '#f0abfc';
+      g.stroke();
+      glow(g, s * 0.22, '#f472b6');
+    });
+    // armored gunship (faces down the screen: nose +x rotated to +y when drawn)
+    sprite('gunship', 168, (g, s) => {
+      g.fillStyle = '#2a2f45';
+      g.strokeStyle = '#94a3b8';
+      g.lineWidth = 4;
+      g.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * TAU + Math.PI / 6;
+        g.lineTo(Math.cos(a) * s * 0.78, Math.sin(a) * s * 0.62);
+      }
+      g.closePath();
+      g.fill();
+      g.stroke();
+      g.fillStyle = '#4b5577';
+      g.fillRect(-s * 0.95, -s * 0.18, s * 0.4, s * 0.36);
+      g.fillRect(s * 0.55, -s * 0.18, s * 0.4, s * 0.36);
+      for (const [x, y] of [[-s * 0.35, -s * 0.3], [-s * 0.35, s * 0.3], [s * 0.3, 0]]) {
+        g.fillStyle = '#1e2235';
+        g.beginPath();
+        g.arc(x, y, s * 0.16, 0, TAU);
+        g.fill();
+        g.save();
+        g.translate(x, y);
+        glow(g, s * 0.1, '#fb7185');
+        g.restore();
+      }
+      glow(g, s * 0.2, '#facc15');
+    });
+    // mini-carrier
+    sprite('carrier', 280, (g, s) => {
+      g.fillStyle = '#1f2937';
+      g.strokeStyle = '#a78bfa';
+      g.lineWidth = 5;
+      g.beginPath();
+      g.ellipse(0, 0, s * 0.92, s * 0.55, 0, 0, TAU);
+      g.fill();
+      g.stroke();
+      g.fillStyle = '#312e81';
+      g.beginPath();
+      g.ellipse(0, 0, s * 0.62, s * 0.34, 0, 0, TAU);
+      g.fill();
+      g.fillStyle = '#0b1020';
+      g.fillRect(-s * 0.85, -s * 0.12, s * 0.3, s * 0.24);
+      g.fillRect(s * 0.55, -s * 0.12, s * 0.3, s * 0.24);
+      for (let k = 0; k < 10; k++) {
+        const a = (k / 10) * TAU;
+        g.save();
+        g.translate(Math.cos(a) * s * 0.76, Math.sin(a) * s * 0.44);
+        glow(g, s * 0.06, k % 2 ? '#22d3ee' : '#f472b6');
+        g.restore();
+      }
+      glow(g, s * 0.26, '#a855f7');
+    });
+  }
+
+  private buildTimeline(): void {
+    const ev = (t: number, run: () => void) => this.events.push({ t, run });
+    const W = () => this.W;
+    // early waves
+    ev(4, () => this.vDrones(0.35, 5));
+    ev(7, () => this.vDrones(0.65, 5));
+    ev(10, () => this.sineDrones(0.28, 6));
+    ev(13, () => this.sineDrones(0.72, 6));
+    ev(16, () => this.interceptors(2));
+    ev(20, () => {
+      this.vDrones(0.25, 5);
+      this.vDrones(0.75, 5);
+    });
+    ev(24, () => this.gunship(0.5, 'P'));
+    ev(30, () => {
+      this.interceptors(2);
+      this.swarm(6);
+    });
+    ev(35, () => {
+      this.sineDrones(0.22, 7);
+      this.sineDrones(0.78, 7);
+    });
+    ev(40, () => {
+      this.gunship(0.3, 'M');
+      this.gunship(0.7, null);
+    });
+    ev(46, () => this.swarm(9));
+    ev(50, () => this.carrier('P'));
+    ev(62, () => {
+      this.interceptors(2);
+      this.later(1.2, () => this.interceptors(2));
+      this.later(2.4, () => this.interceptors(2));
+    });
+    ev(70, () => {
+      this.gunship(0.28, 'L');
+      this.gunship(0.72, null);
+    });
+    ev(78, () => {
+      this.swarm(8);
+      this.sineDrones(0.5, 8);
+    });
+    ev(84, () => {
+      this.interceptors(3);
+      this.gunship(0.5, 'B');
+    });
+    ev(92, () => this.swarm(10));
+    ev(98, () => this.startMidBoss()); // waves pause while Chovar ko Putali is in the air
+    ev(100, () => this.vDrones(0.5, 7));
+    ev(104, () => {
+      this.gunship(0.22, 'P');
+      this.gunship(0.5, null);
+      this.gunship(0.78, null);
+    });
+    ev(110, () => {
+      this.interceptors(3);
+      this.later(1.4, () => this.interceptors(3));
+    });
+    ev(116, () => this.carrier('M'));
+    ev(126, () => {
+      this.swarm(10);
+      this.interceptors(2);
+    });
+    ev(132, () => {
+      this.gunship(0.18, 'L');
+      this.gunship(0.82, 'B');
+    });
+    ev(138, () => {
+      this.sineDrones(0.2, 9);
+      this.sineDrones(0.8, 9);
+    });
+    ev(144, () => {
+      this.interceptors(3);
+      this.later(1.0, () => this.interceptors(3));
+      this.later(2.0, () => this.interceptors(3));
+    });
+    ev(150, () => {
+      this.gunship(0.25, 'P');
+      this.gunship(0.5, null);
+      this.gunship(0.75, null);
+    });
+    ev(156, () => {
+      this.carrier('B');
+      this.swarm(8);
+    });
+    ev(164, () => {
+      this.interceptors(3);
+      this.vDrones(0.3, 7);
+      this.vDrones(0.7, 7);
+    });
+    ev(172, () => this.startBoss());
+    void W;
+    this.radioCues.push(
+      { t: 1.2, lines: S1, clock: 'stage' },
+      { t: 31, lines: S2, clock: 'stage' },
+      { t: 76, lines: S3, clock: 'wave' },
+      { t: 122, lines: S4, clock: 'wave' },
+      { t: 158, lines: S5, clock: 'wave' }
+    );
+  }
+
+  private pending: Array<{ at: number; run: () => void }> = [];
+  private later(sec: number, run: () => void): void {
+    this.pending.push({ at: this.time + sec, run });
+  }
+
+  private lines(list: Array<[Who, string]>): RadioLine[] {
+    return list.map(([who, text]) => {
+      if (who === 'ALIEN')
+        return { tag: 'ALIEN', name: 'ALIENSHIP', portrait: this.alienPortrait || '/sprites/boss_alien_dead.png', color: '#fb7185', text, hostile: true };
+      if (who === 'CHOVAR')
+        return { tag: 'BOSS', name: 'CHOVAR KO PUTALI', portrait: this.chovarPortraitUrl || '/sprites/boss_alien_dead.png', color: '#fb923c', text, hostile: true };
+      const s = this.speakers.get(who);
+      return { tag: `P${who}`, name: s?.name ?? `P${who}`, portrait: s?.portrait ?? '/portraits/saroj.jpg', color: s?.color ?? '#facc15', text };
+    });
+  }
+
+  // ------------------------------------------------------------ difficulty helpers
+  private get diff(): number {
+    return clamp(this.waveClock / 170, 0, 1);
+  }
+  private get hpScale(): number {
+    return 1 + 0.55 * (this.pilots.length - 1);
+  }
+  private nearestPilot(x: number, y: number): Pilot | null {
+    let best: Pilot | null = null;
+    let bd = Infinity;
+    for (const p of this.pilots) {
+      if (p.state !== 'fly' && p.state !== 'enter') continue;
+      const d = (p.x - x) ** 2 + (p.y - y) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best ?? this.pilots[0] ?? null;
+  }
+
+  // ------------------------------------------------------------ spawners
+  private spawnEnemy(type: EType, x: number, y: number): Enemy | null {
+    const e = take(this.enemies);
+    if (!e) return null;
+    const u = this.u;
+    const base = { drone: 4, interceptor: 12, gunship: 75, carrier: 440 }[type];
+    const hp = type === 'drone' || type === 'interceptor' ? base * (1 + 0.25 * (this.pilots.length - 1)) : base * this.hpScale;
+    Object.assign(e, {
+      on: true, type, x, y, vx: 0, vy: 0, hp, max: hp, r: { drone: 22, interceptor: 30, gunship: 58, carrier: 110 }[type] * u, t: 0,
+      sx: x, sy: y, a: 0, b: 0, side: 1, fireT: 0.6 + R() * 1.2, fireT2: 1.5, flash: 0, drop: null, ang: Math.PI / 2, done: false, path: 0,
+    });
+    return e;
+  }
+
+  private vDrones(cx: number, n: number): void {
+    for (let i = 0; i < n; i++) {
+      const off = i - (n - 1) / 2;
+      const e = this.spawnEnemy('drone', this.W * cx + off * 46 * this.u, -40 * this.u - Math.abs(off) * 40 * this.u);
+      if (e) {
+        e.path = 0;
+        e.vy = (150 + 40 * this.diff) * this.u;
+      }
+    }
+  }
+
+  private sineDrones(cx: number, n: number): void {
+    for (let i = 0; i < n; i++) {
+      const e = this.spawnEnemy('drone', this.W * cx, -40 * this.u - i * 58 * this.u);
+      if (e) {
+        e.path = 1;
+        e.sx = this.W * cx;
+        e.a = (110 + 40 * R()) * this.u;
+        e.b = i * 0.55;
+        e.vy = (170 + 40 * this.diff) * this.u;
+      }
+    }
+  }
+
+  private swarm(n: number): void {
+    for (let i = 0; i < n; i++) {
+      const e = this.spawnEnemy('drone', this.W * (0.08 + R() * 0.84), -40 * this.u - R() * 260 * this.u);
+      if (e) {
+        e.path = 2;
+        e.vx = (R() - 0.5) * 80 * this.u;
+        e.vy = (190 + R() * 90 + 50 * this.diff) * this.u;
+      }
+    }
+  }
+
+  private interceptors(n: number): void {
+    for (let i = 0; i < n; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const e = this.spawnEnemy('interceptor', side < 0 ? -50 * this.u : this.W + 50 * this.u, this.H * (0.05 + 0.08 * Math.floor(i / 2)));
+      if (e) {
+        e.side = side;
+        const tgt = this.nearestPilot(this.W / 2, this.H);
+        e.sx = clamp((tgt ? tgt.x : this.W / 2) + (R() - 0.5) * 160 * this.u, this.W * 0.15, this.W * 0.85);
+        e.sy = this.H * (0.28 + R() * 0.16);
+      }
+    }
+  }
+
+  private gunship(cx: number, drop: CapKind | null): void {
+    const e = this.spawnEnemy('gunship', this.W * cx, -90 * this.u);
+    if (e) {
+      e.sy = this.H * (0.16 + R() * 0.12);
+      e.drop = drop;
+      e.fireT = 1.6;
+    }
+  }
+
+  private carrier(drop: CapKind | null): void {
+    // only one carrier at a time
+    if (this.enemies.some((e) => e.on && e.type === 'carrier')) return;
+    const e = this.spawnEnemy('carrier', this.W * 0.5, -160 * this.u);
+    if (e) {
+      e.sy = this.H * 0.2;
+      e.drop = drop;
+      e.fireT = 2.4;
+    }
+  }
+
+  // ------------------------------------------------------------ bullets
+  private bullet(x: number, y: number, ang: number, spd: number, c: number, r = 6): Bullet | null {
+    const b = take(this.bullets);
+    if (!b) return null;
+    b.on = true;
+    b.x = x;
+    b.y = y;
+    b.vx = Math.cos(ang) * spd * this.u;
+    b.vy = Math.sin(ang) * spd * this.u;
+    b.r = r * this.u;
+    b.c = c;
+    b.ax = 0;
+    b.ay = 0;
+    b.life = 0;
+    b.grow = 0;
+    return b;
+  }
+
+  private aimAt(x: number, y: number): number {
+    const p = this.nearestPilot(x, y);
+    return p ? Math.atan2(p.y - y, p.x - x) : Math.PI / 2;
+  }
+
+  private fan(x: number, y: number, n: number, spread: number, spd: number, c: number, ang = this.aimAt(x, y), r = 6): void {
+    for (let i = 0; i < n; i++) this.bullet(x, y, ang + (n === 1 ? 0 : (i / (n - 1) - 0.5) * spread), spd, c, r);
+  }
+
+  private ring(x: number, y: number, n: number, spd: number, c: number, off = 0, r = 6): void {
+    for (let i = 0; i < n; i++) this.bullet(x, y, off + (i / n) * TAU, spd, c, r);
+  }
+
+  private bulletsToStars(cx?: number, cy?: number, rad?: number): void {
+    for (const arr of [this.bullets, this.fire]) {
+      for (const b of arr) {
+        if (!b.on) continue;
+        if (rad !== undefined && cx !== undefined && cy !== undefined && (b.x - cx) ** 2 + (b.y - cy) ** 2 > rad * rad) continue;
+        b.on = false;
+        this.star(b.x, b.y, 50);
+      }
+    }
+    for (const r of this.rise) r.on = false;
+  }
+
+  private star(x: number, y: number, val: number): void {
+    const s = take(this.stars);
+    if (!s) return;
+    s.on = true;
+    s.x = x;
+    s.y = y;
+    s.vx = (R() - 0.5) * 120 * this.u;
+    s.vy = (-60 - R() * 80) * this.u;
+    s.t = 0;
+    s.val = val;
+  }
+
+  private boom(x: number, y: number, size: number, kind: 0 | 1 | 2 = 0, dur = 0.6): void {
+    const b = take(this.booms);
+    if (!b) return;
+    b.on = true;
+    b.x = x;
+    b.y = y;
+    b.size = size;
+    b.t = 0;
+    b.dur = dur;
+    b.kind = kind;
+  }
+
+  private sparkBurst(x: number, y: number, n: number, col: string, spd = 260): void {
+    for (let i = 0; i < n; i++) {
+      const s = take(this.sparks);
+      if (!s) return;
+      const a = R() * TAU;
+      const v = (0.3 + R()) * spd * this.u;
+      s.on = true;
+      s.x = x;
+      s.y = y;
+      s.vx = Math.cos(a) * v;
+      s.vy = Math.sin(a) * v;
+      s.life = 0.3 + R() * 0.4;
+      s.max = s.life;
+      s.c = col;
+    }
+  }
+
+  private dropCapsule(x: number, y: number, kind?: CapKind | null): void {
+    const c = take(this.caps);
+    if (!c) return;
+    const r = R();
+    c.on = true;
+    c.kind = kind ?? (r < 0.4 ? 'P' : r < 0.6 ? 'L' : r < 0.85 ? 'M' : 'B');
+    c.x = clamp(x, 40 * this.u, this.W - 40 * this.u);
+    c.y = y;
+    c.vx = (R() < 0.5 ? -1 : 1) * 50 * this.u;
+    c.vy = 55 * this.u;
+    c.t = 0;
+  }
+
+  // ------------------------------------------------------------ player weapons
+  private firePilot(p: Pilot, dt: number): void {
+    const u = this.u;
+    p.fireT -= dt;
+    if (p.laser === 0 && p.fireT <= 0) {
+      p.fireT = 0.075;
+      const lanes = p.spread * 2 - 1;
+      const spread = (lanes - 1) * 0.085;
+      p.muzzle = -p.muzzle || 1;
+      for (let i = 0; i < lanes; i++) {
+        const s = take(this.shots);
+        if (!s) break;
+        const a = -Math.PI / 2 + (lanes === 1 ? 0 : (i / (lanes - 1) - 0.5) * spread);
+        s.on = true;
+        s.x = p.x + (lanes === 1 ? p.muzzle * 7 * u : 0);
+        s.y = p.y - 40 * u;
+        s.vx = Math.cos(a) * 1050 * u;
+        s.vy = Math.sin(a) * 1050 * u;
+        s.dmg = i === (lanes - 1) / 2 ? 1.2 : 1;
+        s.owner = p.idx;
+        s.kind = 0;
+      }
+      this.hostApi.sound.playShmupShot();
+    }
+    if (p.missiles > 0) {
+      p.missileT -= dt;
+      if (p.missileT <= 0) {
+        p.missileT = 0.6;
+        for (let k = 0; k < p.missiles * 2; k++) {
+          const m = take(this.missiles);
+          if (!m) break;
+          const side = k % 2 === 0 ? -1 : 1;
+          m.on = true;
+          m.x = p.x + side * (26 + k * 4) * u;
+          m.y = p.y + 6 * u;
+          m.vx = side * (160 + k * 30) * u;
+          m.vy = -120 * u;
+          m.owner = p.idx;
+          m.life = 0;
+        }
+      }
+    }
+  }
+
+  private laserWidth(p: Pilot): number {
+    return (12 + p.laser * 7) * this.u;
+  }
+
+  private bomb(p: Pilot): void {
+    if (p.state !== 'fly' || p.bombs <= 0 || !this.combatOn()) return;
+    p.bombs--;
+    p.invuln = Math.max(p.invuln, 2);
+    p.shield = Math.max(p.shield, 1.2);
+    this.flash = 0.55;
+    this.shake = Math.max(this.shake, 14);
+    this.bulletsToStars();
+    this.boom(p.x, p.y - 80 * this.u, 300 * this.u, 2, 0.9);
+    for (const e of this.enemies) if (e.on && e.y > -40 && e.y < this.H) this.damageEnemy(e, 60, p.idx);
+    if (this.boss.on && this.boss.mode === 'fight') this.damageBoss(120, p.idx);
+    if (this.mid.on && this.midInPlane()) this.damageMid(90, p.idx);
+    this.hostApi.sound.playBigExplosion(0.9);
+  }
+
+  private combatOn(): boolean {
+    return this.phase === 'flight' || this.phase === 'midboss' || this.phase === 'bossEnter' || this.phase === 'boss';
+  }
+
+  // ------------------------------------------------------------ damage
+  private damageEnemy(e: Enemy, dmg: number, owner: number): void {
+    if (!e.on || e.y < -e.r) return;
+    e.hp -= dmg;
+    e.flash = 0.08;
+    if (e.hp > 0) return;
+    e.on = false;
+    this.killCount++;
+    const big = e.type === 'gunship' || e.type === 'carrier';
+    const score = { drone: 150, interceptor: 300, gunship: 1500, carrier: 6000 }[e.type];
+    const p = this.pilots[owner];
+    if (p) p.info.p.score += score;
+    this.boom(e.x, e.y, e.r * (big ? 3.2 : 2.6), big ? 1 : 0, big ? 0.85 : 0.55);
+    if (big) this.later(0.15, () => this.boom(e.x + (R() - 0.5) * e.r, e.y + (R() - 0.5) * e.r, e.r * 2.2, 0, 0.6));
+    this.sparkBurst(e.x, e.y, big ? 26 : 10, big ? '#fde68a' : '#c4b5fd');
+    const nStars = { drone: 3, interceptor: 5, gunship: 14, carrier: 30 }[e.type];
+    for (let i = 0; i < nStars; i++) this.star(e.x + (R() - 0.5) * e.r, e.y + (R() - 0.5) * e.r, 100);
+    if (big) this.shake = Math.max(this.shake, e.type === 'carrier' ? 16 : 8);
+    this.hostApi.sound.playShmupBoom(big);
+    if (e.drop) this.dropCapsule(e.x, e.y, e.drop);
+    else if (e.type === 'interceptor' && this.killCount % 9 === 0) this.dropCapsule(e.x, e.y);
+    if (e.type === 'carrier') this.bulletsToStars(e.x, e.y, 320 * this.u);
+  }
+
+  private damageBoss(dmg: number, owner: number): void {
+    const b = this.boss;
+    if (!b.on || b.mode !== 'fight') return;
+    b.hp -= dmg;
+    b.flash = 0.06;
+    const p = this.pilots[owner];
+    if (p) p.info.p.score += Math.round(dmg * 6);
+    if (b.hp <= b.max * 0.25) this.startRetreat();
+  }
+
+  private midInPlane(): boolean {
+    const pd = planeDepth(this.W, this.H);
+    return Math.abs(this.mid.depth - pd) < pd * 0.2;
+  }
+
+  private damageMid(dmg: number, owner: number): void {
+    const m = this.mid;
+    if (!m.on || m.defeated || m.mode === 'enter' || m.mode === 'die' || m.mode === 'flee') return;
+    m.hp -= dmg;
+    m.hurt = 0.12;
+    const p = this.pilots[owner];
+    if (p) p.info.p.score += Math.round(dmg * 5);
+    if (m.hp <= 0) this.killMid();
+  }
+
+  private hitPilot(p: Pilot): void {
+    if (p.state !== 'fly' || p.invuln > 0) return;
+    if (p.shield > 0) return;
+    p.state = 'boom';
+    p.t = 0;
+    // a jet that goes down costs a life (never the last one: the bridge stage can't strand the squadron)
+    p.info.p.lives = Math.max(1, p.info.p.lives - 1);
+    p.spread = Math.max(1, p.spread - 1);
+    if (p.laser > 0) p.laser = Math.max(0, p.laser - 1);
+    p.missiles = Math.max(0, p.missiles - 1);
+    p.bombs = Math.max(p.bombs, 2);
+    this.shake = Math.max(this.shake, 10);
+    this.bulletsToStars(p.x, p.y, 170 * this.u);
+    this.sparkBurst(p.x, p.y, 22, '#fdba74', 320);
+    this.hostApi.sound.playShmupBoom(true);
+    if (p.idx === 0) this.boom(p.x, p.y, 120 * this.u, 1, 0.6);
+  }
+
+  // ------------------------------------------------------------ mid-boss: CHOVAR KO PUTALI
+  private startMidBoss(): void {
+    const m = this.mid;
+    const pd = planeDepth(this.W, this.H);
+    Object.assign(m, {
+      on: true, mode: 'enter', t: 0, life: 0, x: 0, y: -6, depth: pd * 4.5, vx: 0, vy: 0, vd: 0, heading: 0, roll: 0, pitch: 0.4,
+      hp: 2400 * this.hpScale, max: 2400 * this.hpScale, hurt: 0, cycle: 0, fireT: 1, defeated: false, roarT: 0.6,
+    });
+    this.phase = 'midboss';
+    this.phaseT = 0;
+    const url = chovarPortrait();
+    if (url) this.chovarPortraitUrl = url;
+    this.radio.play(this.lines(S_MID_IN));
+    this.hostApi.sound.playBossRoar();
+    this.hostApi.sound.playDragonWings(4, 0.5);
+  }
+
+  private killMid(): void {
+    const m = this.mid;
+    m.defeated = true;
+    m.mode = 'die';
+    m.t = 0;
+    m.spinV = 3.2;
+    for (const p of this.pilots) p.info.p.score += 20000 / this.pilots.length;
+    const f = m.frame;
+    const bx = f ? f.bodyX : this.W / 2;
+    const by = f ? f.bodyY : this.H * 0.3;
+    this.boom(bx, by, 260 * this.u, 1, 0.9);
+    this.shake = 18;
+    this.flash = 0.35;
+    this.bulletsToStars();
+    for (let i = 0; i < 40; i++) this.star(bx + (R() - 0.5) * 200 * this.u, by + (R() - 0.5) * 120 * this.u, 200);
+    this.dropCapsule(bx - 50 * this.u, by, 'M');
+    this.dropCapsule(bx + 50 * this.u, by, 'P');
+    this.hostApi.sound.playBossRoar();
+    this.hostApi.sound.playBigExplosion(1);
+    this.radio.play(this.lines(S_MID_DOWN));
+  }
+
+  private updateMid(dt: number): void {
+    const m = this.mid;
+    if (!m.on) return;
+    const W = this.W;
+    const H = this.H;
+    const u = this.u;
+    const pd = planeDepth(W, H);
+    m.t += dt;
+    m.life += dt;
+    m.hurt = Math.max(0, m.hurt - dt);
+    if (m.roarT > 0) {
+      m.roarT -= dt;
+      if (m.roarT <= 0) this.hostApi.sound.playDragonFlyby();
+    }
+    const target = this.nearestPilot(W / 2, H * 0.7);
+    const tw = target ? chovarUnproject(target.x, target.y, pd, W, H) : { x: 0, y: -2 };
+    const worldAt = (sx: number, sy: number, depth: number) => chovarUnproject(sx, sy, depth, W, H);
+    let maxSpd = 9;
+    let steer = 2.2;
+    const go = (mode: MidMode) => {
+      m.mode = mode;
+      m.t = 0;
+    };
+    switch (m.mode) {
+      case 'enter': {
+        // climbs out of the gorge in a wide spiral, roaring
+        const a = m.t * 1.3;
+        const w = worldAt(W / 2 + Math.cos(a) * W * 0.18, H * 0.42 + Math.sin(a) * H * 0.12, pd * 2);
+        m.tx = w.x;
+        m.ty = w.y;
+        m.td = pd * 2.1;
+        maxSpd = 7;
+        if (m.t > 4.2) go('stalk');
+        break;
+      }
+      case 'stalk': {
+        // circles UNDER the squadron (out of reach), lobbing fireballs that climb to the jets' altitude
+        const depth = pd * 2.3;
+        const tws = target ? worldAt(target.x, target.y, depth) : { x: 0, y: 0 };
+        const a = m.life * 0.9;
+        m.tx = tws.x + Math.cos(a) * 5;
+        m.ty = tws.y + 3 + Math.sin(a) * 3;
+        m.td = depth;
+        m.fireT -= dt;
+        if (m.fireT <= 0 && m.frame && target) {
+          m.fireT = 0.85 - 0.25 * (1 - m.hp / m.max);
+          const r = take(this.rise);
+          if (r) {
+            r.on = true;
+            r.x0 = m.frame.mouthX;
+            r.y0 = m.frame.mouthY;
+            r.x1 = target.x + (R() - 0.5) * 90 * u;
+            r.y1 = target.y + (R() - 0.5) * 70 * u;
+            r.d0 = m.depth;
+            r.t = 0;
+            r.dur = 1.15;
+          }
+        }
+        if (m.t > (m.cycle % 3 === 0 ? 4.5 : 3.2)) {
+          const order: MidMode[] = ['rise', 'slamWarn', 'strafe', 'slamWarn', 'rise'];
+          go(order[m.cycle % order.length]);
+          m.cycle++;
+          if ((m.mode as MidMode) === 'slamWarn' && target) {
+            m.aimSX = target.x;
+            m.aimSY = target.y;
+          }
+          if ((m.mode as MidMode) === 'strafe') {
+            m.strafeDir = R() < 0.5 ? 1 : -1;
+            const w0 = worldAt(m.strafeDir > 0 ? -W * 0.15 : W * 1.15, H * 0.24, pd);
+            m.x = w0.x;
+            m.y = w0.y;
+            m.depth = pd * 1.6;
+          }
+        }
+        break;
+      }
+      case 'rise': {
+        // climbs up beside the target to the flight plane, then hovers and breathes
+        const side = target && target.x < W / 2 ? 1 : -1;
+        const w = worldAt(clamp((target ? target.x : W / 2) + side * W * 0.28, W * 0.18, W * 0.82), H * 0.26, pd);
+        m.tx = w.x;
+        m.ty = w.y;
+        m.td = pd;
+        maxSpd = 12;
+        steer = 3;
+        if (m.t > 1.6) {
+          go('breath');
+          this.hostApi.sound.playBossRoar();
+          this.hostApi.sound.playBreathSweep(false, 2.4);
+        }
+        break;
+      }
+      case 'breath': {
+        m.tx = m.x;
+        m.ty = m.y;
+        m.td = pd;
+        maxSpd = 2;
+        if (m.frame && m.t < 2.5) {
+          m.fireT -= dt;
+          while (m.fireT <= 0) {
+            m.fireT += 1 / 70;
+            const f = take(this.fire);
+            if (!f) break;
+            const a = Math.atan2(m.frame.dirY, m.frame.dirX) + (R() - 0.5) * 0.36;
+            const v = (360 + R() * 120) * u;
+            f.on = true;
+            f.x = m.frame.mouthX;
+            f.y = m.frame.mouthY;
+            f.vx = Math.cos(a) * v;
+            f.vy = Math.sin(a) * v;
+            f.r = 7 * u;
+            f.grow = 24 * u;
+            f.life = 0;
+            f.c = 5;
+          }
+        }
+        if (m.t > 3.1) go('stalk');
+        break;
+      }
+      case 'slamWarn': {
+        // swings up behind the lens (huge, blurred past the corner), then commits
+        const w = worldAt(m.aimSX < W / 2 ? W * 1.05 : -W * 0.05, -H * 0.1, pd * 0.32);
+        m.tx = w.x;
+        m.ty = w.y;
+        m.td = pd * 0.3;
+        maxSpd = 16;
+        steer = 3.5;
+        if (target && m.t < 0.8) {
+          m.aimSX += (target.x - m.aimSX) * Math.min(1, dt * 5);
+          m.aimSY += (target.y - m.aimSY) * Math.min(1, dt * 5);
+        }
+        if (m.t > 1.25) {
+          go('slam');
+          this.hostApi.sound.playDragonFlyby();
+        }
+        break;
+      }
+      case 'slam': {
+        // dives from beside the lens straight down onto the locked reticle
+        const w = worldAt(m.aimSX, m.aimSY, pd);
+        m.tx = w.x;
+        m.ty = w.y;
+        m.td = pd * 1.02;
+        maxSpd = 30;
+        steer = 6;
+        if (m.depth >= pd * 0.92 && m.t > 0.3) {
+          // impact on the flight plane: shockwave + contact
+          this.shake = Math.max(this.shake, 16);
+          this.ring(m.aimSX, m.aimSY, 18 + Math.round(6 * this.diff), 170, 5, R() * TAU, 7);
+          this.boom(m.aimSX, m.aimSY, 200 * u, 2, 0.6);
+          this.hostApi.sound.playSlam();
+          go('sink');
+        }
+        if (m.t > 1.4) go('sink');
+        break;
+      }
+      case 'sink': {
+        m.td = pd * 2.4;
+        m.tx = m.x + m.vx * 0.3;
+        m.ty = m.y + m.vy * 0.3;
+        maxSpd = 12;
+        if (m.t > 1.3) go(m.cycle % 2 === 0 ? 'slamWarn' : 'stalk');
+        if ((m.mode as MidMode) === 'slamWarn' && target) {
+          m.aimSX = target.x;
+          m.aimSY = target.y;
+        }
+        break;
+      }
+      case 'strafe': {
+        // sweeps across at the jets' altitude, spitting aimed fireballs
+        const w = worldAt(m.strafeDir > 0 ? W * 1.25 : -W * 0.25, H * 0.24 + Math.sin(m.t * 2) * H * 0.06, pd);
+        m.tx = w.x;
+        m.ty = w.y;
+        m.td = pd;
+        maxSpd = 9.5;
+        steer = 2.6;
+        m.fireT -= dt;
+        if (m.fireT <= 0 && m.frame && m.frame.mouthX > 0 && m.frame.mouthX < W) {
+          m.fireT = 0.42;
+          this.fan(m.frame.mouthX, m.frame.mouthY, 3, 0.4, 230, 5, undefined, 8);
+        }
+        if (m.t > 3.6) go('stalk');
+        break;
+      }
+      case 'die': {
+        m.td = m.depth + 30;
+        m.tx = m.x;
+        m.ty = m.y - 2;
+        maxSpd = 20;
+        m.heading += m.spinV * dt;
+        if (R() < dt * 9 && m.frame) this.boom(m.frame.bodyX + (R() - 0.5) * m.frame.spanPx * 0.4, m.frame.bodyY + (R() - 0.5) * m.frame.spanPx * 0.2, 90 * u * (pd / m.depth), 0, 0.5);
+        if (m.t > 3.2) {
+          if (m.frame) this.boom(m.frame.bodyX, m.frame.bodyY, 160 * u * (pd / m.depth), 1, 0.9);
+          this.hostApi.sound.playShmupBoom(true);
+          m.on = false;
+          this.endMid();
+        }
+        break;
+      }
+      case 'flee': {
+        m.td = pd * 6;
+        m.tx = m.x;
+        m.ty = m.y + 4;
+        maxSpd = 14;
+        if (m.t > 2.6) {
+          m.on = false;
+          this.endMid();
+        }
+        break;
+      }
+    }
+    // give up after ~50 s in the air: dives back into the gorge
+    if (m.life > 52 && !m.defeated && m.mode !== 'flee' && m.mode !== 'die') {
+      go('flee');
+      this.radio.play(this.lines(S_MID_FLEE));
+    }
+    // steering (world units / s)
+    const dx = m.tx - m.x;
+    const dy = m.ty - m.y;
+    const dd = m.td - m.depth;
+    const k = Math.min(1, dt * steer);
+    m.vx += (clamp(dx * 1.6, -maxSpd, maxSpd) - m.vx) * k;
+    m.vy += (clamp(dy * 1.6, -maxSpd, maxSpd) - m.vy) * k;
+    m.vd += (clamp(dd * 1.8, -maxSpd * 2.2, maxSpd * 2.2) - m.vd) * k;
+    m.x += m.vx * dt;
+    m.y += m.vy * dt;
+    m.depth = Math.max(pd * 0.22, m.depth + m.vd * dt);
+    // heading follows the screen-space velocity (breathing: turns toward the target instead)
+    let wantH = m.heading;
+    if (m.mode === 'breath' && target) {
+      const tdx = tw.x - m.x;
+      const tdy = tw.y - m.y;
+      wantH = Math.atan2(-tdx, tdy) + Math.sin(m.t * 2.2) * 0.35; // sweeping the flame
+    } else if (Math.hypot(m.vx, m.vy) > 0.8) {
+      wantH = Math.atan2(-m.vx, m.vy);
+    }
+    if (m.mode !== 'die') {
+      let dh = wantH - m.heading;
+      while (dh > Math.PI) dh -= TAU;
+      while (dh < -Math.PI) dh += TAU;
+      const turn = clamp(dh, -dt * 3.2, dt * 3.2);
+      m.heading += turn;
+      m.roll += (clamp(-(turn / Math.max(dt, 1e-3)) * 0.32, -0.75, 0.75) - m.roll) * Math.min(1, dt * 4);
+    }
+    m.pitch += (clamp(-m.vd * 0.07, -0.85, 0.9) - m.pitch) * Math.min(1, dt * 3);
+    // contact + bullets: only while it is at the jets' altitude
+    if (m.frame && this.midInPlane() && m.mode !== 'die' && m.mode !== 'flee') {
+      const rr = m.frame.spanPx * 0.16;
+      for (const p of this.pilots) {
+        if ((p.x - m.frame.bodyX) ** 2 + (p.y - m.frame.bodyY) ** 2 < (rr + 10 * u) ** 2) this.hitPilot(p);
+      }
+    }
+  }
+
+  private endMid(): void {
+    this.mid.on = false;
+    if (this.phase === 'midboss') this.phase = 'flight';
+  }
+
+  // ------------------------------------------------------------ boss: ALIENSHIP
+  private startBoss(): void {
+    const b = this.boss;
+    Object.assign(b, { on: true, x: this.W / 2, y: -this.H * 0.35, w: Math.min(this.W * 0.36, 440 * this.u), t: 0, mode: 'enter', elev: 62, scale: 1, alpha: 1, flash: 0 });
+    b.max = 5200 * this.hpScale;
+    b.hp = b.max;
+    this.phase = 'bossEnter';
+    this.phaseT = 0;
+    for (const e of this.enemies) if (e.on && e.type === 'carrier') e.done = true; // carriers clear the airspace
+    const pc = ufoPortraitCanvas(this.time, 256);
+    if (pc) {
+      try {
+        this.alienPortrait = pc.toDataURL('image/png');
+      } catch {
+        this.alienPortrait = '';
+      }
+    }
+    this.hostApi.sound.playShmupMusic(true);
+    this.hostApi.sound.playTractorHum(2.5);
+    this.radio.play(this.lines(S6));
+  }
+
+  private updateBoss(dt: number): void {
+    const b = this.boss;
+    if (!b.on) return;
+    b.t += dt;
+    b.flash = Math.max(0, b.flash - dt);
+    const W = this.W;
+    const H = this.H;
+    if (b.mode === 'enter') {
+      const k = clamp(b.t / 3.6, 0, 1);
+      const e = 1 - (1 - k) ** 3;
+      b.y = -H * 0.35 + (H * 0.24 + H * 0.35) * e;
+      if (k >= 1) {
+        b.mode = 'fight';
+        b.t = 0;
+        this.phase = 'boss';
+      }
+      return;
+    }
+    if (b.mode === 'retreat') {
+      this.updateRetreat(dt);
+      return;
+    }
+    if (b.mode !== 'fight') return;
+    b.x = W / 2 + Math.sin(b.t * 0.42) * W * 0.26;
+    b.y = H * 0.24 + Math.sin(b.t * 0.9) * H * 0.04;
+    const ratio = b.hp / b.max;
+    const sp = 1 + 0.15 * (this.pilots.length - 1);
+    const cx = b.x;
+    const cy = b.y + b.w * 0.05;
+    b.fA -= dt;
+    b.fB -= dt;
+    b.fC -= dt;
+    if (ratio > 0.7) {
+      // phase 1: rotating radial rings + side-emitter aimed fans
+      if (b.fA <= 0) {
+        b.fA = 0.85;
+        b.a += 0.19;
+        this.ring(cx, cy, 22, 165 * sp, 0, b.a, 6);
+      }
+      if (b.fB <= 0) {
+        b.fB = 1.6;
+        this.fan(cx - b.w * 0.38, cy, 7, 0.9, 235 * sp, 2);
+        this.fan(cx + b.w * 0.38, cy, 7, 0.9, 235 * sp, 2);
+      }
+    } else if (ratio > 0.45) {
+      // phase 2: twin counter-rotating spiral curtains + periodic dense ring
+      if (b.fA <= 0) {
+        b.fA = 0.075;
+        b.a += 0.21;
+        for (let k = 0; k < 2; k++) this.bullet(cx, cy, b.a + k * Math.PI, 175 * sp, 1, 6);
+        this.bullet(cx, cy, -b.a * 0.8 + Math.PI / 2, 130 * sp, 4, 6);
+      }
+      if (b.fB <= 0) {
+        b.fB = 2.4;
+        this.ring(cx, cy, 32, 140 * sp, 0, R() * TAU, 6);
+      }
+    } else {
+      // phase 3: flower curtain (alternating speeds), 4-arm spiral and fast aimed bursts
+      if (b.fA <= 0) {
+        b.fA = 0.5;
+        b.a += 0.13;
+        for (let i = 0; i < 18; i++) this.bullet(cx, cy, b.a + (i / 18) * TAU, (i % 2 ? 210 : 150) * sp, i % 2 ? 0 : 3, 6);
+      }
+      if (b.fC <= 0) {
+        b.fC = 0.11;
+        b.b += 0.27;
+        for (let k = 0; k < 4; k++) this.bullet(cx, cy, b.b + (k * Math.PI) / 2, 185 * sp, 1, 5);
+      }
+      if (b.fB <= 0) {
+        b.fB = 1.25;
+        const a = this.aimAt(cx, cy);
+        for (let i = 0; i < 5; i++) this.later(i * 0.06, () => this.bullet(cx, cy, a, 340 * sp, 2, 6));
+      }
+    }
+  }
+
+  private startRetreat(): void {
+    const b = this.boss;
+    b.mode = 'retreat';
+    b.rt = 0;
+    this.phase = 'retreat';
+    this.phaseT = 0;
+    // freeze every bullet into score stars and clear the sky
+    this.bulletsToStars();
+    for (const e of this.enemies) {
+      if (!e.on) continue;
+      this.boom(e.x, e.y, e.r * 2.4, 0, 0.5);
+      e.on = false;
+    }
+    for (const p of this.pilots) p.info.p.score += 25000;
+    this.flash = 0.4;
+    this.shake = 12;
+    this.radio.clear();
+    this.radio.play(this.lines(S_ALIEN));
+    this.hostApi.sound.playBigExplosion(0.8);
+    this.hostApi.sound.playTractorHum(2.6);
+  }
+
+  private updateRetreat(dt: number): void {
+    const b = this.boss;
+    b.rt += dt;
+    const t = b.rt;
+    const W = this.W;
+    const H = this.H;
+    if (t < 2.8) {
+      // shudders in place, venting sparks while it broadcasts
+      b.x += (W / 2 - b.x) * Math.min(1, dt * 1.5);
+      b.y += (H * 0.3 - b.y) * Math.min(1, dt * 1.5);
+      this.shake = Math.max(this.shake, 4);
+      if (R() < dt * 8) {
+        this.sparkBurst(b.x + (R() - 0.5) * b.w * 0.7, b.y + (R() - 0.5) * b.w * 0.25, 8, '#67e8f9', 300);
+        this.boom(b.x + (R() - 0.5) * b.w * 0.6, b.y + (R() - 0.5) * b.w * 0.2, 60 * this.u, 0, 0.45);
+      }
+    } else if (t < 5.2) {
+      // banks and accelerates up toward the lens: true 3D foreshortening (view drops under the hull) + zoom blur
+      const k = (t - 2.8) / 2.4;
+      const e = k * k * k;
+      if (k < 0.05) {
+        this.hostApi.sound.playJetRoar(2.2);
+        this.hostApi.sound.playDragonFlyby();
+      }
+      b.scale = 1 + e * 9;
+      b.elev = 62 - k * 90;
+      b.y = H * 0.3 + (H * 0.5 - H * 0.3) * Math.min(1, k * 1.6) - e * H * 0.25;
+      b.x += (W / 2 - b.x) * Math.min(1, dt * 3);
+      this.shake = Math.max(this.shake, 6 + 16 * k);
+      this.scrollSpeed = 70 + 500 * k;
+      if (k > 0.82) this.flash = Math.max(this.flash, (k - 0.82) / 0.18);
+      b.alpha = 1 - clamp((k - 0.88) / 0.12, 0, 1);
+    } else if (b.mode === 'retreat' && b.on) {
+      b.on = false;
+      b.mode = 'gone';
+      this.flash = 1;
+      this.scrollSpeed = 120;
+      this.phase = 'outro';
+      this.phaseT = 0;
+      this.radio.play(this.lines(S7));
+    }
+  }
+
+  // ------------------------------------------------------------ update
+  update(dt: number): void {
+    if (!this.ctx) return;
+    this.view();
+    const W = this.W;
+    const H = this.H;
+    const u = this.u;
+    this.time += dt;
+    this.phaseT += dt;
+    if (this.phase !== 'midboss' && this.phase !== 'intro' && this.waveClock < 172) this.waveClock += dt;
+    this.hudStageT = Math.max(0, this.hudStageT - dt);
+    this.fadeIn = Math.max(0, this.fadeIn - dt * 1.2);
+    this.flash = Math.max(0, this.flash - dt * 1.6);
+    this.shake = Math.max(0, this.shake - dt * 30);
+    if (this.phase !== 'retreat') this.scrollSpeed += (( this.phase === 'outro' ? 130 : 70) - this.scrollSpeed) * Math.min(1, dt * 1.5);
+    this.scroll += this.scrollSpeed * u * dt;
+    this.cloudScroll += this.scrollSpeed * 2.4 * u * dt;
+
+    if (this.phase === 'intro' && this.phaseT > 3.2) {
+      this.phase = 'flight';
+      this.phaseT = 0;
+    }
+    // timeline
+    for (const e of this.events) {
+      if (e.done || this.waveClock < e.t) continue;
+      e.done = true;
+      if (this.phase === 'retreat' || this.phase === 'outro' || this.phase === 'fade') continue;
+      e.run();
+    }
+    for (let i = this.pending.length - 1; i >= 0; i--) {
+      if (this.pending[i].at <= this.time) {
+        const run = this.pending[i].run;
+        this.pending.splice(i, 1);
+        if (this.combatOn() || this.phase === 'retreat') run();
+      }
+    }
+    for (const c of this.radioCues) {
+      if (c.done) continue;
+      const clock = c.clock === 'stage' ? this.time : this.waveClock;
+      if (clock >= c.t) {
+        c.done = true;
+        this.radio.play(this.lines(c.lines));
+      }
+    }
+    // pad buttons
+    for (const p of this.pilots) {
+      const ed = this.hostApi.padEdges(p.info.slotIdx);
+      if (ed.skip) this.radio.skip();
+      if (ed.bomb) this.bomb(p);
+    }
+    this.radio.update(dt);
+
+    this.updatePilots(dt);
+    this.updateEnemies(dt);
+    this.updateMid(dt);
+    this.updateBoss(dt);
+    this.updateShots(dt);
+    this.updateBullets(dt);
+    this.updateFx(dt);
+
+    if (this.phase === 'outro' && this.phaseT > 3 && !this.radio.busy) {
+      this.phase = 'fade';
+      this.phaseT = 0;
+    }
+    if (this.phase === 'fade') {
+      this.fadeOut = clamp(this.phaseT / 1.4, 0, 1);
+      if (this.phaseT > 1.6) {
+        this.phase = 'intro'; // never re-enters: finish() replaces the stage
+        this.hostApi.finish();
+      }
+    }
+    void W;
+    void H;
+  }
+
+  private updatePilots(dt: number): void {
+    const u = this.u;
+    const W = this.W;
+    const H = this.H;
+    const speed = 430 * u;
+    for (const p of this.pilots) {
+      p.invuln = Math.max(0, p.invuln - dt);
+      p.shield = Math.max(0, p.shield - dt);
+      const ox = p.x;
+      const oy = p.y;
+      if (p.state === 'enter') {
+        p.t += dt;
+        const n = this.pilots.length;
+        const slotX = n === 1 ? 0.5 : 0.5 + (p.idx - (n - 1) / 2) * 0.16;
+        const tx = W * slotX;
+        const ty = H * 0.78;
+        if (p.t > 0) {
+          p.x += (tx - p.x) * Math.min(1, dt * 3);
+          p.y += (ty - p.y) * Math.min(1, dt * 2.6);
+        }
+        if (p.t > 1.1 && Math.abs(p.y - ty) < 30 * u) {
+          p.state = 'fly';
+          p.invuln = Math.max(p.invuln, 2.2);
+        }
+      } else if (p.state === 'boom') {
+        p.t += dt;
+        if (p.t > 0.45) {
+          p.state = 'wait';
+          p.t = 0;
+        }
+      } else if (p.state === 'wait') {
+        p.t += dt;
+        if (p.t > 0.7) {
+          this.placeForEntry(p, 0);
+          p.invuln = 3;
+        }
+      } else {
+        const mv = this.hostApi.move(p.info.slotIdx);
+        let mx = mv.mx;
+        let my = mv.my;
+        const ml = Math.hypot(mx, my);
+        if (ml > 1) {
+          mx /= ml;
+          my /= ml;
+        }
+        p.x += mx * speed * dt;
+        p.y += my * speed * dt;
+        if (p.idx === 0 && (this.dragX !== 0 || this.dragY !== 0)) {
+          p.x += this.dragX;
+          p.y += this.dragY;
+        }
+        p.x = clamp(p.x, 34 * u, W - 34 * u);
+        p.y = clamp(p.y, 70 * u, H - 44 * u);
+        if (this.combatOn() && this.phase !== 'bossEnter') this.firePilot(p, dt);
+      }
+      const ivx = (p.x - ox) / Math.max(dt, 1e-4);
+      const ivy = (p.y - oy) / Math.max(dt, 1e-4);
+      p.vx += (ivx - p.vx) * Math.min(1, dt * 10);
+      p.vy += (ivy - p.vy) * Math.min(1, dt * 10);
+      p.bank += (clamp(p.vx * 0.0018, -0.75, 0.75) - p.bank) * Math.min(1, dt * 8);
+    }
+    this.dragX = 0;
+    this.dragY = 0;
+    // capsules / stars magnet
+    for (const c of this.caps) {
+      if (!c.on) continue;
+      c.t += dt;
+      const near = this.nearestPilot(c.x, c.y);
+      if (near && near.state === 'fly') {
+        const dx = near.x - c.x;
+        const dy = near.y - c.y;
+        const d = Math.hypot(dx, dy);
+        if (d < 150 * u) {
+          c.vx += (dx / d) * 900 * u * dt;
+          c.vy += (dy / d) * 900 * u * dt;
+        }
+        if (d < 36 * u) {
+          c.on = false;
+          this.grab(near, c.kind);
+          continue;
+        }
+      }
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      if (c.x < 30 * u || c.x > W - 30 * u) c.vx = -c.vx;
+      c.vx *= 1 - Math.min(1, dt * 0.4);
+      c.vy += (55 * u - c.vy) * Math.min(1, dt * 0.8);
+      if (c.y > H + 40 * u) c.on = false;
+    }
+  }
+
+  private grab(p: Pilot, kind: CapKind): void {
+    this.hostApi.sound.playPowerUp();
+    p.info.p.score += 1000;
+    if (kind === 'P') {
+      if (p.laser > 0) p.laser = 0;
+      else if (p.spread >= 4) p.info.p.score += 5000;
+      else p.spread++;
+    } else if (kind === 'L') {
+      p.laser = Math.min(3, p.laser + 1);
+    } else if (kind === 'M') {
+      if (p.missiles >= 3) p.info.p.score += 5000;
+      else p.missiles++;
+    } else {
+      p.bombs = Math.min(5, p.bombs + 1);
+      p.shield = 5;
+    }
+    this.sparkBurst(p.x, p.y, 16, { P: '#fb923c', L: '#22d3ee', M: '#a3e635', B: '#f472b6' }[kind], 220);
+  }
+
+  private updateEnemies(dt: number): void {
+    const u = this.u;
+    const W = this.W;
+    const H = this.H;
+    const d = this.diff;
+    for (const e of this.enemies) {
+      if (!e.on) continue;
+      e.t += dt;
+      e.flash = Math.max(0, e.flash - dt);
+      const firing = e.y > H * 0.04 && e.y < H * 0.7 && this.combatOn();
+      switch (e.type) {
+        case 'drone': {
+          if (e.path === 1) {
+            e.y += e.vy * dt;
+            const nx = e.sx + Math.sin(e.t * 2.2 + e.b) * e.a;
+            e.vx = (nx - e.x) / Math.max(dt, 1e-4);
+            e.x = nx;
+          } else {
+            e.x += e.vx * dt;
+            e.y += e.vy * dt;
+          }
+          e.ang = Math.atan2(e.vy, e.vx);
+          e.fireT -= dt;
+          if (e.fireT <= 0 && firing) {
+            e.fireT = 2.2 - 0.9 * d + R() * 0.8;
+            this.bullet(e.x, e.y, this.aimAt(e.x, e.y), 185 + 60 * d, 0, 6);
+          }
+          if (e.y > H + 60 * u) e.on = false;
+          break;
+        }
+        case 'interceptor': {
+          if (e.t < 1.0) {
+            const dx = e.sx - e.x;
+            const dy = e.sy - e.y;
+            const k = Math.min(1, dt * 3.2);
+            e.vx += (dx * 2.6 - e.vx) * k;
+            e.vy += (dy * 2.6 - e.vy) * k;
+          } else if (e.t < 1.45) {
+            e.vx *= 1 - Math.min(1, dt * 5);
+            e.vy *= 1 - Math.min(1, dt * 5);
+            if (e.fireT2 > 0) {
+              e.fireT2 = 0;
+              const n = 3 + Math.round(2 * d);
+              this.fan(e.x, e.y, n, 0.55, 215 + 50 * d, 3, undefined, 6);
+            }
+          } else {
+            e.vx += (-e.side * 420 * u - e.vx) * Math.min(1, dt * 2);
+            e.vy += (-160 * u - e.vy) * Math.min(1, dt * 2);
+          }
+          e.x += e.vx * dt;
+          e.y += e.vy * dt;
+          if (Math.hypot(e.vx, e.vy) > 20) e.ang = Math.atan2(e.vy, e.vx);
+          if (e.t > 2 && (e.x < -80 * u || e.x > W + 80 * u || e.y < -80 * u)) e.on = false;
+          break;
+        }
+        case 'gunship': {
+          const hold = 7.5;
+          if (e.t < 1.6) {
+            const k = e.t / 1.6;
+            e.y = -90 * u + (e.sy + 90 * u) * (1 - (1 - k) ** 3);
+          } else if (e.t < 1.6 + hold) {
+            e.x += Math.sin(e.t * 0.8) * 30 * u * dt;
+            e.fireT -= dt;
+            e.fireT2 -= dt;
+            if (e.fireT <= 0 && firing) {
+              e.fireT = 1.35 - 0.45 * d;
+              e.a += 0.23;
+              this.ring(e.x, e.y + 10 * u, 12 + Math.round(8 * d), 150 + 40 * d, 4, e.a, 6);
+            }
+            if (e.fireT2 <= 0 && firing) {
+              e.fireT2 = 2;
+              this.fan(e.x, e.y, 3, 0.35, 250 + 60 * d, 2, undefined, 7);
+            }
+          } else {
+            e.y += 70 * u * dt;
+            e.fireT -= dt;
+            if (e.fireT <= 0 && firing) {
+              e.fireT = 1.1;
+              this.ring(e.x, e.y, 10, 150, 4, e.a, 6);
+            }
+          }
+          if (e.y > H + 120 * u) e.on = false;
+          break;
+        }
+        case 'carrier': {
+          if (e.done) {
+            e.y -= 160 * u * dt;
+            if (e.y < -200 * u) e.on = false;
+            break;
+          }
+          if (e.t < 2.6) {
+            const k = e.t / 2.6;
+            e.y = -160 * u + (e.sy + 160 * u) * (1 - (1 - k) ** 3);
+          } else if (e.t < 24) {
+            e.x = W / 2 + Math.sin((e.t - 2.6) * 0.5) * W * 0.22;
+            const cyc = (e.t - 2.6) % 6;
+            e.fireT -= dt;
+            if (cyc < 3) {
+              if (e.fireT <= 0) {
+                e.fireT = 0.09;
+                e.a += 0.24;
+                for (let k = 0; k < 2; k++) this.bullet(e.x, e.y, e.a + k * Math.PI, 160 + 30 * d, 1, 6);
+              }
+            } else if (cyc > 3.6 && e.fireT <= 0) {
+              e.fireT = 0.7;
+              this.ring(e.x, e.y, 24, 150 + 40 * d, 0, R() * TAU, 6);
+            }
+            e.fireT2 -= dt;
+            if (e.fireT2 <= 0) {
+              e.fireT2 = 3.5;
+              for (const sd of [-1, 1]) {
+                const dr = this.spawnEnemy('drone', e.x + sd * e.r * 0.8, e.y);
+                if (dr) {
+                  dr.path = 2;
+                  dr.vx = sd * 120 * u;
+                  dr.vy = 160 * u;
+                }
+              }
+            }
+          } else {
+            e.y -= 90 * u * dt;
+            if (e.y < -200 * u) e.on = false;
+          }
+          break;
+        }
+      }
+      // body contact
+      for (const p of this.pilots) {
+        if (p.state === 'fly' && (p.x - e.x) ** 2 + (p.y - e.y) ** 2 < (e.r * 0.7 + 8 * u) ** 2) this.hitPilot(p);
+      }
+    }
+  }
+
+  private updateShots(dt: number): void {
+    const u = this.u;
+    const W = this.W;
+    const H = this.H;
+    const pd = planeDepth(W, H);
+    const mid = this.mid;
+    const midHit = mid.on && mid.frame && this.midInPlane() && mid.mode !== 'die' && mid.mode !== 'flee';
+    const midR = mid.frame ? mid.frame.spanPx * 0.22 : 0;
+    const b = this.boss;
+    const bossHit = b.on && b.mode === 'fight';
+    const bossR = b.w * 0.36;
+    for (const s of this.shots) {
+      if (!s.on) continue;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      if (s.y < -30 || s.x < -30 || s.x > W + 30) {
+        s.on = false;
+        continue;
+      }
+      for (const e of this.enemies) {
+        if (!e.on || e.y < -e.r) continue;
+        if ((s.x - e.x) ** 2 + (s.y - e.y) ** 2 < (e.r + 6 * u) ** 2) {
+          this.damageEnemy(e, s.dmg, s.owner);
+          s.on = false;
+          this.sparkBurst(s.x, s.y, 2, '#fde68a', 140);
+          break;
+        }
+      }
+      if (!s.on) continue;
+      if (midHit && mid.frame && (s.x - mid.frame.bodyX) ** 2 + (s.y - mid.frame.bodyY) ** 2 < midR * midR) {
+        this.damageMid(s.dmg, s.owner);
+        s.on = false;
+        this.sparkBurst(s.x, s.y, 2, '#fdba74', 140);
+        continue;
+      }
+      if (bossHit && (s.x - b.x) ** 2 + ((s.y - b.y) * 1.8) ** 2 < bossR * bossR) {
+        this.damageBoss(s.dmg, s.owner);
+        s.on = false;
+        this.sparkBurst(s.x, s.y, 2, '#67e8f9', 140);
+      }
+    }
+    // homing missiles
+    for (const m of this.missiles) {
+      if (!m.on) continue;
+      m.life += dt;
+      let tx = m.x;
+      let ty = -100;
+      let best = Infinity;
+      for (const e of this.enemies) {
+        if (!e.on || e.y < 0) continue;
+        const dd = (e.x - m.x) ** 2 + (e.y - m.y) ** 2;
+        if (dd < best) {
+          best = dd;
+          tx = e.x;
+          ty = e.y;
+        }
+      }
+      if (bossHit) {
+        const dd = (b.x - m.x) ** 2 + (b.y - m.y) ** 2;
+        if (dd < best) {
+          best = dd;
+          tx = b.x;
+          ty = b.y;
+        }
+      }
+      if (midHit && mid.frame) {
+        const dd = (mid.frame.bodyX - m.x) ** 2 + (mid.frame.bodyY - m.y) ** 2;
+        if (dd < best) {
+          tx = mid.frame.bodyX;
+          ty = mid.frame.bodyY;
+        }
+      }
+      const spd = 560 * u;
+      const want = Math.atan2(ty - m.y, tx - m.x);
+      let cur = Math.atan2(m.vy, m.vx);
+      let dh = want - cur;
+      while (dh > Math.PI) dh -= TAU;
+      while (dh < -Math.PI) dh += TAU;
+      cur += clamp(dh, -7 * dt, 7 * dt);
+      const v = Math.min(spd, Math.hypot(m.vx, m.vy) + 900 * u * dt);
+      m.vx = Math.cos(cur) * v;
+      m.vy = Math.sin(cur) * v;
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      if (m.life > 2.6 || m.y < -40 || m.y > H + 40 || m.x < -40 || m.x > W + 40) {
+        m.on = false;
+        continue;
+      }
+      for (const e of this.enemies) {
+        if (e.on && (m.x - e.x) ** 2 + (m.y - e.y) ** 2 < (e.r + 6 * u) ** 2) {
+          this.damageEnemy(e, 4, m.owner);
+          this.boom(m.x, m.y, 40 * u, 0, 0.35);
+          m.on = false;
+          break;
+        }
+      }
+      if (!m.on) continue;
+      if (midHit && mid.frame && (m.x - mid.frame.bodyX) ** 2 + (m.y - mid.frame.bodyY) ** 2 < midR * midR) {
+        this.damageMid(4, m.owner);
+        this.boom(m.x, m.y, 40 * u, 0, 0.35);
+        m.on = false;
+        continue;
+      }
+      if (bossHit && (m.x - b.x) ** 2 + ((m.y - b.y) * 1.8) ** 2 < bossR * bossR) {
+        this.damageBoss(4, m.owner);
+        this.boom(m.x, m.y, 40 * u, 0, 0.35);
+        m.on = false;
+      }
+    }
+    // plasma lasers: pierce everything in the column
+    for (const p of this.pilots) {
+      p.laserHitY = 0;
+      if (p.laser === 0 || p.state !== 'fly' || !this.combatOn() || this.phase === 'bossEnter') continue;
+      const hw = this.laserWidth(p) / 2;
+      const dps = 26 + 16 * p.laser;
+      for (const e of this.enemies) {
+        if (!e.on || e.y > p.y || e.y < -e.r) continue;
+        if (Math.abs(e.x - p.x) < e.r + hw) {
+          this.damageEnemy(e, dps * dt, p.idx);
+          if (R() < dt * 20) this.sparkBurst(e.x + (R() - 0.5) * hw * 2, e.y + e.r * 0.5, 2, '#a5f3fc', 160);
+        }
+      }
+      if (midHit && mid.frame && mid.frame.bodyY < p.y && Math.abs(mid.frame.bodyX - p.x) < midR + hw) this.damageMid(dps * dt, p.idx);
+      if (bossHit && b.y < p.y && Math.abs(b.x - p.x) < bossR + hw) {
+        this.damageBoss(dps * dt, p.idx);
+        if (R() < dt * 20) this.sparkBurst(p.x, b.y + b.w * 0.12, 3, '#a5f3fc', 160);
+      }
+    }
+    void pd;
+  }
+
+  private updateBullets(dt: number): void {
+    const u = this.u;
+    const W = this.W;
+    const H = this.H;
+    const hitR = 8 * u; // cockpit core hitbox
+    for (const b of this.bullets) {
+      if (!b.on) continue;
+      b.vx += b.ax * dt;
+      b.vy += b.ay * dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.life += dt;
+      if (b.x < -40 || b.x > W + 40 || b.y < -60 || b.y > H + 40) {
+        b.on = false;
+        continue;
+      }
+      for (const p of this.pilots) {
+        if (p.state !== 'fly') continue;
+        const dx = p.x - b.x;
+        const dy = p.y - b.y;
+        const rr = hitR + b.r * 0.62;
+        if (dx * dx + dy * dy < rr * rr) {
+          if (p.shield > 0 || p.invuln > 0) {
+            if (p.shield > 0) {
+              b.on = false;
+              this.star(b.x, b.y, 50);
+            }
+            continue;
+          }
+          b.on = false;
+          this.hitPilot(p);
+          break;
+        }
+      }
+    }
+    // dragon fire: grows and fades
+    for (const f of this.fire) {
+      if (!f.on) continue;
+      f.life += dt;
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      f.vx *= 1 - Math.min(1, dt * 0.9);
+      f.vy *= 1 - Math.min(1, dt * 0.9);
+      f.r += f.grow * dt;
+      if (f.life > 1.15 || f.x < -60 || f.x > W + 60 || f.y < -60 || f.y > H + 60) {
+        f.on = false;
+        continue;
+      }
+      if (f.life < 0.95) {
+        for (const p of this.pilots) {
+          if (p.state !== 'fly' || p.invuln > 0 || p.shield > 0) continue;
+          const rr = hitR + f.r * 0.5;
+          if ((p.x - f.x) ** 2 + (p.y - f.y) ** 2 < rr * rr) this.hitPilot(p);
+        }
+      }
+    }
+    // fireballs climbing from the deep dragon: harmless until they reach the jets' altitude, then burst
+    for (const r of this.rise) {
+      if (!r.on) continue;
+      r.t += dt;
+      if (r.t >= r.dur) {
+        r.on = false;
+        if (this.combatOn()) {
+          this.ring(r.x1, r.y1, 8, 140, 5, R() * TAU, 7);
+          this.boom(r.x1, r.y1, 70 * u, 2, 0.4);
+        }
+      }
+    }
+  }
+
+  private updateFx(dt: number): void {
+    const u = this.u;
+    for (const s of this.stars) {
+      if (!s.on) continue;
+      s.t += dt;
+      if (s.t < 0.35) {
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.vy += 200 * u * dt;
+        continue;
+      }
+      const p = this.nearestPilot(s.x, s.y);
+      if (!p) {
+        s.on = false;
+        continue;
+      }
+      const dx = p.x - s.x;
+      const dy = p.y - s.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const v = Math.min(1600, 300 + s.t * 1100) * u;
+      s.x += (dx / d) * v * dt;
+      s.y += (dy / d) * v * dt;
+      if (d < 24 * u) {
+        s.on = false;
+        p.info.p.score += s.val;
+        this.hostApi.sound.playStarPickup();
+      }
+    }
+    for (const b of this.booms) {
+      if (!b.on) continue;
+      b.t += dt;
+      if (b.t >= b.dur) b.on = false;
+    }
+    for (const s of this.sparks) {
+      if (!s.on) continue;
+      s.life -= dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.vx *= 1 - Math.min(1, dt * 3);
+      s.vy *= 1 - Math.min(1, dt * 3);
+      if (s.life <= 0) s.on = false;
+    }
+  }
+
+  // ------------------------------------------------------------ render
+  render(ctx: CanvasRenderingContext2D): void {
+    this.ctx = ctx;
+    this.view();
+    const W = this.W;
+    const H = this.H;
+    const u = this.u;
+    ctx.save();
+    if (this.shake > 0) ctx.translate((R() - 0.5) * this.shake, (R() - 0.5) * this.shake);
+    this.drawBackground(ctx);
+    const pd = planeDepth(W, H);
+    const m = this.mid;
+    let midFrame: ChovarFrame | null = null;
+    if (m.on) {
+      midFrame = renderChovar(W, H, 1 / 60, {
+        x: m.x, y: m.y, depth: m.depth, heading: m.heading, pitch: m.pitch, roll: m.roll,
+        flapRate: m.mode === 'breath' ? 0.7 : m.vd < -2 ? 1.6 : m.vd > 3 ? 0.5 : 1,
+        flapAmp: m.mode === 'breath' ? 0.32 : m.vd < -2 ? 0.62 : 0.48,
+        glide: m.vd > 3 || m.mode === 'slam' ? 1 : 0,
+        hurt: m.hurt > 0 && Math.floor(this.time * 16) % 2 === 0 ? 1 : 0, // flickers, so a steady laser doesn't paint him solid red
+      });
+      m.frame = midFrame;
+      if (midFrame) this.drawMidShadow(ctx, pd);
+      if (midFrame && m.depth >= pd) this.drawMid(ctx, midFrame, pd);
+    }
+    this.drawRiseBalls(ctx, pd);
+    this.drawEnemies(ctx);
+    this.drawBoss(ctx);
+    this.drawCapsules(ctx);
+    this.drawShots(ctx);
+    this.drawPilots(ctx);
+    this.drawCloudLayer(ctx);
+    this.drawBullets(ctx);
+    this.drawStarsAndFx(ctx);
+    if (midFrame && m.depth < pd) this.drawMid(ctx, midFrame, pd);
+    if (m.on && m.mode === 'slamWarn') this.drawReticle(ctx, m.aimSX, m.aimSY, m.t);
+    ctx.restore();
+    this.drawHud(ctx);
+    if (this.flash > 0) {
+      ctx.fillStyle = `rgba(255,255,255,${Math.min(1, this.flash)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+    if (this.phase === 'intro' || (this.phase === 'flight' && this.phaseT < 1.2 && this.time < 6)) this.drawTitle(ctx);
+    const fade = Math.max(this.fadeIn, this.fadeOut);
+    if (fade > 0) {
+      ctx.fillStyle = this.fadeOut > 0 ? `rgba(255,255,255,${fade})` : `rgba(0,0,0,${fade})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+    void u;
+  }
+
+  private drawBackground(ctx: CanvasRenderingContext2D): void {
+    const W = this.W;
+    const H = this.H;
+    const bg = img(ASSETS.bg);
+    if (!ready(bg)) {
+      ctx.fillStyle = '#14532d';
+      ctx.fillRect(0, 0, W, H);
+      return;
+    }
+    const s = W / bg.naturalWidth;
+    const th = bg.naturalHeight * s;
+    // mirrored tiling = seamless loop: odd tiles are drawn flipped vertically
+    const off = this.scroll % (th * 2);
+    let y = off - th * 2;
+    let idx = 0;
+    while (y < H) {
+      const flip = idx % 2 === 1;
+      if (y + th > 0) {
+        if (flip) {
+          ctx.save();
+          ctx.translate(0, y + th);
+          ctx.scale(1, -1);
+          ctx.drawImage(bg, 0, 0, W, th);
+          ctx.restore();
+        } else ctx.drawImage(bg, 0, y, W, th);
+      }
+      y += th;
+      idx++;
+    }
+  }
+
+  private drawCloudLayer(ctx: CanvasRenderingContext2D): void {
+    const cl = img(ASSETS.clouds);
+    if (!ready(cl)) return;
+    const W = this.W;
+    const H = this.H;
+    const s = (W / cl.naturalWidth) * 1.15;
+    const tw = cl.naturalWidth * s;
+    const th = cl.naturalHeight * s;
+    const off = this.cloudScroll % (th * 2);
+    ctx.save();
+    ctx.globalAlpha = 0.42;
+    let y = off - th * 2;
+    let idx = 0;
+    const x0 = (W - tw) / 2 + Math.sin(this.time * 0.15) * W * 0.05;
+    while (y < H) {
+      if (y + th > 0) {
+        ctx.save();
+        // mirrored horizontally too, so the drifting banks never line up with the clouds baked into the terrain
+        ctx.translate(x0 + tw, idx % 2 ? y + th : y);
+        ctx.scale(-1, idx % 2 ? -1 : 1);
+        ctx.drawImage(cl, 0, 0, tw, th);
+        ctx.restore();
+      }
+      y += th;
+      idx++;
+    }
+    ctx.restore();
+  }
+
+  private drawMidShadow(ctx: CanvasRenderingContext2D, pd: number): void {
+    const m = this.mid;
+    // its shadow on the jungle far below: offset along the sun, size of the wingspan at the terrain depth
+    const terrain = pd * 6;
+    const p = chovarProject(m.x + 2, m.y - 3, terrain, this.W, this.H);
+    const span = CHOVAR_SPAN * p.pxPerUnit;
+    ctx.save();
+    ctx.globalAlpha = clamp(0.32 * (1 - m.depth / terrain), 0, 0.3);
+    ctx.fillStyle = '#04140a';
+    ctx.translate(p.sx, p.sy);
+    ctx.rotate(-m.heading);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, span * 0.5, span * 0.2, 0, 0, TAU);
+    ctx.ellipse(0, -span * 0.12, span * 0.12, span * 0.3, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawMid(ctx: CanvasRenderingContext2D, f: ChovarFrame, pd: number): void {
+    const m = this.mid;
+    ctx.save();
+    // deep below the jets: slightly dimmed (the fog in the 3D scene does the haze)
+    if (m.depth > pd * 1.25) ctx.globalAlpha = 0.92;
+    ctx.drawImage(f.canvas, 0, 0, f.srcW, f.srcH, 0, 0, this.W, this.H);
+    ctx.restore();
+  }
+
+  private drawReticle(ctx: CanvasRenderingContext2D, x: number, y: number, t: number): void {
+    const u = this.u;
+    const r = (70 - t * 26) * u;
+    ctx.save();
+    ctx.strokeStyle = Math.floor(t * 12) % 2 ? '#ff3b3b' : '#ffd166';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(18 * u, r), 0, TAU);
+    ctx.stroke();
+    for (let k = 0; k < 4; k++) {
+      const a = (k * Math.PI) / 2 + t * 2;
+      ctx.beginPath();
+      ctx.moveTo(x + Math.cos(a) * r * 1.3, y + Math.sin(a) * r * 1.3);
+      ctx.lineTo(x + Math.cos(a) * r * 0.7, y + Math.sin(a) * r * 0.7);
+      ctx.stroke();
+    }
+    ctx.font = `${Math.round(10 * u)}px "Press Start 2P", monospace`;
+    ctx.fillStyle = '#ff3b3b';
+    ctx.textAlign = 'center';
+    ctx.fillText('INCOMING!', x, y - r - 10 * u);
+    ctx.restore();
+  }
+
+  private drawRiseBalls(ctx: CanvasRenderingContext2D, pd: number): void {
+    const orb = this.orbs[5];
+    for (const r of this.rise) {
+      if (!r.on) continue;
+      const k = r.t / r.dur;
+      const depth = r.d0 + (pd - r.d0) * k;
+      const x = r.x0 + (r.x1 - r.x0) * k;
+      const y = r.y0 + (r.y1 - r.y0) * k;
+      const size = 34 * this.u * (pd / depth) * (1 + 0.5 * Math.sin(r.t * 30) * 0.2);
+      ctx.save();
+      ctx.globalAlpha = 0.5 + 0.5 * k;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.drawImage(orb, x - size, y - size, size * 2, size * 2);
+      ctx.restore();
+      // landing marker on the flight plane
+      ctx.save();
+      ctx.strokeStyle = `rgba(255,120,40,${0.25 + 0.5 * k})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(r.x1, r.y1, 26 * this.u * (1.2 - k * 0.6), 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private drawEnemies(ctx: CanvasRenderingContext2D): void {
+    for (const e of this.enemies) {
+      if (!e.on) continue;
+      const spr = this.enemySprites.get(e.type);
+      if (!spr) continue;
+      const size = e.r * 2.5;
+      ctx.save();
+      ctx.translate(e.x, e.y);
+      ctx.rotate(e.type === 'drone' || e.type === 'interceptor' ? e.ang : Math.PI / 2);
+      if (e.type === 'gunship' || e.type === 'carrier') {
+        ctx.globalAlpha = 0.35;
+        ctx.drawImage(spr, -size / 2 + 14 * this.u, -size / 2 + 18 * this.u, size, size); // drop shadow
+        ctx.globalAlpha = 1;
+      }
+      ctx.drawImage(spr, -size / 2, -size / 2, size, size);
+      if (e.flash > 0) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.6;
+        ctx.drawImage(spr, -size / 2, -size / 2, size, size);
+      }
+      ctx.restore();
+      if ((e.type === 'gunship' || e.type === 'carrier') && e.hp < e.max) {
+        const w = e.r * 1.6;
+        ctx.fillStyle = 'rgba(0,0,0,0.5)';
+        ctx.fillRect(e.x - w / 2, e.y - e.r - 12 * this.u, w, 4 * this.u);
+        ctx.fillStyle = '#f87171';
+        ctx.fillRect(e.x - w / 2, e.y - e.r - 12 * this.u, w * clamp(e.hp / e.max, 0, 1), 4 * this.u);
+      }
+    }
+  }
+
+  private drawBoss(ctx: CanvasRenderingContext2D): void {
+    const b = this.boss;
+    if (!b.on) return;
+    const W = this.W;
+    const H = this.H;
+    if (b.mode !== 'retreat' || b.scale <= 1.02) {
+      // engine glow under the hull
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.w * 0.6);
+      g.addColorStop(0, 'rgba(103,232,249,0.35)');
+      g.addColorStop(1, 'rgba(103,232,249,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(b.x - b.w, b.y - b.w, b.w * 2, b.w * 2);
+      ctx.restore();
+      drawUfo3D(ctx, { key: 'shmupBoss', x: b.x, y: b.y, width: b.w, time: this.time, elevDeg: b.elev, viewH: H, beam: 0.4 + (b.flash > 0 ? 0.6 : 0) });
+      if (b.flash > 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.25;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(b.x, b.y, b.w * 0.45, b.w * 0.18, 0, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+      return;
+    }
+    // retreat rush: render at a capped size into a buffer, then blit scaled with a radial zoom blur
+    if (!this.ufoBuf) this.ufoBuf = document.createElement('canvas');
+    const cap = Math.min(900, W * 0.8);
+    const bw = Math.ceil(cap * 1.4);
+    const bh = Math.ceil(cap * 1.1);
+    if (this.ufoBuf.width !== bw || this.ufoBuf.height !== bh) {
+      this.ufoBuf.width = bw;
+      this.ufoBuf.height = bh;
+    }
+    const bc = this.ufoBuf.getContext('2d');
+    if (!bc) return;
+    bc.clearRect(0, 0, bw, bh);
+    const want = b.w * b.scale;
+    const drawW = Math.min(want, cap);
+    drawUfo3D(bc, { key: 'shmupBoss', x: bw / 2, y: bh / 2, width: drawW, time: this.time, elevDeg: b.elev, viewH: bh, beam: 1 });
+    const k = want / drawW;
+    ctx.save();
+    // engine flare blooming as it rushes the lens
+    ctx.globalCompositeOperation = 'lighter';
+    const fr = want * 0.5;
+    const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, fr);
+    g.addColorStop(0, `rgba(255,255,255,${0.5 * b.alpha})`);
+    g.addColorStop(0.3, `rgba(103,232,249,${0.35 * b.alpha})`);
+    g.addColorStop(1, 'rgba(103,232,249,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(b.x - fr, b.y - fr, fr * 2, fr * 2);
+    ctx.globalCompositeOperation = 'source-over';
+    for (let i = 3; i >= 0; i--) {
+      const s = k * (1 - i * 0.07);
+      ctx.globalAlpha = b.alpha * (i === 0 ? 1 : 0.22);
+      ctx.drawImage(this.ufoBuf, b.x - (bw / 2) * s, b.y - (bh / 2) * s, bw * s, bh * s);
+    }
+    ctx.restore();
+  }
+
+  private drawCapsules(ctx: CanvasRenderingContext2D): void {
+    const u = this.u;
+    const colors: Record<CapKind, string> = { P: '#fb923c', L: '#22d3ee', M: '#a3e635', B: '#f472b6' };
+    for (const c of this.caps) {
+      if (!c.on) continue;
+      const pulse = 1 + Math.sin(c.t * 8) * 0.08;
+      const w = 34 * u * pulse;
+      const h = 22 * u * pulse;
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, w);
+      g.addColorStop(0, colors[c.kind] + 'aa');
+      g.addColorStop(1, colors[c.kind] + '00');
+      ctx.fillStyle = g;
+      ctx.fillRect(-w, -w, w * 2, w * 2);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = '#0b1020';
+      ctx.strokeStyle = colors[c.kind];
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(-w / 2, -h / 2, w, h, h / 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = colors[c.kind];
+      ctx.font = `${Math.round(12 * u)}px "Press Start 2P", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(c.kind, 0, 1 * u);
+      ctx.restore();
+    }
+  }
+
+  private drawShots(ctx: CanvasRenderingContext2D): void {
+    const u = this.u;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = '#fde68a';
+    for (const s of this.shots) {
+      if (!s.on) continue;
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(Math.atan2(s.vy, s.vx) + Math.PI / 2);
+      ctx.fillStyle = '#fff7c2';
+      ctx.fillRect(-2 * u, -9 * u, 4 * u, 18 * u);
+      ctx.fillStyle = 'rgba(250,204,21,0.55)';
+      ctx.fillRect(-4 * u, -11 * u, 8 * u, 22 * u);
+      ctx.restore();
+    }
+    for (const m of this.missiles) {
+      if (!m.on) continue;
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      ctx.rotate(Math.atan2(m.vy, m.vx));
+      ctx.fillStyle = 'rgba(163,230,53,0.5)';
+      ctx.fillRect(-16 * u, -2.5 * u, 14 * u, 5 * u);
+      ctx.fillStyle = '#ecfccb';
+      ctx.fillRect(-4 * u, -2.5 * u, 10 * u, 5 * u);
+      ctx.restore();
+    }
+    // lasers
+    for (const p of this.pilots) {
+      if (p.laser === 0 || p.state !== 'fly' || !this.combatOn() || this.phase === 'bossEnter') continue;
+      const w = this.laserWidth(p) * (0.9 + 0.2 * Math.sin(this.time * 40));
+      const top = 0;
+      const y0 = p.y - 44 * u;
+      const g = ctx.createLinearGradient(p.x - w, 0, p.x + w, 0);
+      g.addColorStop(0, 'rgba(34,211,238,0)');
+      g.addColorStop(0.3, 'rgba(34,211,238,0.65)');
+      g.addColorStop(0.5, 'rgba(255,248,220,0.95)');
+      g.addColorStop(0.7, 'rgba(250,204,21,0.65)');
+      g.addColorStop(1, 'rgba(250,204,21,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(p.x - w, top, w * 2, y0 - top);
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.beginPath();
+      ctx.arc(p.x, y0, w * 0.8, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawPilots(ctx: CanvasRenderingContext2D): void {
+    const u = this.u;
+    for (const p of this.pilots) {
+      if (p.state === 'wait') continue;
+      const blink = p.invuln > 0 && p.state === 'fly' && Math.floor(this.time * 18) % 2 === 0;
+      const alpha = blink ? 0.45 : 1;
+      if (p.state === 'boom') {
+        this.drawJetExplosion(ctx, p);
+        continue;
+      }
+      const size = 104 * u;
+      if (p.idx === 0) {
+        // twin afterburner cones (behind the 3D jet)
+        const fl = this.flameSprite;
+        if (fl) {
+          const boost = clamp(-p.vy / 300, 0, 1);
+          const len = (34 + 30 * boost + Math.sin(this.time * 50) * 4) * u;
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = alpha;
+          for (const sd of [-1, 1]) {
+            const ex = p.x + sd * 9 * u * Math.cos(p.bank);
+            ctx.drawImage(fl, ex - 7 * u, p.y + size * 0.36, 14 * u, len);
+          }
+          ctx.restore();
+        }
+        if (!drawJet3D(ctx, p.x, p.y, size, p.bank, clamp(-p.vy * 0.0008, -0.25, 0.25), alpha)) this.drawFallbackJet(ctx, p, alpha);
+      } else {
+        const sh = p.sheet;
+        if (ready(sh)) {
+          const cw = sh.naturalWidth / 4;
+          const ch = sh.naturalHeight / 2;
+          const frame = p.vx < -40 ? 1 : p.vx > 40 ? 2 : p.vy < -40 ? 3 : 0;
+          const dh = 112 * u;
+          const dw = dh * (cw / ch);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(sh, frame * cw, 0, cw, ch, p.x - dw / 2, p.y - dh * 0.45, dw, dh);
+          ctx.restore();
+        } else this.drawFallbackJet(ctx, p, alpha);
+      }
+      if (p.shield > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = `rgba(103,232,249,${0.45 + 0.25 * Math.sin(this.time * 12)})`;
+        ctx.lineWidth = 3 * u;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 58 * u, 0, TAU);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (p.state === 'fly') {
+        // visible cockpit-core hitbox (Giga Wing style)
+        ctx.save();
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = p.info.color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 4 * u, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      // player tag
+      if (this.pilots.length > 1) {
+        ctx.save();
+        ctx.font = `${Math.round(8 * u)}px "Press Start 2P", monospace`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = p.info.color;
+        ctx.fillText(p.info.label, p.x, p.y + 66 * u);
+        ctx.restore();
+      }
+    }
+  }
+
+  private drawFallbackJet(ctx: CanvasRenderingContext2D, p: Pilot, alpha: number): void {
+    const u = this.u;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(p.x, p.y);
+    ctx.fillStyle = p.info.color;
+    ctx.beginPath();
+    ctx.moveTo(0, -40 * u);
+    ctx.lineTo(30 * u, 26 * u);
+    ctx.lineTo(0, 14 * u);
+    ctx.lineTo(-30 * u, 26 * u);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawJetExplosion(ctx: CanvasRenderingContext2D, p: Pilot): void {
+    const u = this.u;
+    const k = clamp(p.t / 0.45, 0, 0.999);
+    const sh = p.sheet ?? img(ASSETS.jets[0]);
+    if (!ready(sh)) return;
+    const cw = sh.naturalWidth / 4;
+    const ch = sh.naturalHeight / 2;
+    // P2-4: the sheet's own 4-frame break-up; P1 (3D jet): the fireball + smoke frames
+    const frame = p.sheet ? Math.floor(k * 4) : 2 + Math.floor(k * 2);
+    const dh = 130 * u;
+    const dw = dh * (cw / ch);
+    ctx.drawImage(sh, frame * cw, ch, cw, ch, p.x - dw / 2, p.y - dh / 2, dw, dh);
+  }
+
+  private drawBullets(ctx: CanvasRenderingContext2D): void {
+    for (const b of this.bullets) {
+      if (!b.on) continue;
+      const s = b.r * 2.6;
+      ctx.drawImage(this.orbs[b.c], b.x - s / 2, b.y - s / 2, s, s);
+    }
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const orb = this.orbs[5];
+    for (const f of this.fire) {
+      if (!f.on) continue;
+      const k = f.life / 1.15;
+      ctx.globalAlpha = Math.max(0, 1 - k * k);
+      const s = f.r * 2.4;
+      ctx.drawImage(orb, f.x - s / 2, f.y - s / 2, s, s);
+    }
+    ctx.restore();
+  }
+
+  private drawStarsAndFx(ctx: CanvasRenderingContext2D): void {
+    const u = this.u;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const gold = this.orbs[2];
+    for (const s of this.stars) {
+      if (!s.on) continue;
+      const tw = 7 * u * (1 + 0.3 * Math.sin(s.t * 20 + s.x));
+      ctx.drawImage(gold, s.x - tw, s.y - tw, tw * 2, tw * 2);
+    }
+    for (const s of this.sparks) {
+      if (!s.on) continue;
+      ctx.globalAlpha = s.life / s.max;
+      ctx.fillStyle = s.c;
+      ctx.fillRect(s.x - 1.5 * u, s.y - 1.5 * u, 3 * u, 3 * u);
+    }
+    ctx.restore();
+    // explosions: the jet sheets' fireball / smoke-ring frames (kind 2 = shockwave ring)
+    const sh = img(ASSETS.jets[0]);
+    for (const b of this.booms) {
+      if (!b.on) continue;
+      const k = b.t / b.dur;
+      if (b.kind === 2) {
+        ctx.save();
+        ctx.strokeStyle = `rgba(255,255,255,${0.8 * (1 - k)})`;
+        ctx.lineWidth = 6 * u * (1 - k) + 1;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.size * (0.2 + k), 0, TAU);
+        ctx.stroke();
+        ctx.restore();
+        continue;
+      }
+      if (ready(sh)) {
+        const cw = sh.naturalWidth / 4;
+        const ch = sh.naturalHeight / 2;
+        const frame = k < 0.55 ? 2 : 3;
+        const s = b.size * (0.7 + k * 0.5);
+        ctx.save();
+        ctx.globalAlpha = k < 0.55 ? 1 : 1 - (k - 0.55) / 0.45;
+        ctx.drawImage(sh, frame * cw + cw * 0.06, ch + ch * 0.06, cw * 0.88, ch * 0.88, b.x - s / 2, b.y - s / 2, s, s);
+        ctx.restore();
+      }
+    }
+  }
+
+  private drawTitle(ctx: CanvasRenderingContext2D): void {
+    const W = this.W;
+    const H = this.H;
+    const u = this.u;
+    const t = this.time;
+    const a = t < 0.4 ? t / 0.4 : t > 3.4 ? Math.max(0, 1 - (t - 3.4) / 0.8) : 1;
+    if (a <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.fillStyle = 'rgba(2,6,23,0.65)';
+    ctx.fillRect(0, H * 0.36, W, H * 0.2);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#facc15';
+    ctx.font = `${Math.round(13 * u)}px "Press Start 2P", monospace`;
+    ctx.fillText('STAGE 1-2', W / 2, H * 0.42);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `${Math.round(22 * u)}px "Press Start 2P", monospace`;
+    ctx.fillText('HIMALAYAN PURSUIT', W / 2, H * 0.48);
+    ctx.fillStyle = '#7dd3fc';
+    ctx.font = `${Math.round(8 * u)}px "Press Start 2P", monospace`;
+    ctx.fillText('AUTO-FIRE - MOVE: ARROWS / STICK / DRAG - BOMB: A / SPACE / SPECIAL - SKIP RADIO: Z', W / 2, H * 0.53);
+    ctx.restore();
+  }
+
+  private drawHud(ctx: CanvasRenderingContext2D): void {
+    const W = this.W;
+    const u = this.u;
+    const fs = Math.round(8 * u);
+    ctx.save();
+    ctx.font = `${fs}px "Press Start 2P", monospace`;
+    ctx.textBaseline = 'top';
+    const colW = Math.min(250 * u, W / Math.max(1, this.pilots.length) - 8);
+    this.pilots.forEach((p, i) => {
+      const x = 10 + i * (colW + 6);
+      const y = 8;
+      ctx.fillStyle = 'rgba(2,6,23,0.6)';
+      ctx.fillRect(x, y, colW, 44 * u);
+      ctx.strokeStyle = p.info.color;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x, y, colW, 44 * u);
+      ctx.fillStyle = p.info.color;
+      ctx.textAlign = 'left';
+      ctx.fillText(`${p.info.label} ${FIGHTER_NAMES[p.info.fighter]}`, x + 6, y + 5 * u);
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'right';
+      ctx.fillText(String(Math.floor(p.info.p.score)).padStart(8, '0'), x + colW - 6, y + 5 * u);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#e2e8f0';
+      const wpn = p.laser > 0 ? `LASER L${p.laser}` : `VULCAN ${['1', '3', '5', '7'][p.spread - 1]}W`;
+      ctx.fillText(`${wpn}${p.missiles ? ` +MSL${p.missiles}` : ''}`, x + 6, y + 18 * u);
+      ctx.fillStyle = '#f472b6';
+      ctx.fillText(`BOMB x${p.bombs}`, x + 6, y + 31 * u);
+      ctx.fillStyle = '#facc15';
+      ctx.textAlign = 'right';
+      ctx.fillText(`JET x${p.info.p.lives}`, x + colW - 6, y + 31 * u);
+    });
+    // boss / mid-boss bars, else flight progress
+    const barW = Math.min(W * 0.5, 560 * u);
+    const bx = (W - barW) / 2;
+    const by = 62 * u;
+    const bar = (label: string, ratio: number, col: string) => {
+      ctx.fillStyle = 'rgba(2,6,23,0.7)';
+      ctx.fillRect(bx - 4, by - 4, barW + 8, 24 * u);
+      ctx.fillStyle = '#3f0d16';
+      ctx.fillRect(bx, by + 8 * u, barW, 9 * u);
+      ctx.fillStyle = col;
+      ctx.fillRect(bx, by + 8 * u, barW * clamp(ratio, 0, 1), 9 * u);
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.font = `${Math.round(7 * u)}px "Press Start 2P", monospace`;
+      ctx.fillText(label, W / 2, by - 1);
+    };
+    const b = this.boss;
+    if (b.on && (b.mode === 'fight' || b.mode === 'enter')) {
+      bar('ALIENSHIP', b.mode === 'enter' ? clamp(b.t / 3.6, 0, 1) : b.hp / b.max, '#fb7185');
+      // the 25% retreat threshold
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(bx + barW * 0.25 - 1, by + 6 * u, 2, 13 * u);
+    } else if (this.mid.on && !this.mid.defeated && this.mid.mode !== 'flee') {
+      bar(this.midInPlane() ? 'CHOVAR KO PUTALI' : 'CHOVAR KO PUTALI  (OUT OF REACH)', this.mid.hp / this.mid.max, '#fb923c');
+    } else if (this.combatOn()) {
+      ctx.fillStyle = 'rgba(2,6,23,0.55)';
+      ctx.fillRect(bx, by + 8 * u, barW, 5 * u);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(bx, by + 8 * u, barW * clamp(this.waveClock / 172, 0, 1), 5 * u);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.textAlign = 'center';
+      ctx.font = `${Math.round(7 * u)}px "Press Start 2P", monospace`;
+      ctx.fillText('STAGE 1-2  HIMALAYAN PURSUIT', W / 2, by - 1);
+    }
+    ctx.restore();
+  }
+}

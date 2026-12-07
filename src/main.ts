@@ -383,7 +383,9 @@ let devOneHitKillEnabled = false;
 const STAGE_SAVE_KEY = 'cik_stage_save_v1';
 interface LocalStageSave {
   unlockedStage: 1 | 2 | 3 | 4 | 5;
+  /** the stage the player was last in (Continue resumes exactly here) */
   lastStage: 1 | 2 | 3 | 4 | 5;
+  fighter?: FighterId;
 }
 
 function loadLocalStageSave(): LocalStageSave {
@@ -395,7 +397,9 @@ function loadLocalStageSave(): LocalStageSave {
       const l = Number(parsed.lastStage);
       const unlockedStage = (u >= 1 && u <= 5 ? u : 1) as 1 | 2 | 3 | 4 | 5;
       const lastStage = (l >= 1 && l <= unlockedStage ? l : unlockedStage) as 1 | 2 | 3 | 4 | 5;
-      return { unlockedStage, lastStage };
+      const f = parsed.fighter;
+      const fighter = f === 'saroj' || f === 'kiran' || f === 'striker' || f === 'khukuri' ? f : undefined;
+      return { unlockedStage, lastStage, fighter };
     }
   } catch {
     // ignore storage errors
@@ -408,6 +412,7 @@ function saveLocalStageProgress(stage: 1 | 2 | 3 | 4 | 5): void {
   const next: LocalStageSave = {
     unlockedStage: Math.max(cur.unlockedStage, stage) as 1 | 2 | 3 | 4 | 5,
     lastStage: stage,
+    fighter: selectedFighter,
   };
   try {
     localStorage.setItem(STAGE_SAVE_KEY, JSON.stringify(next));
@@ -660,7 +665,7 @@ function renderMobileDesktopNoticeScreen(): void {
 function renderMainMenuScreen(): void {
   clearPressEnterListener();
   const stageSave = loadLocalStageSave();
-  const canContinue = stageSave.unlockedStage >= 2;
+  const canContinue = stageSave.lastStage >= 2;
   const appVer = window.desktopApp?.version || CURRENT_APP_VERSION;
   const nativeWrap = isNativeWrapper();
   overlay.innerHTML = `
@@ -679,7 +684,7 @@ function renderMainMenuScreen(): void {
             canContinue
               ? 'background:linear-gradient(180deg,#16a34a 0%,#14532d 100%);border-color:#4ade80;'
               : 'opacity:0.42;cursor:not-allowed;filter:grayscale(1);'
-          }">${canContinue ? `CONTINUE (STAGE ${stageSave.unlockedStage} UNLOCKED)` : 'CONTINUE'}</button>
+          }">${canContinue ? `CONTINUE (STAGE ${stageSave.lastStage})` : 'CONTINUE'}</button>
           ${devModeUnlocked ? '<button id="menu-dev" class="arcade-btn" style="background:linear-gradient(180deg,#7c3aed 0%,#4c1d95 100%);border-color:#c084fc;">DEV MODE (STAGE SELECT)</button>' : ''}
           <button id="menu-options" class="arcade-btn secondary">OPTIONS</button>
           ${
@@ -707,7 +712,7 @@ function renderMainMenuScreen(): void {
     renderFighterSelectScreen();
   });
   document.getElementById('menu-continue')?.addEventListener('click', () => {
-    if (stageSave.unlockedStage >= 2) {
+    if (stageSave.lastStage >= 2) {
       renderContinueStageScreen();
     }
   });
@@ -753,19 +758,22 @@ function renderMainMenuScreen(): void {
 function renderContinueStageScreen(): void {
   clearPressEnterListener();
   const save = loadLocalStageSave();
-  const stages: Array<{ id: 1 | 2 | 3 | 4 | 5; label: string }> = [
-    { id: 1, label: 'STAGE 1: KATHMANDU' },
-    { id: 2, label: 'STAGE 2: POKHARA (THUNDERSTORM)' },
-    { id: 3, label: 'STAGE 3: POKHARA, CIYA CAFE' },
-    { id: 4, label: 'FINAL STAGE: CHITWAN' },
-    { id: 5, label: 'TRUE FINAL STAGE: HIMALAYAS & MUSTANG' },
-  ];
+  // Continue = pick up where the player left off: only the last stage they reached, no stage list
+  const stage = save.lastStage;
+  const labels: Record<1 | 2 | 3 | 4 | 5, string> = {
+    1: 'STAGE 1: KATHMANDU',
+    2: 'STAGE 2: POKHARA (THUNDERSTORM)',
+    3: 'STAGE 3: POKHARA, CIYA CAFE',
+    4: 'FINAL STAGE: CHITWAN',
+    5: 'TRUE FINAL STAGE: HIMALAYAS & MUSTANG',
+  };
+  if (save.fighter) selectedFighter = save.fighter;
 
   overlay.innerHTML = `
     <div class="press-start-bg">
       <div class="panel" style="background:rgba(10,16,24,0.92);border-color:#4ade80;max-width:560px;">
         <div class="arcade-title" style="color:#4ade80;">CONTINUE</div>
-        <div class="subtitle">SELECT UNLOCKED STAGE (UP TO STAGE ${save.unlockedStage})</div>
+        <div class="subtitle">RESUME FROM ${labels[stage]}</div>
         <div style="margin:10px 0;display:flex;gap:8px;justify-content:center;align-items:center;font-size:11px;color:#e2e8f0;">
           <span>FIGHTER:</span>
           <select id="cont-fighter" style="background:#0f172a;color:#facc15;border:1px solid #4ade80;border-radius:6px;padding:6px 10px;font-family:'Press Start 2P',monospace;font-size:10px;">
@@ -776,18 +784,7 @@ function renderContinueStageScreen(): void {
           </select>
         </div>
         <div class="menu-stack">
-          ${stages
-            .map((st) => {
-              const unlocked = st.id <= save.unlockedStage;
-              return `<button id="cont-stage-${st.id}" class="arcade-btn ${unlocked ? '' : 'secondary'}" ${unlocked ? '' : 'disabled'} style="${
-                unlocked
-                  ? st.id === save.lastStage
-                    ? 'border-color:#4ade80;'
-                    : ''
-                  : 'opacity:0.4;cursor:not-allowed;filter:grayscale(1);'
-              }">${st.label}${unlocked ? '' : ' (LOCKED)'}</button>`;
-            })
-            .join('')}
+          <button id="cont-start" class="arcade-btn" style="background:linear-gradient(180deg,#16a34a 0%,#14532d 100%);border-color:#4ade80;">START ${labels[stage]}</button>
           <button id="btn-continue-back" class="arcade-btn secondary">BACK TO MENU</button>
         </div>
       </div>
@@ -799,16 +796,16 @@ function renderContinueStageScreen(): void {
     selectedFighter = (e.target as HTMLSelectElement).value as FighterId;
   });
 
-  const launchStage = async (stage: 1 | 2 | 3 | 4 | 5) => {
+  const launchStage = async (st: 1 | 2 | 3 | 4 | 5) => {
     overlay.innerHTML = '';
     sound.unlockAllAudio();
     engine.updateViewportMode();
     if (!sprites.loaded) {
       await sprites.loadAll();
     }
-    await preloadStageTextures(stage);
+    await preloadStageTextures(st);
     const useMulti = local2PEnabled && isPcDevice() && multiplayerCount > 1;
-    engine.startNewGame(140, 100, 7, 0, null, stage, selectedFighter, {
+    engine.startNewGame(140, 100, 7, 0, null, st, selectedFighter, {
       twoPlayer: useMulti,
       playerCount: useMulti ? multiplayerCount : 1,
       p2Fighter: p2SelectedFighter,
@@ -816,17 +813,11 @@ function renderContinueStageScreen(): void {
       p2Device: p2DeviceChoice,
       slotDevices: [p2DeviceChoice, p3DeviceChoice, p4DeviceChoice],
       extraConfigs: useMulti ? buildExtraConfigs() : [],
-      flyCamera: devFlyCameraEnabled,
-      oneHitKill: devOneHitKillEnabled,
     });
   };
 
-  stages.forEach((st) => {
-    if (st.id <= save.unlockedStage) {
-      document.getElementById(`cont-stage-${st.id}`)?.addEventListener('click', () => {
-        void launchStage(st.id);
-      });
-    }
+  document.getElementById('cont-start')?.addEventListener('click', () => {
+    void launchStage(stage);
   });
   document.getElementById('btn-continue-back')?.addEventListener('click', () => renderMainMenuScreen());
 }

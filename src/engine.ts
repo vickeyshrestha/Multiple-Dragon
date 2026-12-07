@@ -48,6 +48,7 @@ import { CIYA_COMBAT, CIYA_POSE, CIYA_SCALE, CIYA_WALK, CIYA_WALK_CYCLE } from '
 import { ensureMonkeySprites, getMonkeyFrame, MONKEY_DRAW_SCALE, monkeySpritesReady, type MonkeyAnim } from './monkeyEnemy';
 import { setWallStage } from './wallTextures';
 import { WeatherSystem } from './weather';
+import { ShmupStage, ensureShmupAssets } from './shmupStage';
 
 interface ExtraPlayerSlot {
   id: 'player2' | 'player3' | 'player4';
@@ -305,6 +306,8 @@ export class BeatEmUpEngine {
   private fightBannerTimer = 0;
   private heroThankTimer = 0;
   private heroSurprisedTimer = 0;
+  /** Stage 1-2 aerial shmup (between Stage 1 and Stage 2); while set it owns update / render / input */
+  private shmup: ShmupStage | null = null;
   private ufoAbduction: {
     x: number;
     z: number;
@@ -1156,6 +1159,11 @@ export class BeatEmUpEngine {
       if (!this.running) return;
       this.sound.resumeIfNeeded();
 
+      if (this.shmup && !this.paused && code !== 'Escape' && code !== 'KeyP') {
+        if (code === 'Space') e.preventDefault();
+        if (!e.repeat) this.shmup.onKey(code);
+        return;
+      }
       if (code === 'Escape' || code === 'KeyP') {
         if (this.paused && this.pauseConfirm) {
           this.resolvePauseConfirm(false);
@@ -1451,6 +1459,10 @@ export class BeatEmUpEngine {
       }
       return;
     }
+    if (this.shmup) {
+      if (pressed && this.running && !this.paused) this.shmup.onKey(action === 'atk' ? 'KeyZ' : 'KeyA');
+      return;
+    }
     if (pressed && this.running && !this.paused) {
       if (this.stageIntroCutscene) {
         if (this.stageIntroCutscene.timer >= 0.6 && action === 'atk') {
@@ -1683,6 +1695,7 @@ export class BeatEmUpEngine {
   ): void {
     warmStageTextures(stage);
     if (stage < 5) warmStageTextures(stage + 1);
+    if (stage === 1) ensureShmupAssets(); // Stage 1-2 jets, dragon, UFO and sky load in the background
     this.flyCameraMode = Boolean(options?.flyCamera);
     if (options !== undefined) {
       this.oneHitKillMode = Boolean(options.oneHitKill);
@@ -2171,8 +2184,64 @@ export class BeatEmUpEngine {
     this.rafId = requestAnimationFrame((ts) => this.loop(ts));
   }
 
+  /** Stage 1 is cleared: fly the Stage 1-2 aerial pursuit, then land in Stage 2. */
+  public startShmupStage(): void {
+    if (this.shmup) return;
+    const host = this.canvas.parentElement ?? document.body;
+    this.ufoAbduction = null;
+    this.stageTransitionTimer = 0;
+    this.keys.clear();
+    const kbMove = () => {
+      let mx = 0;
+      let my = 0;
+      if (this.keys.has('ArrowLeft')) mx -= 1;
+      if (this.keys.has('ArrowRight')) mx += 1;
+      if (this.keys.has('ArrowUp')) my -= 1;
+      if (this.keys.has('ArrowDown')) my += 1;
+      return { mx, my };
+    };
+    const slotOf = (slotIdx: number) => (slotIdx > 0 ? this.extraPlayers[slotIdx - 1] ?? null : null);
+    const padOf = (slotIdx: number): GamepadInput | null => (slotIdx === 0 ? this.latestP1Gp : slotOf(slotIdx)?.latestGp ?? null);
+    const usesKeyboard = (slotIdx: number) => {
+      if (slotIdx === 0) return this.p1Device === 'any' || this.p1Device === 'keyboard';
+      const sl = slotOf(slotIdx);
+      return !!sl && (sl.usesMainKeys || sl.device === 'keyboard');
+    };
+    this.shmup = new ShmupStage({
+      host,
+      canvas: this.canvas,
+      sound: this.sound,
+      view: () => ({ w: this.viewW, h: this.viewH }),
+      pilots: () => {
+        const all = this.getAllPlayerEntries();
+        const alive = all.filter((e) => e.p.lives > 0);
+        return (alive.length ? alive : all.slice(0, 1)).map((e) => ({ p: e.p, fighter: e.fighter, label: e.label, color: e.color, slotIdx: e.slotIdx }));
+      },
+      move: (slotIdx) => {
+        const kb = usesKeyboard(slotIdx) ? kbMove() : { mx: 0, my: 0 };
+        const g = padOf(slotIdx);
+        return { mx: kb.mx !== 0 ? kb.mx : g?.mx ?? 0, my: kb.my !== 0 ? kb.my : g?.mz ?? 0 };
+      },
+      padEdges: (slotIdx) => {
+        const g = padOf(slotIdx);
+        return { bomb: !!g && (g.specialPressed || g.jumpPressed || g.kickPressed), skip: !!g && g.punchPressed };
+      },
+      usesKeyboard,
+      finish: () => {
+        const sh = this.shmup;
+        this.shmup = null;
+        sh?.destroy();
+        this.startNewGame(140, 100, this.player.lives, this.player.score, this.sessionId, 2, this.selectedFighter);
+      },
+    });
+  }
+
   public stop(): void {
     this.running = false;
+    if (this.shmup) {
+      this.shmup.destroy();
+      this.shmup = null;
+    }
     cancelAnimationFrame(this.rafId);
     this.sound.stopMusic();
     this.sound.stopSpecialImpactLoop(0.05);
@@ -2410,7 +2479,7 @@ export class BeatEmUpEngine {
           this.advanceBossCutscene();
           return;
         }
-        if (!this.stageIntroCutscene && !this.bossCutscene && !this.bossIntroPending && this.player.lives > 0) {
+        if (!this.shmup && !this.stageIntroCutscene && !this.bossCutscene && !this.bossIntroPending && this.player.lives > 0) {
           if (g.punchPressed) this.handleAttackPress(this.player);
           if (g.kickPressed) this.handleKickPress(this.player);
           if (g.jumpPressed) this.handleJumpPress(this.player);
@@ -2478,7 +2547,7 @@ export class BeatEmUpEngine {
         this.advanceBossCutscene();
         continue;
       }
-      if (!this.paused && !this.stageIntroCutscene && !this.bossCutscene && !this.bossIntroPending && slot.player.lives > 0) {
+      if (!this.shmup && !this.paused && !this.stageIntroCutscene && !this.bossCutscene && !this.bossIntroPending && slot.player.lives > 0) {
         if (raw.punchPressed) this.handleAttackPress(slot.player);
         if (raw.kickPressed) this.handleKickPress(slot.player);
         if (raw.jumpPressed) this.handleJumpPress(slot.player);
@@ -4023,6 +4092,11 @@ export class BeatEmUpEngine {
   }
 
   private update(dt: number): void {
+    if (this.shmup) {
+      this.elapsed += dt;
+      this.shmup.update(dt / 1.3);
+      return;
+    }
     this.elapsed += dt;
     this.weather.update(dt * 60);
     if (this.currentStage === 1) this.updateNewsHeli(dt);
@@ -4480,7 +4554,8 @@ export class BeatEmUpEngine {
           this.ufoAbduction = null;
           this.heroSurprisedTimer = 0;
           this.fightBannerTimer = 0;
-          this.stageTransitionTimer = 1.2;
+          this.startShmupStage();
+          return;
         }
       } else if (this.currentStage === 5) {
         this.stage5World3d?.updateAndRender(dt, this.cameraX, this.cameraY, this.elapsed);
@@ -11497,6 +11572,11 @@ export class BeatEmUpEngine {
   private render(): void {
     setWallStage(this.currentStage);
     const ctx = this.ctx;
+    if (this.shmup) {
+      this.shmup.render(ctx);
+      if (this.paused) this.drawPauseOverlay(ctx, this.viewW, this.viewH, this.viewW < 700 || this.viewH < 420);
+      return;
+    }
     if (this.caveFinalTimer > 0) {
       this.renderCaveFinal(ctx);
       return;

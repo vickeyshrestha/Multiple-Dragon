@@ -1,0 +1,179 @@
+/**
+ * Stage 1-2 (aerial shmup): Player 1's live 3D fighter jet.
+ * public/assets/models/player1_fighter_jet.glb = spaceship_ss02.glb, textures resized to 512 px (gltf-transform)
+ * then gltfpack -cc -si 0.15 (meshopt, ~120k tris, 0.9 MB). Nose = model +Z, wings along X, built-in cyan exhaust.
+ *
+ * One small offscreen WebGLRenderer renders ONLY a square around the jet (not the whole screen) through a real
+ * perspective camera that looks down from just behind the jet, so banking rolls the wings in true 3D; the result is
+ * drawImage'd centred on the jet. Image-based specular from a one-time PMREM room environment (no shadow maps).
+ */
+import * as THREE from 'three';
+import { isTouchDevice } from './graphicsSettings';
+import { onCanvasCacheReset } from './canvasReset';
+
+const MODEL_URL = '/assets/models/player1_fighter_jet.glb';
+const FOV = 30;
+
+let loadState: 'idle' | 'loading' | 'ready' | 'failed' = 'idle';
+let renderer: THREE.WebGLRenderer | null = null;
+let rendererW = 0;
+let rendererH = 0;
+let envTex: THREE.Texture | null = null;
+let lastUse = 0;
+let idleTimer: number | null = null;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 20);
+const bankGroup = new THREE.Group(); // roll about the nose axis + pitch
+const holder = new THREE.Group();
+bankGroup.add(holder);
+scene.add(bankGroup);
+{
+  scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x14532d, 1.1));
+  const key = new THREE.DirectionalLight(0xfff1d6, 2.4);
+  key.position.set(-1.2, 3, 1.5);
+  scene.add(key);
+  const rim = new THREE.DirectionalLight(0x7dd3fc, 1.3);
+  rim.position.set(1.5, 1, -2);
+  scene.add(rim);
+}
+
+onCanvasCacheReset(() => dropRenderer());
+
+export function jetModelReady(): boolean {
+  return loadState === 'ready';
+}
+
+export function ensureJetModel(): void {
+  if (loadState !== 'idle') return;
+  loadState = 'loading';
+  void (async () => {
+    const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
+      import('three/examples/jsm/loaders/GLTFLoader.js'),
+      import('three/examples/jsm/libs/meshopt_decoder.module.js'),
+    ]);
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    const gltf = await loader.loadAsync(MODEL_URL);
+    const model = gltf.scene;
+    model.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(model, true);
+    const size = box.getSize(new THREE.Vector3());
+    const c = box.getCenter(new THREE.Vector3());
+    const k = 1 / Math.max(1e-6, size.z); // 1 unit = nose-to-tail length
+    model.scale.multiplyScalar(k);
+    model.position.set(-c.x * k, -c.y * k, -c.z * k);
+    const touch = isTouchDevice();
+    model.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.frustumCulled = false;
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      mats.forEach((mat, i) => {
+        const pm = mat as THREE.MeshPhysicalMaterial;
+        // the hull is near-black: a touch more env reflection reads it as polished metal against the jungle
+        if (pm.isMeshStandardMaterial) pm.envMapIntensity = 1.6;
+        if (touch && pm.isMeshPhysicalMaterial) {
+          // mobile: plain PBR (no clearcoat / specular lobes) keeps the jet inside the 60 FPS budget
+          const sm = new THREE.MeshStandardMaterial({
+            map: pm.map, normalMap: pm.normalMap, metalnessMap: pm.metalnessMap, roughnessMap: pm.roughnessMap,
+            emissiveMap: pm.emissiveMap, emissive: pm.emissive, emissiveIntensity: pm.emissiveIntensity,
+            color: pm.color, metalness: pm.metalness, roughness: pm.roughness, transparent: pm.transparent,
+            opacity: pm.opacity, side: pm.side, depthWrite: pm.depthWrite, blending: pm.blending, envMapIntensity: 1.6,
+          });
+          if (Array.isArray(m.material)) m.material[i] = sm;
+          else m.material = sm;
+        }
+      });
+    });
+    holder.add(model);
+  })().then(
+    () => {
+      loadState = 'ready';
+    },
+    (err) => {
+      console.warn('[jet3d] model load failed', err);
+      loadState = 'failed';
+    }
+  );
+}
+
+function getRenderer(): THREE.WebGLRenderer | null {
+  if (renderer && renderer.getContext().isContextLost()) dropRenderer();
+  if (!renderer) {
+    try {
+      renderer = new THREE.WebGLRenderer({ alpha: true, antialias: !isTouchDevice(), premultipliedAlpha: true, powerPreference: 'high-performance' });
+    } catch {
+      return null;
+    }
+    renderer.setClearColor(0x000000, 0);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    rendererW = 0;
+    rendererH = 0;
+    void import('three/examples/jsm/environments/RoomEnvironment.js').then(({ RoomEnvironment }) => {
+      if (!renderer || envTex) return;
+      const pm = new THREE.PMREMGenerator(renderer);
+      envTex = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+      pm.dispose();
+      scene.environment = envTex;
+    });
+    idleTimer = window.setInterval(() => {
+      if (renderer && performance.now() - lastUse > 4000) dropRenderer();
+    }, 1500);
+  }
+  return renderer;
+}
+
+function dropRenderer(): void {
+  if (idleTimer !== null) {
+    window.clearInterval(idleTimer);
+    idleTimer = null;
+  }
+  if (envTex) {
+    envTex.dispose();
+    envTex = null;
+    scene.environment = null;
+  }
+  if (renderer) {
+    renderer.dispose();
+    renderer.forceContextLoss();
+    renderer = null;
+  }
+}
+
+/**
+ * Render + composite the jet centred at (x, y), `size` px nose-to-tail.
+ * bank: radians, + = right wing dips (strafing right); pitch: radians, + = nose up toward the lens (climbing).
+ */
+export function drawJet3D(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, bank: number, pitch: number, alpha = 1): boolean {
+  ensureJetModel();
+  if (loadState !== 'ready') return false;
+  const r = getRenderer();
+  if (!r) return false;
+  lastUse = performance.now();
+  const css = Math.ceil(size * 1.5);
+  const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1.25 : 1.75);
+  const pw = Math.max(16, Math.round(css * pr));
+  if (pw !== rendererW || pw !== rendererH) {
+    r.setPixelRatio(1);
+    r.setSize(pw, pw, false);
+    rendererW = pw;
+    rendererH = pw;
+  }
+  // camera above and a little behind the jet, screen-up = nose (+Z); screen-right = -X, so +bank about +Z dips it
+  const dist = 1.5 / (2 * Math.tan(((FOV / 2) * Math.PI) / 180)) * 0.86;
+  camera.aspect = 1;
+  camera.up.set(0, 0, 1);
+  camera.position.set(0, dist * 0.95, -dist * 0.3);
+  camera.lookAt(0, 0, 0.04);
+  camera.updateProjectionMatrix();
+  bankGroup.rotation.set(-pitch, 0, bank, 'ZXY');
+  r.render(scene, camera);
+  ctx.save();
+  if (alpha < 1) ctx.globalAlpha *= Math.max(0, alpha);
+  ctx.drawImage(r.domElement, 0, 0, pw, pw, x - css / 2, y - css / 2, css, css);
+  ctx.restore();
+  return true;
+}

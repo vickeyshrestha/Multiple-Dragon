@@ -1,0 +1,187 @@
+/**
+ * Stage 1-2 Star Fox-style radio overlay: a persistent, lightweight HTML box layered over the game canvas.
+ * Built once; per frame it only touches the DOM when another character is typed (no canvas draw calls, no per-frame
+ * allocations). Portrait = the pilot's photo split into a head half and a jaw half; while the pilot talks the jaw half
+ * bobs (CSS steps animation), under a CSS scanline / static overlay with a blinking signal tag.
+ */
+
+export interface RadioLine {
+  /** tag in the signal box: P1..P4, or e.g. "ALIEN" */
+  tag: string;
+  /** speaker name shown above the text */
+  name: string;
+  portrait: string;
+  color: string;
+  text: string;
+  /** enemy transmissions: red frame, heavier static */
+  hostile?: boolean;
+}
+
+export interface RadioSound {
+  playRadioChirp(alien?: boolean): void;
+  playTypeBlip(): void;
+}
+
+const STYLE_ID = 'shmup-radio-style';
+const CSS = `
+.sr-box{position:absolute;left:1.6%;bottom:3%;width:min(58%,640px);display:flex;gap:12px;align-items:stretch;
+  z-index:28;pointer-events:none;font-family:"Press Start 2P",monospace;opacity:0;transform:translateY(12px);
+  transition:opacity .18s,transform .18s}
+.sr-box.on{opacity:1;transform:none}
+.sr-pt{position:relative;flex:0 0 auto;width:96px;height:96px;border:3px solid #38bdf8;background:#020617;
+  box-shadow:0 0 0 3px #0b1220,0 0 14px rgba(56,189,248,.55);overflow:hidden;image-rendering:pixelated}
+.sr-hostile .sr-pt{border-color:#f43f5e;box-shadow:0 0 0 3px #1a0710,0 0 16px rgba(244,63,94,.6)}
+.sr-face,.sr-jaw{position:absolute;left:0;width:100%;height:100%;background-size:cover;background-position:50% 22%;
+  filter:contrast(1.15) saturate(.85) sepia(.15)}
+.sr-face{top:0;clip-path:inset(0 0 36% 0)}
+.sr-jaw{top:0;clip-path:inset(64% 0 0 0)}
+.sr-talk .sr-jaw{animation:srJaw .16s steps(2,jump-none) infinite}
+@keyframes srJaw{from{transform:translateY(0)}to{transform:translateY(4px)}}
+.sr-talk .sr-face{animation:srNod .32s steps(2,jump-none) infinite}
+@keyframes srNod{from{transform:translateY(0)}to{transform:translateY(-1px)}}
+.sr-scan{position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(0,0,0,.38) 0 1px,transparent 1px 3px);
+  mix-blend-mode:multiply}
+.sr-static{position:absolute;inset:-50%;opacity:.16;background-size:64px 64px;animation:srNoise .25s steps(4) infinite}
+.sr-hostile .sr-static{opacity:.34}
+@keyframes srNoise{0%{transform:translate(0,0)}25%{transform:translate(-9%,6%)}50%{transform:translate(7%,-8%)}75%{transform:translate(-5%,-4%)}100%{transform:translate(0,0)}}
+.sr-tag{position:absolute;top:3px;left:3px;padding:2px 3px;font-size:7px;color:#020617;background:#38bdf8;
+  animation:srBlink .7s steps(1) infinite}
+.sr-hostile .sr-tag{background:#f43f5e;color:#fff}
+@keyframes srBlink{50%{opacity:.25}}
+.sr-txt{flex:1 1 auto;min-height:96px;box-sizing:border-box;padding:10px 12px;background:rgba(2,6,23,.82);
+  border:3px solid #38bdf8;box-shadow:0 0 0 3px #0b1220;color:#e2e8f0;font-size:11px;line-height:1.75}
+.sr-hostile .sr-txt{border-color:#f43f5e;color:#fecdd3}
+.sr-name{font-size:9px;margin-bottom:6px;letter-spacing:1px}
+.sr-hint{position:absolute;right:8px;bottom:4px;font-size:6px;color:#64748b}
+@media (max-width:760px),(max-height:430px){.sr-box{width:calc(100% - 3.2%);gap:8px}.sr-pt{width:64px;height:64px}
+  .sr-txt{min-height:64px;font-size:8px;padding:7px 8px}.sr-name{font-size:7px;margin-bottom:4px}}
+`;
+
+function noiseDataUrl(): string {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  if (!g) return '';
+  const img = g.createImageData(64, 64);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = Math.random() * 255;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+    img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return c.toDataURL('image/png');
+}
+
+export class ShmupRadio {
+  private box: HTMLDivElement;
+  private face: HTMLDivElement;
+  private jaw: HTMLDivElement;
+  private tag: HTMLDivElement;
+  private name: HTMLDivElement;
+  private body: HTMLSpanElement;
+  private queue: RadioLine[] = [];
+  private cur: RadioLine | null = null;
+  private shown = 0;
+  private charAcc = 0;
+  private hold = 0;
+  private gap = 0;
+  private blipAcc = 0;
+
+  constructor(host: HTMLElement, private sound: RadioSound) {
+    if (!document.getElementById(STYLE_ID)) {
+      const st = document.createElement('style');
+      st.id = STYLE_ID;
+      st.textContent = CSS;
+      document.head.appendChild(st);
+    }
+    this.box = document.createElement('div');
+    this.box.className = 'sr-box';
+    this.box.innerHTML = `<div class="sr-pt"><div class="sr-face"></div><div class="sr-jaw"></div><div class="sr-static"></div><div class="sr-scan"></div><div class="sr-tag"></div></div><div class="sr-txt"><div class="sr-name"></div><span class="sr-body"></span><div class="sr-hint">Z / TAP: SKIP</div></div>`;
+    this.face = this.box.querySelector('.sr-face') as HTMLDivElement;
+    this.jaw = this.box.querySelector('.sr-jaw') as HTMLDivElement;
+    this.tag = this.box.querySelector('.sr-tag') as HTMLDivElement;
+    this.name = this.box.querySelector('.sr-name') as HTMLDivElement;
+    this.body = this.box.querySelector('.sr-body') as HTMLSpanElement;
+    (this.box.querySelector('.sr-static') as HTMLDivElement).style.backgroundImage = `url(${noiseDataUrl()})`;
+    host.appendChild(this.box);
+  }
+
+  /** Queue a block of lines (they play back to back). */
+  play(lines: RadioLine[]): void {
+    this.queue.push(...lines);
+  }
+
+  get busy(): boolean {
+    return this.cur !== null || this.queue.length > 0;
+  }
+
+  /** Skip: finish typing the current line, or (when it is fully typed) jump to the next. */
+  skip(): void {
+    if (!this.cur) return;
+    if (this.shown < this.cur.text.length) {
+      this.shown = this.cur.text.length;
+      this.body.textContent = this.cur.text;
+      this.box.classList.remove('sr-talk');
+    } else {
+      this.hold = 0;
+    }
+  }
+
+  clear(): void {
+    this.queue.length = 0;
+    this.cur = null;
+    this.box.classList.remove('on', 'sr-talk');
+  }
+
+  update(dt: number): void {
+    if (!this.cur) {
+      if (this.gap > 0) {
+        this.gap -= dt;
+        return;
+      }
+      const next = this.queue.shift();
+      if (!next) return;
+      this.cur = next;
+      this.shown = 0;
+      this.charAcc = 0;
+      // 3.5 - 5 s on screen after typing completes, scaled by length
+      this.hold = Math.max(3.5, Math.min(5, 1.4 + next.text.length * 0.04));
+      this.face.style.backgroundImage = `url(${next.portrait})`;
+      this.jaw.style.backgroundImage = `url(${next.portrait})`;
+      this.tag.textContent = next.tag;
+      this.name.textContent = next.name;
+      this.name.style.color = next.color;
+      this.body.textContent = '';
+      this.box.classList.toggle('sr-hostile', !!next.hostile);
+      this.box.classList.add('on', 'sr-talk');
+      this.sound.playRadioChirp(!!next.hostile);
+      return;
+    }
+    const line = this.cur;
+    if (this.shown < line.text.length) {
+      this.charAcc += dt * 46;
+      const n = Math.min(line.text.length, Math.floor(this.charAcc));
+      if (n !== this.shown) {
+        this.shown = n;
+        this.body.textContent = line.text.slice(0, n);
+        this.blipAcc += 1;
+        if (this.blipAcc >= 3) {
+          this.blipAcc = 0;
+          this.sound.playTypeBlip();
+        }
+      }
+      if (this.shown >= line.text.length) this.box.classList.remove('sr-talk');
+      return;
+    }
+    this.hold -= dt;
+    if (this.hold <= 0) {
+      this.cur = null;
+      this.gap = 0.25;
+      if (this.queue.length === 0) this.box.classList.remove('on');
+    }
+  }
+
+  destroy(): void {
+    this.box.remove();
+  }
+}
