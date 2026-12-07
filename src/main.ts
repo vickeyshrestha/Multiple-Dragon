@@ -845,6 +845,7 @@ function renderDevModeScreen(): void {
           <button id="dev-stage-1-2" class="arcade-btn" style="border-color:#facc15;color:#facc15;">STAGE 1-2: HIMALAYAN PURSUIT (JET SHMUP)</button>
           <button id="dev-stage-2" class="arcade-btn">STAGE 2: POKHARA (THUNDERSTORM)</button>
           <button id="dev-stage-3" class="arcade-btn">STAGE 3: POKHARA, CIYA CAFE</button>
+          <button id="dev-stage-3-1" class="arcade-btn" style="border-color:#f472b6;color:#f472b6;">STAGE 3-1: TERAI SKY PURSUIT (SIDE JET SHMUP)</button>
           <button id="dev-stage-4" class="arcade-btn">FINAL STAGE: CHITWAN</button>
           <button id="dev-stage-5" class="arcade-btn" style="border-color:#38bdf8;color:#38bdf8;">TRUE FINAL STAGE: HIMALAYAS & MUSTANG</button>
           <button id="dev-stage-5-cave" class="arcade-btn" style="border-color:#22d3ee;color:#22d3ee;">TRUE FINAL STAGE: UNDERGROUND ICE CAVE (BROCCOLI)</button>
@@ -867,7 +868,7 @@ function renderDevModeScreen(): void {
     renderDevModeScreen();
   });
 
-  const launchStage = async (stage: 1 | 2 | 3 | 4 | 5, startInIcyCave = false, shmup = false) => {
+  const launchStage = async (stage: 1 | 2 | 3 | 4 | 5, startInIcyCave = false, shmup: false | '1-2' | '3-1' = false) => {
     overlay.innerHTML = '';
     sound.unlockAllAudio();
     engine.updateViewportMode();
@@ -888,14 +889,15 @@ function renderDevModeScreen(): void {
       oneHitKill: devOneHitKillEnabled,
       startInIcyCave,
     });
-    // Stage 1-2 is the jet shmup flown between Stage 1 and Stage 2: start from Stage 1's state and jump straight in
-    if (shmup) engine.startShmupStage();
+    // Stage 1-2 / 3-1 are the jet shmups flown after Stage 1 / Stage 3: start from that stage's state and jump straight in
+    if (shmup) engine.startShmupStage(shmup);
   };
 
   document.getElementById('dev-stage-1')?.addEventListener('click', () => { void launchStage(1); });
-  document.getElementById('dev-stage-1-2')?.addEventListener('click', () => { void launchStage(1, false, true); });
+  document.getElementById('dev-stage-1-2')?.addEventListener('click', () => { void launchStage(1, false, '1-2'); });
   document.getElementById('dev-stage-2')?.addEventListener('click', () => { void launchStage(2); });
   document.getElementById('dev-stage-3')?.addEventListener('click', () => { void launchStage(3); });
+  document.getElementById('dev-stage-3-1')?.addEventListener('click', () => { void launchStage(3, false, '3-1'); });
   document.getElementById('dev-stage-4')?.addEventListener('click', () => { void launchStage(4); });
   document.getElementById('dev-stage-5')?.addEventListener('click', () => { void launchStage(5); });
   document.getElementById('dev-stage-5-cave')?.addEventListener('click', () => { void launchStage(5, true); });
@@ -2894,6 +2896,11 @@ function bindTouchControls(): void {
       e.preventDefault();
       engine.setVirtualInput(act, true);
     });
+    // releases matter for held actions (the Stage 3-1 charge beam)
+    const release = () => engine.setVirtualInput(act, false);
+    el?.addEventListener('pointerup', release);
+    el?.addEventListener('pointercancel', release);
+    el?.addEventListener('pointerleave', release);
   });
 }
 

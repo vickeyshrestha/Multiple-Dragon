@@ -49,6 +49,7 @@ import { ensureMonkeySprites, getMonkeyFrame, MONKEY_DRAW_SCALE, monkeySpritesRe
 import { setWallStage } from './wallTextures';
 import { WeatherSystem } from './weather';
 import { ShmupStage, ensureShmupAssets } from './shmupStage';
+import { SideShmupStage, ensureSideShmupAssets, type SideShmupHost } from './sideShmupStage';
 
 interface ExtraPlayerSlot {
   id: 'player2' | 'player3' | 'player4';
@@ -306,8 +307,18 @@ export class BeatEmUpEngine {
   private fightBannerTimer = 0;
   private heroThankTimer = 0;
   private heroSurprisedTimer = 0;
-  /** Stage 1-2 aerial shmup (between Stage 1 and Stage 2); while set it owns update / render / input */
-  private shmup: ShmupStage | null = null;
+  /** Fighter-jet shmups (Stage 1-2 between Stages 1 and 2, Stage 3-1 between 3 and 4); while set it owns update / render / input */
+  private shmupStage: ShmupStage | SideShmupStage | null = null;
+  private get shmup(): ShmupStage | SideShmupStage | null {
+    return this.shmupStage;
+  }
+  private set shmup(s: ShmupStage | SideShmupStage | null) {
+    this.shmupStage = s;
+    // the jet stages always run through the Sony Trinitron CRT look, whatever the menu filter is
+    document.querySelector('.arcade-shell')?.classList.toggle('force-trinitron', !!s);
+  }
+  /** touch KICK / JUMP / SPECIAL held (the Stage 3-1 charge beam) */
+  private touchChargeHeld = false;
   private ufoAbduction: {
     x: number;
     z: number;
@@ -1474,6 +1485,7 @@ export class BeatEmUpEngine {
       return;
     }
     if (this.shmup) {
+      if (action !== 'atk') this.touchChargeHeld = pressed; // Stage 3-1: hold to charge the plasma beam
       if (pressed && this.running && !this.paused) this.shmup.onKey(action === 'atk' ? 'KeyZ' : 'KeyA');
       return;
     }
@@ -1710,6 +1722,7 @@ export class BeatEmUpEngine {
     warmStageTextures(stage);
     if (stage < 5) warmStageTextures(stage + 1);
     if (stage === 1) ensureShmupAssets(); // Stage 1-2 jets, dragon, UFO and sky load in the background
+    if (stage === 3) ensureSideShmupAssets(); // Stage 3-1 side jets, Sanctum Dragon and gorge bridge
     this.flyCameraMode = Boolean(options?.flyCamera);
     if (options !== undefined) {
       this.oneHitKillMode = Boolean(options.oneHitKill);
@@ -2198,9 +2211,10 @@ export class BeatEmUpEngine {
     this.rafId = requestAnimationFrame((ts) => this.loop(ts));
   }
 
-  /** Stage 1 is cleared: fly the Stage 1-2 aerial pursuit, then land in Stage 2. */
-  public startShmupStage(): void {
+  /** Stage 1 (or 3) is cleared: fly the Stage 1-2 (or 3-1) aerial pursuit, then land in Stage 2 (or 4). */
+  public startShmupStage(kind: '1-2' | '3-1' = '1-2'): void {
     if (this.shmup) return;
+    this.touchChargeHeld = false;
     const host = this.canvas.parentElement ?? document.body;
     this.ufoAbduction = null;
     this.stageTransitionTimer = 0;
@@ -2221,7 +2235,7 @@ export class BeatEmUpEngine {
       const sl = slotOf(slotIdx);
       return !!sl && (sl.usesMainKeys || sl.device === 'keyboard');
     };
-    this.shmup = new ShmupStage({
+    const api: SideShmupHost = {
       host,
       canvas: this.canvas,
       sound: this.sound,
@@ -2241,13 +2255,20 @@ export class BeatEmUpEngine {
         return { bomb: !!g && (g.specialPressed || g.jumpPressed || g.kickPressed), skip: !!g && g.punchPressed };
       },
       usesKeyboard,
+      chargeHeld: (slotIdx: number) => {
+        const kb =
+          usesKeyboard(slotIdx) &&
+          (this.keys.has('KeyX') || this.keys.has('Space') || this.keys.has('KeyA') || this.keys.has('KeyC'));
+        return kb || (slotIdx === 0 && this.touchChargeHeld) || !!padOf(slotIdx)?.fireHeld;
+      },
       finish: () => {
         const sh = this.shmup;
         this.shmup = null;
         sh?.destroy();
-        this.startNewGame(140, 100, this.player.lives, this.player.score, this.sessionId, 2, this.selectedFighter);
+        this.startNewGame(140, 100, this.player.lives, this.player.score, this.sessionId, kind === '3-1' ? 4 : 2, this.selectedFighter);
       },
-    });
+    };
+    this.shmup = kind === '3-1' ? new SideShmupStage(api) : new ShmupStage(api);
   }
 
   public stop(): void {
@@ -4608,6 +4629,11 @@ export class BeatEmUpEngine {
     if (this.stageTransitionTimer > 0) {
       this.stageTransitionTimer = Math.max(0, this.stageTransitionTimer - dt);
       if (this.stageTransitionTimer === 0) {
+        if (this.currentStage === 3) {
+          // Stage 3 (Ciya Cafe) -> the Stage 3-1 Terai sky pursuit -> Stage 4 (Chitwan)
+          this.startShmupStage('3-1');
+          return;
+        }
         const nextStage: 1 | 2 | 3 | 4 = this.currentStage === 1 ? 2 : this.currentStage === 2 ? 3 : 4;
         this.startNewGame(140, 100, this.player.lives, this.player.score, this.sessionId, nextStage, this.selectedFighter);
       }
@@ -11588,7 +11614,7 @@ export class BeatEmUpEngine {
     const ctx = this.ctx;
     if (this.shmup) {
       this.shmup.render(ctx);
-      if (!this.isMobilePortrait && this.viewW >= 700) this.drawJoinSlots(ctx, this.viewW, this.viewH - 92, true); // drop-in mid-flight
+      if (!this.isMobilePortrait && this.viewW >= 700 && !this.shmup.docked) this.drawJoinSlots(ctx, this.viewW, this.viewH - 92, true); // drop-in mid-flight
       if (this.paused) this.drawPauseOverlay(ctx, this.viewW, this.viewH, this.viewW < 700 || this.viewH < 420);
       return;
     }

@@ -54,6 +54,9 @@ const CSS = `
 .sr-name{font-size:9px;margin-bottom:6px;letter-spacing:1px}
 .sr-hint{position:absolute;right:8px;bottom:4px;font-size:6px;color:#64748b}
 .sr-box.sr-top{bottom:auto;top:10%}
+.sr-box.sr-dock{bottom:auto;transform:none;box-sizing:border-box;padding:6px 8px;gap:8px}
+.sr-dock .sr-pt{width:auto;height:100%;aspect-ratio:1/1;box-sizing:border-box}
+.sr-dock .sr-txt{min-height:0;overflow:hidden;padding:6px 8px}
 @media (max-width:760px),(max-height:430px){.sr-box{width:calc(100% - 3.2%);gap:8px}.sr-pt{width:64px;height:64px}
   .sr-txt{min-height:64px;font-size:8px;padding:7px 8px}.sr-name{font-size:7px;margin-bottom:4px}}
 `;
@@ -87,6 +90,7 @@ export class ShmupRadio {
   private hold = 0;
   private gap = 0;
   private blipAcc = 0;
+  private docked = false;
 
   constructor(private host: HTMLElement, private sound: RadioSound) {
     if (!document.getElementById(STYLE_ID)) {
@@ -110,8 +114,30 @@ export class ShmupRadio {
   /** Queue a block of lines (they play back to back). */
   play(lines: RadioLine[]): void {
     this.queue.push(...lines);
-    // portrait phones: the jets fly at the bottom, so the radio sits up under the HUD instead
-    this.box.classList.toggle('sr-top', this.host.clientHeight > this.host.clientWidth * 1.1);
+    // portrait (no dock): the jets fly at the bottom, so the radio sits up under the HUD instead
+    this.box.classList.toggle('sr-top', !this.docked && this.host.clientHeight > this.host.clientWidth * 1.1);
+  }
+
+  /**
+   * Touch devices: pin the box into a dedicated comms strip under the play area (host-relative CSS px), so it
+   * never covers a jet; null = the floating desktop placement.
+   */
+  dock(r: { left: number; top: number; width: number; height: number } | null): void {
+    const st = this.box.style;
+    if (!r) {
+      if (!this.docked) return;
+      this.docked = false;
+      this.box.classList.remove('sr-dock');
+      st.left = st.top = st.width = st.height = '';
+      return;
+    }
+    this.docked = true;
+    this.box.classList.add('sr-dock');
+    this.box.classList.remove('sr-top');
+    st.left = `${Math.round(r.left)}px`;
+    st.top = `${Math.round(r.top)}px`;
+    st.width = `${Math.round(r.width)}px`;
+    st.height = `${Math.round(r.height)}px`;
   }
 
   get busy(): boolean {

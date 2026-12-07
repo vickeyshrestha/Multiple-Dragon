@@ -115,7 +115,9 @@ body.desktop-app .arcade-shell {
   );
 }
 
-.arcade-shell.filter-trinitron::after {
+/* the fighter-jet stages (1-2, 3-1) always run through the Trinitron CRT, whatever the menu filter is */
+.arcade-shell.filter-trinitron::after,
+.arcade-shell.force-trinitron::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -140,7 +142,8 @@ body.desktop-app .arcade-shell {
   box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.45);
 }
 
-.arcade-shell.filter-trinitron #game-canvas {
+.arcade-shell.filter-trinitron #game-canvas,
+.arcade-shell.force-trinitron #game-canvas {
   filter: contrast(1.06) saturate(1.12) brightness(1.03);
 }
 

@@ -210,7 +210,6 @@ const S_MID_IN: Array<[Who, string]> = [
   [4, "He keeps diving under the clouds! We can only hit him when he climbs up to our altitude!"],
 ];
 const S_MID_DOWN: Array<[Who, string]> = [[3, 'Chovar ko Putali is spiralling down into the gorge! Mushroom soup tonight, boys!']];
-const S_MID_FLEE: Array<[Who, string]> = [[2, "He dove back into Chovar gorge... that putali isn't done with us, I can feel it."]];
 
 type MidMode = 'enter' | 'stalk' | 'rise' | 'breath' | 'slamWarn' | 'slam' | 'sink' | 'strafe' | 'die' | 'flee';
 
@@ -377,12 +376,66 @@ export class ShmupStage {
   private view(): void {
     const v = this.hostApi.view();
     this.W = v.w;
-    this.H = v.h;
     const portrait = v.h > v.w * 1.1;
+    // touch devices: the bottom strip of the canvas is a dedicated radio (comms) panel; the play area is the rest
+    this.fullH = v.h;
+    this.dockH = TOUCH_UI ? Math.round(v.h * (portrait ? 0.17 : 0.2)) : 0;
+    this.H = v.h - this.dockH;
     // portrait phones (540x960 canvas shown ~390 css px wide): slightly bigger sprites, much bigger HUD text
     this.u = portrait ? 0.88 : Math.max(0.62, Math.min(v.w, v.h) / 720);
     this.hk = portrait ? 1.75 : 1;
-    this.skyTop = portrait ? 0.12 : 0; // portrait: the radio box covers the top of the sky
+    // portrait: hovering enemies / bosses stay under the HUD (the radio lives in the dock or, without one, up top)
+    this.skyTop = portrait ? (this.dockH > 0 ? 0.07 : 0.12) : 0;
+  }
+
+  /** Full canvas height and the comms dock (touch) under the play area. */
+  private fullH = 720;
+  private dockH = 0;
+  private dockT = 0;
+  get docked(): boolean {
+    return this.dockH > 0;
+  }
+
+  /** Keep the HTML radio box pinned inside the comms dock (re-measured a few times a second). */
+  private syncDock(dt: number): void {
+    this.dockT -= dt;
+    if (this.dockT > 0) return;
+    this.dockT = 0.4;
+    if (this.dockH <= 0) {
+      this.radio.dock(null);
+      return;
+    }
+    const cr = this.hostApi.canvas.getBoundingClientRect();
+    const hr = this.hostApi.host.getBoundingClientRect();
+    if (cr.height < 1) return;
+    const k = cr.height / this.fullH;
+    this.radio.dock({ left: cr.left - hr.left, top: cr.top - hr.top + this.H * k, width: cr.width, height: this.dockH * k });
+  }
+
+  /** The comms dock: a dark console strip with a signal header under the play area (touch devices). */
+  private drawDock(ctx: CanvasRenderingContext2D): void {
+    if (this.dockH <= 0) return;
+    const W = this.W;
+    const y = this.H;
+    const h = this.dockH;
+    const g = ctx.createLinearGradient(0, y, 0, y + h);
+    g.addColorStop(0, '#0b1324');
+    g.addColorStop(1, '#03060f');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, y, W, h);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(0, y, W, 2);
+    ctx.fillStyle = 'rgba(56,189,248,0.25)';
+    ctx.fillRect(0, y + 3, W, 1);
+    if (!this.radio.busy) {
+      ctx.save();
+      ctx.font = `${Math.round(9 * this.u * this.hk * 0.8)}px "Press Start 2P", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = Math.floor(this.time * 1.5) % 2 === 0 ? 'rgba(56,189,248,0.55)' : 'rgba(56,189,248,0.3)';
+      ctx.fillText('- SQUAD COMMS -', W / 2, y + h / 2);
+      ctx.restore();
+    }
   }
 
   private placeForEntry(p: Pilot, delay: number): void {
@@ -642,9 +695,10 @@ export class ShmupStage {
     const e = take(this.enemies);
     if (!e) return null;
     const u = this.u;
-    // scout dart 18 / needle fighter 32 / twin-hull gunship 85 / command saucer-carrier 150 (more with more jets)
-    const base = { drone: 18, interceptor: 32, gunship: 85, carrier: 150 }[type];
-    const hp = base * (1 + 0.3 * (this.pilots.length - 1));
+    // scout dart 1 (one shot) / needle fighter 32 / twin-hull gunship 85 / command saucer-carrier 150 (more with more jets)
+    const base = { drone: 1, interceptor: 32, gunship: 85, carrier: 150 }[type];
+    // scout darts (the low-level planes) always pop from a single shot, however many jets are flying
+    const hp = type === 'drone' ? 1 : base * (1 + 0.3 * (this.pilots.length - 1));
     Object.assign(e, {
       on: true, type, x, y, vx: 0, vy: 0, hp, max: hp, r: { drone: 22, interceptor: 30, gunship: 58, carrier: 110 }[type] * u, t: 0,
       sx: x, sy: y, a: 0, b: 0, side: 1, fireT: 0.6 + R() * 1.2, fireT2: 1.5, flash: 0, drop: null, ang: Math.PI / 2, done: false, path: 0,
@@ -1202,11 +1256,7 @@ export class ShmupStage {
         break;
       }
     }
-    // give up after ~50 s in the air: dives back into the gorge
-    if (m.life > 52 && !m.defeated && m.mode !== 'flee' && m.mode !== 'die') {
-      go('flee');
-      this.radio.play(this.lines(S_MID_FLEE));
-    }
+    // no escape: Chovar ko Putali stays in the fight until the squadron brings him down (the waves wait for him)
     // steering (world units / s)
     const dx = m.tx - m.x;
     const dy = m.ty - m.y;
@@ -1463,6 +1513,7 @@ export class ShmupStage {
       if (ed.bomb) this.bomb(p);
     }
     this.radio.update(dt);
+    this.syncDock(dt);
     if (this.combatOn()) this.syncPilots(dt);
 
     this.updatePilots(dt);
@@ -2014,6 +2065,7 @@ export class ShmupStage {
       if (midFrame) this.drawMidShadow(ctx, pd);
       if (midFrame && m.depth >= pd) this.drawMid(ctx, midFrame, pd);
     }
+    this.drawGroundFog(ctx);
     this.drawRiseBalls(ctx, pd);
     this.drawEnemies(ctx);
     this.drawBoss(ctx);
@@ -2026,6 +2078,7 @@ export class ShmupStage {
     if (midFrame && m.depth < pd) this.drawMid(ctx, midFrame, pd);
     if (m.on && m.mode === 'slamWarn') this.drawReticle(ctx, m.aimSX, m.aimSY, m.t);
     ctx.restore();
+    this.drawDock(ctx);
     this.drawHud(ctx);
     if (this.flash > 0) {
       ctx.fillStyle = `rgba(255,255,255,${Math.min(1, this.flash)})`;
@@ -2035,7 +2088,7 @@ export class ShmupStage {
     const fade = Math.max(this.fadeIn, this.fadeOut);
     if (fade > 0) {
       ctx.fillStyle = this.fadeOut > 0 ? `rgba(255,255,255,${fade})` : `rgba(0,0,0,${fade})`;
-      ctx.fillRect(0, 0, W, H);
+      ctx.fillRect(0, 0, W, this.fullH);
     }
     void u;
   }
@@ -2069,6 +2122,59 @@ export class ShmupStage {
       y += th;
       idx++;
     }
+  }
+
+  /**
+   * Low ground haze drifting over the jungle, under the jets' altitude: anything diving deep (Chovar ko Putali)
+   * fades into it. One small cached noise-blob texture (1/4 res, seamless), stretched over the screen twice with
+   * different drifts: a handful of drawImage calls a frame.
+   */
+  private fogTex: HTMLCanvasElement | null = null;
+  private drawGroundFog(ctx: CanvasRenderingContext2D): void {
+    const W = this.W;
+    const H = this.H;
+    if (!this.fogTex) {
+      const c = document.createElement('canvas');
+      const tw = 256;
+      const th = 256;
+      c.width = tw;
+      c.height = th;
+      const g = c.getContext('2d');
+      if (g) {
+        let seed = 17;
+        const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+        for (let i = 0; i < 46; i++) {
+          const x = rnd() * tw;
+          const y = rnd() * th;
+          const r = 22 + rnd() * 48;
+          const a = 0.12 + rnd() * 0.2;
+          // wrap so the tile repeats seamlessly in both directions
+          for (const ox of [-tw, 0, tw]) {
+            for (const oy of [-th, 0, th]) {
+              const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+              gr.addColorStop(0, `rgba(226,240,232,${a})`);
+              gr.addColorStop(1, 'rgba(226,240,232,0)');
+              g.fillStyle = gr;
+              g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
+            }
+          }
+        }
+      }
+      this.fogTex = c;
+    }
+    const tex = this.fogTex;
+    const sz = Math.max(W, H) * 0.9; // one tile spans most of the screen
+    ctx.save();
+    for (let layer = 0; layer < 2; layer++) {
+      const sp = layer === 0 ? 0.55 : 0.85;
+      const offY = ((this.scroll * sp) % sz + sz) % sz;
+      const offX = ((Math.sin(this.time * (layer ? 0.11 : 0.07) + layer * 2) * W * 0.3) % sz + sz) % sz;
+      ctx.globalAlpha = layer === 0 ? 0.55 : 0.4;
+      for (let y = offY - sz; y < H; y += sz) {
+        for (let x = -offX; x < W; x += sz) ctx.drawImage(tex, x, y, sz, sz);
+      }
+    }
+    ctx.restore();
   }
 
   private drawCloudLayer(ctx: CanvasRenderingContext2D): void {
@@ -2121,8 +2227,9 @@ export class ShmupStage {
   private drawMid(ctx: CanvasRenderingContext2D, f: ChovarFrame, pd: number): void {
     const m = this.mid;
     ctx.save();
-    // deep below the jets: slightly dimmed (the fog in the 3D scene does the haze)
-    if (m.depth > pd * 1.25) ctx.globalAlpha = 0.92;
+    // diving below the jets he melts into the ground haze (the 3D fog tints him, this fades him out)
+    const sink = clamp((m.depth - pd * 1.15) / (pd * 2.6), 0, 1);
+    if (sink > 0) ctx.globalAlpha = 1 - 0.82 * sink * sink * (3 - 2 * sink);
     ctx.drawImage(f.canvas, 0, 0, f.srcW, f.srcH, 0, 0, this.W, this.H);
     ctx.restore();
   }
@@ -2617,7 +2724,8 @@ export class ShmupStage {
     // boss / mid-boss bars, else flight progress
     const barW = Math.min(W * 0.5, 560 * u);
     const bx = (W - barW) / 2;
-    const by = this.skyTop > 0 ? this.H * 0.235 : 62 * u; // portrait: below the radio box
+    // portrait: below the HUD boxes (and below the radio box when it has no dock and sits up top)
+    const by = this.skyTop > 0 ? (this.dockH > 0 ? 58 * u : this.H * 0.235) : 62 * u;
     const bar = (label: string, ratio: number, col: string) => {
       ctx.fillStyle = 'rgba(2,6,23,0.7)';
       ctx.fillRect(bx - 4, by - 4, barW + 8, 24 * u);

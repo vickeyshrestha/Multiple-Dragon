@@ -177,3 +177,44 @@ export function drawJet3D(ctx: CanvasRenderingContext2D, x: number, y: number, s
   ctx.restore();
   return true;
 }
+
+/**
+ * Stage 3-1 (side-scroller): the same jet in side profile, nose pointing screen-right (+X). The camera sits off the
+ * jet's left flank, a little above, so the top of the fuselage reads; climbing pitches the nose up and rolls the
+ * wings slightly into the turn. Renders only a wide rectangle around the jet; `size` = nose-to-tail px.
+ */
+export function drawJetSide3D(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, pitch: number, roll: number, alpha = 1): boolean {
+  ensureJetModel();
+  if (loadState !== 'ready') return false;
+  const r = getRenderer();
+  if (!r) return false;
+  lastUse = performance.now();
+  const cssW = Math.ceil(size * 1.3);
+  const cssH = Math.ceil(size * 0.8);
+  const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1.25 : 1.75);
+  const pw = Math.max(16, Math.round(cssW * pr));
+  const ph = Math.max(16, Math.round(cssH * pr));
+  if (pw !== rendererW || ph !== rendererH) {
+    r.setPixelRatio(1);
+    r.setSize(pw, ph, false);
+    rendererW = pw;
+    rendererH = ph;
+  }
+  const aspect = cssW / cssH;
+  // horizontal view span = 1.3 units (1 unit = the jet's length = `size` px)
+  const dist = 1.3 / (2 * Math.tan(((FOV / 2) * Math.PI) / 180) * aspect);
+  camera.aspect = aspect;
+  camera.up.set(0, 1, 0);
+  // off the left flank (-X) => screen-right = +Z = the nose; a touch above (the 0.18 rad top-down tilt)
+  camera.position.set(-dist * Math.cos(0.18), dist * Math.sin(0.18), 0);
+  camera.lookAt(0, 0, 0);
+  camera.updateProjectionMatrix();
+  // pitch about the wing axis (+ = nose up), roll about the nose axis
+  bankGroup.rotation.set(-pitch, 0, roll, 'ZXY');
+  r.render(scene, camera);
+  ctx.save();
+  if (alpha < 1) ctx.globalAlpha *= Math.max(0, alpha);
+  ctx.drawImage(r.domElement, 0, 0, pw, ph, x - cssW / 2, y - cssH / 2, cssW, cssH);
+  ctx.restore();
+  return true;
+}
