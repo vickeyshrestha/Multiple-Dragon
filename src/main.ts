@@ -724,7 +724,7 @@ function renderMainMenuScreen(): void {
   });
   document.getElementById('menu-continue')?.addEventListener('click', () => {
     if (stageSave.unlockedStage >= 2) {
-      renderContinueStageScreen();
+      renderContinueNoticeScreen();
     }
   });
   document.getElementById('menu-dev')?.addEventListener('click', () => {
@@ -764,6 +764,30 @@ function renderMainMenuScreen(): void {
       renderPressEnterScreen();
     }
   });
+}
+
+/** Shown every time CONTINUE is chosen: the stages keep getting upgraded, so a fresh run is recommended. */
+function renderContinueNoticeScreen(): void {
+  clearPressEnterListener();
+  overlay.innerHTML = `
+    <div class="press-start-bg">
+      <div class="panel" style="background:rgba(10,6,16,0.92);border-color:#facc15;width:min(460px,92vw);max-width:460px;box-sizing:border-box;padding:18px 16px;">
+        <div class="arcade-title" style="font-size:clamp(12px,3.6vw,15px);line-height:1.5;">HEADS UP, FIGHTER!</div>
+        <p style="font-family:'Rajdhani',sans-serif;font-size:clamp(14px,4vw,16px);line-height:1.45;color:#e2e8f0;margin:12px 0 10px;font-weight:600;">
+          Injured Dragons is updated regularly, and so are its stages: new enemies, bosses, effects and fixes keep landing in earlier stages too.
+        </p>
+        <p style="font-family:'Rajdhani',sans-serif;font-size:clamp(14px,4vw,16px);line-height:1.45;color:#facc15;margin:0 0 18px;font-weight:700;">
+          We always recommend starting from the beginning to see every upgrade.
+        </p>
+        <div class="btn-row" style="justify-content:center;gap:12px;flex-wrap:wrap;">
+          <button id="btn-continue-back" class="arcade-btn secondary" style="flex:1 1 140px;max-width:200px;">GO BACK</button>
+          <button id="cont-notice-ok" class="arcade-btn" style="flex:1 1 140px;max-width:200px;background:linear-gradient(180deg,#16a34a 0%,#14532d 100%);border-color:#4ade80;">CONTINUE</button>
+        </div>
+      </div>
+    </div>
+  `;
+  document.getElementById('btn-continue-back')?.addEventListener('click', () => renderMainMenuScreen());
+  document.getElementById('cont-notice-ok')?.addEventListener('click', () => renderContinueStageScreen());
 }
 
 function renderContinueStageScreen(): void {
