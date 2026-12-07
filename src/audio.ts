@@ -76,9 +76,13 @@ export class SoundEngine {
       // Mobile browsers only allow audio playback started inside a user gesture.
       // Keep listening on every gesture so any blocked track is (re)started immediately.
       const unlock = () => this.unlockAllAudio();
-      for (const evt of ['pointerdown', 'keydown']) {
+      // touch: Chrome / Safari only count pointerup / touchend as the audio-unlocking gesture, not a touch pointerdown
+      for (const evt of ['pointerdown', 'pointerup', 'touchend', 'keydown']) {
         window.addEventListener(evt, unlock, { capture: true, passive: true });
       }
+      // music watchdog: a streamed track can stall or error out on a flaky mobile connection, or get paused by the
+      // OS (audio focus, a call, a notification) and then never come back. Re-check the wanted track every 1.5 s.
+      window.setInterval(() => this.musicWatchdog(), 1500);
     }
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
@@ -90,6 +94,53 @@ export class SoundEngine {
         }
       });
     }
+  }
+
+  /** The track the game last started on purpose (null after an explicit stop): the only one the watchdog revives. */
+  private wanted: HTMLAudioElement | null = null;
+  private wdTime = -1;
+  private wdStall = 0;
+
+  private want(el: HTMLAudioElement | null): void {
+    this.wanted = el;
+    this.wdTime = -1;
+    this.wdStall = 0;
+  }
+
+  private musicWatchdog(): void {
+    const el = this.wanted;
+    if (!el || this.muted || this.intentionallyPaused || (typeof document !== 'undefined' && document.hidden)) return;
+    if (el !== this.getActiveTrack()) return;
+    const reload = () => {
+      const t = el.currentTime;
+      const src = el.currentSrc || el.src;
+      el.src = src;
+      el.load();
+      try {
+        el.currentTime = t;
+      } catch {
+        /* not seekable yet */
+      }
+      void el.play().catch(() => {});
+    };
+    if (el.error) {
+      reload(); // network / decode error: re-fetch the stream and carry on
+      return;
+    }
+    if (el.paused) {
+      el.muted = false;
+      void el.play().catch(() => {}); // blocked: unlockAllAudio retries on the next tap
+      return;
+    }
+    // playing but the clock isn't moving: stalled stream
+    if (el.currentTime === this.wdTime) {
+      this.wdStall += 1.5;
+      if (this.wdStall >= 6) {
+        this.wdStall = 0;
+        reload();
+      }
+    } else this.wdStall = 0;
+    this.wdTime = el.currentTime;
   }
 
   private ensureCtx(): AudioContext | null {
@@ -263,6 +314,7 @@ export class SoundEngine {
     this.endingMode = false;
     const intro = this.ensureIntroBgm();
     this.pauseAllBgmTracks(intro);
+    this.want(intro);
     intro.muted = this.muted;
     if (!this.muted && intro.paused) {
       void intro.play().catch(() => {});
@@ -272,6 +324,7 @@ export class SoundEngine {
   stopIntroMusic(): void {
     this.introMode = false;
     const intro = this.tracks.get('intro');
+    if (intro && this.wanted === intro) this.want(null);
     if (intro) {
       intro.pause();
       intro.currentTime = 0;
@@ -303,6 +356,7 @@ export class SoundEngine {
     }
     const active = this.ensureStageBgm();
     this.pauseAllBgmTracks(active);
+    this.want(active);
     active.muted = this.muted;
     if (!this.muted && active.paused) {
       void active.play().catch(() => {});
@@ -318,6 +372,7 @@ export class SoundEngine {
     this.intentionallyPaused = false;
     const end = this.ensureEndingBgm();
     this.pauseAllBgmTracks(end);
+    this.want(end);
     end.muted = this.muted;
     end.currentTime = 0;
     if (!this.muted) {
@@ -328,6 +383,7 @@ export class SoundEngine {
   stopEndingMusic(): void {
     this.endingMode = false;
     const end = this.tracks.get('ending');
+    if (end && this.wanted === end) this.want(null);
     if (end) {
       end.pause();
       end.currentTime = 0;
@@ -365,6 +421,7 @@ export class SoundEngine {
     this.intentionallyPaused = false;
     const boss = this.track(key);
     this.pauseAllBgmTracks(boss);
+    this.want(boss);
     boss.muted = this.muted;
     boss.currentTime = 0;
     if (!this.muted) {
@@ -379,6 +436,7 @@ export class SoundEngine {
     this.bossKey = null;
     this.endingMode = false;
     this.introMode = false;
+    this.want(null);
     this.pauseAllBgmTracks(null);
   }
 
