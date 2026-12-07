@@ -636,6 +636,23 @@ export class SoundEngine {
     }
   }
 
+  /** Kaiju dragon wing beats: a few deep leathery whumps. */
+  playDragonWings(beats = 3, gap = 0.42): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < beats; i++) this.noiseBurst(ctx, now + i * gap, 0.32, 'lowpass', 520, 90, 0.34);
+  }
+
+  /** Dragon charging straight through the camera: rising icy rush that drops into a deep pass-by. */
+  playDragonFlyby(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.noiseBurst(ctx, now, 1.1, 'bandpass', 300, 2400, 0.32);
+    this.noiseBurst(ctx, now + 0.9, 0.9, 'lowpass', 1800, 120, 0.42);
+  }
+
   /** Breath sweep: roaring low flame (fire) or a hissing, crackling blizzard (ice). */
   playBreathSweep(ice: boolean, dur = 1.8): void {
     const ctx = this.ensureCtx();

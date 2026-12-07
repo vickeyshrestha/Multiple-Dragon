@@ -1,9 +1,10 @@
 import { SoundEngine } from './audio';
 import { warmStageTextures } from './texturePreload';
 import { getGraphicsSettings, isMaxFeatureOn, applyGraphicsPreset, updateGraphicsSettings, setMaxFeature, MAX_FEATURE_LABELS, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
-import { CHARACTER_STORIES, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue, QUESADILLA_MINI_DEFEAT_DIALOGUE } from './characterStories';
+import { CHARACTER_STORIES, CRYSTALWING_FAREWELL_LINE, CRYSTALWING_TAUNTS, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue, QUESADILLA_MINI_DEFEAT_DIALOGUE } from './characterStories';
 import { Foliage3DEngine } from './foliage3d';
 import { chickenModelReady, drawChicken3D, ensureChickenModel, type ChickenKind } from './chicken3d';
+import { dragonModelReady, ensureDragonModel, renderDragon, unprojectDragonPoint, type DragonAnim, type DragonFrame } from './crystalDragon3d';
 import { ensureKathmanduTrees } from './kathmanduTrees';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
 import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank } from './sprites';
@@ -1593,9 +1594,18 @@ export class BeatEmUpEngine {
         this.bossOutroPendingPos = null;
         if (this.stage5CavePhase === 'outdoor') {
           this.bossOutroPos = null;
-          this.stage5EndingTimer = 0.001;
-          this.sound.playEndingMusic();
-          this.sound.playGoChime();
+          const startEnding = () => {
+            this.stage5EndingTimer = 0.001;
+            this.sound.playEndingMusic();
+            this.sound.playGoChime();
+          };
+          if (this.cutsceneActor) {
+            // "TACTICAL RETREAT NUMBER TWO!": he scrambles up and sprints off the right edge, then the cliff leap
+            this.bossExit = { phase: 'getup', timer: 0, getupDur: 1.0, speed: 380, animRate: 2.2, onDone: startEnding };
+            this.sound.playWhoosh();
+          } else {
+            startEnding();
+          }
         } else {
           const pos = this.bossOutroPos ?? { x: this.cameraX + this.viewW * 0.68, z: this.laneTop + 125, facing: -1 as const };
           this.bossOutroPos = null;
@@ -1794,6 +1804,9 @@ export class BeatEmUpEngine {
     this.buckshotHits.clear();
     this.gunFlashes = [];
     this.gunnerSmoke = [];
+    this.dragon = null;
+    this.dragonShards = [];
+    this.dragonFrame = null;
     this.chickens = [];
     this.chickenFeathers = [];
     this.chickenNextSpawnX = 0;
@@ -1911,6 +1924,7 @@ export class BeatEmUpEngine {
     if (stage === 1) void ensureMonkeySprites();
     if (stage === 1) ensureHeliModel(); // Stage 1 boss: live 3D Nepal News chopper
     if (stage === 1) void ensureKathmanduTrees(); // Stage 1 leafy billboard trees (normally already preloaded)
+    if (stage === 5) void ensureDragonModel(); // Crystalwing circles the Two-Headed Quesadilla fight
     if (stage === 4) void ensureChickenModel(); // Final Stage Chitwan street chickens (normally already preloaded)
     if (stage === 5) ensureRhinoModel(); // True Final Stage street bystanders (live 3D; baked sprites only as fallback)
     if (stage === 2 || stage === 4) ensureTankModel(); // live 3D tank (Stage 2 ally / Stage 4 hazard)
@@ -4301,6 +4315,13 @@ export class BeatEmUpEngine {
       return;
     }
 
+    if (this.dragon?.phase === 'farewell') {
+      this.updateDragonFarewell(dt);
+      this.updateSparksAndItems(dt);
+      if (this.cutsceneActor) this.cutsceneActor.animTime += dt;
+      return;
+    }
+
     if (this.bossOutroDelayTimer > 0) {
       this.bossOutroDelayTimer = Math.max(0, this.bossOutroDelayTimer - dt);
       if (this.bossOutroDelayTimer === 0) {
@@ -4334,12 +4355,31 @@ export class BeatEmUpEngine {
               unlockAndContinue();
             }
           } else {
-            this.bossOutroPos =
-              this.bossOutroPendingPos ?? { x: this.cameraX + this.viewW * 0.68, z: this.laneTop + 125, facing: -1 };
-            this.bossOutroPos.x = this.clampCutsceneX(this.bossOutroPos.x);
-            this.bossOutroPendingPos = null;
+            const q2 = this.stage5CavePhase === 'outdoor' ? this.enemies.find((e) => e.type === 'quesadilla2') : undefined;
+            this.bossOutroPendingPos = q2 ? null : this.bossOutroPendingPos;
+            if (q2) {
+              // Two-Headed Quesadilla stays down (as himself) through Crystalwing's farewell and his confession,
+              // then gets up and sprints off right before the cliff-leap ending
+              q2.state = 'down';
+              q2.animTime = 0;
+              q2.yOffset = 0;
+              q2.vy = 0;
+              q2.vx = 0;
+              q2.hitFlash = 0;
+              this.cutsceneActor = q2;
+              this.bossOutroPos = null;
+            } else {
+              this.bossOutroPos =
+                this.bossOutroPendingPos ?? { x: this.cameraX + this.viewW * 0.68, z: this.laneTop + 125, facing: -1 };
+              this.bossOutroPos.x = this.clampCutsceneX(this.bossOutroPos.x);
+              this.bossOutroPendingPos = null;
+            }
             this.enemies = [];
-            this.bossCutscene = { mode: 'outro', step: 0, animTime: 0, popTime: 0 };
+            const confess = () => {
+              this.bossCutscene = { mode: 'outro', step: 0, animTime: 0, popTime: 0 };
+            };
+            if (q2 && this.dragon) this.startDragonFarewell(confess);
+            else confess();
           }
           return;
         }
@@ -4581,6 +4621,7 @@ export class BeatEmUpEngine {
       this.updateRiverCrocs(dt);
       this.updateWaterEffects(dt);
     }
+    if (this.currentStage === 5) this.updateCrystalDragon(dt);
     this.updateKtmHazard(dt);
     this.updateWavesAndCamera();
     this.updateEnemies(dt);
@@ -9674,6 +9715,426 @@ export class BeatEmUpEngine {
   private chickenSeq = 0;
   private chickenCluckCd = 0;
 
+  // ===================== True Final Stage: live 3D Crystalwing kaiju dragon over the Two-Headed Quesadilla fight =====================
+
+  private dragon: {
+    phase: 'fight' | 'farewell';
+    t: number;
+    age: number;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    pitch: number;
+    roll: number;
+    anim: DragonAnim;
+    animSpeed: number;
+    lineOrder: number[];
+    nextLine: number;
+    showTimer: number;
+    line: string | null;
+    pop: number;
+    ft: number;
+    p0: [number, number, number];
+    p1: [number, number, number];
+    p2: [number, number, number];
+    stareYaw: number;
+    starePitch: number;
+    cues: number;
+    vanished: boolean;
+    flash: number;
+    onDone: (() => void) | null;
+  } | null = null;
+  private dragonShards: Array<{ x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; rot: number; vr: number }> = [];
+  private dragonFrame: DragonFrame | null = null;
+  private dragonRenderT = -1;
+  private static readonly DRAGON_LINE_SHOW = 4.4;
+
+  /** Background figure-8 over the Mustang skyline (camera space, ~33 m away). */
+  private dragonFightPos(t: number): [number, number, number] {
+    const th = t * 0.17;
+    return [15 * Math.sin(th), 5.4 + 1.1 * Math.sin(th * 1.3 + 1), -33 + 6 * Math.sin(2 * th)];
+  }
+
+  private isDragonFightActive(): boolean {
+    if (this.currentStage !== 5 || this.stage5CavePhase !== 'outdoor' || this.bossIntroPending) return false;
+    if (!this.waves.some((w) => w.isBoss && w.bossKind === 'final' && w.spawned && !w.cleared)) return false;
+    return this.enemies.some((e) => e.type === 'quesadilla2');
+  }
+
+  private updateCrystalDragon(dt: number): void {
+    const d0 = this.dragon;
+    if (d0?.phase === 'farewell') return; // driven by the outro cutscene block
+    if (!this.isDragonFightActive()) {
+      if (d0) this.dragon = null;
+      return;
+    }
+    if (!dragonModelReady()) {
+      void ensureDragonModel();
+      return;
+    }
+    if (!d0) {
+      const order = CRYSTALWING_TAUNTS.map((_, i) => i).sort(() => Math.random() - 0.5);
+      const t0 = (-1.25 / 0.17) + Math.random() * 2;
+      const [x, y, z] = this.dragonFightPos(t0);
+      this.dragon = {
+        phase: 'fight', t: t0, age: 0, x, y, z, yaw: Math.PI / 2, pitch: 0, roll: 0, anim: 'fly', animSpeed: 1,
+        lineOrder: order, nextLine: 3.5, showTimer: 0, line: null, pop: 0,
+        ft: 0, p0: [0, 0, 0], p1: [0, 0, 0], p2: [0, 0, 0], stareYaw: 0, starePitch: 0, cues: 0, vanished: false, flash: 0, onDone: null,
+      };
+      this.sound.playDragonWings(2, 0.5);
+    }
+    const d = this.dragon!;
+    d.age += dt;
+    d.t += dt;
+    const [px, py, pz] = this.dragonFightPos(d.t);
+    // entry: swoops in out of the far haze over the first 3 s
+    const ent = Math.min(1, d.age / 3);
+    const entE = 1 - (1 - ent) * (1 - ent);
+    const nx = px;
+    const ny = py + (1 - entE) * 6;
+    const nz = pz - (1 - entE) * 70;
+    this.steerDragon(d, nx - d.x, ny - d.y, nz - d.z, dt);
+    d.x = nx;
+    d.y = ny;
+    d.z = nz;
+    d.anim = 'fly';
+    d.animSpeed = 1;
+
+    // random taunts while Quesadilla is still standing
+    const bossUp = this.enemies.some((e) => e.type === 'quesadilla2' && e.hp > 0);
+    if (d.showTimer > 0) {
+      d.showTimer -= dt;
+      d.pop += dt;
+      if (d.showTimer <= 0 || !bossUp) {
+        d.showTimer = 0;
+        d.line = null;
+      }
+    } else if (bossUp && d.age > 2) {
+      d.nextLine -= dt;
+      if (d.nextLine <= 0) {
+        if (d.lineOrder.length === 0) d.lineOrder = CRYSTALWING_TAUNTS.map((_, i) => i).sort(() => Math.random() - 0.5);
+        d.line = CRYSTALWING_TAUNTS[d.lineOrder.shift()!];
+        d.showTimer = BeatEmUpEngine.DRAGON_LINE_SHOW;
+        d.pop = 0;
+        d.nextLine = 3.5 + Math.random() * 2.5;
+        this.sound.playDragonWings(2, 0.35);
+      }
+    }
+  }
+
+  /** Face the direction of travel, bank into turns, nose follows climb / dive. */
+  private steerDragon(d: NonNullable<BeatEmUpEngine['dragon']>, vx: number, vy: number, vz: number, dt: number): void {
+    const h = Math.hypot(vx, vz);
+    if (h < 1e-5 || dt <= 0) return;
+    const target = Math.atan2(vx, vz);
+    let dy = target - d.yaw;
+    while (dy > Math.PI) dy -= Math.PI * 2;
+    while (dy < -Math.PI) dy += Math.PI * 2;
+    const turn = dy * Math.min(1, dt * 3.2);
+    d.yaw += turn;
+    const rate = turn / dt;
+    d.roll += (Math.max(-0.65, Math.min(0.65, -rate * 0.55)) - d.roll) * Math.min(1, dt * 3);
+    d.pitch += (Math.max(-0.4, Math.min(0.4, Math.atan2(vy, h) * 0.8)) - d.pitch) * Math.min(1, dt * 3);
+  }
+
+  /** Quesadilla is down: Crystalwing swoops into the foreground, stares the hero down, says its line, then charges the lens. */
+  private startDragonFarewell(onDone: () => void): void {
+    const d = this.dragon;
+    if (!d || !dragonModelReady()) {
+      onDone();
+      return;
+    }
+    d.phase = 'farewell';
+    d.ft = 0;
+    d.cues = 0;
+    d.line = null;
+    d.showTimer = 0;
+    d.onDone = onDone;
+    d.p0 = [d.x, d.y, d.z];
+    const p = this.player;
+    const psx = p.x - this.cameraX;
+    const side = psx < this.viewW * 0.5 ? 1 : -1; // hover on the open side of the screen, facing back at the hero
+    const stare = unprojectDragonPoint(this.viewW * (0.5 + side * 0.17), this.viewH * 0.34, -12.5, this.viewW, this.viewH);
+    d.p2 = [stare.x, stare.y, stare.z];
+    d.p1 = [-side * 8.5, 2.4, -23]; // low banking dive across the far side of the arena first
+    const tgt = unprojectDragonPoint(psx, p.z - 120 * this.getDepthScale(p.z), -9.5, this.viewW, this.viewH);
+    d.stareYaw = Math.atan2(tgt.x - stare.x, Math.max(2.5, tgt.z - stare.z));
+    d.starePitch = Math.max(-0.42, Math.min(0.05, Math.atan2(tgt.y - stare.y, Math.hypot(tgt.x - stare.x, tgt.z - stare.z)) * 0.7));
+    this.sound.playDragonWings(3, 0.4);
+  }
+
+  private static catmull(p0: number, p1: number, p2: number, p3: number, t: number): number {
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+  }
+
+  private dragonSwoopPoint(d: NonNullable<BeatEmUpEngine['dragon']>, s: number): [number, number, number] {
+    // p0 -> p1 -> p2 through a Catmull-Rom spline with mirrored end tangents
+    const pts = [d.p0, d.p0, d.p1, d.p2, d.p2];
+    const seg = Math.min(1.999, s * 2);
+    const i = Math.floor(seg);
+    const u = seg - i;
+    const a = pts[i];
+    const b = pts[i + 1];
+    const c = pts[i + 2];
+    const e = pts[i + 3];
+    return [0, 1, 2].map((k) => BeatEmUpEngine.catmull(a[k], b[k], c[k], e[k], u)) as [number, number, number];
+  }
+
+  /** Farewell timeline: 0-2.6 swoop in, 2.6-6.9 hover + roar + line, 6.9-7.9 charge into the camera, then flash + shards. */
+  private updateDragonFarewell(dt: number): void {
+    const d = this.dragon;
+    if (!d) return;
+    const prev = d.ft;
+    d.ft += dt;
+    const t = d.ft;
+    const cue = (at: number) => prev < at && t >= at;
+    const SWOOP = 2.6;
+    const STARE_END = 6.9;
+    const CHARGE_END = 7.9;
+    if (t < SWOOP) {
+      const u = t / SWOOP;
+      const s = u * u * (3 - 2 * u);
+      const [nx, ny, nz] = this.dragonSwoopPoint(d, s);
+      this.steerDragon(d, nx - d.x, ny - d.y, nz - d.z, dt);
+      d.x = nx;
+      d.y = ny;
+      d.z = nz;
+      d.anim = 'fly';
+      d.animSpeed = 1.35;
+      if (cue(1.5)) this.sound.playDragonWings(3, 0.36);
+    } else if (t < STARE_END) {
+      const bob = Math.sin((t - SWOOP) * 2.6) * 0.18;
+      d.x += (d.p2[0] - d.x) * Math.min(1, dt * 4);
+      d.y += (d.p2[1] + bob - d.y) * Math.min(1, dt * 4);
+      d.z += (d.p2[2] - d.z) * Math.min(1, dt * 4);
+      // last beat of the stare: it turns its head square to the lens before charging
+      const lens = t > STARE_END - 0.6;
+      let dy = (lens ? Math.atan2(-d.x, -d.z) : d.stareYaw) - d.yaw;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      d.yaw += dy * Math.min(1, dt * (lens ? 6 : 3.5));
+      d.pitch += (d.starePitch - d.pitch) * Math.min(1, dt * 3);
+      d.roll += (0 - d.roll) * Math.min(1, dt * 3);
+      if (cue(2.85)) {
+        d.anim = 'roar';
+        d.animSpeed = 1;
+        this.sound.playBossRoar();
+        this.screenShake = Math.max(this.screenShake, 9);
+      }
+      if (cue(3.1)) {
+        d.line = CRYSTALWING_FAREWELL_LINE;
+        d.pop = 0;
+        d.showTimer = STARE_END - 3.1;
+      }
+      if (cue(5.6)) d.anim = 'fly';
+      d.pop += dt;
+      d.showTimer = Math.max(0, d.showTimer - dt);
+      if (d.showTimer <= 0) d.line = null;
+    } else if (t < CHARGE_END && !d.vanished) {
+      d.line = null;
+      if (prev < STARE_END) {
+        d.p0 = [d.x, d.y, d.z];
+        this.sound.playDragonFlyby();
+      }
+      const u = (t - STARE_END) / (CHARGE_END - STARE_END);
+      const e = u * u * u;
+      const ec = 1 - (1 - u) * (1 - u); // lines up on the lens early, then the depth rush
+      d.x = d.p0[0] + (0 - d.p0[0]) * ec;
+      d.y = d.p0[1] + (-0.9 - d.p0[1]) * ec; // body below the lens so the head (not the belly) leads into it
+      d.z = d.p0[2] + (-0.4 - d.p0[2]) * e;
+      let dy = Math.atan2(-d.x, Math.max(0.5, -d.z)) - d.yaw;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      d.yaw += dy * Math.min(1, dt * 9);
+      d.pitch += (-0.12 - d.pitch) * Math.min(1, dt * 6);
+      d.roll += (0 - d.roll) * Math.min(1, dt * 6);
+      d.anim = 'fly';
+      d.animSpeed = 2.1;
+      this.screenShake = Math.max(this.screenShake, 3 + 10 * e);
+      if (d.z > -1.2) this.vanishDragon(d);
+    } else if (!d.vanished) {
+      this.vanishDragon(d);
+    }
+    if (d.flash > 0) d.flash = Math.max(0, d.flash - dt * 1.4);
+    this.updateDragonShards(dt);
+    if (d.vanished && t >= CHARGE_END + 1.3) {
+      const done = d.onDone;
+      this.dragon = null;
+      this.dragonShards = [];
+      done?.();
+    }
+  }
+
+  private vanishDragon(d: NonNullable<BeatEmUpEngine['dragon']>): void {
+    d.vanished = true;
+    d.flash = 1;
+    this.screenShake = Math.max(this.screenShake, 18);
+    this.sound.playFreeze();
+    const cx = this.viewW / 2;
+    const cy = this.viewH / 2;
+    for (let i = 0; i < 70; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 260 + Math.random() * 900;
+      const max = 0.7 + Math.random() * 0.8;
+      this.dragonShards.push({ x: cx, y: cy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: max, max, size: 6 + Math.random() * 18, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 14 });
+    }
+  }
+
+  private updateDragonShards(dt: number): void {
+    for (const s of this.dragonShards) {
+      s.life -= dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.vx *= 1 - dt * 1.2;
+      s.vy = s.vy * (1 - dt * 1.2) + 220 * dt;
+      s.rot += s.vr * dt;
+    }
+    this.dragonShards = this.dragonShards.filter((s) => s.life > 0);
+  }
+
+  /** The 3D dragon itself (behind the fighters during the fight, over everything during the farewell). */
+  private drawCrystalDragon(layer: 'back' | 'front'): void {
+    const d = this.dragon;
+    if (!d || d.vanished) return;
+    if ((layer === 'back') !== (d.phase === 'fight')) return;
+    const dt = this.dragonRenderT < 0 ? 1 / 60 : Math.max(0, this.elapsed - this.dragonRenderT);
+    this.dragonRenderT = this.elapsed;
+    const fr = renderDragon(this.viewW, this.viewH, dt, { x: d.x, y: d.y, z: d.z, yaw: d.yaw, pitch: d.pitch, roll: d.roll, anim: d.anim, animSpeed: d.animSpeed });
+    this.dragonFrame = fr;
+    if (!fr || !fr.visible) return;
+    const ctx = this.ctx;
+    ctx.save();
+    if (d.phase === 'fight') {
+      ctx.globalAlpha = Math.min(1, d.age / 1.2);
+      // distant dragon: a touch of atmospheric haze so it sits in the sky, not on top of it
+      ctx.filter = 'saturate(0.9) brightness(1.04)';
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(fr.canvas, 0, 0, this.viewW, this.viewH);
+    ctx.restore();
+  }
+
+  /** Letterbox, speech bubble, crystal shards and the white-out flash (drawn above the HUD). */
+  private drawCrystalDragonOverlay(): void {
+    const d = this.dragon;
+    const ctx = this.ctx;
+    if (d?.phase === 'farewell') {
+      this.drawCrystalDragon('front'); // above the HUD: the close-up owns the screen
+      const inA = Math.min(1, d.ft / 0.6);
+      const outA = d.vanished ? Math.max(0, 1 - (d.ft - 7.9) / 1.2) : 1;
+      const bar = this.viewH * 0.11 * Math.min(inA, outA);
+      if (bar > 0.5) {
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, this.viewW, bar);
+        ctx.fillRect(0, this.viewH - bar, this.viewW, bar);
+      }
+    }
+    if (d && d.line && this.dragonFrame?.visible && !d.vanished && !this.bossCutscene) {
+      this.drawDragonBubble(d.line, this.dragonFrame.headX, this.dragonFrame.headY, d.pop, d.phase === 'farewell');
+    }
+    if (this.dragonShards.length) {
+      ctx.save();
+      for (const s of this.dragonShards) {
+        const a = Math.max(0, s.life / s.max);
+        ctx.globalAlpha = a;
+        ctx.translate(s.x, s.y);
+        ctx.rotate(s.rot);
+        ctx.fillStyle = s.size > 14 ? '#bae6fd' : '#38bdf8';
+        ctx.beginPath();
+        ctx.moveTo(0, -s.size);
+        ctx.lineTo(s.size * 0.35, 0);
+        ctx.lineTo(0, s.size * 0.6);
+        ctx.lineTo(-s.size * 0.35, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+      }
+      ctx.restore();
+    }
+    if (d && d.flash > 0) {
+      ctx.save();
+      const g = ctx.createRadialGradient(this.viewW / 2, this.viewH / 2, 10, this.viewW / 2, this.viewH / 2, this.viewW * 0.75);
+      g.addColorStop(0, `rgba(255,255,255,${d.flash.toFixed(3)})`);
+      g.addColorStop(0.5, `rgba(186,230,253,${(d.flash * 0.85).toFixed(3)})`);
+      g.addColorStop(1, `rgba(56,189,248,${(d.flash * 0.6).toFixed(3)})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, this.viewW, this.viewH);
+      ctx.restore();
+    }
+  }
+
+  private drawDragonBubble(msg: string, hx: number, hy: number, pop: number, big: boolean): void {
+    const ctx = this.ctx;
+    const compact = this.isMobilePortrait;
+    const fs = big ? (compact ? 15 : 19) : compact ? 13 : 15;
+    ctx.save();
+    ctx.font = `bold ${fs}px "Rajdhani", sans-serif`;
+    const maxW = big ? (compact ? 250 : 360) : compact ? 220 : 290;
+    const words = msg.split(' ');
+    const lines: string[] = [];
+    let cur = '';
+    for (const w of words) {
+      const next = cur ? `${cur} ${w}` : w;
+      if (ctx.measureText(next).width > maxW - 26 && cur) {
+        lines.push(cur);
+        cur = w;
+      } else cur = next;
+    }
+    if (cur) lines.push(cur);
+    const lh = fs + 3;
+    const bw = Math.min(maxW, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 28);
+    const bh = lines.length * lh + 30;
+    const s = Math.min(1, pop / 0.18);
+    const scale = 0.6 + 0.4 * s + Math.sin(Math.min(1, pop / 0.3) * Math.PI) * 0.06;
+    const preferRight = hx < this.viewW * 0.55;
+    const topLimit = big ? this.viewH * 0.12 + 8 : 118;
+    let bx = preferRight ? hx + 40 : hx - bw - 40;
+    let by = hy - bh - 20;
+    bx = Math.max(12, Math.min(this.viewW - bw - 12, bx));
+    by = Math.max(topLimit, Math.min(this.viewH - bh - 90, by));
+    const ox = bx + bw / 2;
+    const oy = by + bh / 2;
+    ctx.translate(ox, oy);
+    ctx.scale(scale, scale);
+    ctx.translate(-ox, -oy);
+    ctx.globalAlpha = s;
+    // tail toward the dragon's head
+    const tx = Math.max(bx + 18, Math.min(bx + bw - 18, hx));
+    const tailBaseY = hy < by ? by : by + bh;
+    ctx.fillStyle = '#000';
+    this.fillRoundedRect(ctx, bx + 4, by + 4, bw, bh, 12);
+    ctx.fillStyle = '#ecfeff';
+    ctx.strokeStyle = '#0c4a6e';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(tx - 12, tailBaseY);
+    ctx.lineTo(hx, hy);
+    ctx.lineTo(tx + 12, tailBaseY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    this.fillRoundedRect(ctx, bx, by, bw, bh, 12);
+    this.strokeRoundedRect(ctx, bx, by, bw, bh, 12);
+    ctx.fillRect(tx - 10, tailBaseY - (tailBaseY === by ? -1 : 4), 20, 4);
+    // name tab
+    ctx.font = `${compact ? 8 : 9}px "Press Start 2P", monospace`;
+    const name = 'CRYSTALWING';
+    const nw = ctx.measureText(name).width + 14;
+    ctx.fillStyle = '#0369a1';
+    this.fillRoundedRect(ctx, bx + 12, by - 10, nw, 18, 5);
+    ctx.fillStyle = '#e0f2fe';
+    ctx.textAlign = 'left';
+    ctx.fillText(name, bx + 19, by + 3);
+    ctx.font = `bold ${fs}px "Rajdhani", sans-serif`;
+    ctx.fillStyle = '#0f172a';
+    ctx.textAlign = 'center';
+    lines.forEach((l, i) => ctx.fillText(l, bx + bw / 2, by + 22 + fs * 0.75 + i * lh));
+    ctx.restore();
+  }
+
   private updateChickens(dt: number): void {
     if (this.currentStage !== 4) return;
     this.chickenCluckCd = Math.max(0, this.chickenCluckCd - dt);
@@ -11645,6 +12106,7 @@ export class BeatEmUpEngine {
       });
     }
 
+    this.drawCrystalDragon('back');
     drawables.sort((a, b) => a.z - b.z);
     drawables.forEach((d) => d.draw());
     this.drawGunnerSmoke();
@@ -11789,6 +12251,7 @@ export class BeatEmUpEngine {
     ctx.restore();
     this.drawArcadeHud();
     this.drawKtmHazardWarning();
+    if (this.dragon || this.dragonShards.length) this.drawCrystalDragonOverlay();
   }
 
   private drawForegroundNewsHelicopter(): void {

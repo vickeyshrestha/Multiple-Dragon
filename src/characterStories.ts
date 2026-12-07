@@ -417,3 +417,22 @@ export function getBroccoliOutroDialogue(heroName: string): CharacterDialogueLin
     { speaker: 'player', name: heroName, text: 'Game over, Broccoli. Wait—why is the cave ceiling shaking?!' },
   ];
 }
+
+/** Crystalwing, the kaiju dragon circling the Two-Headed Quesadilla fight: random taunts (no repeats until all are used). */
+export const CRYSTALWING_TAUNTS: string[] = [
+  "A HUMAN?! Beating a KAIJU?! I'm watching it happen and I still don't believe it!",
+  "Quesadilla, you have TWO heads and you're STILL losing to a guy in sneakers!",
+  'This is a disgrace to the entire Kaiju race. Our ancestors stomped whole cities!',
+  "He's getting his scaly butt kicked by a human. I'm recording this for the Kaiju group chat.",
+  'Use your tail! Your TAIL! ...Nope. Punched in the face again.',
+  'Kaiju Rule Number One: never lose to a human. Quesadilla clearly skipped that class.',
+  "Is the cardboard head helping? Because from up here it is NOT helping!",
+  'Two heads, zero brain cells. The Kaiju Council is going to hear about this!',
+  'I flew all the way across the Himalayas for THIS? The tiny human is winning!',
+  'Every time that human lands a kick, a Kaiju somewhere loses its roar.',
+  "Get up! You're a giant monster, not a giant doormat!",
+  "Shame! SHAME! Kaiju are supposed to be the ones doing the butt-kicking!",
+];
+
+/** Crystalwing's parting line once the Two-Headed Quesadilla is down, before it flies off. */
+export const CRYSTALWING_FAREWELL_LINE = "I am sure his brother in Japan won't be happy about this!";
