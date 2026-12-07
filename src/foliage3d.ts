@@ -306,10 +306,12 @@ export class Foliage3DEngine {
 
     // Lighting matched per stage atmosphere
     if (stage === 2 || stage === 3) {
-      this.ambLight.color.setHex(0x94a3b8);
-      this.ambLight.intensity = 1.0;
-      this.dirLight.color.setHex(0xcbd5e1);
-      this.dirLight.intensity = 1.15;
+      // Pokhara night: cool moonlight, but bright enough that the trees read as green next to the lit street
+      // (the old slate 0x94a3b8 @ 1.0 / 0xcbd5e1 @ 1.15 left the canopies almost black)
+      this.ambLight.color.setHex(0xdbe4ff);
+      this.ambLight.intensity = 1.55;
+      this.dirLight.color.setHex(0xe8edff);
+      this.dirLight.intensity = 1.6;
     } else if (stage === 4) {
       this.ambLight.color.setHex(0xfef3c7);
       this.ambLight.intensity = 1.3;
