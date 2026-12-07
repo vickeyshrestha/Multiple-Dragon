@@ -48,6 +48,7 @@ import { CIYA_COMBAT, CIYA_POSE, CIYA_SCALE, CIYA_WALK, CIYA_WALK_CYCLE } from '
 import { ensureMonkeySprites, getMonkeyFrame, MONKEY_DRAW_SCALE, monkeySpritesReady, type MonkeyAnim } from './monkeyEnemy';
 import { setWallStage } from './wallTextures';
 import { WeatherSystem } from './weather';
+import { drawTalkingPortrait, mouthFor, talkOpen } from './talkingPortrait';
 import { playVideoCutscene } from './videoCutscene';
 import { ShmupStage, ensureShmupAssets } from './shmupStage';
 import { SideShmupStage, ensureSideShmupAssets, type SideShmupHost } from './sideShmupStage';
@@ -14869,7 +14870,7 @@ export class BeatEmUpEngine {
         ctx.beginPath();
         ctx.roundRect(x + 8, y + 10, pSize, pSize, 5);
         ctx.clip();
-        ctx.drawImage(portrait, x + 8, y + 10, pSize, pSize);
+        drawTalkingPortrait(ctx, portrait, portrait.naturalWidth, portrait.naturalHeight, x + 8, y + 10, pSize, pSize, undefined, 0, '#0b1220');
         ctx.restore();
         ctx.strokeStyle = color;
         ctx.lineWidth = 1.5;
@@ -15479,7 +15480,7 @@ export class BeatEmUpEngine {
             ctx.beginPath();
             ctx.roundRect(bx + 8, boxY + 13, 46, 48, 5);
             ctx.clip();
-            ctx.drawImage(portrait, bx + 8, boxY + 13, 46, 48);
+            drawTalkingPortrait(ctx, portrait, portrait.naturalWidth, portrait.naturalHeight, bx + 8, boxY + 13, 46, 48, undefined, 0, '#0b1220');
             ctx.restore();
             ctx.strokeStyle = sd.color;
             ctx.lineWidth = 1.5;
@@ -16916,6 +16917,8 @@ export class BeatEmUpEngine {
     const linesList = this.getBossDialogueLines(cs.mode);
     const line = linesList[Math.min(cs.step, linesList.length - 1)];
     const isSaroj = line.speaker === 'player';
+    // South Park jaw flap on the speaker's photo for a stretch scaled to the line length
+    const talkFrame = cs.popTime < Math.min(4.2, 0.7 + line.text.length * 0.045) ? talkOpen(cs.popTime) : 0;
 
     ctx.save();
 
@@ -16961,7 +16964,8 @@ export class BeatEmUpEngine {
       isSaroj,
       CHARACTER_STORIES[this.selectedFighter]?.displayName ?? this.selectedFighter.toUpperCase(),
       '#facc15',
-      '#1e293b'
+      '#1e293b',
+      isSaroj ? talkFrame : 0
     );
 
     if (cs.mode === 'apology') {
@@ -17025,7 +17029,8 @@ export class BeatEmUpEngine {
       !isSaroj,
       rightTitle,
       cs.mode === 'apology' ? '#38bdf8' : '#ef4444',
-      cs.mode === 'apology' ? '#0f172a' : '#450a0a'
+      cs.mode === 'apology' ? '#0f172a' : '#450a0a',
+      !isSaroj ? talkFrame : 0
     );
 
     // Comic speech bubble
@@ -17460,7 +17465,8 @@ export class BeatEmUpEngine {
     active: boolean,
     label: string,
     accent: string,
-    bgColor: string
+    bgColor: string,
+    talkOpenAmt = 0
   ): void {
     ctx.save();
     ctx.translate(cx, cy);
@@ -17499,7 +17505,11 @@ export class BeatEmUpEngine {
     const isImg = img instanceof HTMLImageElement;
     const nw = isImg ? img.naturalWidth : img.width;
     const nh = isImg ? img.naturalHeight : img.height;
-    if ((!isImg || img.complete) && nw > 0 && nh > 0) {
+    const mouth = isImg ? mouthFor(img.src) : undefined;
+    if (mouth && isImg && img.complete && nw > 0 && nh > 0) {
+      // hero / boss photos: always whole (never cropped), with the talking jaw on the marked mouth line
+      drawTalkingPortrait(ctx, img, nw, nh, ix, iy, iw, ih, mouth, talkOpenAmt);
+    } else if ((!isImg || img.complete) && nw > 0 && nh > 0) {
       const imgAspect = nw / nh;
       const boxAspect = iw / ih;
       let dw = iw;

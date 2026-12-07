@@ -1,9 +1,11 @@
 /**
  * Stage 1-2 Star Fox-style radio overlay: a persistent, lightweight HTML box layered over the game canvas.
  * Built once; per frame it only touches the DOM when another character is typed (no canvas draw calls, no per-frame
- * allocations). Portrait = the pilot's photo split into a head half and a jaw half; while the pilot talks the jaw half
- * bobs (CSS steps animation), under a CSS scanline / static overlay with a blinking signal tag.
+ * allocations). Portrait = the pilot's whole photo on a small canvas; while the pilot talks the jaw below the marked
+ * mouth line drops (talkingPortrait), under a CSS scanline / static overlay with a blinking signal tag.
  */
+
+import { drawTalkingPortrait, mouthFor, talkOpen, type MouthLine } from './talkingPortrait';
 
 export interface RadioLine {
   /** tag in the signal box: P1..P4, or e.g. "ALIEN" */
@@ -31,14 +33,7 @@ const CSS = `
 .sr-pt{position:relative;flex:0 0 auto;width:96px;height:96px;border:3px solid #38bdf8;background:#020617;
   box-shadow:0 0 0 3px #0b1220,0 0 14px rgba(56,189,248,.55);overflow:hidden;image-rendering:pixelated}
 .sr-hostile .sr-pt{border-color:#f43f5e;box-shadow:0 0 0 3px #1a0710,0 0 16px rgba(244,63,94,.6)}
-.sr-face,.sr-jaw{position:absolute;left:0;width:100%;height:100%;background-size:cover;background-position:50% 22%;
-  filter:contrast(1.15) saturate(.85) sepia(.15)}
-.sr-face{top:0;clip-path:inset(0 0 36% 0)}
-.sr-jaw{top:0;clip-path:inset(64% 0 0 0)}
-.sr-talk .sr-jaw{animation:srJaw .16s steps(2,jump-none) infinite}
-@keyframes srJaw{from{transform:translateY(0)}to{transform:translateY(4px)}}
-.sr-talk .sr-face{animation:srNod .32s steps(2,jump-none) infinite}
-@keyframes srNod{from{transform:translateY(0)}to{transform:translateY(-1px)}}
+.sr-cv{position:absolute;inset:0;width:100%;height:100%;filter:contrast(1.12) saturate(.88) sepia(.12)}
 .sr-scan{position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(0,0,0,.38) 0 1px,transparent 1px 3px);
   mix-blend-mode:multiply}
 .sr-static{position:absolute;inset:-50%;opacity:.16;background-size:64px 64px;animation:srNoise .25s steps(4) infinite}
@@ -78,8 +73,12 @@ function noiseDataUrl(): string {
 
 export class ShmupRadio {
   private box: HTMLDivElement;
-  private face: HTMLDivElement;
-  private jaw: HTMLDivElement;
+  private cv: HTMLCanvasElement;
+  private img: HTMLImageElement | null = null;
+  private mouth: MouthLine | undefined;
+  private frame = -1;
+  private talkT = 0;
+  private imgCache = new Map<string, HTMLImageElement>();
   private tag: HTMLDivElement;
   private name: HTMLDivElement;
   private body: HTMLSpanElement;
@@ -101,9 +100,8 @@ export class ShmupRadio {
     }
     this.box = document.createElement('div');
     this.box.className = 'sr-box';
-    this.box.innerHTML = `<div class="sr-pt"><div class="sr-face"></div><div class="sr-jaw"></div><div class="sr-static"></div><div class="sr-scan"></div><div class="sr-tag"></div></div><div class="sr-txt"><div class="sr-name"></div><span class="sr-body"></span><div class="sr-hint">${'ontouchstart' in window ? 'PUNCH: SKIP' : 'Z / ENTER: SKIP'}</div></div>`;
-    this.face = this.box.querySelector('.sr-face') as HTMLDivElement;
-    this.jaw = this.box.querySelector('.sr-jaw') as HTMLDivElement;
+    this.box.innerHTML = `<div class="sr-pt"><canvas class="sr-cv"></canvas><div class="sr-static"></div><div class="sr-scan"></div><div class="sr-tag"></div></div><div class="sr-txt"><div class="sr-name"></div><span class="sr-body"></span><div class="sr-hint">${'ontouchstart' in window ? 'PUNCH: SKIP' : 'Z / ENTER: SKIP'}</div></div>`;
+    this.cv = this.box.querySelector('.sr-cv') as HTMLCanvasElement;
     this.tag = this.box.querySelector('.sr-tag') as HTMLDivElement;
     this.name = this.box.querySelector('.sr-name') as HTMLDivElement;
     this.body = this.box.querySelector('.sr-body') as HTMLSpanElement;
@@ -151,6 +149,7 @@ export class ShmupRadio {
       this.shown = this.cur.text.length;
       this.body.textContent = this.cur.text;
       this.box.classList.remove('sr-talk');
+      this.drawFace(0);
     } else {
       this.hold = 0;
     }
@@ -175,8 +174,7 @@ export class ShmupRadio {
       this.charAcc = 0;
       // 3.5 - 5 s on screen after typing completes, scaled by length
       this.hold = Math.max(3.5, Math.min(5, 1.4 + next.text.length * 0.04));
-      this.face.style.backgroundImage = `url(${next.portrait})`;
-      this.jaw.style.backgroundImage = `url(${next.portrait})`;
+      this.setPortrait(next.portrait);
       this.tag.textContent = next.tag;
       this.name.textContent = next.name;
       this.name.style.color = next.color;
@@ -188,6 +186,8 @@ export class ShmupRadio {
     }
     const line = this.cur;
     if (this.shown < line.text.length) {
+      this.talkT += dt;
+      this.drawFace(talkOpen(this.talkT));
       this.charAcc += dt * 46;
       const n = Math.min(line.text.length, Math.floor(this.charAcc));
       if (n !== this.shown) {
@@ -199,7 +199,10 @@ export class ShmupRadio {
           this.sound.playTypeBlip();
         }
       }
-      if (this.shown >= line.text.length) this.box.classList.remove('sr-talk');
+      if (this.shown >= line.text.length) {
+        this.box.classList.remove('sr-talk');
+        this.drawFace(0);
+      }
       return;
     }
     this.hold -= dt;
@@ -208,6 +211,42 @@ export class ShmupRadio {
       this.gap = 0.25;
       if (this.queue.length === 0) this.box.classList.remove('on');
     }
+  }
+
+  private setPortrait(src: string): void {
+    let img = this.imgCache.get(src);
+    if (!img) {
+      img = new Image();
+      img.src = src;
+      this.imgCache.set(src, img);
+    }
+    this.img = img;
+    this.mouth = mouthFor(src);
+    this.frame = -1;
+    this.talkT = 0;
+    if (!img.complete) img.onload = () => { if (this.img === img) { this.frame = -1; this.drawFace(this.box.classList.contains('sr-talk') ? 1 : 0); } };
+    this.drawFace(0);
+  }
+
+  /** redraw the photo only when the jaw frame changes (or the box resized) */
+  private drawFace(open: number): void {
+    const img = this.img;
+    if (!img || !img.complete || !img.naturalWidth) return;
+    const pw = this.cv.clientWidth || 96;
+    const ph = this.cv.clientHeight || 96;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cw = Math.max(16, Math.round(pw * dpr));
+    const ch = Math.max(16, Math.round(ph * dpr));
+    if (this.cv.width !== cw || this.cv.height !== ch) {
+      this.cv.width = cw;
+      this.cv.height = ch;
+      this.frame = -1;
+    }
+    if (open === this.frame) return;
+    this.frame = open;
+    const g = this.cv.getContext('2d');
+    if (!g) return;
+    drawTalkingPortrait(g, img, img.naturalWidth, img.naturalHeight, 0, 0, cw, ch, this.mouth, open, '#020617');
   }
 
   destroy(): void {

@@ -12,6 +12,7 @@ import { SpriteBank } from './sprites';
 import { focusGraphicsPreview, mountGraphicsPreview, type PreviewFeature } from './graphicsPreview';
 import { GamePersistence, getStoredPlayerName, setStoredPlayerName } from './supabaseClient';
 import { FighterId, HighScoreRow, SavedSession } from './types';
+import { DomTalkingPortrait } from './talkingPortrait';
 
 interface DesktopUpdatePayload {
   status: 'checking' | 'available' | 'up-to-date' | 'downloading' | 'downloaded' | 'installing' | 'error';
@@ -2036,6 +2037,17 @@ function showKiranComicPrologue(onDone: () => void): void {
   });
 }
 
+/** Swap a dialogue-box face placeholder (data-src) for a whole-photo talking portrait canvas. */
+function mountTalkingFace(id: string): DomTalkingPortrait | null {
+  const host = document.getElementById(id);
+  const src = host?.dataset.src;
+  if (!host || !src) return null;
+  const tp = new DomTalkingPortrait(src, 44, 52, '#0f172a');
+  tp.canvas.style.display = 'block';
+  host.appendChild(tp.canvas);
+  return tp;
+}
+
 function showAnimatedComicPanels(
   panels: Array<{ issue: string; caption: string; speaker: string; dialogue: string; sfx: string; sfxColor: string }>,
   portraitSrc: string,
@@ -2068,7 +2080,7 @@ function showAnimatedComicPanels(
           <canvas id="acomic-canvas" width="760" height="340" style="display:block;width:100%;height:auto;max-height:100%;object-fit:contain;"></canvas>
         </div>
         <div style="background:#ffffff;padding:8px 10px;border-top:3px solid #09090b;display:flex;gap:8px;align-items:center;flex-shrink:0;">
-          <img src="${portraitSrc}" alt="${portraitAlt}" style="width:44px;height:44px;object-fit:cover;border:2px solid #09090b;border-radius:6px;flex-shrink:0;" />
+          <span id="acomic-face" data-src="${portraitSrc}" title="${portraitAlt}" style="width:44px;height:52px;border:2px solid #09090b;border-radius:6px;flex-shrink:0;overflow:hidden;background:#0f172a;display:block;"></span>
           <div style="flex:1;min-width:0;">
             <div style="font-family:'Press Start 2P',monospace;font-size:8px;color:${headerBg};margin-bottom:2px;">${panels[0].speaker}:</div>
             <div id="acomic-dialogue" style="font-family:'Rajdhani',sans-serif;font-weight:700;font-size:clamp(13px,3.2vw,17px);line-height:1.2;color:#0f172a;word-break:break-word;">“${panels[0].dialogue}”</div>
@@ -2093,6 +2105,7 @@ function showAnimatedComicPanels(
   const pageEl = document.getElementById('acomic-page');
   const capEl = document.getElementById('acomic-caption');
   const dlgEl = document.getElementById('acomic-dialogue');
+  const talkFace = mountTalkingFace('acomic-face');
   const nextBtn = document.getElementById('btn-anext-panel') as HTMLButtonElement | null;
   const dotsWrap = document.getElementById('acomic-dots');
 
@@ -2110,6 +2123,7 @@ function showAnimatedComicPanels(
     if (pageEl) pageEl.textContent = `${idx + 1} / ${panels.length}`;
     if (capEl) capEl.textContent = p.caption;
     if (dlgEl) dlgEl.textContent = `“${p.dialogue}”`;
+    talkFace?.say(p.dialogue);
     if (nextBtn) nextBtn.textContent = idx + 1 >= panels.length ? finalBtnText : 'NEXT ▶';
     dotsWrap?.querySelectorAll<HTMLElement>('.acomic-dot').forEach((d, di) => {
       d.style.background = di === idx ? '#facc15' : di < idx ? headerBg : '#475569';
@@ -2252,7 +2266,7 @@ function showManojComicPrologue(onDone: () => void): void {
           <canvas id="comic-canvas" width="760" height="340" style="display:block;width:100%;height:auto;max-height:100%;object-fit:contain;"></canvas>
         </div>
         <div style="background:#ffffff;padding:8px 10px;border-top:3px solid #09090b;display:flex;gap:8px;align-items:center;flex-shrink:0;">
-          <img src="/portraits/striker.jpg" alt="Manoj" style="width:44px;height:44px;object-fit:cover;border:2px solid #09090b;border-radius:6px;flex-shrink:0;" />
+          <span id="comic-face" data-src="/portraits/striker.jpg" style="width:44px;height:52px;border:2px solid #09090b;border-radius:6px;flex-shrink:0;overflow:hidden;background:#0f172a;display:block;"></span>
           <div style="flex:1;min-width:0;">
             <div style="font-family:'Press Start 2P',monospace;font-size:8px;color:#b91c1c;margin-bottom:2px;">${panels[0].speaker}:</div>
             <div id="comic-dialogue" style="font-family:'Rajdhani',sans-serif;font-weight:700;font-size:clamp(13px,3.2vw,17px);line-height:1.2;color:#0f172a;word-break:break-word;">“${panels[0].dialogue}”</div>
@@ -2277,6 +2291,7 @@ function showManojComicPrologue(onDone: () => void): void {
   const pageEl = document.getElementById('comic-page');
   const capEl = document.getElementById('comic-caption');
   const dlgEl = document.getElementById('comic-dialogue');
+  const talkFace = mountTalkingFace('comic-face');
   const nextBtn = document.getElementById('btn-next-panel') as HTMLButtonElement | null;
   const dotsWrap = document.getElementById('comic-dots');
 
@@ -2295,6 +2310,7 @@ function showManojComicPrologue(onDone: () => void): void {
     if (pageEl) pageEl.textContent = `${idx + 1} / ${panels.length}`;
     if (capEl) capEl.textContent = p.caption;
     if (dlgEl) dlgEl.textContent = `“${p.dialogue}”`;
+    talkFace?.say(p.dialogue);
     if (nextBtn) nextBtn.textContent = idx + 1 >= panels.length ? 'KICKOFF ▶' : 'NEXT ▶';
     if (dotsWrap) {
       dotsWrap.querySelectorAll<HTMLElement>('.comic-dot').forEach((d, di) => {
@@ -2584,7 +2600,7 @@ function showKhukuriComicPrologue(onDone: () => void): void {
           <canvas id="kcomic-canvas" width="760" height="340" style="display:block;width:100%;height:auto;max-height:100%;object-fit:contain;"></canvas>
         </div>
         <div style="background:#ffffff;padding:8px 10px;border-top:3px solid #09090b;display:flex;gap:8px;align-items:center;flex-shrink:0;">
-          <img src="/portraits/khukuri.jpg" alt="Khukuri" style="width:44px;height:44px;object-fit:cover;border:2px solid #09090b;border-radius:6px;flex-shrink:0;" />
+          <span id="kcomic-face" data-src="/portraits/khukuri.jpg" style="width:44px;height:52px;border:2px solid #09090b;border-radius:6px;flex-shrink:0;overflow:hidden;background:#0f172a;display:block;"></span>
           <div style="flex:1;min-width:0;">
             <div style="font-family:'Press Start 2P',monospace;font-size:8px;color:#0369a1;margin-bottom:2px;">${panels[0].speaker}:</div>
             <div id="kcomic-dialogue" style="font-family:'Rajdhani',sans-serif;font-weight:700;font-size:clamp(13px,3.2vw,17px);line-height:1.2;color:#0f172a;word-break:break-word;">“${panels[0].dialogue}”</div>
@@ -2609,6 +2625,7 @@ function showKhukuriComicPrologue(onDone: () => void): void {
   const pageEl = document.getElementById('kcomic-page');
   const capEl = document.getElementById('kcomic-caption');
   const dlgEl = document.getElementById('kcomic-dialogue');
+  const talkFace = mountTalkingFace('kcomic-face');
   const nextBtn = document.getElementById('btn-knext-panel') as HTMLButtonElement | null;
   const dotsWrap = document.getElementById('kcomic-dots');
   const getSpr = (k: string) => sprites.get(k);
@@ -2627,6 +2644,7 @@ function showKhukuriComicPrologue(onDone: () => void): void {
     if (pageEl) pageEl.textContent = `${idx + 1} / ${panels.length}`;
     if (capEl) capEl.textContent = p.caption;
     if (dlgEl) dlgEl.textContent = `“${p.dialogue}”`;
+    talkFace?.say(p.dialogue);
     if (nextBtn) nextBtn.textContent = idx + 1 >= panels.length ? 'FIGHT ▶' : 'NEXT ▶';
     if (dotsWrap) {
       dotsWrap.querySelectorAll<HTMLElement>('.kcomic-dot').forEach((d, di) => {
