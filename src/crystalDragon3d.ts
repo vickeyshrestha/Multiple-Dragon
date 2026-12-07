@@ -335,7 +335,9 @@ export function renderDragon(viewW: number, viewH: number, dt: number, pose: Dra
   SUN.target.updateMatrixWorld();
   shadowGround.position.set(pose.x, GROUND_Y, pose.z);
   const height = pose.y - GROUND_Y;
-  shadowMat.opacity = 0.62 * Math.max(0, Math.min(1, (70 + pose.z) / 30)) * Math.max(0, Math.min(1, 1.6 - height / 14)) * Math.max(0, Math.min(1, (-pose.z - 3) / 4));
+  // far away in the backdrop (circling the fight ~27-39 m out) it casts no visible shadow; the shadow fades in as
+  // it swoops close (from ~22 m, full by ~16 m)
+  shadowMat.opacity = 0.62 * Math.max(0, Math.min(1, (pose.z + 22) / 6)) * Math.max(0, Math.min(1, 1.6 - height / 14)) * Math.max(0, Math.min(1, (-pose.z - 3) / 4));
   shadowGround.visible = shadowMat.opacity > 0.01;
 
   r.render(scene, camera);

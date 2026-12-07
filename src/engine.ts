@@ -4285,6 +4285,7 @@ export class BeatEmUpEngine {
       this.bossCutscene.animTime += dt;
       this.bossCutscene.popTime += dt;
       if (this.cutsceneActor) this.cutsceneActor.animTime += dt;
+      if (this.currentStage === 5) this.updateCrystalDragon(dt); // keeps circling the backdrop during the boss intro talk
       return;
     }
 
@@ -9762,10 +9763,13 @@ export class BeatEmUpEngine {
     return [15 * Math.sin(th), 5.4 + 1.1 * Math.sin(th * 1.3 + 1), -33 + 6 * Math.sin(2 * th)];
   }
 
+  /** Crystalwing circles the backdrop from the moment the camera reaches the Two-Headed Quesadilla arena (through the
+   *  intro talk and the fight) until Quesadilla is beaten. */
   private isDragonFightActive(): boolean {
-    if (this.currentStage !== 5 || this.stage5CavePhase !== 'outdoor' || this.bossIntroPending) return false;
-    if (!this.waves.some((w) => w.isBoss && w.bossKind === 'final' && w.spawned && !w.cleared)) return false;
-    return this.enemies.some((e) => e.type === 'quesadilla2');
+    if (this.currentStage !== 5 || this.stage5CavePhase !== 'outdoor') return false;
+    const fw = this.waves.find((w) => w.isBoss && w.bossKind === 'final');
+    if (!fw || fw.cleared) return false;
+    return fw.spawned || this.cameraX + this.viewW >= fw.lockX - 200;
   }
 
   private updateCrystalDragon(dt: number): void {
