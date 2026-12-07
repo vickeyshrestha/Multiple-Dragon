@@ -1754,7 +1754,20 @@ function playStage1Intro(fighter: FighterId): Promise<void> {
           },
           landing,
         ]
-      : [landing];
+      : fighter === 'striker'
+        ? [
+            { kind: 'video', src: '/video/manoj_cutscene.mp4' },
+            { kind: 'card', text: 'MANOJ LEFT IN ANGER.', sub: 'And he is absolutely furious at Chelsea.', seconds: 4 },
+            { kind: 'video', src: '/video/takeoff_lax.mp4', caption: 'AND MANOJ TOOK OFF FROM LAX', sub: 'Los Angeles International Airport' },
+            {
+              kind: 'card',
+              text: 'THE TRANSIT OF DOOM',
+              sub: "Still in his sweaty Liverpool jersey, unwashed since the last time Liverpool won the league, Manoj sat through his layover while fellow passengers fainted from the smell.",
+              seconds: 5,
+            },
+            landing,
+          ]
+        : [landing];
   const load = async () => {
     if (!sprites.loaded) await sprites.loadAll();
     await preloadStageTextures(1);
