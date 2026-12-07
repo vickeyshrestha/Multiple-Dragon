@@ -267,6 +267,11 @@ export class Foliage3DEngine {
   public configureStage(stage: 1 | 2 | 3 | 4 | 5): void {
     this.activeStage = stage;
     this.buildStageFoliage(stage);
+    // wipe the last frame so a stage without foliage never shows the previous stage's trees
+    if (this.renderer) {
+      this.renderer.setClearColor(0x000000, 0);
+      this.renderer.clear(true, true, true);
+    }
   }
 
   private clearAll(): void {

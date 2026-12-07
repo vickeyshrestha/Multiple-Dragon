@@ -11918,7 +11918,7 @@ export class BeatEmUpEngine {
       if (this.currentStage === 2) this.drawLakeshoreWater();
     }
 
-    if ((this.currentStage !== 3 || this.stage3Phase === 'street') && !this.epilogueTimer && this.foliage3d.canvas.width > 0 && this.foliage3d.canvas.height > 0) {
+    if (this.currentStage !== 5 && (this.currentStage !== 3 || this.stage3Phase === 'street') && !this.epilogueTimer && this.foliage3d.canvas.width > 0 && this.foliage3d.canvas.height > 0) {
       ctx.drawImage(this.foliage3d.canvas, 0, 0, this.viewW, this.viewH);
       this.foliage3d.drawLeaves2D(ctx, this.cameraX); // Stage 1: pooled falling leaves from the billboard trees
     }
