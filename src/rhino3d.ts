@@ -292,6 +292,10 @@ export function drawRhino3D(ctx: CanvasRenderingContext2D, o: RhinoDrawOpts): bo
   }
   rig.root.updateMatrixWorld(true);
   const total = o.standing ? DROOP_STAND : DROOP_WALK;
+  // The mixer only rewrites a bone when its sampled value changes, so with a frozen clip time (game paused, rhino
+  // standing) the droop would stack every frame and spin the head. Keep the clean pose and put it back after rendering.
+  const neckRest = rig.neck ? rig.neck.quaternion.clone() : null;
+  const headRest = rig.head ? rig.head.quaternion.clone() : null;
   droopBone(rig.neck, total * 0.55);
   droopBone(rig.head, total * 0.45);
   rig.root.rotation.set(o.roll, -o.yaw, o.pitch, 'YXZ');
@@ -348,6 +352,8 @@ export function drawRhino3D(ctx: CanvasRenderingContext2D, o: RhinoDrawOpts): bo
 
   scene.add(rig.root);
   r.render(scene, camera);
+  if (neckRest) rig.neck!.quaternion.copy(neckRest);
+  if (headRest) rig.head!.quaternion.copy(headRest);
   scene.remove(rig.root);
 
   // where did the ground point land? place the frame so it sits exactly on (screenX, groundY)

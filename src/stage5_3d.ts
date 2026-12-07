@@ -43,6 +43,34 @@ interface SnowFlake3D {
 const WORLD_LEFT_EXTENT = -6800;
 const WORLD_RIGHT_EXTENT = STAGE5_WORLD_MAX + 1400;
 
+/** Per-triangle planar UVs (projected on each face's own plane) for a non-indexed faceted geometry. */
+function planarFaceUVs(geo: THREE.BufferGeometry, scale: number): void {
+  const pos = geo.getAttribute('position');
+  const uv = new Float32Array(pos.count * 2);
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  const t = new THREE.Vector3();
+  const bt = new THREE.Vector3();
+  for (let i = 0; i + 2 < pos.count; i += 3) {
+    a.fromBufferAttribute(pos, i);
+    b.fromBufferAttribute(pos, i + 1);
+    c.fromBufferAttribute(pos, i + 2);
+    n.subVectors(b, a).cross(t.subVectors(c, a)).normalize();
+    t.set(0, 1, 0);
+    if (Math.abs(n.y) > 0.9) t.set(1, 0, 0);
+    t.cross(n).normalize();
+    bt.crossVectors(n, t);
+    const off = (i / 3) * 0.37; // shift each facet to a different area of the texture
+    [a, b, c].forEach((v, k) => {
+      uv[(i + k) * 2] = v.dot(t) * scale + off;
+      uv[(i + k) * 2 + 1] = v.dot(bt) * scale + off * 0.61;
+    });
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
+
 /**
  * Deterministic multi-octave ridged noise for unique, asymmetric Himalayan silhouettes.
  */
@@ -86,6 +114,10 @@ export class Stage5World3D {
   private laneTop = 435;
   private laneBottom = 685;
   private camDist = 1175;
+  /** world y of the flat snow apron the back-row props (houses, stupas, boulders) stand on */
+  private propGroundY = 0;
+  private groundCamXUniform = { value: 0 };
+  private groundCamDistUniform = { value: 1175 };
   private built = false;
   private disposed = false;
 
@@ -241,7 +273,8 @@ export class Stage5World3D {
     this.groundNormalTex = setupSnowTex('/textures/himalayan_snow_normal.png', false);
     this.groundRoughTex = setupSnowTex('/textures/himalayan_snow_roughness.png', false);
 
-    const geo = new THREE.PlaneGeometry(totalW, planeDepth, 1, 1);
+    // depth rows so the per-vertex 1:1 scroll correction below stays exact across the lane
+    const geo = new THREE.PlaneGeometry(totalW, planeDepth, 48, 24);
     geo.rotateX(-Math.PI / 2 + Math.atan2(-dy, dz));
 
     const mat = new THREE.MeshStandardMaterial({
@@ -255,16 +288,44 @@ export class Stage5World3D {
 
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uSparkleEnable = this.snowSparkleUniform;
+      shader.uniforms.uGroundCamX = this.groundCamXUniform;
+      shader.uniforms.uGroundCamDist = this.groundCamDistUniform;
+      shader.uniforms.uGroundLeft = { value: WORLD_LEFT_EXTENT };
+      shader.uniforms.uGroundW = { value: totalW };
+      shader.uniforms.uGroundBackZ = { value: back.z };
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
           `#include <common>
-           varying vec3 vSnowWorldPos;`
+           varying vec3 vSnowWorldPos;
+           uniform float uGroundCamX;
+           uniform float uGroundCamDist;
+           uniform float uGroundLeft;
+           uniform float uGroundW;
+           uniform float uGroundBackZ;`
         )
         .replace(
           '#include <worldpos_vertex>',
           `#include <worldpos_vertex>
-           vSnowWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+           vSnowWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+           // The floor is tilted away from the camera, so its back rows would scroll slower than the 2D sprites
+           // standing on them (bodies seemed to slide over the snow). Re-map the texture x so every lane row
+           // scrolls 1:1 with the 2D camera; fade the correction out at the very back edge where 3D props stand.
+           {
+             float kz = uGroundCamDist / max(1.0, uGroundCamDist - vSnowWorldPos.z);
+             float wFix = smoothstep(uGroundBackZ, uGroundBackZ + 10.0, vSnowWorldPos.z);
+             float texX = uGroundCamX + (vSnowWorldPos.x - uGroundCamX) * mix(1.0, kz, wFix);
+             vec3 fixedUv = vec3((texX - uGroundLeft) / uGroundW, uv.y, 1.0);
+             #ifdef USE_MAP
+               vMapUv = (mapTransform * fixedUv).xy;
+             #endif
+             #ifdef USE_NORMALMAP
+               vNormalMapUv = (normalMapTransform * fixedUv).xy;
+             #endif
+             #ifdef USE_ROUGHNESSMAP
+               vRoughnessMapUv = (roughnessMapTransform * fixedUv).xy;
+             #endif
+           }`
         );
 
       shader.fragmentShader = shader.fragmentShader
@@ -313,6 +374,33 @@ export class Stage5World3D {
     mesh.position.set(centerX, (back.y + front.y) * 0.5 - 2, (back.z + front.z) * 0.5);
     mesh.receiveShadow = true;
     this.scene.add(mesh);
+
+    // Flat snow apron behind the walkable floor: the houses, stupas, boulders and drifts stand on it instead of
+    // hanging in the air past the floor's back edge (the tilted floor stops right behind the fighting lane).
+    const apronDepth = 380;
+    const apronY = back.y - 2;
+    const apronTex = (t: THREE.Texture) => {
+      const c = t.clone();
+      c.repeat.set(repeatX, apronDepth / Math.max(1, planeDepth));
+      c.needsUpdate = true;
+      return c;
+    };
+    const apronMat = new THREE.MeshStandardMaterial({
+      map: apronTex(this.groundTex),
+      normalMap: apronTex(this.groundNormalTex),
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughnessMap: apronTex(this.groundRoughTex),
+      roughness: 0.9,
+      metalness: 0.0,
+    });
+    const apronGeo = new THREE.PlaneGeometry(totalW, apronDepth, 1, 1);
+    apronGeo.rotateX(-Math.PI / 2);
+    const apron = new THREE.Mesh(apronGeo, apronMat);
+    // overlap the floor's back edge slightly (and sit a hair lower) so there is no seam
+    apron.position.set(centerX, apronY - 0.5, back.z + 6 - apronDepth * 0.5);
+    apron.receiveShadow = true;
+    this.scene.add(apron);
+    this.propGroundY = apronY;
   }
 
   /**
@@ -467,19 +555,25 @@ export class Stage5World3D {
   }
 
   private buildZone1PassProps(): void {
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9, flatShading: true });
+    const rockTex = new THREE.TextureLoader().load('/textures/stage5_rock_albedo.png');
+    rockTex.wrapS = THREE.RepeatWrapping;
+    rockTex.wrapT = THREE.RepeatWrapping;
+    rockTex.colorSpace = THREE.SRGBColorSpace;
+    rockTex.anisotropy = 4;
+    const rockMat = new THREE.MeshStandardMaterial({ map: rockTex, color: 0xc4ccd8, roughness: 0.88, flatShading: true });
     const snowDriftMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.85, flatShading: true });
     const backEdge = this.laneZToWorldYZ(this.laneTop - 16);
 
     // Instanced boulders along the pass (including left extension for Special Attack)
     const rockGeo = new THREE.DodecahedronGeometry(26, 0);
+    planarFaceUVs(rockGeo, 1 / 52); // each facet gets its own undistorted patch of the rock texture
     const rockCount = 78;
     const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
     rockInst.castShadow = true;
     rockInst.receiveShadow = true;
     for (let i = 0; i < rockCount; i++) {
       const rx = WORLD_LEFT_EXTENT + 300 + i * 168 + Math.sin(i * 3.1) * 35;
-      this.dummy.position.set(rx, backEdge.y + 8, backEdge.z - 25 - (i % 3) * 28);
+      this.dummy.position.set(rx, this.propGroundY + 8, backEdge.z - 25 - (i % 3) * 28);
       this.dummy.rotation.set(i * 0.4, i * 0.9, i * 0.2);
       const s = 0.7 + (i % 4) * 0.35;
       this.dummy.scale.set(s * 1.2, s * 0.8, s);
@@ -492,7 +586,7 @@ export class Stage5World3D {
     for (let x = WORLD_LEFT_EXTENT + 200; x < STAGE5_ZONE2_START; x += 380) {
       const drift = new THREE.Mesh(new THREE.SphereGeometry(55, 8, 6), snowDriftMat);
       drift.scale.set(2.1, 0.45, 0.9);
-      drift.position.set(x, backEdge.y + 4, backEdge.z - 28);
+      drift.position.set(x, this.propGroundY + 4, backEdge.z - 28);
       drift.receiveShadow = true;
       this.scene.add(drift);
     }
@@ -801,7 +895,7 @@ export class Stage5World3D {
       wall.receiveShadow = true;
       house.add(wall);
 
-      house.position.set(hx, backEdge.y, backEdge.z - 85);
+      house.position.set(hx, this.propGroundY, backEdge.z - 85);
       this.scene.add(house);
     }
 
@@ -822,7 +916,7 @@ export class Stage5World3D {
       spire.position.y = 95;
       stupa.add(spire);
 
-      stupa.position.set(sx, backEdge.y, backEdge.z - 34);
+      stupa.position.set(sx, this.propGroundY, backEdge.z - 34);
       this.scene.add(stupa);
     }
 
@@ -1362,6 +1456,8 @@ export class Stage5World3D {
     const camCenterX = cameraX + this.viewW * 0.5;
     this.camera.position.set(camCenterX, -cameraY, this.camDist);
     this.camera.lookAt(camCenterX, -cameraY, 0);
+    this.groundCamXUniform.value = camCenterX;
+    this.groundCamDistUniform.value = this.camDist;
 
     // Move directional shadow light along with camera
     this.dirLight.position.set(camCenterX + 360, 760, 520);
