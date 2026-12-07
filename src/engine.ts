@@ -3,6 +3,7 @@ import { warmStageTextures } from './texturePreload';
 import { getGraphicsSettings, isMaxFeatureOn, applyGraphicsPreset, updateGraphicsSettings, setMaxFeature, MAX_FEATURE_LABELS, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
 import { CHARACTER_STORIES, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue, QUESADILLA_MINI_DEFEAT_DIALOGUE } from './characterStories';
 import { Foliage3DEngine } from './foliage3d';
+import { chickenModelReady, drawChicken3D, ensureChickenModel, type ChickenKind } from './chicken3d';
 import { ensureKathmanduTrees } from './kathmanduTrees';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
 import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank } from './sprites';
@@ -25,6 +26,21 @@ import { drawHeli3D, drawHeliGroundShadow, ensureHeliModel, heliModelFailed, hel
 import { drawRhino3D, ensureRhinoModel, rhinoFootprint, rhinoModelFailed, rhinoModelReady } from './rhino3d';
 import { ensureRhinoSprites, getRhinoStandFrame, getRhinoWalkFrame, RHINO_DRAW_SCALE, rhinoSpritesReady, type StreetRhino } from './rhinoBystander';
 import { ensureGunnerSprites, getGunnerCombatFrame, getGunnerWalkFrame, GUNNER_POSE, GUNNER_SCALE, GUNNER_STRIDE_PX, gunnerSpritesReady, type GunnerFrame } from './mercenaryGunner';
+/** Which side the head is on in each lying K.O. frame as drawn unflipped: 1 = right, -1 = left. */
+const KO_HEAD_SIDE: Record<string, 1 | -1> = {
+  'enemy_91_dead.png': 1,
+  'enemy_91_dead_sm.png': 1,
+  'exp_31.png': 1,
+  'punk/punk_28.png': -1,
+  'punk/punk_27.png': -1,
+  'kala/kala_30.png': -1,
+  'kala/kala_31.png': -1,
+  'kalyani/kalyani_24.png': 1,
+  'kalyani/kalyani_25.png': 1,
+  'rekha/rekha_26.png': 1,
+  'rekha/rekha_27.png': 1,
+  'champa/champa_combat_07.png': 1,
+};
 /** pump 0.20 s + raise + locked aim: the whole fair telegraph before the blast */
 const GUNNER_WINDUP = 0.65;
 import { CIYA_COMBAT, CIYA_POSE, CIYA_SCALE, CIYA_WALK, CIYA_WALK_CYCLE } from './vickeyCiya';
@@ -1778,6 +1794,9 @@ export class BeatEmUpEngine {
     this.buckshotHits.clear();
     this.gunFlashes = [];
     this.gunnerSmoke = [];
+    this.chickens = [];
+    this.chickenFeathers = [];
+    this.chickenNextSpawnX = 0;
     this.gunnerSmokeT.clear();
     for (const r of this.tankRigs.values()) releaseTankRig(r);
     this.tankRigs.clear();
@@ -1892,6 +1911,7 @@ export class BeatEmUpEngine {
     if (stage === 1) void ensureMonkeySprites();
     if (stage === 1) ensureHeliModel(); // Stage 1 boss: live 3D Nepal News chopper
     if (stage === 1) void ensureKathmanduTrees(); // Stage 1 leafy billboard trees (normally already preloaded)
+    if (stage === 4) void ensureChickenModel(); // Final Stage Chitwan street chickens (normally already preloaded)
     if (stage === 5) ensureRhinoModel(); // True Final Stage street bystanders (live 3D; baked sprites only as fallback)
     if (stage === 2 || stage === 4) ensureTankModel(); // live 3D tank (Stage 2 ally / Stage 4 hazard)
     setSoftShadowsByDefault(stage === 5); // open snowfield daylight: feathered silhouette shadows
@@ -3761,6 +3781,8 @@ export class BeatEmUpEngine {
   private enemyLanded(en: Enemy): void {
     en.state = 'down';
     en.stateTimer = 1.6;
+    // knocked backwards away from the hit: remember which way, so the body lies head-first in that direction
+    en.koDir = en.vx > 1 ? 1 : en.vx < -1 ? -1 : ((-en.facing) as 1 | -1);
     if (en.hp <= 0 && (en.type === 'thug1' || en.type === 'thug3')) {
       en.yOffset = 0;
       en.vy = 0;
@@ -4555,6 +4577,7 @@ export class BeatEmUpEngine {
     }
     if (this.currentStage === 4) {
       this.updateRhinos(dt);
+      this.updateChickens(dt);
       this.updateRiverCrocs(dt);
       this.updateWaterEffects(dt);
     }
@@ -8672,7 +8695,8 @@ export class BeatEmUpEngine {
     }
     ctx.save();
     ctx.translate(sx, en.z + en.yOffset * ds);
-    ctx.scale(en.facing, 1);
+    // KO frame has his head on the left: lie head-first in the direction he was knocked
+    ctx.scale(lying && en.koDir ? -en.koDir : en.facing, 1);
     if (en.hitFlash > 0) ctx.filter = 'brightness(2.0)';
     // feet: the crop's bottom edge sits flush on the ground; x: torso centre on en.x (no slide between frames)
     ctx.drawImage(f.img, -f.cx * s, -h + (lying ? 3 * ds : 0), w, h);
@@ -9623,6 +9647,214 @@ export class BeatEmUpEngine {
       ctx.lineTo(x, y + 6);
       ctx.closePath();
       ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // ===================== Final Stage Chitwan: live 3D street chickens (rooster + hens, passive, flee from heroes) =====================
+
+  private chickens: Array<{
+    id: number;
+    kind: ChickenKind;
+    x: number;
+    z: number;
+    hop: number; // px above the ground
+    vh: number; // px/s upward
+    vx: number;
+    vz: number;
+    yaw: number;
+    heading: number;
+    state: 'PECK' | 'ROAM' | 'FLEE';
+    timer: number;
+    seed: number;
+    speed: number;
+  }> = [];
+  private chickenFeathers: Array<{ x: number; z: number; h: number; vx: number; vh: number; life: number; rot: number; vr: number; c: string }> = [];
+  private chickenNextSpawnX = 0;
+  private chickenSeq = 0;
+  private chickenCluckCd = 0;
+
+  private updateChickens(dt: number): void {
+    if (this.currentStage !== 4) return;
+    this.chickenCluckCd = Math.max(0, this.chickenCluckCd - dt);
+    // spawn small flocks (1 rooster + 1-2 hens) just ahead of the camera on the street before the downhill; max 4 alive
+    if (chickenModelReady() && this.chickens.length <= 1 && this.cameraX + this.viewW >= this.chickenNextSpawnX) {
+      const fx = this.cameraX + this.viewW + 60 + Math.random() * 160;
+      this.chickenNextSpawnX = this.cameraX + this.viewW + 1100 + Math.random() * 600;
+      if (fx < CHITWAN_SLOPE_START - 120) {
+        const b = this.getWalkableBounds(fx);
+        const cz = b.minY + 30 + Math.random() * Math.max(20, b.maxY - b.minY - 70);
+        const hens = Math.random() < 0.5 ? 1 : 2;
+        const kinds: ChickenKind[] = ['rooster', ...Array.from({ length: hens }, () => 'hen' as ChickenKind)];
+        for (const [k, kind] of kinds.entries()) {
+          if (this.chickens.length >= 4) break;
+          const a = Math.random() * Math.PI * 2;
+          this.chickens.push({
+            id: ++this.chickenSeq,
+            kind,
+            x: fx + (k - 1) * 46 + (Math.random() - 0.5) * 20,
+            z: Math.max(b.minY + 10, Math.min(b.maxY - 8, cz + (Math.random() - 0.5) * 50)),
+            hop: 0,
+            vh: 0,
+            vx: 0,
+            vz: 0,
+            yaw: a,
+            heading: a,
+            state: 'PECK',
+            timer: 0.8 + Math.random() * 2,
+            seed: Math.random() * 6.28,
+            speed: 0,
+          });
+        }
+      }
+    }
+    const players = this.getAllPlayerEntries()
+      .map((e) => e.p)
+      .filter((pl) => pl.lives > 0);
+    for (let i = this.chickens.length - 1; i >= 0; i--) {
+      const c = this.chickens[i];
+      if (c.x < this.cameraX - 500 || c.x > this.cameraX + this.viewW + 1600) {
+        this.chickens.splice(i, 1);
+        continue;
+      }
+      let near: Player | null = null;
+      let nearD = Infinity;
+      for (const pl of players) {
+        const d = Math.hypot(pl.x - c.x, pl.z - c.z); // 2.5D street distance
+        if (d < nearD) {
+          nearD = d;
+          near = pl;
+        }
+      }
+      if (near && nearD < 145 && c.state !== 'FLEE') {
+        c.state = 'FLEE';
+        c.speed = 210 + Math.random() * 40;
+        if (this.chickenCluckCd <= 0) {
+          this.sound.playCluck(c.kind === 'rooster');
+          this.chickenCluckCd = 0.5;
+        }
+      }
+      if (c.state === 'FLEE') {
+        if (!near || nearD > 240) {
+          c.state = 'PECK';
+          c.timer = 0.6 + Math.random() * 1.4;
+        } else {
+          c.heading = Math.atan2(c.z - near.z, c.x - near.x); // straight away from the hero, across x and depth
+          c.vx = Math.cos(c.heading) * c.speed;
+          c.vz = Math.sin(c.heading) * c.speed;
+          if (c.hop <= 0 && Math.random() < dt * 6) c.vh = 95; // panicked hop-flaps
+          if (Math.random() < dt * 3.5) {
+            const cols = c.kind === 'rooster' ? ['#7c2d12', '#b45309', '#1f2937', '#f5f5f4'] : ['#a16207', '#d6d3d1', '#78350f', '#fef3c7'];
+            this.chickenFeathers.push({ x: c.x, z: c.z, h: 18 + c.hop, vx: (Math.random() - 0.5) * 50, vh: 30 + Math.random() * 30, life: 1.4, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 8, c: cols[Math.floor(Math.random() * cols.length)] });
+          }
+        }
+      } else {
+        c.timer -= dt;
+        if (c.timer <= 0) {
+          if (c.state === 'PECK') {
+            c.state = 'ROAM';
+            c.timer = 1 + Math.random() * 2;
+            c.heading = Math.random() * Math.PI * 2;
+            c.speed = 28 + Math.random() * 18;
+          } else {
+            c.state = 'PECK';
+            c.timer = 1 + Math.random() * 2.5;
+          }
+        }
+        const sp = c.state === 'ROAM' ? c.speed : 0;
+        c.vx = Math.cos(c.heading) * sp;
+        c.vz = Math.sin(c.heading) * sp;
+      }
+      // hop physics
+      if (c.hop > 0 || c.vh > 0) {
+        c.vh -= 620 * dt;
+        c.hop = Math.max(0, c.hop + c.vh * dt);
+        if (c.hop === 0) c.vh = 0;
+      }
+      // move, staying on the street (never into the river, never off the lanes)
+      const nx = c.x + c.vx * dt;
+      let nz = c.z + c.vz * dt;
+      const b = this.getWalkableBounds(nx);
+      if (nz < b.minY + 6 || nz > b.maxY - 6) {
+        nz = Math.max(b.minY + 6, Math.min(b.maxY - 6, nz));
+        c.heading = Math.atan2(-Math.sin(c.heading), Math.cos(c.heading)); // bounce off the lane edge
+      }
+      if (this.isInChitwanRiver(nx, nz) || nx > CHITWAN_SLOPE_END) {
+        c.heading = Math.atan2(Math.sin(c.heading), -Math.abs(Math.cos(c.heading)) - 0.3);
+      } else {
+        c.x = nx;
+        c.z = nz;
+      }
+      // turn the body smoothly toward the way it is going
+      if (Math.abs(c.vx) + Math.abs(c.vz) > 1) {
+        let d = Math.atan2(c.vz, c.vx) - c.yaw;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        c.yaw += d * Math.min(1, dt * (c.state === 'FLEE' ? 12 : 5));
+      }
+    }
+    for (let i = this.chickenFeathers.length - 1; i >= 0; i--) {
+      const f = this.chickenFeathers[i];
+      f.life -= dt;
+      if (f.life <= 0) {
+        this.chickenFeathers.splice(i, 1);
+        continue;
+      }
+      f.vh = Math.max(-26, f.vh - 90 * dt); // light: floats down
+      f.h = Math.max(0, f.h + f.vh * dt);
+      f.x += (f.vx + Math.sin(f.life * 6 + f.rot) * 20) * dt;
+      f.rot += f.vr * dt;
+    }
+  }
+
+  private drawChicken(c: (typeof this.chickens)[number]): void {
+    const ds = this.getDepthScale(c.z);
+    const sx = c.x - this.cameraX;
+    if (sx < -120 || sx > this.viewW + 120) return; // viewport cull: off-screen birds cost nothing
+    const t = this.elapsed + c.seed;
+    const depthT = Math.max(0, Math.min(1, (c.z - this.laneTop) / Math.max(1, this.laneBottom - this.laneTop)));
+    let pitch = 0;
+    let roll = 0;
+    let hopPx = c.hop;
+    if (c.state === 'PECK') {
+      pitch = Math.pow(Math.max(0, Math.sin(t * 6.5)), 6) * 0.85; // sharp downward pecks
+    } else if (c.state === 'ROAM') {
+      hopPx += Math.abs(Math.sin(t * 11)) * 3; // waddle-hop
+      roll = Math.sin(t * 11) * 0.09;
+    } else {
+      roll = Math.sin(t * 30) * 0.28; // frantic wing flutter
+      pitch = -0.12;
+      hopPx += Math.abs(Math.sin(t * 22)) * 2;
+    }
+    drawChicken3D(this.ctx, {
+      kind: c.kind,
+      screenX: sx,
+      groundY: c.z,
+      heightPx: (c.kind === 'rooster' ? 54 : 44) * ds,
+      yaw: c.yaw,
+      pitch,
+      roll,
+      hopPx: hopPx * ds,
+      azimuth: -((sx - this.viewW / 2) / this.viewW) * 0.5,
+      elevation: ((12 + 12 * depthT) * Math.PI) / 180,
+    });
+  }
+
+  private drawChickenFeathers(): void {
+    if (this.chickenFeathers.length === 0) return;
+    const ctx = this.ctx;
+    ctx.save();
+    for (const f of this.chickenFeathers) {
+      const ds = this.getDepthScale(f.z);
+      ctx.globalAlpha = Math.min(1, f.life * 1.5);
+      ctx.fillStyle = f.c;
+      ctx.save();
+      ctx.translate(f.x - this.cameraX, f.z - f.h * ds);
+      ctx.rotate(f.rot);
+      ctx.scale(Math.max(0.2, Math.abs(Math.cos(f.rot * 2))), 1);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 4.5 * ds, 1.6 * ds, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
     ctx.restore();
   }
@@ -11322,6 +11554,10 @@ export class BeatEmUpEngine {
       const zTop = Math.max(0, ...this.buckshot.map((b) => b.z), ...this.gunFlashes.map((g) => g.z)) + 1;
       drawables.push({ z: zTop, draw: () => this.drawBuckshot() });
     }
+    for (const ch of this.chickens) {
+      if (ch.x < this.cameraX - 120 || ch.x > this.cameraX + this.viewW + 120) continue;
+      drawables.push({ z: ch.z, draw: () => this.drawChicken(ch) });
+    }
     for (const rh of this.streetRhinos) {
       if (rh.x < this.cameraX - 300 || rh.x > this.cameraX + this.viewW + 300) continue;
       drawables.push({ z: rh.z, draw: () => this.drawStreetRhino(rh) });
@@ -11412,6 +11648,7 @@ export class BeatEmUpEngine {
     drawables.sort((a, b) => a.z - b.z);
     drawables.forEach((d) => d.draw());
     this.drawGunnerSmoke();
+    this.drawChickenFeathers();
     this.drawHazardParticles();
     this.drawCaveDuoFx();
 
@@ -13586,7 +13823,10 @@ export class BeatEmUpEngine {
         footPadPx: footPad,
       });
 
-      this.drawSprite(img, sx, sy, scale, en.facing, en.hitFlash > 0, koRot);
+      // dead bodies: mirror the K.O. sprite so the head points the way the body was knocked (not always the sprite's side)
+      const headSide = en.hp <= 0 && en.state === 'down' && en.koDir ? KO_HEAD_SIDE[fname] : undefined;
+      const drawFacing = headSide ? ((headSide * en.koDir!) as 1 | -1) : en.facing;
+      this.drawSprite(img, sx, sy, scale, drawFacing, en.hitFlash > 0, koRot);
     }
     if (en.yOffset >= -6 && this.isInChitwanRiver(en.x, en.z)) {
       this.ctx.save();

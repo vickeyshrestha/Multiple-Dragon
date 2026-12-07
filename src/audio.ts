@@ -487,6 +487,37 @@ export class SoundEngine {
     osc.stop(now + 0.35);
   }
 
+  /** Startled chicken: 3 quick nasal "bawk" squawks (the rooster's are lower and longer). */
+  playCluck(rooster = false): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const base = rooster ? 520 : 760;
+    for (let k = 0; k < 3; k++) {
+      const t0 = now + k * (rooster ? 0.13 : 0.1);
+      const dur = rooster ? 0.12 : 0.08;
+      const osc = ctx.createOscillator();
+      const bp = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      const f0 = base * (k === 2 ? 1.35 : 1) * (0.95 + Math.random() * 0.1);
+      osc.frequency.setValueAtTime(f0, t0);
+      osc.frequency.exponentialRampToValueAtTime(f0 * 1.6, t0 + dur * 0.35);
+      osc.frequency.exponentialRampToValueAtTime(f0 * 0.8, t0 + dur);
+      bp.type = 'bandpass';
+      bp.frequency.value = 1400;
+      bp.Q.value = 2.2;
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.16, t0 + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      osc.connect(bp);
+      bp.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.02);
+    }
+  }
+
   /** Heavy body hitting the road: short low thump + a dull scuff of noise. */
   playBodyThud(): void {
     const ctx = this.ensureCtx();

@@ -154,6 +154,8 @@ export interface Enemy extends Fighter {
   gunRaise?: number;
   /** shotgunner actually covered ground this frame (walk cycle vs guard stance) */
   gunMoving?: boolean;
+  /** direction the body was knocked when it hit the road (dead bodies lie with the head pointing this way) */
+  koDir?: 1 | -1;
   /** Stage 3 sledgehammer Vickey: current heavy move, slam cooldown, swing already connected, walk stride phase */
   ciyaMove?: 'swing' | 'slam';
   ciyaSlamCd?: number;

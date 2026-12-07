@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { ensureKathmanduTrees } from './kathmanduTrees';
 import { ensureKathmanduFlowers } from './kathmanduFlowers';
+import { ensureChickenModel } from './chicken3d';
 
 const T = (f: string) => `/textures/${f}`;
 const STAGE123 = [
@@ -86,6 +87,7 @@ export function preloadStageTextures(stage: number, timeoutMs = 12000): Promise<
   const list = STAGE_TEXTURES[stage] ?? [];
   const jobs: Promise<unknown>[] = list.map(loadOne);
   if (stage === 1) jobs.push(ensureKathmanduTrees(), ensureKathmanduFlowers()); // street trees + flowers ready before the stage appears
+  if (stage === 4) jobs.push(ensureChickenModel()); // Chitwan street chickens
   const all = Promise.all(jobs).then(() => undefined);
   return Promise.race([all, new Promise<void>((r) => setTimeout(r, timeoutMs))]);
 }
