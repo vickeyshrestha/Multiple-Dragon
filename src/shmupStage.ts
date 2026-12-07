@@ -2502,12 +2502,12 @@ export class ShmupStage {
         if (ready(sh)) {
           const cw = sh.naturalWidth / 4;
           const ch = sh.naturalHeight / 2;
-          const frame = p.vx < -40 ? 1 : p.vx > 40 ? 2 : p.vy < -40 ? 3 : 0;
+          // always the straight-up frame 0 (the banking frames of the sheets are cropped / not needed)
           const dh = 112 * u;
           const dw = dh * (cw / ch);
           ctx.save();
           ctx.globalAlpha = alpha;
-          ctx.drawImage(sh, frame * cw, 0, cw, ch, p.x - dw / 2, p.y - dh * 0.45, dw, dh);
+          ctx.drawImage(sh, 0, 0, cw, ch, p.x - dw / 2, p.y - dh * 0.45, dw, dh);
           ctx.restore();
         } else this.drawFallbackJet(ctx, p, alpha);
       }
