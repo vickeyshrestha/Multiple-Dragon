@@ -1522,9 +1522,12 @@ export class BeatEmUpEngine {
     return t === 'vickey' || t === 'mahanayak' || t === 'quesadilla1' || t === 'quesadilla2' || t === 'broccoli' || t === 'wakanda' || t === 'bearbahadur';
   }
 
-  /** Broccoli now stands as tall as his co-bosses Wakanda and Bear Bahadur (0.75 of the original cave-boss height). */
+  /** Cave bosses (Broccoli, Wakanda, Bear Bahadur) all share one height: 0.75 of the original cave-boss height, then 45% smaller. */
+  private static readonly CAVE_BOSS_SHRINK = 0.55;
+
+  /** Broccoli stands as tall as his co-bosses Wakanda and Bear Bahadur. */
   private getBroccoliBossScale(): number {
-    return this.getCaveBossBaseScale() * 0.75;
+    return this.getCaveBossBaseScale() * 0.75 * BeatEmUpEngine.CAVE_BOSS_SHRINK;
   }
 
   /** Original Broccoli height reference (2x Mahanayak): the co-boss size is still derived from it. */
@@ -15691,7 +15694,7 @@ export class BeatEmUpEngine {
   private getCaveDuoScale(): number {
     const b = this.sprites.get('broccoli/walk_01.png');
     const bh = b ? this.sprites.getVisibleBounds(b).visibleHeight * this.getCaveBossBaseScale() : 480;
-    return (bh * 0.75) / 300;
+    return (bh * 0.75 * BeatEmUpEngine.CAVE_BOSS_SHRINK) / 300;
   }
 
   /** Feet x (sprite px, facing right) of each standing pose so the body never jitters between frames. */
