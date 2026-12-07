@@ -5,7 +5,8 @@
  *   which unlocks sound for that element on iOS / Android, so later clips keep their audio.
  * - Clips are letterboxed with object-fit: contain, so the whole frame always stays on screen (in portrait the
  *   16:9 video shrinks to the screen width with black bars above / below).
- * - Every step can be skipped: SKIP button, tap, Enter / Space / Escape, or any gamepad button.
+ * - Cutscenes are unskippable: no SKIP button, and taps / keys / gamepad buttons do nothing while one plays
+ *   (game keys are swallowed so nothing reaches the game underneath).
  * - A clip that fails to load, or stalls for 12 s, is skipped instead of hanging the game.
  */
 
@@ -53,9 +54,6 @@ const CSS = `
 .vcs-card b{font-family:'Press Start 2P',monospace;color:#f8fafc;font-size:clamp(13px,3.4vw,26px);line-height:1.7;
   text-shadow:0 0 18px rgba(250,204,21,.35)}
 .vcs-card span{font-family:'Rajdhani',sans-serif;font-weight:600;color:#cbd5e1;font-size:clamp(14px,3.6vw,22px);line-height:1.4;max-width:720px}
-.vcs-skip{position:absolute;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));z-index:2;
-  font-family:'Press Start 2P',monospace;font-size:clamp(8px,1.8vw,11px);color:#e2e8f0;background:rgba(15,23,42,.72);
-  border:1.5px solid rgba(226,232,240,.5);border-radius:6px;padding:9px 12px;cursor:pointer}
 .vcs-load{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px}
 .vcs-load.on{display:flex}
 .vcs-load b{font-family:'Press Start 2P',monospace;color:#facc15;font-size:clamp(12px,3vw,20px);letter-spacing:2px}
@@ -98,8 +96,7 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
     <div class="vcs-cap"><b></b><span></span></div>
     <div class="vcs-card"><b></b><span></span></div>
     <div class="vcs-fancy"></div>
-    <div class="vcs-load"><b>LOADING</b><div class="vcs-bar"><i></i></div><span>Getting Kathmandu ready...</span></div>
-    <button class="vcs-skip" type="button">SKIP ▶▶</button>`;
+    <div class="vcs-load"><b>LOADING</b><div class="vcs-bar"><i></i></div><span>Getting Kathmandu ready...</span></div>`;
   document.body.appendChild(root);
   const video = root.querySelector('video') as HTMLVideoElement;
   const cap = root.querySelector('.vcs-cap') as HTMLElement;
@@ -107,7 +104,6 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
   const load = root.querySelector('.vcs-load') as HTMLElement;
   const fancy = root.querySelector('.vcs-fancy') as HTMLElement;
   const bar = root.querySelector('.vcs-bar i') as HTMLElement;
-  const skipBtn = root.querySelector('.vcs-skip') as HTMLButtonElement;
 
   // background work, kicked off once the first clip is safely buffered: asset loading + buffering the later clips
   // (the browser cache then serves the real <video>)
@@ -129,33 +125,15 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
   };
   window.setTimeout(startBackground, 5000);
 
-  let skipStep: (() => void) | null = null;
-  const skip = () => skipStep?.();
+  // unskippable: steps only end on their own (clip ended / card timer / broken-clip guard)
+  // swallow game keys while the cutscene plays (Esc would otherwise open the pause menu underneath)
   const onKey = (e: KeyboardEvent) => {
-    if (['Enter', 'Space', 'Escape', 'KeyZ', 'KeyX'].includes(e.code)) {
+    if (['Enter', 'Space', 'Escape', 'KeyZ', 'KeyX', 'KeyC', 'KeyA', 'KeyP'].includes(e.code)) {
       e.preventDefault();
       e.stopPropagation();
-      skip();
     }
   };
   window.addEventListener('keydown', onKey, true);
-  skipBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    skip();
-  });
-  root.addEventListener('click', skip);
-  // any gamepad button (edge-triggered) skips too
-  let padWas = true;
-  let padRaf = 0;
-  const pollPad = () => {
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    let down = false;
-    for (const p of pads) if (p && p.buttons.some((b) => b.pressed)) down = true;
-    if (down && !padWas) skip();
-    padWas = down;
-    padRaf = requestAnimationFrame(pollPad);
-  };
-  padRaf = requestAnimationFrame(pollPad);
 
   const runVideo = (s: Extract<CutsceneStep, { kind: 'video' }>) =>
     new Promise<void>((resolve) => {
@@ -176,7 +154,6 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
         video.pause();
         resolve();
       };
-      skipStep = finish;
       (cap.querySelector('b') as HTMLElement).textContent = s.caption ?? '';
       (cap.querySelector('span') as HTMLElement).textContent = s.sub ?? '';
       video.onended = s.holdEnd ? () => timers.push(window.setTimeout(finish, (s.holdEnd ?? 0) * 1000)) : finish;
@@ -242,7 +219,6 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
         card.classList.remove('on');
         window.setTimeout(resolve, 450);
       };
-      skipStep = finish;
       (card.querySelector('b') as HTMLElement).textContent = s.text;
       (card.querySelector('span') as HTMLElement).textContent = s.sub ?? '';
       const t0 = window.setTimeout(() => !done && card.classList.add('on'), 30);
@@ -254,8 +230,6 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
       if (s.kind === 'video') await runVideo(s);
       else await runCard(s);
     }
-    skipStep = null;
-    skipBtn.style.display = 'none';
     video.removeAttribute('src');
     video.load();
     buffers.forEach((b) => {
@@ -263,7 +237,6 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
       b.load();
     });
     if (opts.loadingScreen === false) {
-      cancelAnimationFrame(padRaf);
       window.removeEventListener('keydown', onKey, true);
       root.style.transition = 'opacity .4s ease';
       root.style.opacity = '0';
@@ -293,7 +266,6 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
     }
     bar.style.width = '100%';
     await sleep(250);
-    cancelAnimationFrame(padRaf);
     window.removeEventListener('keydown', onKey, true);
     root.remove();
   })();
