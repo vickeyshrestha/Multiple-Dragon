@@ -40,6 +40,67 @@ scene.add(bankGroup);
 
 onCanvasCacheReset(() => dropRenderer());
 
+/**
+ * The hull material ("steel-01") ships with every UV collapsed to (0,0), so its panel texture showed as one flat
+ * dark texel. Re-map it triplanar in jet space (world -> holder, where the jet is 1 unit long): the greeble panel
+ * texture tiles over the hull from three axes, and its brightness also breaks up the roughness.
+ */
+const worldToJet = new THREE.Matrix4();
+function triplanarHull(mat: THREE.MeshStandardMaterial): void {
+  const tex = mat.map;
+  if (!tex) return;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  mat.normalMap = null; // its UVs are collapsed too
+  mat.metalness = 0.55;
+  mat.roughness = 0.42;
+  mat.color.setRGB(0.86, 0.9, 0.98);
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWorldToJet = { value: worldToJet };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+uniform mat4 uWorldToJet;
+varying vec3 vTriPos;
+varying vec3 vTriNrm;`)
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+        vTriPos = (uWorldToJet * modelMatrix * vec4(transformed, 1.0)).xyz;
+        vTriNrm = normalize(mat3(uWorldToJet) * mat3(modelMatrix) * objectNormal);`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vTriPos;
+varying vec3 vTriNrm;
+float triLum = 0.5;`)
+      .replace(
+        '#include <map_fragment>',
+        `{
+          vec3 w = pow(abs(normalize(vTriNrm)), vec3(4.0));
+          w /= max(1e-4, w.x + w.y + w.z);
+          vec3 p = vTriPos * 5.0; // ~5 panel tiles along the jet
+          vec4 tx = texture2D(map, p.zy);
+          vec4 ty = texture2D(map, p.xz);
+          vec4 tz = texture2D(map, p.xy);
+          vec4 tc = tx * w.x + ty * w.y + tz * w.z;
+          triLum = dot(tc.rgb, vec3(0.333));
+          diffuseColor *= tc;
+        }`
+      )
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = clamp(roughnessFactor * mix(1.35, 0.7, triLum), 0.05, 1.0);`);
+  };
+  mat.customProgramCacheKey = () => 'jet-hull-triplanar';
+  mat.needsUpdate = true;
+}
+
+/** call right before rendering: jet space follows the banking holder */
+function syncHullSpace(): void {
+  scene.updateMatrixWorld(true);
+  worldToJet.copy(holder.matrixWorld).invert();
+}
+
 export function jetModelReady(): boolean {
   return loadState === 'ready';
 }
@@ -84,6 +145,8 @@ export function ensureJetModel(): void {
           if (Array.isArray(m.material)) m.material[i] = sm;
           else m.material = sm;
         }
+        const cur = (Array.isArray(m.material) ? m.material[i] : m.material) as THREE.MeshStandardMaterial;
+        if (cur.name === 'steel-01' || (pm.name === 'steel-01')) triplanarHull(cur);
       });
     });
     holder.add(model);
@@ -170,6 +233,7 @@ export function drawJet3D(ctx: CanvasRenderingContext2D, x: number, y: number, s
   camera.lookAt(0, 0, 0.04);
   camera.updateProjectionMatrix();
   bankGroup.rotation.set(-pitch, 0, bank, 'ZXY');
+  syncHullSpace();
   r.render(scene, camera);
   ctx.save();
   if (alpha < 1) ctx.globalAlpha *= Math.max(0, alpha);
@@ -211,6 +275,7 @@ export function drawJetSide3D(ctx: CanvasRenderingContext2D, x: number, y: numbe
   camera.updateProjectionMatrix();
   // pitch about the wing axis (+ = nose up), roll about the nose axis
   bankGroup.rotation.set(-pitch, 0, roll, 'ZXY');
+  syncHullSpace();
   r.render(scene, camera);
   ctx.save();
   if (alpha < 1) ctx.globalAlpha *= Math.max(0, alpha);
