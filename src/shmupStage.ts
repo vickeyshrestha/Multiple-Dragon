@@ -1021,7 +1021,7 @@ export class ShmupStage {
     const pd = planeDepth(this.W, this.H);
     Object.assign(m, {
       on: true, mode: 'enter', t: 0, life: 0, x: 0, y: -6, depth: pd * 4.5, vx: 0, vy: 0, vd: 0, heading: 0, roll: 0, pitch: 0.4,
-      hp: 2400 * this.hpScale, max: 2400 * this.hpScale, hurt: 0, cycle: 0, fireT: 1, defeated: false, roarT: 0.6,
+      hp: 1560 * this.hpScale, max: 1560 * this.hpScale, // 2400 - 35% hurt: 0, cycle: 0, fireT: 1, defeated: false, roarT: 0.6,
     });
     this.phase = 'midboss';
     this.phaseT = 0;
@@ -1304,7 +1304,7 @@ export class ShmupStage {
   private startBoss(): void {
     const b = this.boss;
     Object.assign(b, { on: true, x: this.W / 2, y: -this.H * 0.35, w: Math.min(this.W * 0.36, 440 * this.u), t: 0, mode: 'enter', elev: 62, scale: 1, alpha: 1, flash: 0 });
-    b.max = 5200 * this.hpScale;
+    b.max = 3380 * this.hpScale; // 5200 - 35%
     b.hp = b.max;
     this.phase = 'bossEnter';
     this.phaseT = 0;
@@ -2349,16 +2349,8 @@ export class ShmupStage {
       ctx.fillStyle = g;
       ctx.fillRect(b.x - b.w, b.y - b.w, b.w * 2, b.w * 2);
       ctx.restore();
+      // hits read through the sparks and the beam flaring (no flat overlay: the hull is seen from steeply above)
       drawUfo3D(ctx, { key: 'shmupBoss', x: b.x, y: b.y, width: b.w, time: this.time, elevDeg: b.elev, viewH: H, beam: 0.4 + (b.flash > 0 ? 0.6 : 0) });
-      if (b.flash > 0) {
-        ctx.save();
-        ctx.globalAlpha = 0.25;
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.ellipse(b.x, b.y, b.w * 0.45, b.w * 0.18, 0, 0, TAU);
-        ctx.fill();
-        ctx.restore();
-      }
       return;
     }
     // retreat rush: render at a capped size into a buffer, then blit scaled with a radial zoom blur
