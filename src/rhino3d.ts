@@ -310,12 +310,15 @@ export function drawRhino3D(ctx: CanvasRenderingContext2D, o: RhinoDrawOpts): bo
   const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1.25 : 1.75);
   const pw = Math.max(2, Math.round(cssW * pr));
   const ph = Math.max(2, Math.round(cssH * pr));
-  if (pw !== rendererW || ph !== rendererH) {
+  // Grow-only drawing buffer: resizing a WebGL canvas reallocates its framebuffer (a GPU stall), and the frame size
+  // changes every call (different models, depths, hop heights). Render into the bottom-left viewport instead.
+  if (pw > rendererW || ph > rendererH) {
+    rendererW = Math.max(rendererW, Math.ceil(pw / 64) * 64);
+    rendererH = Math.max(rendererH, Math.ceil(ph / 64) * 64);
     r.setPixelRatio(1);
-    r.setSize(pw, ph, false);
-    rendererW = pw;
-    rendererH = ph;
+    r.setSize(rendererW, rendererH, false);
   }
+  r.setViewport(0, 0, pw, ph);
   const fovR = (FOV * Math.PI) / 180;
   const dist = cssH / H / (2 * Math.tan(fovR / 2));
   camera.aspect = cssW / cssH;
@@ -366,7 +369,7 @@ export function drawRhino3D(ctx: CanvasRenderingContext2D, o: RhinoDrawOpts): bo
   if (o.flash && o.flash > 0) {
     ctx.filter = o.tint ? 'sepia(1) saturate(6) hue-rotate(-50deg) brightness(1.1)' : `brightness(${(1 + o.flash * 5).toFixed(2)})`;
   }
-  ctx.drawImage(r.domElement, 0, 0, pw, ph, left, top, cssW, cssH);
+  ctx.drawImage(r.domElement, 0, rendererH - ph, pw, ph, left, top, cssW, cssH);
   ctx.restore();
   return true;
 }

@@ -337,15 +337,18 @@ export function drawChicken3D(ctx: CanvasRenderingContext2D, o: ChickenDrawOpts)
   const cssW = Math.ceil(H * span * 1.5);
   const above = H * (1.5 + hop);
   const cssH = Math.ceil(above + H * 0.7);
-  const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1.25 : 1.75);
+  const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1 : 1.35); // ~50 px birds: higher ratios cost fill for no visible gain
   const pw = Math.max(2, Math.round(cssW * pr));
   const ph = Math.max(2, Math.round(cssH * pr));
-  if (pw !== rendererW || ph !== rendererH) {
+  // Grow-only drawing buffer: resizing a WebGL canvas reallocates its framebuffer (a GPU stall), and the frame size
+  // changes every call (different models, depths, hop heights). Render into the bottom-left viewport instead.
+  if (pw > rendererW || ph > rendererH) {
+    rendererW = Math.max(rendererW, Math.ceil(pw / 64) * 64);
+    rendererH = Math.max(rendererH, Math.ceil(ph / 64) * 64);
     r.setPixelRatio(1);
-    r.setSize(pw, ph, false);
-    rendererW = pw;
-    rendererH = ph;
+    r.setSize(rendererW, rendererH, false);
   }
+  r.setViewport(0, 0, pw, ph);
   const fovR = (FOV * Math.PI) / 180;
   const dist = cssH / H / (2 * Math.tan(fovR / 2));
   camera.aspect = cssW / cssH;
@@ -383,6 +386,6 @@ export function drawChicken3D(ctx: CanvasRenderingContext2D, o: ChickenDrawOpts)
   tmpV.set(0, 0, 0).project(camera);
   const gx = ((tmpV.x + 1) / 2) * cssW;
   const gy = ((1 - tmpV.y) / 2) * cssH;
-  ctx.drawImage(r.domElement, 0, 0, pw, ph, o.screenX - gx, o.groundY - gy, cssW, cssH);
+  ctx.drawImage(r.domElement, 0, rendererH - ph, pw, ph, o.screenX - gx, o.groundY - gy, cssW, cssH);
   return true;
 }
