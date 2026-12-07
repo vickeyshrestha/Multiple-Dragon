@@ -842,6 +842,7 @@ function renderDevModeScreen(): void {
         </div>
         <div class="menu-stack">
           <button id="dev-stage-1" class="arcade-btn">STAGE 1: KATHMANDU</button>
+          <button id="dev-stage-1-2" class="arcade-btn" style="border-color:#facc15;color:#facc15;">STAGE 1-2: HIMALAYAN PURSUIT (JET SHMUP)</button>
           <button id="dev-stage-2" class="arcade-btn">STAGE 2: POKHARA (THUNDERSTORM)</button>
           <button id="dev-stage-3" class="arcade-btn">STAGE 3: POKHARA, CIYA CAFE</button>
           <button id="dev-stage-4" class="arcade-btn">FINAL STAGE: CHITWAN</button>
@@ -866,7 +867,7 @@ function renderDevModeScreen(): void {
     renderDevModeScreen();
   });
 
-  const launchStage = async (stage: 1 | 2 | 3 | 4 | 5, startInIcyCave = false) => {
+  const launchStage = async (stage: 1 | 2 | 3 | 4 | 5, startInIcyCave = false, shmup = false) => {
     overlay.innerHTML = '';
     sound.unlockAllAudio();
     engine.updateViewportMode();
@@ -887,9 +888,12 @@ function renderDevModeScreen(): void {
       oneHitKill: devOneHitKillEnabled,
       startInIcyCave,
     });
+    // Stage 1-2 is the jet shmup flown between Stage 1 and Stage 2: start from Stage 1's state and jump straight in
+    if (shmup) engine.startShmupStage();
   };
 
   document.getElementById('dev-stage-1')?.addEventListener('click', () => { void launchStage(1); });
+  document.getElementById('dev-stage-1-2')?.addEventListener('click', () => { void launchStage(1, false, true); });
   document.getElementById('dev-stage-2')?.addEventListener('click', () => { void launchStage(2); });
   document.getElementById('dev-stage-3')?.addEventListener('click', () => { void launchStage(3); });
   document.getElementById('dev-stage-4')?.addEventListener('click', () => { void launchStage(4); });
