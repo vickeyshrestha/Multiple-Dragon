@@ -17,6 +17,31 @@ export interface TreeVariant {
   object: THREE.Object3D;
   /** card width / height */
   aspect: number;
+  /** upright copy of the card texture (glTF textures are stored bottom-up), source for the projected ground shadow */
+  shadowImg: HTMLCanvasElement | null;
+  /** transparent rows under the trunk base, as a fraction of the card height */
+  padBottom: number;
+}
+
+/** Card texture flipped upright + its empty bottom margin (for the 2D silhouette shadow). */
+function uprightTexture(map: THREE.Texture | null): { img: HTMLCanvasElement | null; pad: number } {
+  const src = map?.image as CanvasImageSource & { width: number; height: number } | undefined;
+  if (!src || !src.width || typeof document === 'undefined') return { img: null, pad: 0 };
+  const c = document.createElement('canvas');
+  c.width = src.width;
+  c.height = src.height;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  if (!g) return { img: null, pad: 0 };
+  g.translate(0, c.height);
+  g.scale(1, -1);
+  g.drawImage(src, 0, 0);
+  // one-time scan for the lowest opaque row (trunk base)
+  const data = g.getImageData(0, 0, c.width, c.height).data;
+  let bottom = c.height - 1;
+  scan: for (; bottom > 0; bottom--) {
+    for (let x = 0; x < c.width; x += 2) if (data[(bottom * c.width + x) * 4 + 3] > 110) break scan;
+  }
+  return { img: c, pad: (c.height - 1 - bottom) / c.height };
 }
 
 let variants: TreeVariant[] | null = null;
@@ -126,7 +151,8 @@ export function ensureKathmanduTrees(): Promise<TreeVariant[] | null> {
           mesh.receiveShadow = false;
           group.add(mesh);
         }
-        out.push({ name, object: group, aspect: w / Math.max(1e-6, h) });
+        const up = uprightTexture(map);
+        out.push({ name, object: group, aspect: w / Math.max(1e-6, h), shadowImg: up.img, padBottom: up.pad });
       }
       if (out.length === 0) throw new Error('no tree variants in pack');
       variants = out;

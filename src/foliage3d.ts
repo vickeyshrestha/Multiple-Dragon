@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { webglPixelRatio } from './graphicsSettings';
+import { drawSilhouetteShadow } from './sprites';
 import { ensureKathmanduTrees, getKathmanduTreeVariants, pickTreeVariant, type TreeVariant } from './kathmanduTrees';
 
 /**
@@ -69,6 +70,8 @@ interface BillboardTree {
   height: number;
   width: number;
   seed: number;
+  variant: TreeVariant;
+  flip: 1 | -1;
 }
 
 /** pooled 2D falling leaf (drawn on the game canvas right above the foliage layer) */
@@ -425,12 +428,36 @@ export class Foliage3DEngine {
     }
   }
 
-  /** Dark oval contact shadow under each visible billboard trunk, on the 2D ground (ground-decal pass). */
+  /**
+   * Real-time ground shadows (ground-decal pass): the tree's own canopy silhouette projected onto the street with the
+   * same sun / street-lamp projection as the heroes (soft penumbra, leans away from the nearest light), swaying with
+   * the tree, plus a dark oval contact shadow at the trunk.
+   */
   public drawTreeContactShadows(ctx: CanvasRenderingContext2D, cameraX: number): void {
+    const sc = this.camDist / (this.camDist + 16);
     for (const b of this.billboards) {
       if (!b.root.visible) continue;
       const x = this.screenX(b.worldX, cameraX);
-      const rx = Math.max(26, b.width * 0.16);
+      const img = b.variant.shadowImg;
+      if (img) {
+        const drawH = b.height * sc;
+        const drawW = b.width * sc;
+        // sway: rotation.z moves the crown sideways by -sin(rz) * h; shear the projected shadow by the same amount at its tip
+        const shear = -Math.sin(b.root.rotation.z) / 0.28;
+        ctx.save();
+        ctx.translate(x, b.baseScreenY);
+        ctx.transform(1, 0, shear, 1, 0, 0);
+        ctx.translate(-x, -b.baseScreenY);
+        drawSilhouetteShadow(ctx, img, x, b.baseScreenY, drawW, drawH, {
+          facing: b.flip,
+          baseAlpha: 0.46,
+          scaleY: -0.28,
+          skewX: -0.36,
+          footPadPx: b.variant.padBottom * drawH,
+        });
+        ctx.restore();
+      }
+      const rx = Math.max(22, b.width * 0.1);
       ctx.save();
       const g = ctx.createRadialGradient(x, b.baseScreenY, 2, x, b.baseScreenY, rx);
       g.addColorStop(0, 'rgba(8, 8, 10, 0.42)');
@@ -468,9 +495,10 @@ export class Foliage3DEngine {
       root.scale.set(height * flip * (0.94 + ((i * 13) % 5) * 0.03), height, height);
       root.rotation.y = (((i * 7) % 5) - 2) * 0.05; // subtle turn so neighbours do not look stamped
       const baseScreenY = this.laneTop + 14;
-      root.position.set(treePositions[i], this.toThreeY(baseScreenY), -16);
+      // sink the card by its empty bottom margin so the trunk base (not the card edge) stands on the street
+      root.position.set(treePositions[i], this.toThreeY(baseScreenY) - v.padBottom * height, -16);
       this.scene.add(root);
-      this.billboards.push({ root, worldX: treePositions[i], baseScreenY, height, width: height * v.aspect, seed: i * 1.37 + 0.4 });
+      this.billboards.push({ root, worldX: treePositions[i], baseScreenY, height, width: height * v.aspect * Math.abs(root.scale.x / height), seed: i * 1.37 + 0.4, variant: v, flip });
     }
   }
 
