@@ -421,7 +421,7 @@ export class SpriteBank {
     for (let i = 0; i < 8; i++) files.push(`vickey_ciya/walk_${i}.png`, `vickey_ciya/combat_${i}.png`); // Stage 3 tuxedo + sledgehammer
     for (let i = 1; i <= 9; i++) files.push(`enemy_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 39; i++) files.push(`exp_${String(i).padStart(2, '0')}.png`);
-    files.push('enemy_91_dead.png', 'enemy_92_dead.png'); // flat K.O. bodies (image_93 sheet)
+    files.push('enemy_91_dead.png', 'enemy_91_dead_sm.png'); // flat K.O. bodies (image_93 sheet; _sm = sized for the Olive Jacket thug)
 
     const propFiles = [
       'props/prop_momo.png',
@@ -1300,7 +1300,7 @@ export class SpriteBank {
         case 'falling':
           return 'exp_07.png';
         case 'down':
-          return dead ? 'enemy_92_dead.png' : 'exp_14.png'; // dead: flat on the road; alive: propped up, about to rise
+          return dead ? 'enemy_91_dead_sm.png' : 'exp_14.png'; // dead: flat on the road; alive: propped up, about to rise
         default:
           return 'exp_29.png';
       }
