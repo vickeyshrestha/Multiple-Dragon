@@ -1,4 +1,5 @@
 // Renders the 2.5D Kathmandu & Narayanhiti Palace Stage 1 backdrop with multi-layer parallax & living NPCs
+import { drawStreetMusicians } from './streetMusicians';
 import { onCanvasCacheReset } from './canvasReset';
 import { beginSkyFrame, drawSkyBalloons, drawSkyPlanes } from './skyTraffic';
 import { GlowColorKey, stampAdditiveGlow } from './sprites';
@@ -709,11 +710,11 @@ function drawPalaceDistrict(
     drawKidsFlyingKites(ctx, kx, base + 4, time);
   });
 
-  // Ladies practicing synchronized Nepali group dance
+  // Street musicians (guitar duo on cajons + saxophone), baked from a 3D scan
   [2420, 4340].forEach((dxWorld) => {
     const dx = dxWorld - cameraX;
     if (dx < -140 || dx > viewW + 140) return;
-    drawLadiesGroupDance(ctx, dx, base + 4, time);
+    if (!drawStreetMusicians(ctx, dx, base + 4, time, 'dusk')) drawLadiesGroupDance(ctx, dx, base + 4, time); // baked 3D street musicians
   });
 
   // Grand Narayanhiti Palace Complex & Ceremonial Gates (Boss Arena: x=7750..9550)
@@ -2296,11 +2297,11 @@ function drawPokharaLakeside(
     drawKidsFlyingKites(ctx, kx, base + 4, time);
   });
 
-  // Ladies practicing group folk dance
+  // Street musicians along Lakeside (guitar duo on cajons + saxophone)
   [2240, 4760].forEach((dxWorld) => {
     const dx = dxWorld - cameraX;
     if (dx < -140 || dx > viewW + 140) return;
-    drawLadiesGroupDance(ctx, dx, base + 4, time);
+    if (!drawStreetMusicians(ctx, dx, base + 4, time, 'night')) drawLadiesGroupDance(ctx, dx, base + 4, time); // baked 3D street musicians
   });
 
   // Stage 2 Boss Arena: Pokhara Peace Plaza + Background Tank!
