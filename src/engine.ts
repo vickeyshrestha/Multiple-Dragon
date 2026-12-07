@@ -52,6 +52,8 @@ import { drawTalkingPortrait, mouthFor, talkOpen } from './talkingPortrait';
 import { playVideoCutscene } from './videoCutscene';
 import { ShmupStage, ensureShmupAssets } from './shmupStage';
 import { SideShmupStage, ensureSideShmupAssets, type SideShmupHost } from './sideShmupStage';
+/** the disguised alien's voice while the UFO extracts a body */
+const ALIEN_EXTRACT_VOICE = '/audio/voice/alien_extract.mp3';
 
 interface ExtraPlayerSlot {
   id: 'player2' | 'player3' | 'player4';
@@ -1736,6 +1738,7 @@ export class BeatEmUpEngine {
     // Stage-to-stage carry keeps the special escalation; New Game / stage select (options given) restarts at Level 1
     const carryTier = stage >= 2 && !options && existingSessionId !== null && !prevP1GameOver ? this.player?.specialTier ?? 1 : 1;
     this.stop();
+    this.sound.stopVoiceClip(ALIEN_EXTRACT_VOICE); // the disguised-alien extraction voice never bleeds into the next stage
     this.currentStage = stage;
     this.callbacks.onStageReached?.(stage);
     this.selectedFighter = fighter;
@@ -1984,7 +1987,7 @@ export class BeatEmUpEngine {
     if (stage === 5) ensureRhinoModel(); // True Final Stage street bystanders (live 3D; baked sprites only as fallback)
     if (stage === 2 || stage === 4) ensureTankModel(); // live 3D tank (Stage 2 ally / Stage 4 hazard)
     setSoftShadowsByDefault(stage === 5); // open snowfield daylight: feathered silhouette shadows
-    this.sound.warmVoices(['/audio/voice/airstrike.mp3', '/audio/voice/alien_extract.mp3']);
+    this.sound.warmVoices(['/audio/voice/airstrike.mp3', ALIEN_EXTRACT_VOICE]);
     ensureUfoModel(); // live 3D UFO (boss abductions, epilogues, cave extraction, true ending)
     if (stage === 1 || stage === 2 || stage === 3 || stage === 5) void ensureGunnerSprites(); // 3D mercenary shotgunner // bake the temple monkey frames (~1 s, once per session)
     this.stage3Phase = 'street';
@@ -2220,6 +2223,7 @@ export class BeatEmUpEngine {
   /** Stage 1 (or 3) is cleared: fly the Stage 1-2 (or 3-1) aerial pursuit, then land in Stage 2 (or 4). */
   public startShmupStage(kind: '1-2' | '3-1' = '1-2'): void {
     if (this.shmup) return;
+    this.sound.stopVoiceClip(ALIEN_EXTRACT_VOICE);
     this.touchChargeHeld = false;
     const host = this.canvas.parentElement ?? document.body;
     this.ufoAbduction = null;
@@ -4588,7 +4592,7 @@ export class BeatEmUpEngine {
       ua.timer += dt;
       // the alien speaks the moment its tractor beam grabs the body (same beamStart as drawUfoAbduction)
       const beamStartT = this.currentStage === 1 ? 4.1 : 1.3;
-      if (prevT < beamStartT && ua.timer >= beamStartT) this.sound.playVoiceClip('/audio/voice/alien_extract.mp3', 2.2);
+      if (prevT < beamStartT && ua.timer >= beamStartT) this.sound.playVoiceClip(ALIEN_EXTRACT_VOICE, 2.2);
       this.updateSparksAndItems(dt);
 
       if (this.currentStage === 1) {
@@ -16467,7 +16471,7 @@ export class BeatEmUpEngine {
           next('lock');
           this.sound.playLockOn();
           this.sound.playTractorHum(1.75);
-          this.sound.playVoiceClip('/audio/voice/alien_extract.mp3', 2.2); // alien voice on every body it takes
+          this.sound.playVoiceClip(ALIEN_EXTRACT_VOICE, 2.2); // alien voice on every body it takes
         }
         break;
       }

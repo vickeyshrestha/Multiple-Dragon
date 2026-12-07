@@ -1144,6 +1144,25 @@ export class SoundEngine {
     this.playFilteredVoice(url, gainBoost, onEnded);
   }
 
+  /** Voice clips currently playing (or still decoding), so a stage change can cut them off. */
+  private activeVoices = new Map<string, Set<AudioBufferSourceNode>>();
+  private cancelledVoices = new Set<string>();
+
+  /** Stop every playing instance of a voice clip (and any still loading) right now. */
+  public stopVoiceClip(url: string): void {
+    this.cancelledVoices.add(url);
+    const set = this.activeVoices.get(url);
+    if (!set) return;
+    for (const s of set) {
+      try {
+        s.stop();
+      } catch {
+        /* already stopped */
+      }
+    }
+    set.clear();
+  }
+
   /** Fetch + decode voice lines ahead of time so the first play has no delay. */
   public warmVoices(urls: string[]): void {
     for (const u of urls) void this.getVoiceBuffer(u);
@@ -1159,9 +1178,10 @@ export class SoundEngine {
       onEnded?.();
       return;
     }
+    this.cancelledVoices.delete(url);
     void this.getVoiceBuffer(url)
       .then((buf) => {
-        if (!buf || this.muted) {
+        if (!buf || this.muted || this.cancelledVoices.has(url)) {
           onEnded?.();
           return;
         }
@@ -1199,7 +1219,14 @@ export class SoundEngine {
         lp.connect(comp);
         comp.connect(gain);
         gain.connect(ctx.destination);
+        let set = this.activeVoices.get(url);
+        if (!set) {
+          set = new Set();
+          this.activeVoices.set(url, set);
+        }
+        set.add(src);
         src.onended = () => {
+          this.activeVoices.get(url)?.delete(src);
           onEnded?.();
         };
         src.start();
