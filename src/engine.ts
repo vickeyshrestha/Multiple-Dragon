@@ -48,6 +48,7 @@ import { CIYA_COMBAT, CIYA_POSE, CIYA_SCALE, CIYA_WALK, CIYA_WALK_CYCLE } from '
 import { ensureMonkeySprites, getMonkeyFrame, MONKEY_DRAW_SCALE, monkeySpritesReady, type MonkeyAnim } from './monkeyEnemy';
 import { setWallStage } from './wallTextures';
 import { WeatherSystem } from './weather';
+import { playVideoCutscene } from './videoCutscene';
 import { ShmupStage, ensureShmupAssets } from './shmupStage';
 import { SideShmupStage, ensureSideShmupAssets, type SideShmupHost } from './sideShmupStage';
 
@@ -349,6 +350,8 @@ export class BeatEmUpEngine {
   } | null = null;
   private epilogueTimer = 0;
   private stage5EndingTimer = 0;
+  /** the Quesadilla swim-away video is on screen: the game holds still underneath it */
+  private stage5EndingVideo = false;
   /** Chitwan 3D hills + clouds, only alive during the True Final ending (Quesadilla's ocean leap) */
   private endingHills3d: ChitwanWorld3D | null = null;
   private stage5CavePhase: 'outdoor' | 'chasm_drop' | 'cave_fight' = 'outdoor';
@@ -1645,11 +1648,7 @@ export class BeatEmUpEngine {
         this.bossOutroPendingPos = null;
         if (this.stage5CavePhase === 'outdoor') {
           this.bossOutroPos = null;
-          const startEnding = () => {
-            this.stage5EndingTimer = 0.001;
-            this.sound.playEndingMusic();
-            this.sound.playGoChime();
-          };
+          const startEnding = () => this.playQuesadillaSwimAwayVideo();
           if (this.cutsceneActor) {
             // "TACTICAL RETREAT NUMBER TWO!": he scrambles up and sprints off the right edge, then the cliff leap
             this.bossExit = { phase: 'getup', timer: 0, getupDur: 1.0, speed: 380, animRate: 2.2, onDone: startEnding };
@@ -1897,6 +1896,7 @@ export class BeatEmUpEngine {
     this.fightBannerTimer = 0;
     this.epilogueTimer = 0;
     this.stage5EndingTimer = 0;
+    this.stage5EndingVideo = false;
     this.stage5CavePhase = 'outdoor';
     this.stage5ChasmDropTimer = 0;
     this.chasmParticles = [];
@@ -1930,7 +1930,8 @@ export class BeatEmUpEngine {
     // First arrival (Stage 1) is always the Nepal Airlines A350; later arrivals are Yeti Airlines or Buddha Air
     const arrivalAirline: AirlineId = stage === 1 ? 'nepal_airlines_a350' : Math.random() < 0.5 ? 'yeti_airlines' : 'buddha_air';
     this.stageIntroCutscene =
-      !this.flyCameraMode && !options?.startInIcyCave && startX <= 200
+      // Stage 1's TIA landing is now the LandKathmandu.mp4 video cutscene (main.ts), played before the game starts
+      stage !== 1 && !this.flyCameraMode && !options?.startInIcyCave && startX <= 200
         ? { stage, timer: 0, duration: 6.0, airline: arrivalAirline, touchFx: false }
         : null;
     const channels = [
@@ -4258,6 +4259,8 @@ export class BeatEmUpEngine {
       }
       return;
     }
+
+    if (this.stage5EndingVideo) return;
 
     if (this.stage5EndingTimer > 0) {
       this.stage5EndingTimer += dt;
@@ -17211,6 +17214,44 @@ export class BeatEmUpEngine {
       }
       ctx.restore();
     }
+  }
+
+  /**
+   * True Final ending: Quesadilla, beaten, runs off and swims away (video cutscene, replacing the canvas ocean leap),
+   * then the story carries on exactly as before: ending music + the chasm drop into the ice cave.
+   */
+  private playQuesadillaSwimAwayVideo(): void {
+    this.stage5EndingVideo = true;
+    this.sound.stopMusic();
+    void playVideoCutscene(
+      [
+        {
+          kind: 'video',
+          src: '/video/quesadilla_swim_away.mp4',
+          holdEnd: 3.5,
+          fancy: {
+            at: 0.8,
+            kicker: 'BREAKING NEWS',
+            title: 'QUESADILLA HAS LEFT NEPAL. FOREVER.',
+            lines: [
+              'Last seen doing the backstroke toward the Bay of Bengal.',
+              'Sources say he is hunting a *secret formula* to finally grow taller.',
+              'He packed: 3 pairs of elevator shoes, 1 stool, zero shame.',
+            ],
+          },
+        },
+      ],
+      { loadingScreen: false }
+    ).then(() => {
+      this.stage5EndingVideo = false;
+      this.sound.playEndingMusic();
+      this.sound.playGoChime();
+      // same hand-off the canvas ending made when it finished
+      this.stage5CavePhase = 'chasm_drop';
+      this.stage5ChasmDropTimer = 0.001;
+      this.screenShake = 14;
+      this.sound.playSlam();
+    });
   }
 
   private renderStageIntroCutscene(ctx: CanvasRenderingContext2D, w: number, h: number, compact: boolean): void {

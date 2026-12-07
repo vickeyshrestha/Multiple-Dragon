@@ -1,5 +1,6 @@
 import './style.css';
 import { preloadStageTextures } from './texturePreload';
+import { playVideoCutscene, type CutsceneStep } from './videoCutscene';
 import { drawUfo3D } from './ufo3d';
 import { SoundEngine } from './audio';
 import { applyGraphicsPreset, getGraphicsSettings, MAX_FEATURE_LABELS, setMaxFeature, updateGraphicsSettings, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
@@ -842,6 +843,7 @@ function renderContinueStageScreen(): void {
   const launchStage = async (st: 1 | 2 | 3 | 4 | 5) => {
     overlay.innerHTML = '';
     sound.unlockAllAudio();
+    if (st === 1) await playStage1Intro(selectedFighter);
     engine.updateViewportMode();
     if (!sprites.loaded) {
       await sprites.loadAll();
@@ -917,6 +919,7 @@ function renderDevModeScreen(): void {
   const launchStage = async (stage: 1 | 2 | 3 | 4 | 5, startInIcyCave = false, shmup: false | '1-2' | '3-1' = false) => {
     overlay.innerHTML = '';
     sound.unlockAllAudio();
+    if (stage === 1 && !shmup && !startInIcyCave) await playStage1Intro(selectedFighter);
     engine.updateViewportMode();
     if (!sprites.loaded) {
       await sprites.loadAll();
@@ -1673,8 +1676,10 @@ function renderFighterSelectScreen(): void {
     setStoredPlayerName(cleanName);
     await persistence.initPlayer(cleanName);
     const story = CHARACTER_STORIES[selectedFighter] ?? CHARACTER_STORIES.saroj;
-    showCharacterPrologue(story, () => {
+    showCharacterPrologue(story, async () => {
       overlay.innerHTML = '';
+      await playStage1Intro(selectedFighter);
+      engine.updateViewportMode();
       const use2P = local2PEnabled && isPcDevice() && multiplayerCount > 1;
       engine.startNewGame(140, PLAYER_MAX_HP, 7, 0, null, 1, selectedFighter, {
         twoPlayer: use2P,
@@ -1722,6 +1727,40 @@ function renderFighterSelectScreen(): void {
     const muted = sound.toggleMute();
     (e.target as HTMLButtonElement).textContent = muted ? 'MUSIC: OFF' : 'MUSIC: ON';
   });
+}
+
+/** Stage 1 opening: the hero's video cutscene (Saroj: Canada -> Doha -> Kathmandu; everyone: the TIA landing),
+ * then a LOADING screen that holds until every Stage 1 asset is decoded, so the stage starts without stutter. */
+function playStage1Intro(fighter: FighterId): Promise<void> {
+  sound.stopIntroMusic();
+  sound.stopMusic();
+  const landing: CutsceneStep = {
+    kind: 'video',
+    src: '/video/land_kathmandu.mp4',
+    caption: 'LANDED AT TIA, KATHMANDU',
+    sub: 'Tribhuvan International Airport',
+  };
+  const steps: CutsceneStep[] =
+    fighter === 'saroj'
+      ? [
+          { kind: 'video', src: '/video/saroj_cutscene.mp4' },
+          { kind: 'card', text: 'SAROJ DECIDES TO SAVE HER.', seconds: 3 },
+          { kind: 'video', src: '/video/takeoff_toronto.mp4', caption: 'TOOK OFF FROM TORONTO, CANADA', sub: 'Next stop: Kathmandu, the cheap way' },
+          {
+            kind: 'card',
+            text: 'CHEAP TRANSIT IN DOHA',
+            sub: 'The cheapest ticket money can buy. Saroj spends the layover sleeping on the airport floor.',
+            seconds: 5,
+          },
+          landing,
+        ]
+      : [landing];
+  const load = async () => {
+    if (!sprites.loaded) await sprites.loadAll();
+    await preloadStageTextures(1);
+    await fetch('/audio/bgm.mp3').then((r) => r.arrayBuffer()).catch(() => undefined); // stage theme into the cache
+  };
+  return playVideoCutscene(steps, { load, minLoadingSeconds: 2.5 });
 }
 
 function showCharacterPrologue(story: CharacterStory, onDone: () => void): void {
