@@ -13,7 +13,7 @@
  * - Star Fox-style radio chatter; on touch devices the radio has its own comms dock under the play area
  * Everything is pooled (bullets, shots, stars, particles) so a dense screen costs no allocations per frame.
  */
-import { drawJetSide3D, ensureJetModel } from './fighterJet3d';
+import { drawJetSide3D, ensureJetModel, JET_PAINT } from './fighterJet3d';
 import { ensureSanctumModel, renderSanctum, sanctumPlaneDepth, sanctumPortrait, sanctumUnproject, type SanctumFrame } from './sanctumDragon3d';
 import { drawBridge3D, ensureBridgeModel } from './gorgeBridge3d';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
@@ -1610,6 +1610,7 @@ export class SideShmupStage {
           this.boom(b.x, b.y, 380 * u, 0, 0.9);
           for (let i = 0; i < 60; i++) this.star(b.x + (R() - 0.5) * b.rx * 2, b.y + (R() - 0.5) * b.ry * 2, 200);
           this.hostApi.sound.playBigExplosion(1);
+          this.hostApi.sound.playShmupBoom(true);
         }
         if (d.t > 3.0) {
           d.on = false;
@@ -2404,7 +2405,8 @@ export class SideShmupStage {
       const blink = p.invuln > 0 && p.state === 'fly' && Math.floor(this.time * 18) % 2 === 0;
       const alpha = blink ? 0.45 : 1;
       const size = 150 * u;
-      if (p.idx === 0 || !p.sheet) {
+      {
+        // every pilot flies the 3D jet in their own paint (P1 purple, P2 red, P3 navy, P4 emerald)
         // afterburner behind the tail (left), longer when boosting forward
         const fl = this.flameSprite;
         if (fl) {
@@ -2418,20 +2420,7 @@ export class SideShmupStage {
         }
         const pitch = clamp(-p.vy * 0.0012, -0.35, 0.35);
         const roll = clamp(p.vy * 0.0014, -0.45, 0.45);
-        if (!drawJetSide3D(ctx, p.x, p.y, size, pitch, roll, alpha)) this.drawFallbackJet(ctx, p, alpha);
-      } else {
-        const sh = p.sheet;
-        if (ready(sh)) {
-          const cw = sh.naturalWidth / 4;
-          const ch = sh.naturalHeight / 2;
-          const frame = p.vy < -40 ? 1 : p.vy > 40 ? 2 : p.vx > 60 ? 3 : 0;
-          const dw = 132 * u;
-          const dh = dw * (ch / cw);
-          ctx.save();
-          ctx.globalAlpha = alpha;
-          ctx.drawImage(sh, frame * cw, 0, cw, ch, p.x - dw * 0.5, p.y - dh * 0.5, dw, dh);
-          ctx.restore();
-        } else this.drawFallbackJet(ctx, p, alpha);
+        if (!drawJetSide3D(ctx, p.x, p.y, size, pitch, roll, alpha, JET_PAINT[p.info.slotIdx % 4])) this.drawFallbackJet(ctx, p, alpha);
       }
       // charge glow at the nose
       if (p.charge > 0.05 && p.state === 'fly') {

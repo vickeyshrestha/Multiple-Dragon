@@ -39,6 +39,8 @@ const MUSIC: Record<MusicKey, { src: string; volume: number }> = {
   shmupBoss: { src: '/audio/stage1_2_boss.mp3', volume: 0.48 }, // Stage 1-2 Alienship fight
 };
 
+const SHMUP_BLAST_URL = '/audio/shmup_explosion.wav';
+
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private tracks = new Map<MusicKey, HTMLAudioElement>();
@@ -402,6 +404,7 @@ export class SoundEngine {
 
   /** Stage 1-2 aerial shmup: flight BGM, or the Alienship fight track. */
   playShmupMusic(boss: boolean): void {
+    void this.getVoiceBuffer(SHMUP_BLAST_URL); // warm the plane-blast sample before the first kill
     this.currentStage = 1;
     this.playBossTrack(boss ? 'shmupBoss' : 'shmup', !boss);
   }
@@ -1513,25 +1516,39 @@ export class SoundEngine {
     this.shmupNoiseBurst(ctx, now, 0.05, 'bandpass', 2600, 1400, 0.035);
   }
 
-  /** Enemy craft popping: small = drone, big = gunship / carrier. */
+  private shmupBlastVoices = 0;
+  private shmupLastBlast = 0;
+
+  /**
+   * Plane blast (Stages 1-2 / 3-1): the retro explosion sample for every craft that goes down (enemies, players,
+   * bosses). big = heavier: louder, pitched down. Voices are capped so a bomb wiping a wave doesn't clip.
+   * Until the sample has decoded, the old synth burst stands in.
+   */
   playShmupBoom(big = false): void {
     const ctx = this.ensureCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
-    this.shmupNoiseBurst(ctx, now, big ? 0.7 : 0.28, 'lowpass', big ? 1800 : 2600, big ? 90 : 240, big ? 0.32 : 0.14);
-    if (big) {
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.type = 'sine';
-      o.frequency.setValueAtTime(80, now);
-      o.frequency.exponentialRampToValueAtTime(30, now + 0.5);
-      g.gain.setValueAtTime(0.35, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
-      o.connect(g);
-      g.connect(ctx.destination);
-      o.start(now);
-      o.stop(now + 0.6);
+    const buf = this.voiceBuffers.get(SHMUP_BLAST_URL);
+    if (!buf) {
+      void this.getVoiceBuffer(SHMUP_BLAST_URL);
+      this.shmupNoiseBurst(ctx, now, big ? 0.7 : 0.28, 'lowpass', big ? 1800 : 2600, big ? 90 : 240, big ? 0.32 : 0.14);
+      return;
     }
+    if (this.shmupBlastVoices >= 6 || (!big && now - this.shmupLastBlast < 0.045)) return;
+    this.shmupLastBlast = now;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = (big ? 0.82 : 1.0) * (0.94 + Math.random() * 0.12);
+    const g = ctx.createGain();
+    g.gain.value = big ? 0.95 : 0.6;
+    src.connect(g);
+    g.connect(ctx.destination);
+    this.shmupBlastVoices++;
+    src.onended = () => {
+      this.shmupBlastVoices = Math.max(0, this.shmupBlastVoices - 1);
+      g.disconnect();
+    };
+    src.start(now);
   }
 
   /** Radio squelch + static crackle that opens each pilot's transmission. */

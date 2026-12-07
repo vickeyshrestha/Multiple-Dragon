@@ -10,10 +10,11 @@
  * - Star Fox-style radio chatter (shmupRadio) on a timeline
  * Everything is pooled (bullets, shots, stars, particles) so a dense screen costs no allocations per frame.
  */
-import { drawJet3D, ensureJetModel } from './fighterJet3d';
+import { drawJet3D, ensureJetModel, JET_PAINT } from './fighterJet3d';
 import { drawUfo3D, ensureUfoModel, ufoPortraitCanvas } from './ufo3d';
-import { CHOVAR_SPAN, chovarPortrait, chovarProject, chovarUnproject, ensureChovarModel, planeDepth, renderChovar, type ChovarFrame } from './chovarDragon3d';
+import { chovarPortrait, chovarProject, chovarUnproject, ensureChovarModel, planeDepth, renderChovar, type ChovarFrame } from './chovarDragon3d';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
+import { Silhouette } from './shadowCaster';
 import type { SoundEngine } from './audio';
 import type { FighterId, Player } from './types';
 
@@ -269,6 +270,13 @@ export class ShmupStage {
   // boss (Alienship)
   private boss = { on: false, x: 0, y: 0, w: 380, hp: 1, max: 1, t: 0, a: 0, fA: 0, fB: 0, fC: 0, flash: 0, b: 0, mode: 'enter' as 'enter' | 'fight' | 'retreat' | 'gone', elev: 62, scale: 1, alpha: 1, rt: 0 };
   private ufoBuf: HTMLCanvasElement | null = null;
+  /** ground shadows: each caster's real silhouette (jets / boss from the previous frame, the mid-boss live) */
+  private pilotShadows = [new Silhouette(), new Silhouette(), new Silhouette(), new Silhouette()];
+  private pilotShadowOn = [false, false, false, false];
+  private bossShadow = new Silhouette(0.3);
+  private bossShadowOn = false;
+  private midShadow = new Silhouette(0.22);
+  private enemyShadows: Silhouette[] = [];
   // mid-boss (Chovar ko Putali): world units, depth = distance below the lens
   private mid = {
     on: false, mode: 'enter' as MidMode,
@@ -1051,6 +1059,7 @@ export class ShmupStage {
     this.dropCapsule(bx + 50 * this.u, by, 'P');
     this.hostApi.sound.playBossRoar();
     this.hostApi.sound.playBigExplosion(1);
+    this.hostApi.sound.playShmupBoom(true);
     this.radio.play(this.lines(S_MID_DOWN));
   }
 
@@ -1417,6 +1426,7 @@ export class ShmupStage {
     this.radio.clear();
     this.radio.play(this.lines(S_ALIEN));
     this.hostApi.sound.playBigExplosion(0.8);
+    this.hostApi.sound.playShmupBoom(true);
     this.hostApi.sound.playTractorHum(2.6);
   }
 
@@ -2062,10 +2072,10 @@ export class ShmupStage {
         hurt: m.hurt > 0 && Math.floor(this.time * 16) % 2 === 0 ? 1 : 0, // flickers, so a steady laser doesn't paint him solid red
       });
       m.frame = midFrame;
-      if (midFrame) this.drawMidShadow(ctx, pd);
-      if (midFrame && m.depth >= pd) this.drawMid(ctx, midFrame, pd);
     }
+    if (midFrame && m.depth >= pd) this.drawMid(ctx, midFrame, pd);
     this.drawGroundFog(ctx);
+    this.drawGroundShadows(ctx, midFrame, pd); // over the haze: under it they washed out to nothing
     this.drawRiseBalls(ctx, pd);
     this.drawEnemies(ctx);
     this.drawBoss(ctx);
@@ -2206,22 +2216,55 @@ export class ShmupStage {
     ctx.restore();
   }
 
-  private drawMidShadow(ctx: CanvasRenderingContext2D, pd: number): void {
+  /**
+   * Stencil shadows on the jungle far below: every jet, enemy craft, the alien ship and Chovar ko Putali cast their
+   * true silhouette, offset right and a little down along the low sun (so even jets at the bottom edge keep theirs on screen), shrunk by the drop to the terrain.
+   */
+  private drawGroundShadows(ctx: CanvasRenderingContext2D, midFrame: ChovarFrame | null, pd: number): void {
+    const u = this.u;
+    const dx = 128 * u;
+    const dy = 62 * u;
+    const K = 0.66;
+    const A = 0.5;
     const m = this.mid;
-    // its shadow on the jungle far below: offset along the sun, size of the wingspan at the terrain depth
-    const terrain = pd * 6;
-    const p = chovarProject(m.x + 2, m.y - 3, terrain, this.W, this.H);
-    const span = CHOVAR_SPAN * p.pxPerUnit;
-    ctx.save();
-    ctx.globalAlpha = clamp(0.32 * (1 - m.depth / terrain), 0, 0.3);
-    ctx.fillStyle = '#04140a';
-    ctx.translate(p.sx, p.sy);
-    ctx.rotate(-m.heading);
-    ctx.beginPath();
-    ctx.ellipse(0, 0, span * 0.5, span * 0.2, 0, 0, TAU);
-    ctx.ellipse(0, -span * 0.12, span * 0.12, span * 0.3, 0, 0, TAU);
-    ctx.fill();
-    ctx.restore();
+    if (midFrame && m.on) {
+      const terrain = pd * 6;
+      const near = clamp(m.depth / terrain, 0, 1); // 1 = skimming the canopy: the shadow tucks in under him
+      this.midShadow.capture(midFrame.canvas, 0, 0, midFrame.srcW, midFrame.srcH, this.W, this.H);
+      const mp = chovarProject(m.x, m.y, m.depth, this.W, this.H);
+      const k = K + (1 - K) * near;
+      const ox = mp.sx + dx * 1.4 * (1 - near);
+      const oy = mp.sy + dy * 1.4 * (1 - near);
+      const sink = clamp((m.depth - pd * 1.15) / (pd * 2.6), 0, 1);
+      this.midShadow.draw(ctx, ox + (this.W / 2 - mp.sx) * k, oy + (this.H / 2 - mp.sy) * k, k, A * (1 - 0.6 * sink));
+    }
+    if (this.enemyShadows.length === 0 && this.enemyFrames.length) {
+      this.enemyShadows = this.enemyFrames.map((f) => {
+        const sh = new Silhouette(0.3);
+        sh.capture(f, 0, 0, f.width, f.height, f.width, f.height);
+        return sh;
+      });
+    }
+    if (this.enemyShadows.length) {
+      for (const e of this.enemies) {
+        if (!e.on) continue;
+        const fi = ENEMY_FRAME[e.type];
+        const sh = this.enemyShadows[fi];
+        const spr = this.enemyFrames[fi];
+        if (!sh || !spr) continue;
+        const k = ((e.r * ENEMY_DRAW_K[e.type]) / spr.width) * K;
+        const rot = e.type === 'carrier' ? e.ang : clamp(-e.vx * 0.0015, -0.22, 0.22);
+        sh.draw(ctx, e.x + dx, e.y + dy, k, A, rot);
+      }
+    }
+    const b = this.boss;
+    if (b.on && this.bossShadowOn && (b.mode !== 'retreat' || b.scale <= 1.02)) {
+      this.bossShadow.draw(ctx, b.x + dx * 1.9, b.y + dy * 1.9, K, A * 0.85);
+    }
+    for (const p of this.pilots) {
+      if (!this.pilotShadowOn[p.idx] || p.state === 'wait' || p.state === 'boom') continue;
+      this.pilotShadows[p.idx]?.draw(ctx, p.x + dx, p.y + dy, K, A);
+    }
   }
 
   private drawMid(ctx: CanvasRenderingContext2D, f: ChovarFrame, pd: number): void {
@@ -2296,15 +2339,6 @@ export class ShmupStage {
       const rot = e.type === 'carrier' ? e.ang : clamp(-e.vx * 0.0015, -0.22, 0.22);
       ctx.save();
       ctx.translate(e.x, e.y);
-      if (e.type === 'gunship' || e.type === 'carrier') {
-        ctx.save();
-        ctx.globalAlpha = 0.3;
-        ctx.filter = 'brightness(0)';
-        ctx.translate(16 * u, 22 * u);
-        ctx.rotate(rot);
-        ctx.drawImage(spr, -dw / 2, -dh / 2, dw, dh); // drop shadow on the terrain
-        ctx.restore();
-      }
       ctx.rotate(rot);
       // engine thruster glow trailing above (behind) the hull
       if (fl && e.type !== 'carrier') {
@@ -2350,7 +2384,7 @@ export class ShmupStage {
       ctx.fillRect(b.x - b.w, b.y - b.w, b.w * 2, b.w * 2);
       ctx.restore();
       // hits read through the sparks and the beam flaring (no flat overlay: the hull is seen from steeply above)
-      drawUfo3D(ctx, { key: 'shmupBoss', x: b.x, y: b.y, width: b.w, time: this.time, elevDeg: b.elev, viewH: H, beam: 0.4 + (b.flash > 0 ? 0.6 : 0) });
+      this.bossShadowOn = drawUfo3D(ctx, { key: 'shmupBoss', x: b.x, y: b.y, width: b.w, time: this.time, elevDeg: b.elev, viewH: H, beam: 0.4 + (b.flash > 0 ? 0.6 : 0), shadowOut: this.bossShadow });
       return;
     }
     // retreat rush: render at a capped size into a buffer, then blit scaled with a radial zoom blur
@@ -2481,7 +2515,8 @@ export class ShmupStage {
         continue;
       }
       const size = 104 * u;
-      if (p.idx === 0) {
+      {
+        // every pilot flies the 3D jet in their own paint (P1 purple, P2 red, P3 navy, P4 emerald)
         // twin afterburner cones (behind the 3D jet)
         const fl = this.flameSprite;
         if (fl) {
@@ -2496,20 +2531,9 @@ export class ShmupStage {
           }
           ctx.restore();
         }
-        if (!drawJet3D(ctx, p.x, p.y, size, p.bank, clamp(-p.vy * 0.0008, -0.25, 0.25), alpha)) this.drawFallbackJet(ctx, p, alpha);
-      } else {
-        const sh = p.sheet;
-        if (ready(sh)) {
-          const cw = sh.naturalWidth / 4;
-          const ch = sh.naturalHeight / 2;
-          // always the straight-up frame 0 (the banking frames of the sheets are cropped / not needed)
-          const dh = 112 * u;
-          const dw = dh * (cw / ch);
-          ctx.save();
-          ctx.globalAlpha = alpha;
-          ctx.drawImage(sh, 0, 0, cw, ch, p.x - dw / 2, p.y - dh * 0.45, dw, dh);
-          ctx.restore();
-        } else this.drawFallbackJet(ctx, p, alpha);
+        const sh = this.pilotShadows[p.idx];
+        this.pilotShadowOn[p.idx] = drawJet3D(ctx, p.x, p.y, size, p.bank, clamp(-p.vy * 0.0008, -0.25, 0.25), alpha, JET_PAINT[p.info.slotIdx % 4], sh);
+        if (!this.pilotShadowOn[p.idx]) this.drawFallbackJet(ctx, p, alpha);
       }
       if (p.shield > 0) {
         ctx.save();

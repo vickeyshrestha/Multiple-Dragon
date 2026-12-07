@@ -17,6 +17,7 @@
  *   rebuilt after a context loss; pixel ratio capped (1.25 touch / 1.75 desktop)
  */
 import * as THREE from 'three';
+import type { Silhouette } from './shadowCaster';
 import { isTouchDevice } from './graphicsSettings';
 import { onCanvasCacheReset } from './canvasReset';
 
@@ -230,6 +231,8 @@ export interface UfoDrawOpts {
   viewH?: number;
   /** extra glow of the emitter ring (0..1), e.g. while the tractor beam is on */
   beam?: number;
+  /** capture this frame's silhouette for a ground shadow */
+  shadowOut?: Silhouette;
 }
 
 /** Render + composite one saucer. Returns false when the model / WebGL isn't available (caller may skip or fall back). */
@@ -308,6 +311,7 @@ export function drawUfo3D(ctx: CanvasRenderingContext2D, o: UfoDrawOpts): boolea
   if (o.alpha !== undefined && o.alpha < 1) ctx.globalAlpha *= Math.max(0, o.alpha);
   ctx.drawImage(r.domElement, 0, 0, pw, ph, o.x - cssW / 2, o.y - cssH / 2, cssW, cssH);
   ctx.restore();
+  o.shadowOut?.capture(r.domElement, 0, 0, pw, ph, cssW, cssH);
   return true;
 }
 

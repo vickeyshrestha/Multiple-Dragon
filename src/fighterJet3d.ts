@@ -8,6 +8,7 @@
  * drawImage'd centred on the jet. Image-based specular from a one-time PMREM room environment (no shadow maps).
  */
 import * as THREE from 'three';
+import type { Silhouette } from './shadowCaster';
 import { isTouchDevice } from './graphicsSettings';
 import { onCanvasCacheReset } from './canvasReset';
 
@@ -48,6 +49,15 @@ onCanvasCacheReset(() => dropRenderer());
  * faces. Reads as painted metal with detail rather than a flat purple block.
  */
 const worldToJet = new THREE.Matrix4();
+/** per-player paint: P1 purple, P2 red, P3 navy blue, P4 emerald (the same model, recoloured per draw) */
+export const JET_PAINT = [0x7b3fd0, 0xc81e24, 0x1f3f9e, 0x0f9f62] as const;
+const hullMats: THREE.MeshStandardMaterial[] = [];
+let paintNow = -1;
+function setPaint(hex: number): void {
+  if (hex === paintNow) return;
+  paintNow = hex;
+  for (const m of hullMats) m.color.setHex(hex);
+}
 function triplanarHull(mat: THREE.MeshStandardMaterial): void {
   const tex = mat.map;
   if (!tex) return;
@@ -57,7 +67,9 @@ function triplanarHull(mat: THREE.MeshStandardMaterial): void {
   mat.normalMap = null; // its UVs are collapsed too
   mat.metalness = 0.35;
   mat.roughness = 0.38;
-  mat.color.set(0x7b3fd0); // purple
+  mat.color.set(JET_PAINT[0]); // purple by default; setPaint() recolours per draw
+  hullMats.push(mat);
+  paintNow = JET_PAINT[0];
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWorldToJet = { value: worldToJet };
     shader.vertexShader = shader.vertexShader
@@ -96,7 +108,7 @@ float triLum = 0.5;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = clamp(roughnessFactor * mix(1.25, 0.85, triLum), 0.05, 1.0);`);
   };
-  mat.customProgramCacheKey = () => 'jet-hull-purple';
+  mat.customProgramCacheKey = () => 'jet-hull-paint';
   mat.needsUpdate = true;
 }
 
@@ -215,7 +227,7 @@ function dropRenderer(): void {
  * Render + composite the jet centred at (x, y), `size` px nose-to-tail.
  * bank: radians, + = right wing dips (strafing right); pitch: radians, + = nose up toward the lens (climbing).
  */
-export function drawJet3D(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, bank: number, pitch: number, alpha = 1): boolean {
+export function drawJet3D(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, bank: number, pitch: number, alpha = 1, paint: number = JET_PAINT[0], shadow?: Silhouette): boolean {
   ensureJetModel();
   if (loadState !== 'ready') return false;
   const r = getRenderer();
@@ -238,12 +250,14 @@ export function drawJet3D(ctx: CanvasRenderingContext2D, x: number, y: number, s
   camera.lookAt(0, 0, 0.04);
   camera.updateProjectionMatrix();
   bankGroup.rotation.set(-pitch, 0, bank, 'ZXY');
+  setPaint(paint);
   syncHullSpace();
   r.render(scene, camera);
   ctx.save();
   if (alpha < 1) ctx.globalAlpha *= Math.max(0, alpha);
   ctx.drawImage(r.domElement, 0, 0, pw, pw, x - css / 2, y - css / 2, css, css);
   ctx.restore();
+  shadow?.capture(r.domElement, 0, 0, pw, pw, css, css); // ground-shadow stencil (drawn next frame, under everything)
   return true;
 }
 
@@ -252,7 +266,7 @@ export function drawJet3D(ctx: CanvasRenderingContext2D, x: number, y: number, s
  * jet's left flank, a little above, so the top of the fuselage reads; climbing pitches the nose up and rolls the
  * wings slightly into the turn. Renders only a wide rectangle around the jet; `size` = nose-to-tail px.
  */
-export function drawJetSide3D(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, pitch: number, roll: number, alpha = 1): boolean {
+export function drawJetSide3D(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, pitch: number, roll: number, alpha = 1, paint: number = JET_PAINT[0]): boolean {
   ensureJetModel();
   if (loadState !== 'ready') return false;
   const r = getRenderer();
@@ -280,6 +294,7 @@ export function drawJetSide3D(ctx: CanvasRenderingContext2D, x: number, y: numbe
   camera.updateProjectionMatrix();
   // pitch about the wing axis (+ = nose up), roll about the nose axis
   bankGroup.rotation.set(-pitch, 0, roll, 'ZXY');
+  setPaint(paint);
   syncHullSpace();
   r.render(scene, camera);
   ctx.save();
