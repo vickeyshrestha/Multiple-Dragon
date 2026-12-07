@@ -1,7 +1,7 @@
 {
   "name": "clash-in-kathmandu",
   "private": true,
-  "version": "1.2.40",
+  "version": "1.2.41",
   "description": "Injured Dragons - 2.5D Arcade Beat 'Em Up",
   "author": "Vickey Entertainment",
   "main": "electron/main.cjs",
