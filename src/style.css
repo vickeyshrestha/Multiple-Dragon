@@ -14,6 +14,12 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+html,
+body {
+  /* no double-tap / pinch zoom anywhere (iOS ignores user-scalable=no) */
+  touch-action: manipulation;
+}
+
 body {
   background: radial-gradient(circle at top, #1f0c18 0%, #050408 75%);
   color: #f8fafc;
@@ -660,6 +666,17 @@ body.desktop-app .arcade-shell {
   padding: 4px 10px;
   flex-shrink: 0;
   touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.touch-controls * {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .touch-controls.hidden {

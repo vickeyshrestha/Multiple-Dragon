@@ -2783,6 +2783,32 @@ function bindTouchControls(): void {
   const nub = document.getElementById('saturn-nub');
   let activePointerId: number | null = null;
 
+  // Mobile browsers (iOS Safari especially) zoom on a quick double tap and ignore user-scalable=no. The controls
+  // bar swallows its touches outright (every button works off pointer events, so no click is lost), and anywhere
+  // else in the page a second tap within 350 ms and pinch gestures are cancelled.
+  const controls = document.querySelector('.touch-controls');
+  const swallow = (e: Event) => {
+    if (e.cancelable) e.preventDefault();
+  };
+  controls?.addEventListener('touchstart', swallow, { passive: false });
+  controls?.addEventListener('touchend', swallow, { passive: false });
+  controls?.addEventListener('dblclick', swallow);
+  let lastTouchEnd = 0;
+  document.addEventListener(
+    'touchend',
+    (e) => {
+      const now = performance.now();
+      const t = e.target as Element | null;
+      // menus / buttons keep their clicks (they already can't zoom: touch-action manipulation)
+      const interactive = !!t?.closest?.('button, a, input, select, textarea, label, [role="button"], [contenteditable="true"]');
+      if (!interactive && now - lastTouchEnd < 350 && e.cancelable) e.preventDefault();
+      lastTouchEnd = now;
+    },
+    { passive: false }
+  );
+  document.addEventListener('dblclick', (e) => e.preventDefault());
+  for (const g of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(g, swallow, { passive: false });
+
   const clearDirs = () => {
     engine.setVirtualInput('up', false);
     engine.setVirtualInput('down', false);
