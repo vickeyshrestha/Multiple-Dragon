@@ -5,7 +5,7 @@ import { SoundEngine } from './audio';
 import { applyGraphicsPreset, getGraphicsSettings, MAX_FEATURE_LABELS, setMaxFeature, updateGraphicsSettings, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
 import { CHARACTER_STORIES, CharacterStory } from './characterStories';
 import pkg from '../package.json';
-import { BeatEmUpEngine } from './engine';
+import { BeatEmUpEngine, PLAYER_MAX_HP } from './engine';
 import { DeviceChoice, getConnectedGamepads, padHardwareName, pollGamepad } from './gamepad';
 import { SpriteBank } from './sprites';
 import { focusGraphicsPreview, mountGraphicsPreview, type PreviewFeature } from './graphicsPreview';
@@ -824,7 +824,7 @@ function renderContinueStageScreen(): void {
     }
     await preloadStageTextures(st);
     const useMulti = local2PEnabled && isPcDevice() && multiplayerCount > 1;
-    engine.startNewGame(140, 100, 7, 0, null, st, selectedFighter, {
+    engine.startNewGame(140, PLAYER_MAX_HP, 7, 0, null, st, selectedFighter, {
       twoPlayer: useMulti,
       playerCount: useMulti ? multiplayerCount : 1,
       p2Fighter: p2SelectedFighter,
@@ -899,7 +899,7 @@ function renderDevModeScreen(): void {
     }
     await preloadStageTextures(stage);
     const useMulti = local2PEnabled && isPcDevice() && multiplayerCount > 1;
-    engine.startNewGame(140, 100, 7, 0, null, stage, selectedFighter, {
+    engine.startNewGame(140, PLAYER_MAX_HP, 7, 0, null, stage, selectedFighter, {
       twoPlayer: useMulti,
       playerCount: useMulti ? multiplayerCount : 1,
       p2Fighter: p2SelectedFighter,
@@ -1652,7 +1652,7 @@ function renderFighterSelectScreen(): void {
     showCharacterPrologue(story, () => {
       overlay.innerHTML = '';
       const use2P = local2PEnabled && isPcDevice() && multiplayerCount > 1;
-      engine.startNewGame(140, 100, 7, 0, null, 1, selectedFighter, {
+      engine.startNewGame(140, PLAYER_MAX_HP, 7, 0, null, 1, selectedFighter, {
         twoPlayer: use2P,
         playerCount: use2P ? multiplayerCount : 1,
         p2Fighter: p2SelectedFighter,
@@ -1674,7 +1674,7 @@ function renderFighterSelectScreen(): void {
     await preloadStageTextures(1);
     engine.startNewGame(
       Math.max(140, activeSession.checkpoint_x),
-      Math.max(40, activeSession.hp),
+      Math.max(80, activeSession.hp),
       Math.max(1, activeSession.lives),
       activeSession.score,
       activeSession.id,
@@ -2739,7 +2739,7 @@ function renderEndScreen(
 
   document.getElementById('btn-retry')?.addEventListener('click', () => {
     overlay.innerHTML = '';
-    engine.startNewGame(140, 100, 7, 0, null, 1, selectedFighter, {
+    engine.startNewGame(140, PLAYER_MAX_HP, 7, 0, null, 1, selectedFighter, {
       p1Device: isPcDevice() ? p1DeviceChoice : 'any',
       slotDevices: [p2DeviceChoice, p3DeviceChoice, p4DeviceChoice],
     });

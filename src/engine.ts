@@ -208,6 +208,9 @@ const ATTACKING_STATES: ReadonlySet<string> = new Set(GOON_ATTACK_STATES);
 
 const BLOOD_PALETTE = ['#dc2626', '#991b1b', '#ef4444', '#7f1d1d'];
 
+/** player health pool (doubled from the original 100) */
+export const PLAYER_MAX_HP = 200;
+
 export class BeatEmUpEngine {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -613,7 +616,7 @@ export class BeatEmUpEngine {
     this.mahanayakPortrait = new Image();
     this.mahanayakPortrait.src = '/portraits/mahanayak.png';
 
-    this.player = this.createPlayer(140, 100, 7, 0);
+    this.player = this.createPlayer(140, PLAYER_MAX_HP, 7, 0);
     this.initKeyListeners();
   }
 
@@ -672,8 +675,8 @@ export class BeatEmUpEngine {
       vz: 0,
       vy: 0,
       facing: 1,
-      hp,
-      maxHp: 100,
+      hp: Math.min(PLAYER_MAX_HP, hp),
+      maxHp: PLAYER_MAX_HP,
       state: 'idle',
       stateTimer: 0,
       animTime: 0,
@@ -812,7 +815,7 @@ export class BeatEmUpEngine {
 
     const id = (`player${pj.slotNum}`) as 'player2' | 'player3' | 'player4';
     const spawnX = Math.max(this.cameraX + 55, Math.min(this.cameraX + this.viewW - 55, this.player.x - 50 * (pj.slotNum - 1)));
-    const newPlayer = this.createPlayer(spawnX, 100, 5, 0, id);
+    const newPlayer = this.createPlayer(spawnX, PLAYER_MAX_HP, 5, 0, id);
     newPlayer.z = Math.min(this.laneBottom - 20, Math.max(this.laneTop + 20, this.player.z + 20 * (pj.slotNum - 1)));
     newPlayer.specialUses = 3; // a new challenger always starts with full specials
     newPlayer.invulnTimer = 2.0;
@@ -1700,7 +1703,7 @@ export class BeatEmUpEngine {
 
   public startNewGame(
     startX = 140,
-    hp = 100,
+    hp = PLAYER_MAX_HP,
     lives = 7,
     score = 0,
     existingSessionId: string | null = null,
@@ -1756,7 +1759,7 @@ export class BeatEmUpEngine {
           ? [{ fighter: options.p2Fighter ?? (fighter === 'saroj' ? 'kiran' : 'saroj'), device: options.p2Device ?? 'gamepad0' }]
           : [];
       configs.slice(0, 3).forEach((cfg, idx) => {
-        const pl = this.createPlayer(Math.max(80, startX - 45 * (idx + 1)), 100, 5, 0, slotIds[idx]);
+        const pl = this.createPlayer(Math.max(80, startX - 45 * (idx + 1)), PLAYER_MAX_HP, 5, 0, slotIds[idx]);
         pl.z = Math.min(this.laneBottom - 20, this.laneTop + 36 + idx * 44);
         pl.specialUses = 3;
         this.extraPlayers.push({
@@ -1778,7 +1781,7 @@ export class BeatEmUpEngine {
         const isDead = prev.player.lives <= 0;
         const pl = this.createPlayer(
           Math.max(80, startX - 45 * (idx + 1)),
-          isDead ? 0 : 100,
+          isDead ? 0 : PLAYER_MAX_HP,
           prev.player.lives,
           prev.player.score,
           prev.id
@@ -2265,7 +2268,7 @@ export class BeatEmUpEngine {
         const sh = this.shmup;
         this.shmup = null;
         sh?.destroy();
-        this.startNewGame(140, 100, this.player.lives, this.player.score, this.sessionId, kind === '3-1' ? 4 : 2, this.selectedFighter);
+        this.startNewGame(140, PLAYER_MAX_HP, this.player.lives, this.player.score, this.sessionId, kind === '3-1' ? 4 : 2, this.selectedFighter);
       },
     };
     this.shmup = kind === '3-1' ? new SideShmupStage(api) : new ShmupStage(api);
@@ -2979,11 +2982,12 @@ export class BeatEmUpEngine {
   }
 
   /**
-   * Shared special-attack hit for every tier. Never kills: huge damage (LV1 50% of max HP, LV2 = LV1 x1.2,
-   * LV3 = LV1 x1.35; bosses take the police hit with the same multipliers) but always leaves at least 1 HP and knocks the target down.
-   * Bhatbhate Bhim on his Harley is blasted off the bike (wipeout -> returns on foot).
+   * Shared special-attack hit for every tier. Every regular (non-boss) enemy on screen is killed outright, at any tier.
+   * Bosses and mid-bosses keep the old impact: bosses take the police hit (LV2 x1.2, LV3 x1.35) and are never
+   * finished off; Bhatbhate Bhim on his Harley is blasted off the bike (wipeout -> returns on foot); the armored tank
+   * takes reduced damage. viewX = the camera's left edge when the special was called (the camera pans during it).
    */
-  private applySpecialVariantHit(en: Enemy, v: 1 | 2 | 3, p: Player): void {
+  private applySpecialVariantHit(en: Enemy, v: 1 | 2 | 3, p: Player, viewX?: number): void {
     if (en.hp <= 0) return;
     const label = v === 3 ? 'AIRSTRIKE' : v === 2 ? 'BAZOOKA' : 'POLICE';
     const tierMult = v === 3 ? 1.35 : v === 2 ? 1.2 : 1; // LV2 +20%, LV3 +35% over LV1
@@ -3017,11 +3021,15 @@ export class BeatEmUpEngine {
     }
     const isBoss = this.isBossType(en.type);
     if (isBoss && en.state === 'down') return;
+    const onScreen = viewX === undefined || (en.x >= viewX - 80 && en.x <= viewX + this.viewW + 80);
+    const kill = !isBoss && onScreen;
     const dmg = isBoss
       ? Math.round(this.getPoliceBossDamage(en) * tierMult)
-      : Math.ceil(en.maxHp * pct);
+      : kill
+        ? en.hp
+        : Math.ceil(en.maxHp * pct);
     const before = en.hp;
-    en.hp = Math.max(1, en.hp - dmg);
+    en.hp = kill ? 0 : Math.max(1, en.hp - dmg);
     en.hitFlash = 0.45;
     en.armor = 0;
     en.hazardDodgeZ = undefined;
@@ -3032,6 +3040,15 @@ export class BeatEmUpEngine {
     else this.spawnGore(en.x, en.z - 80, en.z, v === 3 ? 12 : 8);
     this.spawnBlood(en.x, en.z - 90, en.z, 1, v === 3 ? 26 : 18);
     this.spawnBlood(en.x, en.z - 90, en.z, -1, v === 3 ? 18 : 12);
+    if (kill) {
+      // KO'd by the special: full kill credit, same falling-corpse path as a normal finishing blow
+      en.animTime = 0;
+      p.koCount++;
+      p.score += en.scoreValue;
+      if (en.type === 'gunner') this.sound.playKoGrunt();
+      this.spawnSpark(en.x, en.z - 140, `${label} KO!`, '#ef4444');
+      return;
+    }
     this.spawnSpark(en.x, en.z - 140, `${label} -${before - en.hp}!`, '#ef4444');
     p.score += Math.round(en.scoreValue * 0.25);
   }
@@ -4099,20 +4116,20 @@ export class BeatEmUpEngine {
     this.sound.playPickup();
     switch (item.type) {
       case 'momo':
-        p.hp = Math.min(p.maxHp, p.hp + 20);
-        this.spawnSpark(p.x, p.z - 120, '+20 HP MOMO!', '#4ade80');
+        p.hp = Math.min(p.maxHp, p.hp + 40);
+        this.spawnSpark(p.x, p.z - 120, '+40 HP MOMO!', '#4ade80');
         break;
       case 'momo_plate':
-        p.hp = Math.min(p.maxHp, p.hp + 40);
-        this.spawnSpark(p.x, p.z - 120, '+40 HP MOMO PLATE!', '#4ade80');
+        p.hp = Math.min(p.maxHp, p.hp + 80);
+        this.spawnSpark(p.x, p.z - 120, '+80 HP MOMO PLATE!', '#4ade80');
         break;
       case 'tea':
-        p.hp = Math.min(p.maxHp, p.hp + 50);
-        this.spawnSpark(p.x, p.z - 120, '+50 HP CHIYA!', '#38bdf8');
+        p.hp = Math.min(p.maxHp, p.hp + 100);
+        this.spawnSpark(p.x, p.z - 120, '+100 HP CHIYA!', '#38bdf8');
         break;
       case 'tandoori':
-        p.hp = Math.min(p.maxHp, p.hp + 75);
-        this.spawnSpark(p.x, p.z - 120, '+75 HP TANDOORI!', '#fb923c');
+        p.hp = Math.min(p.maxHp, p.hp + 150);
+        this.spawnSpark(p.x, p.z - 120, '+150 HP TANDOORI!', '#fb923c');
         break;
       case 'rupee':
         p.score += 500;
@@ -4234,7 +4251,7 @@ export class BeatEmUpEngine {
       this.epilogueTimer += dt / 1.3; // 15 real-time seconds epilogue
       if (this.epilogueTimer >= 15.0) {
         this.epilogueTimer = 0;
-        const carryHp = Math.max(45, this.player.hp);
+        const carryHp = Math.max(90, this.player.hp);
         const carryLives = Math.max(1, this.player.lives);
         const carryScore = this.player.score + 1500;
         this.startNewGame(140, carryHp, carryLives, carryScore, this.sessionId, 5, this.selectedFighter);
@@ -4635,7 +4652,7 @@ export class BeatEmUpEngine {
           return;
         }
         const nextStage: 1 | 2 | 3 | 4 = this.currentStage === 1 ? 2 : this.currentStage === 2 ? 3 : 4;
-        this.startNewGame(140, 100, this.player.lives, this.player.score, this.sessionId, nextStage, this.selectedFighter);
+        this.startNewGame(140, PLAYER_MAX_HP, this.player.lives, this.player.score, this.sessionId, nextStage, this.selectedFighter);
       }
       return;
     }
@@ -5044,9 +5061,9 @@ export class BeatEmUpEngine {
         this.queueCarpetChain(ps.savedCamX, ps.isStage4Final ?? false, true);
       }
 
-      // Every tier: very big damage + knockdown on all enemies, nobody is finished off by a special
+      // Every tier: every regular enemy on screen is killed; bosses / mid-bosses take the usual big hit
       const p = this.player;
-      for (const en of this.enemies) this.applySpecialVariantHit(en, variant, p);
+      for (const en of this.enemies) this.applySpecialVariantHit(en, variant, p, ps.savedCamX);
 
       // Smash crates on screen (special attack has no effect on the blocking car)
       for (let bi = this.breakables.length - 1; bi >= 0; bi--) {
@@ -5235,7 +5252,7 @@ export class BeatEmUpEngine {
       }
       for (const en of this.enemies) {
         if (en.state === 'down' && !this.isBhimMounted(en)) continue;
-        this.applySpecialVariantHit(en, ps.variant ?? 1, this.player);
+        this.applySpecialVariantHit(en, ps.variant ?? 1, this.player, ps.savedCamX);
       }
     }
 
@@ -11318,7 +11335,7 @@ export class BeatEmUpEngine {
 
   /** Chitwan stage clear: carry progress straight into the True Final Stage. */
   private finishChitwanStage(): void {
-    const carryHp = Math.max(45, this.player.hp);
+    const carryHp = Math.max(90, this.player.hp);
     const carryLives = Math.max(1, this.player.lives);
     const carryScore = this.player.score + 1500;
     this.startNewGame(140, carryHp, carryLives, carryScore, this.sessionId, 5, this.selectedFighter);
