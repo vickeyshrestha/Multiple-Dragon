@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { webglPixelRatio } from './graphicsSettings';
 import { drawSilhouetteShadow } from './sprites';
 import { ensureKathmanduFlowers, getKathmanduFlowerVariants, type FlowerVariant } from './kathmanduFlowers';
-import { ensureKathmanduTrees, getKathmanduTreeVariants, pickTreeVariant, type TreeVariant } from './kathmanduTrees';
+import { ensureKathmanduTrees, getKathmanduTreeVariants, pickTreeVariant, treeWind, type TreeVariant } from './kathmanduTrees';
 
 /**
  * Performance: bake every static mesh under `group` (not under one of the `animated` sub-groups) into ONE mesh per
@@ -171,6 +171,8 @@ export class Foliage3DEngine {
   private laneBottom = 685;
   private camDist = 1175;
   private elapsed = 0;
+  /** smoothed wind (0.3 breeze .. ~1.5 thunder gust) so weather changes ease in */
+  private wind = 0.3;
 
   // Shared geometries & materials for leaves / wind streaks
   private leafGeo: THREE.ShapeGeometry;
@@ -257,7 +259,7 @@ export class Foliage3DEngine {
     if (this.renderer) {
       this.renderer.setSize(viewW, viewH, false);
     }
-    if (changed && this.activeStage !== 3 && this.activeStage !== 5) {
+    if (changed && this.activeStage !== 5) {
       this.buildStageFoliage(this.activeStage);
     }
   }
@@ -295,10 +297,10 @@ export class Foliage3DEngine {
 
   private buildStageFoliage(stage: 1 | 2 | 3 | 4 | 5): void {
     this.clearAll();
-    if (stage === 3 || stage === 5) return; // Stage 3 & Stage 5 have no 3D trees/flowers
+    if (stage === 5) return; // Stage 5 has no 3D trees/flowers (Stage 3: street section only)
 
     // Lighting matched per stage atmosphere
-    if (stage === 2) {
+    if (stage === 2 || stage === 3) {
       this.ambLight.color.setHex(0x94a3b8);
       this.ambLight.intensity = 1.0;
       this.dirLight.color.setHex(0xcbd5e1);
@@ -321,14 +323,18 @@ export class Foliage3DEngine {
         ? [620, 1740, 2940, 4240, 5660, 7120, 8850]
         : stage === 2
           ? [520, 1620, 2860, 4120, 5580, 6940, 8720]
-          : [560, 2100, 3950, 5850, 8150, 10600, 12950, 15200, 17850, 20200];
+          : stage === 3
+            ? [300, 1180, 1820]
+            : [560, 2100, 3950, 5850, 8150, 10600, 12950, 15200, 17850, 20200];
 
     const flowerPositions =
       stage === 1
         ? [380, 960, 1500, 2240, 3380, 4560, 5980, 6780, 7540]
         : stage === 2
           ? [410, 1140, 1980, 2990, 3840, 4920, 6120, 7420]
-          : [420, 1280, 2650, 3600, 4920, 6720, 7950, 9600, 11400, 13450, 14950];
+          : stage === 3
+            ? [120, 640, 1460]
+            : [420, 1280, 2650, 3600, 4920, 6720, 7950, 9600, 11400, 13450, 14950];
 
     const leafPalette =
       stage === 2
@@ -337,13 +343,14 @@ export class Foliage3DEngine {
           ? [0x22c55e, 0x16a34a, 0x65a30d]
           : [0x16a34a, 0x22c55e, 0x4d7c0f];
 
-    if (stage === 1) {
-      // Kathmandu: lush leafy billboard trees from the pack (procedural trees only if the pack cannot load)
+    const kathmanduSet = stage === 1 || stage === 2 || stage === 3;
+    if (kathmanduSet) {
+      // Kathmandu, Pokhara & the Stage 3 street: lush leafy billboard trees from the pack (procedural trees only if the pack cannot load)
       const ready = getKathmanduTreeVariants();
       if (ready) this.buildBillboardTrees(treePositions, ready);
       else
         void ensureKathmanduTrees().then((list) => {
-          if (this.activeStage !== 1) return;
+          if (this.activeStage !== stage) return;
           if (list) {
             this.buildBillboardTrees(treePositions, list);
           } else {
@@ -354,13 +361,13 @@ export class Foliage3DEngine {
       this.buildProceduralTrees(treePositions, leafPalette);
     }
 
-    if (stage === 1) {
-      // Kathmandu: the colourful flower set, same curb clusters as before
+    if (kathmanduSet) {
+      // the colourful Kathmandu flower set, same curb clusters as before
       const ready = getKathmanduFlowerVariants();
       if (ready) this.buildFlowerSet(flowerPositions, ready);
       else
         void ensureKathmanduFlowers().then((list) => {
-          if (this.activeStage !== 1 || this.flowerBatches.length > 0) return;
+          if (this.activeStage !== stage || this.flowerBatches.length > 0) return;
           if (list) this.buildFlowerSet(flowerPositions, list);
           else this.buildProceduralFlowers(flowerPositions);
         });
@@ -423,14 +430,14 @@ export class Foliage3DEngine {
   }
 
   /** 12-20 leaves alive while a tree is on screen; fixed pool, no allocation; frozen while no tree is in view. */
-  private updateLeaves2D(dt: number, cameraX: number, anyVisible: boolean): void {
+  private updateLeaves2D(dt: number, cameraX: number, anyVisible: boolean, windDir = 1): void {
     let alive = 0;
     for (const l of this.leafPool) if (l.active) alive++;
     if (!anyVisible && alive === 0) return;
-    const target = 12 + Math.round(4 + 4 * Math.sin(this.elapsed * 0.3)); // 12..20, breathing slowly
+    const target = Math.round((12 + 4 + 4 * Math.sin(this.elapsed * 0.3)) * (0.8 + this.wind * 0.7)); // 12..20 in a breeze, ~2x in a storm
     this.leaf2dTimer -= dt;
     if (anyVisible && alive < target && this.leaf2dTimer <= 0) {
-      this.leaf2dTimer = 0.12 + Math.random() * 0.18;
+      this.leaf2dTimer = (0.12 + Math.random() * 0.18) / (0.7 + this.wind);
       const vis = this.billboards.filter((b) => b.root.visible);
       const free = this.leafPool.find((l) => !l.active);
       if (vis.length && free) {
@@ -462,6 +469,7 @@ export class Foliage3DEngine {
       }
       const vy = 18 + ((l.seed * 1000) % 14); // 18..32 px/s
       l.x += Math.sin(this.elapsed * 2.2 + l.seed) * 28 * dt; // wide pendulum sway
+      l.x += windDir * Math.max(0, this.wind - 0.3) * 150 * dt; // blown sideways in strong wind
       l.y = Math.min(l.groundY, l.y + vy * dt);
       if (l.x < cameraX - 400 || l.x > cameraX + this.viewW + 400) l.active = false;
     }
@@ -805,10 +813,17 @@ export class Foliage3DEngine {
     dt: number,
     cameraX: number,
     isStorm: boolean,
-    lightningActive: boolean
+    lightningActive: boolean,
+    weather?: 'sunny' | 'cloudy' | 'rain' | 'snow'
   ): void {
-    if (!this.renderer || this.activeStage === 3) return;
+    if (!this.renderer || this.activeStage === 5) return;
     this.elapsed += dt;
+    // wind by weather: gentle sunny breeze, breezier when cloudy/snowing, hard thunderstorm gusts (lightning = gust)
+    const windTarget = isStorm || weather === 'rain' ? 1.05 + (lightningActive ? 0.45 : 0) : weather === 'cloudy' ? 0.55 : weather === 'snow' ? 0.48 : 0.3;
+    this.wind += (windTarget - this.wind) * Math.min(1, dt * 1.6);
+    treeWind.uWindT.value = this.elapsed;
+    treeWind.uWind.value = this.wind;
+    treeWind.uWindDir.value = isStorm ? -1 : 1;
 
     // Wind direction (-1 left or +1 right during calm breeze; strong right/left storm gusts during rain/thunder)
     const windDir = isStorm ? -1 : 1;
@@ -839,8 +854,8 @@ export class Foliage3DEngine {
       let n = 0;
       for (const it of fb.items) {
         if (it.x < cameraX - 80 || it.x > cameraX + this.viewW + 80) continue;
-        const sway = Math.sin(this.elapsed * (isStorm ? 7.5 : 2.6) + it.phase) * (isStorm ? 0.24 : 0.07);
-        T.e.set(Math.cos(this.elapsed * 2.1 + it.phase) * (isStorm ? 0.12 : 0.03), it.yaw, -windDir * windStrength * 0.16 + sway);
+        const sway = Math.sin(this.elapsed * (2.2 + this.wind * 4.8) + it.phase) * (0.04 + this.wind * 0.17);
+        T.e.set(Math.cos(this.elapsed * (1.8 + this.wind * 2.4) + it.phase) * (0.02 + this.wind * 0.08), it.yaw, -windDir * (this.wind + Math.max(0, gust)) * 0.16 + sway);
         T.q.setFromEuler(T.e);
         T.p.set(it.x, it.y, it.z);
         T.s.setScalar(it.size);
@@ -871,9 +886,10 @@ export class Foliage3DEngine {
       b.root.visible = inView;
       if (!inView) continue;
       anyBillboard = true;
-      b.root.rotation.z = Math.sin(this.elapsed * (isStorm ? 3.2 : 1.4) + b.seed) * (isStorm ? 0.05 : 0.025);
+      // gentle whole-tree rock (the canopy bend & leaf flutter come from the wind vertex shader)
+      b.root.rotation.z = Math.sin(this.elapsed * (1.1 + this.wind * 1.6) + b.seed) * (0.006 + this.wind * 0.012);
     }
-    if (this.billboards.length > 0) this.updateLeaves2D(dt, cameraX, anyBillboard);
+    if (this.billboards.length > 0) this.updateLeaves2D(dt, cameraX, anyBillboard, windDir);
 
     // Drop VERY few leaves from visible trees, drifting in wind direction
     this.leafSpawnTimer -= dt;

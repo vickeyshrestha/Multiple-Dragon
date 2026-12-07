@@ -87,7 +87,7 @@ function loadOne(url: string): Promise<HTMLImageElement | null> {
 export function preloadStageTextures(stage: number, timeoutMs = 12000): Promise<void> {
   const list = STAGE_TEXTURES[stage] ?? [];
   const jobs: Promise<unknown>[] = list.map(loadOne);
-  if (stage === 1) jobs.push(ensureKathmanduTrees(), ensureKathmanduFlowers()); // street trees + flowers ready before the stage appears
+  if (stage === 1 || stage === 2 || stage === 3) jobs.push(ensureKathmanduTrees(), ensureKathmanduFlowers()); // street trees + flowers ready before the stage appears
   if (stage === 4) jobs.push(ensureChickenModel()); // Chitwan street chickens
   if (stage === 1 || stage === 2) jobs.push(ensureStreetMusicians()); // background street musicians
   const all = Promise.all(jobs).then(() => undefined);

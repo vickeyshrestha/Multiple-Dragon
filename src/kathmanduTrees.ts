@@ -46,6 +46,48 @@ function uprightTexture(map: THREE.Texture | null): { img: HTMLCanvasElement | n
   return { img: c, pad: (c.height - 1 - bottom) / c.height };
 }
 
+/**
+ * Shared wind uniforms for every tree card (set each frame by the foliage engine). The vertex shader bends the
+ * canopy about the trunk base (height^2 weight, so the trunk stays planted) and adds a fast per-leaf flutter.
+ * strength: ~0.3 sunny breeze .. ~1 rain .. ~1.5 thunder gusts. dir: +1 blows right, -1 left (world space).
+ */
+export const treeWind = {
+  uWindT: { value: 0 },
+  uWind: { value: 0.3 },
+  uWindDir: { value: 1 },
+};
+
+function addWind(mat: THREE.Material): void {
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, treeWind);
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uWindT;
+        uniform float uWind;
+        uniform float uWindDir;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        {
+          float hgt = clamp(position.y, 0.0, 1.0);
+          float bend = hgt * hgt;
+          float ph = modelMatrix[3][0] * 0.0137;
+          float gust = sin(uWindT * (0.8 + uWind * 1.5) + ph) * 0.62 + sin(uWindT * (2.1 + uWind * 2.2) + ph * 1.9) * 0.38;
+          float sway = (gust * (0.010 + uWind * 0.030) + uWindDir * uWind * 0.030) * bend;
+          float leafMask = smoothstep(0.3, 0.65, hgt);
+          float flutter = sin(uWindT * (5.5 + uWind * 7.0) + position.x * 41.0 + position.y * 27.0) * (0.0025 + uWind * 0.0085) * leafMask;
+          float flutter2 = cos(uWindT * (4.3 + uWind * 5.0) + position.x * 29.0 - position.y * 33.0) * (0.002 + uWind * 0.006) * leafMask;
+          transformed.x += (sway + flutter) * sign(modelMatrix[0][0]);
+          transformed.y += flutter2 - abs(sway) * 0.12 * hgt;
+        }`,
+      );
+  };
+  mat.customProgramCacheKey = () => 'kathmandu-tree-wind';
+}
+
 let variants: TreeVariant[] | null = null;
 let loading: Promise<TreeVariant[] | null> | null = null;
 let failed = false;
@@ -142,6 +184,7 @@ export function ensureKathmanduTrees(): Promise<TreeVariant[] | null> {
           transparent: false,
           side: THREE.DoubleSide,
         });
+        addWind(mat);
         for (const g of geos) {
           g.translate(-c.x, -pivotBox.min.y, -c.z);
           g.scale(s, s, s);

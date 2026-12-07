@@ -1930,7 +1930,7 @@ export class BeatEmUpEngine {
     this.foliage3d.configureStage(stage);
     if (stage === 1) void ensureMonkeySprites();
     if (stage === 1) ensureHeliModel(); // Stage 1 boss: live 3D Nepal News chopper
-    if (stage === 1) void ensureKathmanduTrees(); // Stage 1 leafy billboard trees (normally already preloaded)
+    if (stage === 1 || stage === 2 || stage === 3) void ensureKathmanduTrees(); // leafy billboard trees (normally already preloaded)
     if (stage === 5) void ensureDragonModel(); // Crystalwing circles the Two-Headed Quesadilla fight
     if (stage === 4) void ensureChickenModel(); // Final Stage Chitwan street chickens (normally already preloaded)
     if (stage === 5) ensureRhinoModel(); // True Final Stage street bystanders (live 3D; baked sprites only as fallback)
@@ -4051,10 +4051,12 @@ export class BeatEmUpEngine {
           dt,
           this.cameraX,
           this.weather.preset === 'rain',
-          this.weather.isLightningActive()
+          this.weather.isLightningActive(),
+          this.weather.preset
         );
       } else {
         this.mountains123?.updateAndRender(this.cameraX, this.cameraY, this.elapsed, this.weather.isLightningActive() ? this.weather.getLightningIntensity() : 0);
+        if (this.stage3Phase === 'street') this.foliage3d.updateAndRender(dt, this.cameraX, this.weather.preset === 'rain', this.weather.isLightningActive(), this.weather.preset);
       }
       return;
     }
@@ -4565,12 +4567,13 @@ export class BeatEmUpEngine {
       this.updateBlastFx(dt);
       this.updateSpecialGibs(dt);
       this.updateSparksAndItems(dt);
-      if (this.currentStage !== 3 && !this.epilogueTimer) {
+      if ((this.currentStage !== 3 || this.stage3Phase === 'street') && !this.epilogueTimer) {
         this.foliage3d.updateAndRender(
           dt,
           this.cameraX,
           this.weather.preset === 'rain',
-          this.weather.isLightningActive()
+          this.weather.isLightningActive(),
+          this.weather.preset
         );
       }
       return;
@@ -4640,12 +4643,13 @@ export class BeatEmUpEngine {
     this.updateCaveDuo(dt);
     this.clampStage3Enemies();
     this.updateSparksAndItems(dt);
-    if (this.currentStage !== 3 && !this.epilogueTimer) {
+    if ((this.currentStage !== 3 || this.stage3Phase === 'street') && !this.epilogueTimer) {
       this.foliage3d.updateAndRender(
         dt,
         this.cameraX,
         this.weather.preset === 'rain',
-        this.weather.isLightningActive()
+        this.weather.isLightningActive(),
+        this.weather.preset
       );
     }
     if (this.currentStage === 1 || this.currentStage === 2 || this.currentStage === 3) {
@@ -4903,6 +4907,10 @@ export class BeatEmUpEngine {
           const eb = ps.isStage4Final ? this.getWalkableBounds(ex) : { minY: this.laneTop, maxY: this.laneBottom };
           this.spawnBlast(1, ex, eb.minY + 20 + ((i * 61) % Math.max(80, eb.maxY - eb.minY - 30)), 1.1);
         }
+        // the ammo blast scorches the road exactly like the Level 2 warhead: one permanent crater at the impact centre
+        const cx = ps.savedCamX + this.viewW * 0.55;
+        const cb = ps.isStage4Final ? this.getWalkableBounds(cx) : { minY: this.laneTop, maxY: this.laneBottom };
+        this.addCrater(cx, (cb.minY + cb.maxY) * 0.5, 'crater_medium', 1.05, false);
       } else if (variant === 2) {
         // The warhead itself: one huge HE detonation + a scorched crater where it landed
         const cx = ps.savedCamX + this.viewW * 0.55;
@@ -6684,7 +6692,7 @@ export class BeatEmUpEngine {
       wakanda: { name: 'WAKANDA', hp: 1500, dmg: 38, spd: 150, score: 12000 },
       bearbahadur: { name: 'BEAR BAHADUR BAZOOKA', hp: 1500, dmg: 34, spd: 145, score: 12000 },
       bhim: { name: 'BHATBHATE BHIM', hp: 390, dmg: 28, spd: 176, score: 2500 }, // tough biker: ~1.3x a heavy goon
-      monkey: { name: randomMonkeyName(), hp: 72, dmg: 9, spd: 255, score: 300 }, // fast, fragile temple macaque
+      monkey: { name: randomMonkeyName(), hp: 150, dmg: 9, spd: 255, score: 300 }, // fast temple macaque (tough enough to need a real combo)
       gunner: { name: randomGunnerName(), hp: 85, dmg: 16, spd: 125, score: 650 }, // 3D mercenary shotgunner (ranged)
       tank: { name: 'ARMORED TANK', hp: 280, dmg: 28, spd: 45, score: 2500 }, // Stage 4 live-3D armored hazard
     };
@@ -11910,7 +11918,7 @@ export class BeatEmUpEngine {
       if (this.currentStage === 2) this.drawLakeshoreWater();
     }
 
-    if (this.currentStage !== 3 && !this.epilogueTimer && this.foliage3d.canvas.width > 0 && this.foliage3d.canvas.height > 0) {
+    if ((this.currentStage !== 3 || this.stage3Phase === 'street') && !this.epilogueTimer && this.foliage3d.canvas.width > 0 && this.foliage3d.canvas.height > 0) {
       ctx.drawImage(this.foliage3d.canvas, 0, 0, this.viewW, this.viewH);
       this.foliage3d.drawLeaves2D(ctx, this.cameraX); // Stage 1: pooled falling leaves from the billboard trees
     }
@@ -11944,7 +11952,7 @@ export class BeatEmUpEngine {
     this.drawGroundDecals();
     this.drawCiyaGroundFx();
     this.drawNewsHeliGroundShadow();
-    if (this.currentStage === 1) this.foliage3d.drawTreeContactShadows(ctx, this.cameraX);
+    if (this.currentStage === 1 || this.currentStage === 2 || (this.currentStage === 3 && this.stage3Phase === 'street')) this.foliage3d.drawTreeContactShadows(ctx, this.cameraX);
 
     this.drawCaveBossPools();
 
@@ -12201,7 +12209,8 @@ export class BeatEmUpEngine {
       const sy = sp.y + 18;
       const alpha = Math.max(0, sp.life / sp.maxLife);
       const spikes = 10;
-      const outerR = Math.max(24, sp.size * 1.8) * (1.25 - alpha * 0.25);
+      // star flash toned down 65% (the impact words keep their full size)
+      const outerR = Math.max(24, sp.size * 1.8) * (1.25 - alpha * 0.25) * 0.35;
       const innerR = outerR * 0.32;
       ctx.save();
       ctx.translate(sx, sy);
@@ -12209,7 +12218,7 @@ export class BeatEmUpEngine {
       ctx.globalAlpha = alpha;
       ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = sp.color;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       for (let k = 0; k < spikes * 2; k++) {
         const r = k % 2 === 0 ? outerR : innerR;
