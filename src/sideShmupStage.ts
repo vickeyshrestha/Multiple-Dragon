@@ -7,15 +7,14 @@
  *   (cruise / climb / dive / boost + a 4-frame break-up)
  * - auto-fire to the right; capsules [P] twin -> triple -> 5-way spread, [L] piercing wave-laser, [O] rotating shield
  *   orb pods, [M] homing wingman missiles; hold the fire button to charge the piercing Pulstar plasma beam
- * - ~2.6 minutes of parallax scroll from the snowy Himalaya over terraced foothills and rope-bridge gorges (live 3D
- *   bridge, gorgeBridge3d) down to the Terai rice paddies, with scout / needle / gunship / spiked-saucer squads
+ * - ~2.6 minutes over a photographic, seamlessly looping Himalaya panorama (photoPanorama: 7 stitched aerial pans), with scout / needle / gunship / spiked-saucer squads
  * - UDNEY MOMO, the flying momo dragon (live 3D, sanctumDragon3d): laser sweep, plasma barrages and a depth-dive body slam
  * - Star Fox-style radio chatter; on touch devices the radio has its own comms dock under the play area
  * Everything is pooled (bullets, shots, stars, particles) so a dense screen costs no allocations per frame.
  */
 import { drawJetSide3D, ensureJetModel, JET_PAINT } from './fighterJet3d';
 import { ensureSanctumModel, renderSanctum, sanctumPlaneDepth, sanctumPortrait, sanctumUnproject, type SanctumFrame } from './sanctumDragon3d';
-import { drawBridge3D, ensureBridgeModel } from './gorgeBridge3d';
+import { drawPanorama, ensurePanorama, wispLayer } from './photoPanorama';
 import { BOSS_VOICE, ShmupBossVoice } from './shmupBossVoice';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import type { ShmupHost, ShmupPilotInfo } from './shmupStage';
@@ -58,10 +57,13 @@ export function ensureSideShmupAssets(): void {
   for (const j of ASSETS.jets) img(j);
   ensureJetModel();
   ensureSanctumModel();
-  ensureBridgeModel();
+  void ensurePanorama(); // Stage 3-1 photo panorama: load + stitch once, in the background
 }
 
 /** Stage length: the dragon arrives when the wave clock reaches this. */
+/** panorama scroll (fraction of the flight scroll) and the faster cirrus layer above it */
+const PANO_SCROLL = 0.22;
+const WISP_SCROLL = 0.34;
 const STAGE_LEN = 159; // 212 s - 25%
 const PATTERN_DENSITY = 0.6;
 const BULLET_SPEED = 0.85;
@@ -83,7 +85,6 @@ interface Enemy {
   sx: number; sy: number; a: number; b: number; fireT: number; fireT2: number; flash: number; drop: CapKind | null;
   ang: number; path: number; lastHit: number;
 }
-interface Bridge { on: boolean; x: number; w: number; deckY: number }
 function pool<T>(n: number, mk: () => T): T[] {
   const a: T[] = [];
   for (let i = 0; i < n; i++) a.push(mk());
@@ -93,18 +94,6 @@ function take<T extends { on: boolean }>(arr: T[]): T | null {
   for (let i = 0; i < arr.length; i++) if (!arr[i].on) return arr[i];
   return null;
 }
-/** deterministic PRNG for the painted backdrop */
-function mulberry(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 interface Pilot {
   info: ShmupPilotInfo;
   idx: number;
@@ -230,7 +219,6 @@ export class SideShmupStage {
   private booms = pool<Boom>(90, () => ({ on: false, x: 0, y: 0, size: 60, t: 0, dur: 0.6, kind: 0 as 0 | 2 | 3 }));
   private sparks = pool<Spark>(320, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, c: '#fff' }));
   private caps = pool<Capsule>(16, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, kind: 'P' as CapKind, t: 0 }));
-  private bridges = pool<Bridge>(3, () => ({ on: false, x: 0, w: 400, deckY: 300 }));
   private enemies = pool<Enemy>(56, () => ({
     on: false, type: 'scout' as EType, x: 0, y: 0, vx: 0, vy: 0, hp: 1, max: 1, r: 20, t: 0, sx: 0, sy: 0, a: 0, b: 0,
     fireT: 0, fireT2: 0, flash: 0, drop: null as CapKind | null, ang: 0, path: 0, lastHit: -1,
@@ -252,7 +240,6 @@ export class SideShmupStage {
   private dragonPortraitUrl = '';
   private speakers = new Map<number, { name: string; portrait: string; color: string }>();
   // painted parallax backdrop (rebuilt only when the view size changes)
-  private bg: { w: number; h: number; far: HTMLCanvasElement; mid: HTMLCanvasElement; hills: HTMLCanvasElement; terai: HTMLCanvasElement; near: HTMLCanvasElement; clouds: HTMLCanvasElement } | null = null;
   // boss
   private dragon = {
     on: false, mode: 'enter' as DragonMode, t: 0, x: 0, y: 0, depthK: 1, hp: 1, max: 1, hurt: 0, cycle: 0, fireT: 0, fireT2: 0,
@@ -494,236 +481,6 @@ export class SideShmupStage {
     return true;
   }
 
-  // ------------------------------------------------------------ painted parallax backdrop
-  private buildBackdrop(): void {
-    const W = this.W;
-    const H = this.H;
-    if (this.bg && this.bg.w === W && this.bg.h === H) return;
-    const mk = (w: number, h: number) => {
-      const c = document.createElement('canvas');
-      c.width = Math.max(8, Math.round(w));
-      c.height = Math.max(8, Math.round(h));
-      return c;
-    };
-    const tw = Math.round(Math.max(W, 640) * 1.6);
-    // seamless ridge: integer harmonics of the tile width (+ jagged |sin| teeth)
-    const ridge = (x: number, waves: Array<[number, number, number]>, teeth: Array<[number, number, number]>) => {
-      let y = 0;
-      for (const [k, a, ph] of waves) y += a * Math.sin((TAU * k * x) / tw + ph);
-      for (const [k, a, ph] of teeth) y -= a * Math.abs(Math.sin((Math.PI * k * x) / tw + ph));
-      return y;
-    };
-    const path = (g: CanvasRenderingContext2D, h: number, f: (x: number) => number) => {
-      g.beginPath();
-      g.moveTo(0, h);
-      for (let x = 0; x <= tw; x += 4) g.lineTo(x, f(x));
-      g.lineTo(tw, h);
-      g.closePath();
-    };
-    // far: snowy Himalaya
-    const farH = H * 0.46;
-    const far = mk(tw, farH);
-    {
-      const g = far.getContext('2d');
-      if (g) {
-        const f = (x: number) => farH * 0.62 + ridge(x, [[1, farH * 0.12, 0.3], [3, farH * 0.08, 1.2], [5, farH * 0.05, 2.1]], [[7, farH * 0.22, 0.4], [13, farH * 0.1, 1.1], [29, farH * 0.04, 0.2]]);
-        path(g, farH, f);
-        const gr = g.createLinearGradient(0, 0, 0, farH);
-        gr.addColorStop(0, '#7f93b5');
-        gr.addColorStop(1, '#b4c6da');
-        g.fillStyle = gr;
-        g.fill();
-        g.save();
-        g.clip();
-        // shaded faces: the same ridge shifted right, darker
-        path(g, farH, (x) => f(x - 22) + 10);
-        g.fillStyle = 'rgba(48,60,92,0.22)';
-        g.fill();
-        // snow caps above the snow line
-        g.beginPath();
-        g.moveTo(0, 0);
-        g.lineTo(tw, 0);
-        for (let x = tw; x >= 0; x -= 6) g.lineTo(x, farH * 0.5 + Math.sin((TAU * 9 * x) / tw) * farH * 0.05 + Math.sin((TAU * 23 * x) / tw) * farH * 0.02);
-        g.closePath();
-        g.fillStyle = 'rgba(248,252,255,0.93)';
-        g.fill();
-        path(g, farH, (x) => f(x - 16) + 6);
-        g.fillStyle = 'rgba(150,170,205,0.28)';
-        g.fill();
-        g.restore();
-      }
-    }
-    // mid: hazy blue-green ridges with a crest of trees
-    const midH = H * 0.4;
-    const mid = mk(tw, midH);
-    {
-      const g = mid.getContext('2d');
-      if (g) {
-        const f = (x: number) => midH * 0.45 + ridge(x, [[2, midH * 0.14, 0.9], [4, midH * 0.07, 2.4], [7, midH * 0.04, 0.5]], [[11, midH * 0.05, 0.7]]);
-        path(g, midH, f);
-        const gr = g.createLinearGradient(0, 0, 0, midH);
-        gr.addColorStop(0, '#6f9686');
-        gr.addColorStop(1, '#8fb39b');
-        g.fillStyle = gr;
-        g.fill();
-        g.fillStyle = 'rgba(40,78,60,0.45)';
-        const rnd = mulberry(7);
-        for (let x = 0; x < tw; x += 5) {
-          const r = 3 + rnd() * 4;
-          g.beginPath();
-          g.arc(x, f(x) + r * 0.6, r, 0, TAU);
-          g.fill();
-        }
-      }
-    }
-    // hills: terraced foothills, villages
-    const hillH = H * 0.5;
-    const hills = mk(tw, hillH);
-    {
-      const g = hills.getContext('2d');
-      if (g) {
-        const f = (x: number) => hillH * 0.32 + ridge(x, [[2, hillH * 0.12, 2.2], [3, hillH * 0.08, 0.4], [6, hillH * 0.04, 1.7]], []);
-        path(g, hillH, f);
-        const gr = g.createLinearGradient(0, 0, 0, hillH);
-        gr.addColorStop(0, '#5f9a44');
-        gr.addColorStop(1, '#2e6527');
-        g.fillStyle = gr;
-        g.fill();
-        g.save();
-        g.clip();
-        for (let j = 1; j < 22; j++) {
-          const off = j * hillH * 0.045;
-          g.beginPath();
-          for (let x = 0; x <= tw; x += 6) {
-            const y = f(x) + off + Math.sin((TAU * 17 * x) / tw + j) * 2;
-            if (x === 0) g.moveTo(x, y);
-            else g.lineTo(x, y);
-          }
-          g.strokeStyle = 'rgba(0,0,0,0.12)';
-          g.lineWidth = 3;
-          g.stroke();
-          g.strokeStyle = 'rgba(214,236,150,0.32)';
-          g.lineWidth = 1.2;
-          g.stroke();
-        }
-        const rnd = mulberry(21);
-        for (let i = 0; i < 26; i++) {
-          const x = rnd() * (tw - 20) + 10;
-          const y = f(x) + hillH * (0.08 + rnd() * 0.35);
-          const s = 5 + rnd() * 5;
-          g.fillStyle = rnd() < 0.5 ? '#f1ebe0' : '#e9d6b8';
-          g.fillRect(x, y, s * 1.4, s);
-          g.fillStyle = rnd() < 0.6 ? '#b4442f' : '#5b6a7a';
-          g.beginPath();
-          g.moveTo(x - 1, y);
-          g.lineTo(x + s * 0.7, y - s * 0.6);
-          g.lineTo(x + s * 1.4 + 1, y);
-          g.fill();
-        }
-        g.restore();
-      }
-    }
-    // terai: flat rice paddies, sal groves and a river
-    const terH = H * 0.42;
-    const terai = mk(tw, terH);
-    {
-      const g = terai.getContext('2d');
-      if (g) {
-        const top = terH * 0.18;
-        const gr = g.createLinearGradient(0, top, 0, terH);
-        gr.addColorStop(0, '#9fbf62');
-        gr.addColorStop(1, '#5d9a34');
-        g.fillStyle = gr;
-        g.fillRect(0, top, tw, terH - top);
-        const rnd = mulberry(5);
-        const cols = ['#b8cf62', '#8fbe4a', '#c9c768', '#79ad3e', '#a7c957'];
-        for (let row = 0; row < 7; row++) {
-          const y0 = top + (terH - top) * ((row / 7) ** 1.4);
-          const y1 = top + (terH - top) * (((row + 1) / 7) ** 1.4);
-          const pw = 40 + row * 26;
-          for (let x = 0; x < tw; x += pw) {
-            g.fillStyle = cols[Math.floor(rnd() * cols.length)];
-            g.fillRect(x + 1, y0 + 1, pw - 2, y1 - y0 - 1.5);
-          }
-        }
-        g.strokeStyle = '#6fb6d8';
-        g.lineWidth = terH * 0.035;
-        g.beginPath();
-        for (let x = 0; x <= tw; x += 6) {
-          const y = terH * 0.55 + Math.sin((TAU * 2 * x) / tw) * terH * 0.12 + Math.sin((TAU * 5 * x) / tw + 1) * terH * 0.05;
-          if (x === 0) g.moveTo(x, y);
-          else g.lineTo(x, y);
-        }
-        g.stroke();
-        for (let i = 0; i < 70; i++) {
-          const x = rnd() * tw;
-          const y = top + rnd() * (terH - top) * 0.9;
-          const r = 4 + rnd() * 7 + (y / terH) * 6;
-          g.fillStyle = 'rgba(36,82,32,0.85)';
-          g.beginPath();
-          g.arc(x, y, r, 0, TAU);
-          g.arc(x + r * 0.8, y + r * 0.2, r * 0.8, 0, TAU);
-          g.fill();
-        }
-        // distant hills band on the horizon
-        g.fillStyle = 'rgba(120,150,120,0.55)';
-        path(g, top + 2, (x) => top - terH * 0.06 + Math.sin((TAU * 3 * x) / tw) * terH * 0.03);
-        g.fill();
-      }
-    }
-    // near: dark forest canopy at the bottom edge
-    const nearH = H * 0.16;
-    const near = mk(tw, nearH);
-    {
-      const g = near.getContext('2d');
-      if (g) {
-        const rnd = mulberry(13);
-        g.fillStyle = '#163a20';
-        g.fillRect(0, nearH * 0.6, tw, nearH * 0.4);
-        for (let x = -20; x < tw + 20; x += 9) {
-          const r = nearH * (0.18 + rnd() * 0.22);
-          const y = nearH * 0.62 + Math.sin((TAU * 6 * x) / tw) * nearH * 0.12;
-          g.beginPath();
-          g.arc(((x % tw) + tw) % tw, y, r, 0, TAU);
-          g.fill();
-        }
-        g.fillStyle = 'rgba(80,140,70,0.35)';
-        for (let x = 0; x < tw; x += 13) {
-          const y = nearH * 0.5 + Math.sin((TAU * 6 * x) / tw) * nearH * 0.12;
-          g.beginPath();
-          g.arc(x, y, nearH * 0.08, 0, TAU);
-          g.fill();
-        }
-      }
-    }
-    // clouds
-    const clH = H * 0.5;
-    const clouds = mk(tw, clH);
-    {
-      const g = clouds.getContext('2d');
-      if (g) {
-        const rnd = mulberry(99);
-        for (let i = 0; i < 9; i++) {
-          const cx = (i / 9) * tw + rnd() * tw * 0.06;
-          const cy = clH * (0.2 + rnd() * 0.6);
-          const s = clH * (0.08 + rnd() * 0.08);
-          for (let k = 0; k < 7; k++) {
-            const x = cx + (k - 3) * s * 0.8 + (rnd() - 0.5) * s;
-            const y = cy + (rnd() - 0.5) * s * 0.6 - Math.cos(((k - 3) / 3) * 1.3) * s * 0.4;
-            const r = s * (0.7 + rnd() * 0.6);
-            const gr = g.createRadialGradient(x, y, 0, x, y, r);
-            gr.addColorStop(0, 'rgba(255,255,255,0.9)');
-            gr.addColorStop(0.6, 'rgba(250,252,255,0.55)');
-            gr.addColorStop(1, 'rgba(255,255,255,0)');
-            g.fillStyle = gr;
-            g.fillRect(x - r, y - r, r * 2, r * 2);
-          }
-        }
-      }
-    }
-    this.bg = { w: W, h: H, far, mid, hills, terai, near, clouds };
-  }
-
   /** progress through the stage: 0 = high Himalaya, 1 = deep in the Terai */
   private get progress(): number {
     return clamp(this.waveClock / STAGE_LEN, 0, 1);
@@ -742,108 +499,32 @@ export class SideShmupStage {
     return { top: `rgb(${top.join(',')})`, bot: `rgb(${bot.join(',')})`, fog: (fog[0] << 16) | (fog[1] << 8) | fog[2] };
   }
 
-  private drawTile(ctx: CanvasRenderingContext2D, c: HTMLCanvasElement, factor: number, y: number, alpha = 1): void {
-    if (alpha <= 0.01) return;
-    const tw = c.width;
-    const off = ((this.scroll * factor) % tw + tw) % tw;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    for (let x = -off; x < this.W; x += tw) ctx.drawImage(c, x, y);
-    ctx.restore();
-  }
-
   private drawBackground(ctx: CanvasRenderingContext2D): void {
     const W = this.W;
     const H = this.H;
-    this.buildBackdrop();
-    const bg = this.bg;
+    // photographic Himalaya panorama (seamless mirror loop); sky gradient only until it has finished stitching
+    if (drawPanorama(ctx, this.scroll * PANO_SCROLL, W, H)) return;
     const sky = this.skyColors();
     const gr = ctx.createLinearGradient(0, 0, 0, H);
     gr.addColorStop(0, sky.top);
     gr.addColorStop(0.75, sky.bot);
     ctx.fillStyle = gr;
     ctx.fillRect(0, 0, W, H);
-    // sun glow
-    const sx = W * 0.82;
-    const sy = H * (0.2 + this.teraiK * 0.06);
-    const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, H * 0.45);
-    sg.addColorStop(0, 'rgba(255,248,220,0.85)');
-    sg.addColorStop(0.15, 'rgba(255,236,190,0.35)');
-    sg.addColorStop(1, 'rgba(255,236,190,0)');
-    ctx.fillStyle = sg;
-    ctx.fillRect(0, 0, W, H);
-    if (!bg) return;
-    const tk = this.teraiK;
-    this.drawTile(ctx, bg.clouds, 0.04, H * 0.04, 0.85);
-    this.drawTile(ctx, bg.far, 0.08, H * (0.2 + tk * 0.12), 1 - tk * 0.65);
-    this.drawTile(ctx, bg.mid, 0.18, H * (0.4 + tk * 0.1), 1 - tk * 0.4);
   }
 
+  /** thin high-altitude cirrus drifting a little faster than the mountains, over the terrain and under the jets */
   private drawForeground(ctx: CanvasRenderingContext2D): void {
+    const c = wispLayer();
     const H = this.H;
-    const bg = this.bg;
-    if (!bg) return;
-    const tk = this.teraiK;
-    this.drawTile(ctx, bg.hills, 0.4, H * 0.5, 1 - tk);
-    this.drawTile(ctx, bg.terai, 0.4, H * 0.58, tk);
-    this.drawBridges(ctx);
-    this.drawTile(ctx, bg.clouds, 0.7, H * 0.55, 0.42);
-    this.drawTile(ctx, bg.near, 1.25, H * 0.86, 1);
+    const k = (H * 0.9) / c.height;
+    const tw = c.width * k;
+    const off = (((this.scroll * WISP_SCROLL) % tw) + tw) % tw;
+    ctx.save();
+    ctx.globalAlpha = 0.16;
+    for (let x = -off; x < this.W; x += tw) ctx.drawImage(c, x, H * 0.02, tw + 0.5, c.height * k);
+    ctx.restore();
   }
 
-  private spawnBridge(): void {
-    if (this.teraiK > 0.6) return;
-    const b = take(this.bridges);
-    if (!b) return;
-    b.on = true;
-    b.w = this.portrait ? this.W * 0.55 : Math.min(this.W * 0.3, 440 * this.u);
-    b.x = this.W + b.w * 0.8;
-    b.deckY = this.H * 0.62;
-  }
-
-  /** gorge rope bridges: rock pillars on the painted hills, the live 3D bridge strung between */
-  private drawBridges(ctx: CanvasRenderingContext2D): void {
-    const W = this.W;
-    const H = this.H;
-    const fog = this.skyColors().fog;
-    for (const b of this.bridges) {
-      if (!b.on) continue;
-      const half = b.w * 0.5;
-      // gorge: a dark cleft under the deck, with rock pillars on both banks
-      ctx.save();
-      const gg = ctx.createLinearGradient(0, b.deckY, 0, H);
-      gg.addColorStop(0, 'rgba(30,42,36,0.85)');
-      gg.addColorStop(1, 'rgba(12,20,16,0.95)');
-      ctx.fillStyle = gg;
-      ctx.beginPath();
-      ctx.moveTo(b.x - half * 0.92, b.deckY + 6);
-      ctx.quadraticCurveTo(b.x, b.deckY + (H - b.deckY) * 0.4, b.x + half * 0.92, b.deckY + 6);
-      ctx.lineTo(b.x + half * 0.5, H);
-      ctx.lineTo(b.x - half * 0.5, H);
-      ctx.closePath();
-      ctx.fill();
-      for (const sd of [-1, 1]) {
-        const px = b.x + sd * half * 0.9;
-        const pw = b.w * 0.14;
-        const rg = ctx.createLinearGradient(px - pw / 2, 0, px + pw / 2, 0);
-        rg.addColorStop(0, sd < 0 ? '#5d5a52' : '#3b3a35');
-        rg.addColorStop(1, sd < 0 ? '#3b3a35' : '#5d5a52');
-        ctx.fillStyle = rg;
-        ctx.beginPath();
-        ctx.moveTo(px - pw * 0.42, b.deckY - 4);
-        ctx.lineTo(px + pw * 0.42, b.deckY - 4);
-        ctx.lineTo(px + pw * 0.62, H);
-        ctx.lineTo(px - pw * 0.62, H);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = 'rgba(80,130,60,0.9)';
-        ctx.fillRect(px - pw * 0.46, b.deckY - 8, pw * 0.92, 6);
-      }
-      ctx.restore();
-      const pan = clamp((b.x - W / 2) / (W * 0.7), -1, 1);
-      drawBridge3D(ctx, b.x, b.deckY - b.w * 0.05, b.w, pan, 0.45 + this.teraiK * 0.4, fog);
-    }
-  }
 
   // ------------------------------------------------------------ timeline
   private buildTimeline(): void {
@@ -916,7 +597,6 @@ export class SideShmupStage {
     });
     ev(200, () => this.needles(3));
     ev(STAGE_LEN, () => this.startDragon());
-    for (const t of [14, 48, 86, 118, 150]) ev(t, () => this.spawnBridge());
     this.radioCues.push(
       { t: 1.2, lines: S1, clock: 'stage' },
       { t: 33 * TS, lines: S2, clock: 'wave' },
@@ -1649,11 +1329,6 @@ export class SideShmupStage {
     this.scrollSpeed += (want - this.scrollSpeed) * Math.min(1, dt * 1.2);
     const scrollPx = this.scrollSpeed * this.u * dt;
     this.scroll += scrollPx;
-    for (const b of this.bridges) {
-      if (!b.on) continue;
-      b.x -= scrollPx * 0.4;
-      if (b.x < -b.w) b.on = false;
-    }
     if (this.phase === 'intro' && this.phaseT > 3.2) {
       this.phase = 'flight';
       this.phaseT = 0;

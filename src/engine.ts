@@ -1727,7 +1727,7 @@ export class BeatEmUpEngine {
     warmStageTextures(stage);
     if (stage < 5) warmStageTextures(stage + 1);
     if (stage === 1) ensureShmupAssets(); // Stage 1-2 jets, dragon, UFO and sky load in the background
-    if (stage === 3) ensureSideShmupAssets(); // Stage 3-1 side jets, Sanctum Dragon and gorge bridge
+    if (stage === 3) ensureSideShmupAssets(); // Stage 3-1 side jets, Sanctum Dragon and the photo panorama
     this.flyCameraMode = Boolean(options?.flyCamera);
     if (options !== undefined) {
       this.oneHitKillMode = Boolean(options.oneHitKill);
