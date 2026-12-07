@@ -1,6 +1,6 @@
-# Clash in Kathmandu: Injured Dragons
+# Injured Dragons
 
-**Clash in Kathmandu: Injured Dragons** is a 2.5D arcade beat-'em-up set across iconic locations in Nepal—from the bustling streets of Kathmandu and rainy Lakeside Pokhara to the 8-floor elevator of Ciya Cafe and the wild rivers of Chitwan. Built in the spirit of 1990s arcade brawlers, up to **4 players** can team up locally or online to battle waves of street thugs, maroon-kurta clones, armored tanks, and larger-than-life bosses.
+**Injured Dragons** is a 2.5D arcade beat-'em-up set across iconic locations in Nepal—from the bustling streets of Kathmandu and rainy Lakeside Pokhara to the 8-floor elevator of Ciya Cafe and the wild rivers of Chitwan. Built in the spirit of 1990s arcade brawlers, up to **4 players** can team up locally or online to battle waves of street thugs, maroon-kurta clones, armored tanks, and larger-than-life bosses.
 
 ---
 
@@ -74,20 +74,20 @@ Every hero features a 4-panel animated comic prologue, custom stage dialogue, an
 Play directly online at: **https://clash-in-kathmandu.vercel.app**
 
 ### Windows (`.exe` Installer)
-1. Download `Clash-in-Kathmandu-Setup-<version>.exe` from **[GitHub Releases](https://github.com/vickeyshrestha/Multiple-Dragon/releases)**.
+1. Download `Injured-Dragons-Setup-<version>.exe` from **[GitHub Releases](https://github.com/vickeyshrestha/Multiple-Dragon/releases)**.
 2. Run the installer. *(If Windows SmartScreen shows "Windows protected your PC", click **More info** → **Run anyway**.)*
 3. The desktop app always launches in hardware-accelerated fullscreen and includes built-in **Update Game** support from the Main Menu (replacing old files in-place cleanly).
 
 ### macOS (`.dmg` — Apple Silicon `arm64` & Intel `x64`)
 1. Download the matching `.dmg` for your Mac from **[GitHub Releases](https://github.com/vickeyshrestha/Multiple-Dragon/releases)**:
-   - **Apple Silicon (M1 / M2 / M3 / M4)**: `Clash-in-Kathmandu-<version>-mac-arm64.dmg`
-   - **Intel Mac**: `Clash-in-Kathmandu-<version>-mac-x64.dmg`
-2. Open the `.dmg` and drag **Clash in Kathmandu.app** into your **Applications** folder.
-3. Because the app is not notarized with an Apple Developer ID, macOS Gatekeeper may display *"Clash in Kathmandu.app is damaged and can't be opened"* when first launched. Open **Terminal** and run:
+   - **Apple Silicon (M1 / M2 / M3 / M4)**: `Injured-Dragons-<version>-mac-arm64.dmg`
+   - **Intel Mac**: `Injured-Dragons-<version>-mac-x64.dmg`
+2. Open the `.dmg` and drag **Injured Dragons.app** into your **Applications** folder.
+3. Because the app is not notarized with an Apple Developer ID, macOS Gatekeeper may display *"Injured Dragons.app is damaged and can't be opened"* when first launched. Open **Terminal** and run:
    ```bash
-   xattr -cr "/Applications/Clash in Kathmandu.app"
+   xattr -cr "/Applications/Injured Dragons.app"
    ```
-4. Launch **Clash in Kathmandu** from Applications or Spotlight.
+4. Launch **Injured Dragons** from Applications or Spotlight.
 
 ---
 

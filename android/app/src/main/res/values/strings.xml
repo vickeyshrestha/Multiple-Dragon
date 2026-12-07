@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Clash in Kathmandu</string>
-    <string name="title_activity_main">Clash in Kathmandu</string>
+    <string name="app_name">Injured Dragons</string>
+    <string name="title_activity_main">Injured Dragons</string>
     <string name="package_name">com.vickeyentertainment.clashinkathmandu</string>
     <string name="custom_url_scheme">com.vickeyentertainment.clashinkathmandu</string>
 </resources>

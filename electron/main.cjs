@@ -6,6 +6,10 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
+// The game was renamed "Clash in Kathmandu" -> "Injured Dragons". Electron keys its data folder on the product
+// name, so keep using the original folder: saved settings, Continue progress and high scores survive the rename.
+app.setPath('userData', path.join(app.getPath('appData'), 'Clash in Kathmandu'));
+
 const GITHUB_OWNER = 'vickeyshrestha';
 const GITHUB_REPO = 'Multiple-Dragon';
 
@@ -211,7 +215,8 @@ let splashActive = false;
 function titleArtDataUrl(file) {
   try {
     const p = path.join(__dirname, '..', 'dist', file);
-    return `data:image/jpeg;base64,${fs.readFileSync(p).toString('base64')}`;
+    const mime = /\.webp$/i.test(file) ? 'image/webp' : /\.png$/i.test(file) ? 'image/png' : 'image/jpeg';
+    return `data:${mime};base64,${fs.readFileSync(p).toString('base64')}`;
   } catch {
     return '';
   }
@@ -219,18 +224,18 @@ function titleArtDataUrl(file) {
 
 function buildSplashHtml() {
   const bg = titleArtDataUrl('title-bg.jpg');
-  const logo = titleArtDataUrl('title-banner.jpg');
+  const logo = titleArtDataUrl('title-logo.webp');
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;height:100%;background:#050408;color:#e2e8f0;font-family:'Courier New',monospace;overflow:hidden;}
 .bg{position:fixed;inset:0;background:#050408 ${bg ? `url('${bg}') center / cover no-repeat` : ''};filter:brightness(.8);}
 .w{position:relative;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;}
-.logo{width:min(560px,70vw);border-radius:10px;box-shadow:0 0 30px rgba(220,38,38,.45);}
+.logo{width:min(380px,48vh);filter:drop-shadow(0 0 24px rgba(220,38,38,.45));}
 h1{color:#facc15;font-size:26px;letter-spacing:3px;margin:0;text-shadow:0 0 12px rgba(250,204,21,.45);}
 .panel{background:rgba(5,4,8,.72);border:2px solid rgba(220,38,38,.7);border-radius:10px;padding:14px 22px;display:flex;flex-direction:column;align-items:center;gap:12px;}
 #s{font-size:16px;font-weight:bold;letter-spacing:1px;text-shadow:0 2px 4px #000;}
 .b{width:420px;max-width:80vw;height:16px;border:2px solid #38bdf8;border-radius:6px;overflow:hidden;background:#1e293b;}
 #f{width:0%;height:100%;background:linear-gradient(90deg,#0284c7,#38bdf8,#4ade80);transition:width .15s;}
-</style></head><body><div class="bg"></div><div class="w">${logo ? `<img class="logo" src="${logo}">` : '<h1>CLASH IN KATHMANDU</h1>'}
+</style></head><body><div class="bg"></div><div class="w">${logo ? `<img class="logo" src="${logo}">` : '<h1>INJURED DRAGONS</h1>'}
 <div class="panel"><div id="s">CHECKING FOR UPDATES...</div><div class="b"><div id="f"></div></div></div></div>
 <script>window.__setStatus=function(t,p){document.getElementById('s').textContent=t;if(p!==null&&p!==undefined)document.getElementById('f').style.width=p+'%';};</script>
 </body></html>`;
@@ -258,7 +263,7 @@ function showWindowsInstallSplash(version) {
       "$f.WindowState = 'Maximized'",
       '$f.BackColor = [System.Drawing.Color]::Black',
       '$f.TopMost = $true',
-      "$f.Text = 'Clash in Kathmandu - Updating'",
+      "$f.Text = 'Injured Dragons - Updating'",
       '$pb = New-Object System.Windows.Forms.PictureBox',
       "$pb.Dock = 'Fill'",
       "$pb.SizeMode = 'Zoom'",
@@ -282,7 +287,7 @@ function showWindowsInstallSplash(version) {
       '  $script:n = ($script:n + 1) % 4',
       "  $lbl.Text = $base + ('.' * $script:n)",
       '  $up = $false',
-      `  try { $up = [bool](Get-Process -Name '${exeName}' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.StartTime -gt $start }) } catch {}`,
+      `  try { $up = [bool](Get-Process -Name '${exeName}','Injured Dragons' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.StartTime -gt $start }) } catch {}`,
       '  if ($up -or ((Get-Date) - $start).TotalSeconds -gt 90) { $t.Stop(); $f.Close() }',
       '})',
       '$t.Start()',
@@ -335,7 +340,7 @@ function fetchJson(url, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
     const req = https.get(
       url,
-      { headers: { 'User-Agent': 'ClashInKathmandu-Updater', Accept: 'application/vnd.github+json' } },
+      { headers: { 'User-Agent': 'InjuredDragons-Updater', Accept: 'application/vnd.github+json' } },
       (res) => {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           fetchJson(res.headers.location, timeoutMs).then(resolve, reject);
@@ -383,7 +388,7 @@ function selectReleaseAsset(assets) {
 
 function downloadFileWithProgress(url, destPath, version) {
   return new Promise((resolve, reject) => {
-    const req = https.get(url, { headers: { 'User-Agent': 'ClashInKathmandu-Updater' } }, (res) => {
+    const req = https.get(url, { headers: { 'User-Agent': 'InjuredDragons-Updater' } }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         downloadFileWithProgress(res.headers.location, destPath, version).then(resolve, reject);
         return;
@@ -518,8 +523,10 @@ function installDownloadedPackage(destPath) {
         ? `ditto -x -k ${q(destPath)} ${q(work + '/x')}`
         : `hdiutil attach -nobrowse -noverify -noautoopen -mountpoint ${q(work + '/x')} ${q(destPath)}`,
       `SRC_APP=$(find ${q(work + '/x')} -maxdepth 2 -name '*.app' -print -quit)`,
-      `if [ -n "$SRC_APP" ] && rm -rf ${q(targetApp)} && ditto "$SRC_APP" ${q(targetApp)}; then`,
-      `  xattr -dr com.apple.quarantine ${q(targetApp)} 2>/dev/null || true`,
+      // the new bundle keeps its own name (the game was renamed), next to where the old one was
+      `DEST_APP=${q(path.dirname(targetApp))}/"$(basename "$SRC_APP")"`,
+      `if [ -n "$SRC_APP" ] && rm -rf ${q(targetApp)} && rm -rf "$DEST_APP" && ditto "$SRC_APP" "$DEST_APP"; then`,
+      `  xattr -dr com.apple.quarantine "$DEST_APP" 2>/dev/null || true`,
       `  OK=1`,
       `else`,
       `  OK=0`,
@@ -531,7 +538,7 @@ function installDownloadedPackage(destPath) {
       `kill -9 $PID 2>/dev/null || true`,
       `if [ "$OK" = 1 ]; then`,
       `  rm -f ${q(destPath)}`,
-      `  open ${q(targetApp)}`,
+      `  open "$DEST_APP"`,
       `else`,
       // could not replace the app (e.g. no write access): hand the download to Finder for a manual install
       `  open ${q(destPath)}`,
@@ -597,7 +604,8 @@ async function createWindow() {
     autoHideMenuBar: true,
     backgroundColor: '#050408',
     show: false,
-    title: 'Clash in Kathmandu — Injured Dragons',
+    title: 'Injured Dragons',
+    icon: path.join(__dirname, 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,

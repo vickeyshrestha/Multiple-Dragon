@@ -132,7 +132,7 @@ jobs:
         run: |
           VERSION=$(node -p "require('./package.json').version")
           mkdir -p release
-          cp android/app/build/outputs/apk/debug/app-debug.apk "release/Clash-in-Kathmandu-${VERSION}.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "release/Injured-Dragons-${VERSION}.apk"
 
       - name: Upload Android APK Release Asset
         uses: softprops/action-gh-release@v2

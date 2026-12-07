@@ -82,7 +82,7 @@ public class AppUpdaterPlugin extends Plugin {
                     conn.setInstanceFollowRedirects(false);
                     conn.setConnectTimeout(8000);
                     conn.setReadTimeout(30000);
-                    conn.setRequestProperty("User-Agent", "ClashInKathmandu-AndroidUpdater");
+                    conn.setRequestProperty("User-Agent", "InjuredDragons-AndroidUpdater");
                     int code = conn.getResponseCode();
                     if (code == HttpURLConnection.HTTP_MOVED_PERM || code == HttpURLConnection.HTTP_MOVED_TEMP || code == 307 || code == 308) {
                         String nextUrl = conn.getHeaderField("Location");
@@ -103,7 +103,7 @@ public class AppUpdaterPlugin extends Plugin {
                 int totalLen = conn.getContentLength();
                 File cacheDir = getContext().getExternalCacheDir();
                 if (cacheDir == null) cacheDir = getContext().getCacheDir();
-                File apkFile = new File(cacheDir, "clash-in-kathmandu-update.apk");
+                File apkFile = new File(cacheDir, "injured-dragons-update.apk");
                 if (apkFile.exists()) {
                     //noinspection ResultOfMethodCallIgnored
                     apkFile.delete();
