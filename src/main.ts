@@ -130,6 +130,43 @@ function showArcadeUpdateOverlay(title: string, bodyHtml: string, percent: numbe
   });
 }
 
+/**
+ * Newest released version (+ its APK link). Reads /version.json from the Vercel site (CORS-enabled, no rate
+ * limit); only if that fails does it ask GitHub's REST API, which allows just 60 unauthenticated calls an hour
+ * per IP and answers HTTP 403 past that (that 403 used to block updates entirely).
+ */
+const RELEASE_REPO = 'vickeyshrestha/Multiple-Dragon';
+async function fetchLatestReleaseInfo(timeoutMs = 8000): Promise<{ version: string; apkUrl: string }> {
+  const withTimeout = async (url: string, init: RequestInit = {}) => {
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...init, signal: ctrl.signal, cache: 'no-store' });
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+  const apkFor = (v: string) => `https://github.com/${RELEASE_REPO}/releases/download/v${v}/Injured-Dragons-${v}.apk`;
+  try {
+    const res = await withTimeout(`https://clash-in-kathmandu.vercel.app/version.json?t=${Date.now()}`);
+    if (res.ok) {
+      const data = (await res.json()) as { version?: string };
+      const v = String(data.version || '').replace(/^v/i, '').trim();
+      if (/^\d+\.\d+\.\d+/.test(v)) return { version: v, apkUrl: apkFor(v) };
+    }
+  } catch {
+    // fall through to the GitHub API
+  }
+  const res = await withTimeout(`https://api.github.com/repos/${RELEASE_REPO}/releases/latest`, {
+    headers: { Accept: 'application/vnd.github+json' },
+  });
+  if (!res.ok) throw new Error(`Update server unreachable (HTTP ${res.status})`);
+  const release = (await res.json()) as { tag_name?: string; assets?: Array<{ name?: string; browser_download_url?: string }> };
+  const v = (release.tag_name || '').replace(/^v/i, '').trim();
+  const apk = (release.assets || []).find((a) => a.name && /\.apk$/i.test(a.name) && a.browser_download_url);
+  return { version: v, apkUrl: apk?.browser_download_url || (v ? apkFor(v) : '') };
+}
+
 async function runInAppUpdateFlow(): Promise<void> {
   if (!isNativeWrapper()) return;
   userInitiatedUpdateCheck = true;
@@ -150,15 +187,7 @@ async function runInAppUpdateFlow(): Promise<void> {
     let progressHandle: { remove: () => Promise<void> } | null = null;
     try {
       const { version: installedVer } = await updater.getAppVersion().catch(() => ({ version: CURRENT_APP_VERSION }));
-      const res = await fetch('https://api.github.com/repos/vickeyshrestha/Multiple-Dragon/releases/latest', {
-        headers: { Accept: 'application/vnd.github+json' },
-      });
-      if (!res.ok) throw new Error(`GitHub API error (HTTP ${res.status})`);
-      const release = (await res.json()) as {
-        tag_name?: string;
-        assets?: Array<{ name?: string; browser_download_url?: string }>;
-      };
-      const latestVer = (release.tag_name || '').replace(/^v/i, '').trim();
+      const { version: latestVer, apkUrl } = await fetchLatestReleaseInfo(15000);
       if (!latestVer || !isNewerVersion(latestVer, installedVer)) {
         showArcadeUpdateOverlay(
           'UP TO DATE',
@@ -168,10 +197,7 @@ async function runInAppUpdateFlow(): Promise<void> {
         );
         return;
       }
-      const apkAsset = (release.assets || []).find((a) => a.name && /\.apk$/i.test(a.name) && a.browser_download_url);
-      if (!apkAsset || !apkAsset.browser_download_url) {
-        throw new Error(`No .apk asset found for v${latestVer}.`);
-      }
+      if (!apkUrl) throw new Error(`No .apk found for v${latestVer}.`);
 
       showArcadeUpdateOverlay('SYSTEM UPDATE', `Downloading v${escapeHtml(latestVer)} — 0%...`, 0, false);
       progressHandle = await updater.addListener('updateProgress', (ev) => {
@@ -183,7 +209,7 @@ async function runInAppUpdateFlow(): Promise<void> {
         }
       });
 
-      await updater.downloadAndInstallApk({ url: apkAsset.browser_download_url });
+      await updater.downloadAndInstallApk({ url: apkUrl });
       setTimeout(() => document.getElementById('arcade-update-modal')?.remove(), 1200);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err || 'Offline or update failed');
@@ -210,18 +236,8 @@ async function androidLaunchUpdateGate(): Promise<void> {
   let progressHandle: { remove: () => Promise<void> } | null = null;
   try {
     const { version: installedVer } = await updater.getAppVersion().catch(() => ({ version: CURRENT_APP_VERSION }));
-    const ctrl = new AbortController();
-    const timer = window.setTimeout(() => ctrl.abort(), 6000);
-    const res = await fetch('https://api.github.com/repos/vickeyshrestha/Multiple-Dragon/releases/latest', {
-      headers: { Accept: 'application/vnd.github+json' },
-      signal: ctrl.signal,
-    });
-    window.clearTimeout(timer);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const release = (await res.json()) as { tag_name?: string; assets?: Array<{ name?: string; browser_download_url?: string }> };
-    const latestVer = (release.tag_name || '').replace(/^v/i, '').trim();
-    const apk = (release.assets || []).find((a) => a.name && /\.apk$/i.test(a.name) && a.browser_download_url);
-    if (!latestVer || !isNewerVersion(latestVer, installedVer) || !apk?.browser_download_url) {
+    const { version: latestVer, apkUrl } = await fetchLatestReleaseInfo(8000);
+    if (!latestVer || !isNewerVersion(latestVer, installedVer) || !apkUrl) {
       close();
       return;
     }
@@ -234,7 +250,7 @@ async function androidLaunchUpdateGate(): Promise<void> {
         showArcadeUpdateOverlay('SYSTEM UPDATE', 'Installing...', 100, false);
       }
     });
-    await updater.downloadAndInstallApk({ url: apk.browser_download_url });
+    await updater.downloadAndInstallApk({ url: apkUrl });
     // The Android installer is now on screen; if it is dismissed, the player can still play this version.
     await new Promise<void>((resolve) => {
       showArcadeUpdateOverlay(
@@ -258,12 +274,7 @@ async function checkLatestReleaseOnLaunch(): Promise<void> {
   if (!isNativeWrapper()) return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   try {
-    const res = await fetch('https://api.github.com/repos/vickeyshrestha/Multiple-Dragon/releases/latest', {
-      headers: { Accept: 'application/vnd.github+json' },
-    });
-    if (!res.ok) return;
-    const data = (await res.json()) as { tag_name?: string };
-    const latest = (data.tag_name || '').replace(/^v/i, '').trim();
+    const { version: latest } = await fetchLatestReleaseInfo(8000);
     const cur = window.desktopApp?.version || CURRENT_APP_VERSION;
     if (latest && isNewerVersion(latest, cur)) {
       availableUpdateVersion = latest;

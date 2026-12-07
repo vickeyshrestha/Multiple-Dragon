@@ -336,34 +336,65 @@ function isNewerVersion(latestRaw, currentRaw) {
   return false;
 }
 
-function fetchJson(url, timeoutMs = 15000) {
+function fetchText(url, timeoutMs = 15000, accept = '*/*') {
   return new Promise((resolve, reject) => {
-    const req = https.get(
-      url,
-      { headers: { 'User-Agent': 'InjuredDragons-Updater', Accept: 'application/vnd.github+json' } },
-      (res) => {
-        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-          fetchJson(res.headers.location, timeoutMs).then(resolve, reject);
-          return;
-        }
-        if (res.statusCode !== 200) {
-          reject(new Error(`HTTP ${res.statusCode}`));
-          return;
-        }
-        let body = '';
-        res.on('data', (chunk) => { body += chunk; });
-        res.on('end', () => {
-          try {
-            resolve(JSON.parse(body));
-          } catch (err) {
-            reject(err);
-          }
-        });
+    const req = https.get(url, { headers: { 'User-Agent': 'InjuredDragons-Updater', Accept: accept } }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        fetchText(new URL(res.headers.location, url).toString(), timeoutMs, accept).then(resolve, reject);
+        return;
       }
-    );
+      if (res.statusCode !== 200) {
+        res.resume();
+        const err = new Error(`HTTP ${res.statusCode}`);
+        err.statusCode = res.statusCode;
+        reject(err);
+        return;
+      }
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { body += chunk; });
+      res.on('end', () => resolve(body));
+    });
     req.on('error', reject);
     req.setTimeout(timeoutMs, () => req.destroy(new Error('Request timed out')));
   });
+}
+
+async function fetchJson(url, timeoutMs = 15000) {
+  return JSON.parse(await fetchText(url, timeoutMs, 'application/vnd.github+json'));
+}
+
+/**
+ * Latest release as { tag_name, assets: [{ name, browser_download_url }] }.
+ * Reads the electron-builder manifest (latest.yml / latest-mac.yml) through the plain github.com
+ * "releases/latest/download" redirect, which is NOT subject to the 60-requests-per-hour limit of the
+ * unauthenticated REST API (that limit is what produced "HTTP 403" and silently skipped auto-updates).
+ * The manifest is uploaded together with its installers, so a release whose assets are still building
+ * reads as "nothing new yet". Linux (no manifest) and manifest failures fall back to the REST API.
+ */
+async function fetchLatestRelease(timeoutMs = 15000) {
+  const manifest = process.platform === 'win32' ? 'latest.yml' : process.platform === 'darwin' ? 'latest-mac.yml' : null;
+  if (manifest) {
+    try {
+      const yml = await fetchText(`https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest/download/${manifest}`, timeoutMs);
+      const verMatch = yml.match(/^version:\s*['"]?([^'"\s]+)/m);
+      if (verMatch) {
+        const version = verMatch[1].replace(/^v/i, '');
+        const names = new Set();
+        for (const m of yml.matchAll(/^\s*(?:-\s*url|path):\s*['"]?([^'"\s]+)/gm)) names.add(m[1]);
+        const assets = [...names].map((name) => ({
+          name,
+          browser_download_url: `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v${version}/${encodeURIComponent(name)}`,
+        }));
+        return { tag_name: `v${version}`, assets };
+      }
+    } catch (err) {
+      // 404: the newest release has no manifest yet (still building) -> treat as no update
+      if (err && err.statusCode === 404) return { tag_name: '', assets: [] };
+    }
+  }
+  return fetchJson(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`, timeoutMs);
 }
 
 function selectReleaseAsset(assets) {
@@ -432,7 +463,7 @@ let updateInProgress = false;
 async function checkLatestGitHubRelease(silent = false) {
   if (!silent) sendUpdateStatus({ status: 'checking' });
   try {
-    const release = await fetchJson(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`);
+    const release = await fetchLatestRelease();
     const latestVer = String(release.tag_name || '').replace(/^v/i, '').trim();
     const curVer = app.getVersion();
     const asset = selectReleaseAsset(release.assets);
@@ -561,7 +592,7 @@ async function runLaunchUpdate() {
   try {
     await mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(buildSplashHtml())}`);
     mainWindow.show();
-    const release = await fetchJson(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`, 6000);
+    const release = await fetchLatestRelease(8000);
     const latestVer = String(release.tag_name || '').replace(/^v/i, '').trim();
     const asset = selectReleaseAsset(release.assets);
     if (!latestVer || !isNewerVersion(latestVer, app.getVersion()) || !asset || !asset.browser_download_url) {
