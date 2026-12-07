@@ -1139,6 +1139,16 @@ export class SoundEngine {
     return this.bossVoicePlaying;
   }
 
+  /** One-shot character voice line through the clarity chain (gain > 1 = louder); onEnded fires when it finishes. */
+  public playVoiceClip(url: string, gainBoost = 1.9, onEnded?: () => void): void {
+    this.playFilteredVoice(url, gainBoost, onEnded);
+  }
+
+  /** Fetch + decode voice lines ahead of time so the first play has no delay. */
+  public warmVoices(urls: string[]): void {
+    for (const u of urls) void this.getVoiceBuffer(u);
+  }
+
   private playFilteredVoice(url: string, gainBoost = 1.65, onEnded?: () => void): void {
     if (this.muted) {
       onEnded?.();

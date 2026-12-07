@@ -16,6 +16,7 @@
 import { drawJetSide3D, ensureJetModel, JET_PAINT } from './fighterJet3d';
 import { ensureSanctumModel, renderSanctum, sanctumPlaneDepth, sanctumPortrait, sanctumUnproject, type SanctumFrame } from './sanctumDragon3d';
 import { drawBridge3D, ensureBridgeModel } from './gorgeBridge3d';
+import { BOSS_VOICE, ShmupBossVoice } from './shmupBossVoice';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import type { ShmupHost, ShmupPilotInfo } from './shmupStage';
 import type { FighterId } from './types';
@@ -264,7 +265,11 @@ export class SideShmupStage {
     this.dragging = false;
   };
 
+  /** Udney Momo's voice lines ("No Mercy" on arrival, random taunts while fighting, 8 s+ apart) */
+  private dragonVoice: ShmupBossVoice | null = null;
+
   constructor(private hostApi: SideShmupHost) {
+    this.dragonVoice = new ShmupBossVoice(hostApi.sound, BOSS_VOICE.intro, BOSS_VOICE.taunts);
     ensureSideShmupAssets();
     this.radio = new ShmupRadio(hostApi.host, hostApi.sound);
     const c = hostApi.canvas.getContext('2d');
@@ -1331,6 +1336,7 @@ export class SideShmupStage {
     const url = sanctumPortrait();
     if (url) this.dragonPortraitUrl = url;
     this.radio.play(this.lines(S_DRAGON_IN));
+    this.dragonVoice?.start(); // "No Mercy!" first, loud, the moment he shows up
     this.hostApi.sound.playShmupMusic(true);
     this.hostApi.sound.playBossRoar();
     this.hostApi.sound.playDragonWings(4, 0.5);
@@ -1354,6 +1360,7 @@ export class SideShmupStage {
   private killDragon(): void {
     const d = this.dragon;
     d.mode = 'die';
+    this.dragonVoice?.stop();
     d.t = 0;
     d.hp = 0;
     this.bulletsToStars();
@@ -1632,6 +1639,7 @@ export class SideShmupStage {
     if (!this.ctx) return;
     this.view();
     this.time += dt;
+    this.dragonVoice?.update(dt, this.dragon.on && this.dragon.mode !== 'die');
     this.phaseT += dt;
     if (this.phase === 'flight' && this.waveClock < STAGE_LEN) this.waveClock += dt;
     this.fadeIn = Math.max(0, this.fadeIn - dt * 1.2);

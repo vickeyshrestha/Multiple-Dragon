@@ -1983,6 +1983,7 @@ export class BeatEmUpEngine {
     if (stage === 5) ensureRhinoModel(); // True Final Stage street bystanders (live 3D; baked sprites only as fallback)
     if (stage === 2 || stage === 4) ensureTankModel(); // live 3D tank (Stage 2 ally / Stage 4 hazard)
     setSoftShadowsByDefault(stage === 5); // open snowfield daylight: feathered silhouette shadows
+    this.sound.warmVoices(['/audio/voice/airstrike.mp3', '/audio/voice/alien_extract.mp3']);
     ensureUfoModel(); // live 3D UFO (boss abductions, epilogues, cave extraction, true ending)
     if (stage === 1 || stage === 2 || stage === 3 || stage === 5) void ensureGunnerSprites(); // 3D mercenary shotgunner // bake the temple monkey frames (~1 s, once per session)
     this.stage3Phase = 'street';
@@ -2907,8 +2908,10 @@ export class BeatEmUpEngine {
     p.specialTier = tier >= 3 ? 1 : tier + 1;
     p.invulnTimer = 0;
     // Freeze player & all enemies in exact current pose/position (even mid-air kick/jump!)
-    if (tier === 3) this.sound.playLockOn();
-    else this.sound.playPoliceWarning();
+    if (tier === 3) {
+      this.sound.playLockOn();
+      this.sound.playVoiceClip('/audio/voice/airstrike.mp3', 2.4); // "Airstrike!" call-out for the F-16
+    } else this.sound.playPoliceWarning();
 
     const savedCamX = this.cameraX;
     const isStage3Upper = this.currentStage === 3 && (this.stage3Phase === 'elevator' || this.stage3Phase === 'rooftop');
@@ -4582,6 +4585,9 @@ export class BeatEmUpEngine {
       const ua = this.ufoAbduction;
       const prevT = ua.timer;
       ua.timer += dt;
+      // the alien speaks the moment its tractor beam grabs the body (same beamStart as drawUfoAbduction)
+      const beamStartT = this.currentStage === 1 ? 4.1 : 1.3;
+      if (prevT < beamStartT && ua.timer >= beamStartT) this.sound.playVoiceClip('/audio/voice/alien_extract.mp3', 2.2);
       this.updateSparksAndItems(dt);
 
       if (this.currentStage === 1) {
@@ -13837,14 +13843,17 @@ export class BeatEmUpEngine {
     const groundY = (wb.minY + wb.maxY) * 0.5;
     const heightAboveGround = Math.max(0, groundY - rocketScreenY);
     const heightNorm = Math.min(1, heightAboveGround / 480);
-    const alpha = 0.14 * (1 - heightNorm * 0.428); // 0.08 .. 0.14
-    const rx = (this.isMobilePortrait ? 65 : 105) * (1 + heightNorm * 0.65);
+    const alpha = 0.36 * (1 - heightNorm * 0.428); // 0.21 .. 0.36 (was 0.08 .. 0.14)
+    const rx = (this.isMobilePortrait ? 72 : 118) * (1 + heightNorm * 0.65);
     const ry = rx * 0.26;
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = alpha;
     ctx.drawImage(glow, screenX - rx, groundY - ry, rx * 2, ry * 2);
+    // hot core right under the rocket
+    ctx.globalAlpha = alpha * 0.75;
+    ctx.drawImage(glow, screenX - rx * 0.45, groundY - ry * 0.45, rx * 0.9, ry * 0.9);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
     ctx.restore();
@@ -16457,6 +16466,7 @@ export class BeatEmUpEngine {
           next('lock');
           this.sound.playLockOn();
           this.sound.playTractorHum(1.75);
+          this.sound.playVoiceClip('/audio/voice/alien_extract.mp3', 2.2); // alien voice on every body it takes
         }
         break;
       }

@@ -15,9 +15,11 @@ import { drawUfo3D, ensureUfoModel, ufoPortraitCanvas } from './ufo3d';
 import { chovarPortrait, chovarProject, chovarUnproject, ensureChovarModel, planeDepth, renderChovar, type ChovarFrame } from './chovarDragon3d';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { Silhouette } from './shadowCaster';
+import { BOSS_VOICE, ShmupBossVoice } from './shmupBossVoice';
 import type { SoundEngine } from './audio';
 import type { FighterId, Player } from './types';
 
+const ALIEN_SHIP_VOICE = '/audio/voice/alien_ship.mp3';
 const TAU = Math.PI * 2;
 const TOUCH_UI = typeof window !== 'undefined' && 'ontouchstart' in window;
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -289,7 +291,15 @@ export class ShmupStage {
     this.dragging = false;
   };
 
+  /** Chovar ko Putali's voice lines ("No Mercy" on arrival, random taunts while fighting, 8 s+ apart) */
+  private midVoice: ShmupBossVoice | null = null;
+  /** Alienship fight: the alien's voice, repeating with 6 s of quiet between plays */
+  private alienVoiceT = 6;
+  private alienVoiceBusy = false;
+
   constructor(private hostApi: ShmupHost) {
+    this.midVoice = new ShmupBossVoice(hostApi.sound, BOSS_VOICE.intro, BOSS_VOICE.taunts);
+    hostApi.sound.warmVoices([ALIEN_SHIP_VOICE]);
     ensureShmupAssets();
     this.radio = new ShmupRadio(hostApi.host, hostApi.sound);
     const c = hostApi.canvas.getContext('2d');
@@ -1036,6 +1046,7 @@ export class ShmupStage {
     const url = chovarPortrait();
     if (url) this.chovarPortraitUrl = url;
     this.radio.play(this.lines(S_MID_IN));
+    this.midVoice?.start(); // "No Mercy!" first, loud, the moment he shows up
     this.hostApi.sound.playBossRoar();
     this.hostApi.sound.playDragonWings(4, 0.5);
   }
@@ -1043,6 +1054,7 @@ export class ShmupStage {
   private killMid(): void {
     const m = this.mid;
     m.defeated = true;
+    this.midVoice?.stop();
     m.mode = 'die';
     m.t = 0;
     m.spinV = 3.2;
@@ -1480,6 +1492,19 @@ export class ShmupStage {
     const H = this.H;
     const u = this.u;
     this.time += dt;
+    this.midVoice?.update(dt, this.phase === 'midboss' && this.mid.on && !this.mid.defeated);
+    if (this.phase === 'boss' && this.boss.on && this.boss.mode === 'fight') {
+      if (!this.alienVoiceBusy) {
+        this.alienVoiceT -= dt;
+        if (this.alienVoiceT <= 0) {
+          this.alienVoiceBusy = true;
+          this.hostApi.sound.playVoiceClip(ALIEN_SHIP_VOICE, 2.4, () => {
+            this.alienVoiceBusy = false;
+            this.alienVoiceT = 6;
+          });
+        }
+      }
+    }
     this.phaseT += dt;
     if (this.phase !== 'midboss' && this.phase !== 'intro' && this.waveClock < 172) this.waveClock += dt;
     this.hudStageT = Math.max(0, this.hudStageT - dt);
