@@ -3757,6 +3757,21 @@ export class BeatEmUpEngine {
   }
 
   /** Keeps a defeated goon's body on the ground in its knocked-down pose instead of vanishing. */
+  /** A falling enemy hits the road. Dead Black Leather / Olive Jacket thugs swap to their flat K.O. body this frame. */
+  private enemyLanded(en: Enemy): void {
+    en.state = 'down';
+    en.stateTimer = 1.6;
+    if (en.hp <= 0 && (en.type === 'thug1' || en.type === 'thug3')) {
+      en.yOffset = 0;
+      en.vy = 0;
+      this.sound.playBodyThud();
+      const ds = this.getDepthScale(en.z);
+      for (let k = 0; k < 4; k++) {
+        this.pushBlast({ k: BFX.DUST, x: en.x + (k - 1.5) * 26 * ds, y: en.z + 1, vx: (k - 1.5) * 30, life: 0.45 + Math.random() * 0.2, size: (26 + Math.random() * 14) * ds, c: 0 });
+      }
+    }
+  }
+
   private leaveCorpse(en: Enemy): void {
     if (this.isBossType(en.type) || this.isBhimMounted(en)) return; // bosses / the mounted biker have their own outros
     en.state = 'down';
@@ -4877,8 +4892,7 @@ export class BeatEmUpEngine {
             en.vy = 0;
             en.vx = 0;
           } else {
-            en.state = 'down';
-            en.stateTimer = 1.6;
+            this.enemyLanded(en);
           }
         }
       }
@@ -5041,8 +5055,7 @@ export class BeatEmUpEngine {
             en.vy = 0;
             en.vx = 0;
           } else {
-            en.state = 'down';
-            en.stateTimer = 1.6;
+            this.enemyLanded(en);
           }
         }
       }
@@ -7094,8 +7107,7 @@ export class BeatEmUpEngine {
             en.vy = 0;
             en.vx = 0;
           } else {
-            en.state = 'down';
-            en.stateTimer = 1.6;
+            this.enemyLanded(en);
           }
         }
         continue;
@@ -13560,9 +13572,11 @@ export class BeatEmUpEngine {
     const sy = en.z + en.yOffset * ds + walkBob + footPad;
 
     const ciyaH = this.isCiyaVickey(en) ? this.drawCiyaVickey(en, ds) : -1; // Stage 3: tuxedo + sledgehammer sheets
+    const flatKO = en.hp <= 0 && en.state === 'down' && (en.type === 'thug1' || en.type === 'thug3');
     if (ciyaH < 0) {
       // Real-time projected silhouette shadow pinned to groundY (en.z), shrinking/fading on jump & aligned on slope
-      drawSilhouetteShadow(this.ctx, img, sx, en.z, img.width * scale, img.height * scale, {
+      // (skipped for the flat K.O. bodies: they lie on the road, nothing to project)
+      if (!flatKO) drawSilhouetteShadow(this.ctx, img, sx, en.z, img.width * scale, img.height * scale, {
         facing: en.facing,
         yOffset: en.yOffset,
         slopeRad: this.getGroundSlopeRad(en.x),

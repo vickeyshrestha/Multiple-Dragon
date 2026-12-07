@@ -21,6 +21,8 @@ export interface TreeVariant {
   shadowImg: HTMLCanvasElement | null;
   /** transparent rows under the trunk base, as a fraction of the card height */
   padBottom: number;
+  /** the card maps its texture right-to-left (u falls as x rises): the 2D shadow must be mirrored to match */
+  mirrored: boolean;
 }
 
 /** Card texture flipped upright + its empty bottom margin (for the 2D silhouette shadow). */
@@ -151,8 +153,24 @@ export function ensureKathmanduTrees(): Promise<TreeVariant[] | null> {
           mesh.receiveShadow = false;
           group.add(mesh);
         }
+        // which way does the texture run across the (now camera-facing) card?
+        let mirrored = false;
+        {
+          const g0 = geos[0];
+          const pos = g0.getAttribute('position');
+          const uv = g0.getAttribute('uv');
+          if (pos && uv) {
+            let iMin = 0;
+            let iMax = 0;
+            for (let i = 1; i < pos.count; i++) {
+              if (pos.getX(i) < pos.getX(iMin)) iMin = i;
+              if (pos.getX(i) > pos.getX(iMax)) iMax = i;
+            }
+            mirrored = uv.getX(iMin) > uv.getX(iMax);
+          }
+        }
         const up = uprightTexture(map);
-        out.push({ name, object: group, aspect: w / Math.max(1e-6, h), shadowImg: up.img, padBottom: up.pad });
+        out.push({ name, object: group, aspect: w / Math.max(1e-6, h), shadowImg: up.img, padBottom: up.pad, mirrored });
       }
       if (out.length === 0) throw new Error('no tree variants in pack');
       variants = out;

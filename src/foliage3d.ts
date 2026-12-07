@@ -520,7 +520,7 @@ export class Foliage3DEngine {
         ctx.transform(1, 0, shear, 1, 0, 0);
         ctx.translate(-x, -b.baseScreenY);
         drawSilhouetteShadow(ctx, img, x, b.baseScreenY, drawW, drawH, {
-          facing: b.flip,
+          facing: (b.variant.mirrored ? -b.flip : b.flip) as 1 | -1,
           baseAlpha: 0.46,
           scaleY: -0.28,
           skewX: -0.36,
