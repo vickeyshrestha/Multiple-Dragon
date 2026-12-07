@@ -41,9 +41,11 @@ scene.add(bankGroup);
 onCanvasCacheReset(() => dropRenderer());
 
 /**
- * The hull material ("steel-01") ships with every UV collapsed to (0,0), so its panel texture showed as one flat
- * dark texel. Re-map it triplanar in jet space (world -> holder, where the jet is 1 unit long): the greeble panel
- * texture tiles over the hull from three axes, and its brightness also breaks up the roughness.
+ * Purple paint job. The hull material ("steel-01") ships with every UV collapsed to (0,0) (its panel texture showed
+ * as one flat dark texel), so the hull is painted a solid purple and the panel texture is re-mapped triplanar in jet
+ * space (world -> holder, where the jet is 1 unit long) ONLY as low-contrast shading: panel seams / recesses darken
+ * a little (fake ambient occlusion) and break up the gloss, plus a cavity term darkens the underside and tucked-in
+ * faces. Reads as painted metal with detail rather than a flat purple block.
  */
 const worldToJet = new THREE.Matrix4();
 function triplanarHull(mat: THREE.MeshStandardMaterial): void {
@@ -53,9 +55,9 @@ function triplanarHull(mat: THREE.MeshStandardMaterial): void {
   tex.wrapT = THREE.RepeatWrapping;
   tex.needsUpdate = true;
   mat.normalMap = null; // its UVs are collapsed too
-  mat.metalness = 0.55;
-  mat.roughness = 0.42;
-  mat.color.setRGB(0.86, 0.9, 0.98);
+  mat.metalness = 0.35;
+  mat.roughness = 0.38;
+  mat.color.set(0x7b3fd0); // purple
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWorldToJet = { value: worldToJet };
     shader.vertexShader = shader.vertexShader
@@ -79,19 +81,22 @@ float triLum = 0.5;`)
         `{
           vec3 w = pow(abs(normalize(vTriNrm)), vec3(4.0));
           w /= max(1e-4, w.x + w.y + w.z);
-          vec3 p = vTriPos * 5.0; // ~5 panel tiles along the jet
+          vec3 p = vTriPos * 7.0; // fine panel scale
           vec4 tx = texture2D(map, p.zy);
           vec4 ty = texture2D(map, p.xz);
           vec4 tz = texture2D(map, p.xy);
           vec4 tc = tx * w.x + ty * w.y + tz * w.z;
           triLum = dot(tc.rgb, vec3(0.333));
-          diffuseColor *= tc;
+          // paint + panel-seam AO (low contrast) + cavity: faces turned down / inward sit in shadow
+          float ao = mix(0.72, 1.0, smoothstep(0.12, 0.6, triLum));
+          float cavity = mix(0.62, 1.0, smoothstep(-0.7, 0.35, normalize(vTriNrm).y));
+          diffuseColor.rgb *= ao * cavity;
         }`
       )
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = clamp(roughnessFactor * mix(1.35, 0.7, triLum), 0.05, 1.0);`);
+roughnessFactor = clamp(roughnessFactor * mix(1.25, 0.85, triLum), 0.05, 1.0);`);
   };
-  mat.customProgramCacheKey = () => 'jet-hull-triplanar';
+  mat.customProgramCacheKey = () => 'jet-hull-purple';
   mat.needsUpdate = true;
 }
 

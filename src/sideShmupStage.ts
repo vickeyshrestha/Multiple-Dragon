@@ -7,9 +7,9 @@
  *   (cruise / climb / dive / boost + a 4-frame break-up)
  * - auto-fire to the right; capsules [P] twin -> triple -> 5-way spread, [L] piercing wave-laser, [O] rotating shield
  *   orb pods, [M] homing wingman missiles; hold the fire button to charge the piercing Pulstar plasma beam
- * - ~3.5 minutes of parallax scroll from the snowy Himalaya over terraced foothills and rope-bridge gorges (live 3D
+ * - ~2.6 minutes of parallax scroll from the snowy Himalaya over terraced foothills and rope-bridge gorges (live 3D
  *   bridge, gorgeBridge3d) down to the Terai rice paddies, with scout / needle / gunship / spiked-saucer squads
- * - the SANCTUM DRAGON (live 3D, sanctumDragon3d): laser sweep, plasma barrages and a depth-dive body slam
+ * - UDNEY MOMO, the flying momo dragon (live 3D, sanctumDragon3d): laser sweep, plasma barrages and a depth-dive body slam
  * - Star Fox-style radio chatter; on touch devices the radio has its own comms dock under the play area
  * Everything is pooled (bullets, shots, stars, particles) so a dense screen costs no allocations per frame.
  */
@@ -61,7 +61,7 @@ export function ensureSideShmupAssets(): void {
 }
 
 /** Stage length: the dragon arrives when the wave clock reaches this. */
-const STAGE_LEN = 212;
+const STAGE_LEN = 159; // 212 s - 25%
 const PATTERN_DENSITY = 0.6;
 const BULLET_SPEED = 0.85;
 const BULLET_CAP = 160;
@@ -175,20 +175,21 @@ const S4: Array<[Who, string]> = [
 const S5: Array<[Who, string]> = [
   [4, 'Rice paddies, sal forest... Chitwan is close. The Alienship trail ends somewhere down there.'],
   [3, 'Wait... why did the radar just go red? Something huge is climbing out of the gorge!'],
-  [2, "That's not a plane. That's... a CATHEDRAL with WINGS?!"],
+  [2, "That's not a plane. That's... a DRAGON?! The locals call it UDNEY MOMO, the flying momo!"],
 ];
 const S_DRAGON_IN: Array<[Who, string]> = [
-  ['DRAGON', 'MORTALS... YOU FLY OVER MY SANCTUM WITHOUT PAYING TRIBUTE?'],
+  ['DRAGON', 'MORTALS... YOU FLY OVER MY TERAI WITHOUT PAYING TRIBUTE?'],
   [1, "Tribute? I can get Dad to wire you something. How's next Tuesday?"],
   ['DRAGON', 'THEN I WILL TAKE YOUR TIN WINGS AS PAYMENT!'],
   [4, 'Watch its jaw! When it glows, a laser sweep is coming. If it dives into the distance, get out of the red lane!'],
 ];
 const S_DRAGON_HALF: Array<[Who, string]> = [
-  ['DRAGON', 'ENOUGH! FEEL THE FURY OF THE SANCTUM!'],
+  ['DRAGON', 'ENOUGH! FEEL THE FURY OF UDNEY MOMO!'],
   [3, "It's angry! It's REALLY angry! Charge your beams!"],
 ];
 const S_DRAGON_DOWN: Array<[Who, string]> = [
-  [2, "The Sanctum Dragon is going down! It's crashing into the jungle!"],
+  [2, "Udney Momo is going down! It's crashing into the jungle!"],
+  [3, "Steamed, fried AND flame-grilled. That's one well-cooked momo!"],
   [3, 'Somebody tell the Chitwan rhinos to step aside!'],
   [4, 'The Alienship trail leads straight into Chitwan National Park.'],
   [1, "Then we land there. I'll tell the rangers the jets are a 'wildlife survey team'. Nobody questions a survey team!"],
@@ -841,7 +842,9 @@ export class SideShmupStage {
 
   // ------------------------------------------------------------ timeline
   private buildTimeline(): void {
-    const ev = (t: number, run: () => void) => this.events.push({ t, run });
+    // authored on the original 212 s clock, compressed by 25% (TS = 0.75)
+    const TS = 0.75;
+    const ev = (t: number, run: () => void) => this.events.push({ t: t === STAGE_LEN ? t : t * TS, run });
     ev(4, () => this.scoutSquad(0.3, 5, 0.06));
     ev(8, () => this.scoutSquad(0.7, 5, 0.06));
     ev(12, () => this.scoutV(0.5, 5));
@@ -911,10 +914,10 @@ export class SideShmupStage {
     for (const t of [14, 48, 86, 118, 150]) ev(t, () => this.spawnBridge());
     this.radioCues.push(
       { t: 1.2, lines: S1, clock: 'stage' },
-      { t: 33, lines: S2, clock: 'wave' },
-      { t: 78, lines: S3, clock: 'wave' },
-      { t: 124, lines: S4, clock: 'wave' },
-      { t: 186, lines: S5, clock: 'wave' }
+      { t: 33 * TS, lines: S2, clock: 'wave' },
+      { t: 78 * TS, lines: S3, clock: 'wave' },
+      { t: 124 * TS, lines: S4, clock: 'wave' },
+      { t: 186 * TS, lines: S5, clock: 'wave' }
     );
   }
 
@@ -925,7 +928,7 @@ export class SideShmupStage {
   private lines(list: Array<[Who, string]>): RadioLine[] {
     return list.map(([who, text]) => {
       if (who === 'DRAGON')
-        return { tag: 'BOSS', name: 'SANCTUM DRAGON', portrait: this.dragonPortraitUrl || '/sprites/boss_alien_dead.png', color: '#f472b6', text, hostile: true };
+        return { tag: 'BOSS', name: 'UDNEY MOMO', portrait: this.dragonPortraitUrl || '/sprites/boss_alien_dead.png', color: '#f472b6', text, hostile: true };
       const s = this.speakers.get(who);
       return { tag: `P${who}`, name: s?.name ?? `P${who}`, portrait: s?.portrait ?? '/portraits/saroj.jpg', color: s?.color ?? '#facc15', text };
     });
@@ -1284,7 +1287,7 @@ export class SideShmupStage {
     this.sparkBurst(p.x, p.y, 16, CAP_COLORS[kind], 220);
   }
 
-  // ------------------------------------------------------------ the Sanctum Dragon
+  // ------------------------------------------------------------ the boss: UDNEY MOMO (flying momo dragon)
   private get pd(): number {
     return sanctumPlaneDepth(this.W, this.H);
   }
@@ -2678,7 +2681,7 @@ export class SideShmupStage {
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.font = `${Math.round(7 * u)}px "Press Start 2P", monospace`;
-      ctx.fillText(this.dragonInPlane() || d.mode === 'enter' ? 'SANCTUM DRAGON' : 'SANCTUM DRAGON  (OUT OF REACH)', W / 2, by - 1);
+      ctx.fillText(this.dragonInPlane() || d.mode === 'enter' ? 'UDNEY MOMO' : 'UDNEY MOMO  (OUT OF REACH)', W / 2, by - 1);
     } else if (this.combatOn() && !this.portrait) {
       ctx.fillStyle = 'rgba(2,6,23,0.55)';
       ctx.fillRect(bx, by + 8 * u, barW, 5 * u);
