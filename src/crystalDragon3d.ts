@@ -277,7 +277,44 @@ export function unprojectDragonPoint(px: number, py: number, depth: number, view
 }
 
 /** Advance the animation by dt and render the dragon at `pose` into a viewport-sized transparent canvas. */
-export function renderDragon(viewW: number, viewH: number, dt: number, pose: DragonPose): DragonFrame | null {
+// depth-only stand-ins for the stage's houses: invisible, but the dragon passes behind them
+const occluderGeo = new THREE.BoxGeometry(1, 1, 1);
+const occluderMat = new THREE.MeshBasicMaterial({ colorWrite: false });
+const occluders: THREE.Mesh[] = [];
+/** Stage boxes are in "34-degree camera space / camDist"; this maps them to the same screen spot at dragon depth. */
+const OCC_K = Math.tan((FOV * Math.PI) / 360) / Math.tan((34 * Math.PI) / 360);
+/** Dragon units per camDist: houses land ~21-25 m out, behind the fight circuit (27-39 m), ahead of the close-up. */
+const OCC_DEPTH = 17.5;
+
+function syncOccluders(boxes: readonly number[] | undefined): void {
+  const n = boxes ? Math.floor(boxes.length / 6) : 0;
+  while (occluders.length < n) {
+    const m = new THREE.Mesh(occluderGeo, occluderMat);
+    m.renderOrder = -10;
+    m.frustumCulled = false;
+    m.castShadow = false;
+    m.receiveShadow = false;
+    scene.add(m);
+    occluders.push(m);
+  }
+  for (let i = 0; i < occluders.length; i++) {
+    const m = occluders[i];
+    if (i >= n || !boxes) {
+      m.visible = false;
+      continue;
+    }
+    const o = i * 6;
+    const s = OCC_DEPTH;
+    const k = OCC_K * s;
+    const x0 = boxes[o] * k, y0 = boxes[o + 1] * k, z0 = boxes[o + 2] * s;
+    const x1 = boxes[o + 3] * k, y1 = boxes[o + 4] * k, z1 = boxes[o + 5] * s;
+    m.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+    m.scale.set(Math.max(1e-3, x1 - x0), Math.max(1e-3, y1 - y0), Math.max(1e-3, z1 - z0));
+    m.visible = true;
+  }
+}
+
+export function renderDragon(viewW: number, viewH: number, dt: number, pose: DragonPose, occluderBoxes?: readonly number[]): DragonFrame | null {
   if (loadState !== 'ready' || !root || !mixer) return null;
   const r = getRenderer();
   if (!r) return null;
@@ -340,6 +377,7 @@ export function renderDragon(viewW: number, viewH: number, dt: number, pose: Dra
   shadowMat.opacity = 0.62 * Math.max(0, Math.min(1, (pose.z + 22) / 6)) * Math.max(0, Math.min(1, 1.6 - height / 14)) * Math.max(0, Math.min(1, (-pose.z - 3) / 4));
   shadowGround.visible = shadowMat.opacity > 0.01;
 
+  syncOccluders(occluderBoxes);
   r.render(scene, camera);
   for (const w of wingBones) w.bone.quaternion.copy(w.base); // keep the clip pose clean (mixer skips unchanged values)
 

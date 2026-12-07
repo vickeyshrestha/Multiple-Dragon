@@ -133,6 +133,8 @@ export class Stage5World3D {
   private prayerFlags: PrayerFlag[] = [];
   private villagers: VillagerBillboard[] = [];
   private yaks: YakBillboard[] = [];
+  /** World AABBs of the village houses & stupas (depth occluders for the Crystalwing overlay). */
+  private occluderBoxes: THREE.Box3[] = [];
   private mistRibbons: MistRibbon[] = [];
   private snowInstanced: THREE.InstancedMesh | null = null;
   private snowParticles: SnowFlake3D[] = [];
@@ -621,6 +623,7 @@ export class Stage5World3D {
   }
 
   private buildZone2MustangVillage(): void {
+    this.occluderBoxes = [];
     // 1. Procedural 512x512 Himalayan Dry-Stone & Mud-Mortar Wall + Paired Bump & Roughness Maps
     const stoneSize = 512;
     const sColor = document.createElement('canvas');
@@ -897,6 +900,7 @@ export class Stage5World3D {
 
       house.position.set(hx, this.propGroundY, backEdge.z - 85);
       this.scene.add(house);
+      this.occluderBoxes.push(new THREE.Box3().setFromObject(house));
     }
 
     // Mustang Chortens / Stupas
@@ -918,6 +922,7 @@ export class Stage5World3D {
 
       stupa.position.set(sx, this.propGroundY, backEdge.z - 34);
       this.scene.add(stupa);
+      this.occluderBoxes.push(new THREE.Box3().setFromObject(stupa));
     }
 
     // --- 2.5D Billboard Mustang Villagers & Yaks (Textured PlaneGeometry + Soft Grounded Shadows) ---
@@ -1007,7 +1012,6 @@ export class Stage5World3D {
     for (let i = 0; i < yakConfigs.length; i++) {
       const cfg = yakConfigs[i];
       const yx = STAGE5_ZONE2_START + 680 + i * 980;
-      const yz = this.laneTop + 26 + (i % 2) * 14;
       const root = new THREE.Group();
 
       const planeGeo = new THREE.PlaneGeometry(cfg.w, cfg.h);
@@ -1023,8 +1027,9 @@ export class Stage5World3D {
       shadow.position.y = 0.5;
       root.add(shadow);
 
-      const pos = this.laneZToWorldYZ(yz);
-      root.position.set(yx, pos.y, pos.z);
+      // Graze on the snow strip behind the street (house level), so they
+      // share the houses' ground plane and never slide against the lane.
+      root.position.set(yx, this.propGroundY, backEdge.z - 14 - (i % 2) * 10);
       this.scene.add(root);
       this.yaks.push({ root, plane, worldX: yx, phase: i * 1.4 });
     }
@@ -1438,6 +1443,27 @@ export class Stage5World3D {
     group.add(sideCrystalLight);
 
     this.scene.add(group);
+  }
+
+  /**
+   * Village houses/stupas on screen, as camera-space boxes divided by camDist (so x/-z and y/-z are the
+   * screen-projection ratios used by the 34-degree camera). Flat list: minX,minY,minZ,maxX,maxY,maxZ per box.
+   * Empty in the cave.
+   */
+  public getScreenOccluders(cameraX: number, cameraY: number, out: number[]): number[] {
+    out.length = 0;
+    if (this.disposed || this.caveMode) return out;
+    const cx = cameraX + this.viewW * 0.5;
+    const cy = -cameraY;
+    const inv = 1 / this.camDist;
+    for (const b of this.occluderBoxes) {
+      if (b.max.x < cameraX - this.viewW * 0.6 || b.min.x > cameraX + this.viewW * 1.6) continue;
+      out.push(
+        (b.min.x - cx) * inv, (b.min.y - cy) * inv, (b.min.z - this.camDist) * inv,
+        (b.max.x - cx) * inv, (b.max.y - cy) * inv, (b.max.z - this.camDist) * inv,
+      );
+    }
+    return out;
   }
 
   public updateAndRender(dt: number, cameraX: number, cameraY: number, elapsed: number): void {

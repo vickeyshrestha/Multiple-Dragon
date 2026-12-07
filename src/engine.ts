@@ -369,6 +369,7 @@ export class BeatEmUpEngine {
   private caveFinalChars = 0;
   private noBackupBannerTimer = 0;
   private stage5World3d: Stage5World3D | null = null;
+  private dragonOccluders: number[] = [];
   private mountains123: Stage123Mountains3D | null = null;
   /** Neutral PBR asphalt street band for Stages 1-3 */
   private urbanRoad: UrbanRoad3D | null = null;
@@ -10012,7 +10013,9 @@ export class BeatEmUpEngine {
     if ((layer === 'back') !== (d.phase === 'fight')) return;
     const dt = this.dragonRenderT < 0 ? 1 / 60 : Math.max(0, this.elapsed - this.dragonRenderT);
     this.dragonRenderT = this.elapsed;
-    const fr = renderDragon(this.viewW, this.viewH, dt, { x: d.x, y: d.y, z: d.z, yaw: d.yaw, pitch: d.pitch, roll: d.roll, anim: d.anim, animSpeed: d.animSpeed });
+    // while it circles the backdrop the village houses hide it (they sit nearer than its flight path)
+    const occ = this.stage5World3d ? this.stage5World3d.getScreenOccluders(this.cameraX, this.cameraY, this.dragonOccluders) : undefined;
+    const fr = renderDragon(this.viewW, this.viewH, dt, { x: d.x, y: d.y, z: d.z, yaw: d.yaw, pitch: d.pitch, roll: d.roll, anim: d.anim, animSpeed: d.animSpeed }, occ);
     this.dragonFrame = fr;
     if (!fr || !fr.visible) return;
     const ctx = this.ctx;
