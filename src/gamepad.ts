@@ -13,6 +13,8 @@ export interface GamepadInput {
   specialPressed: boolean;
   startPressed: boolean;
   anyActive: boolean;
+  /** an attack button (X / Square, B / Circle or RB) is being held: Stage 3-1 charge beam */
+  fireHeld?: boolean;
 }
 
 const prevButtonState: Record<number, boolean[]> = {};
@@ -216,6 +218,7 @@ export function pollGamepad(index: number): GamepadInput {
     specialPressed,
     startPressed,
     anyActive,
+    fireHeld: Boolean(cur[2] || cur[1] || cur[5]),
   };
   frameCache[index] = { t: nowMs, ts: gp.timestamp, res };
   return res;

@@ -276,8 +276,13 @@ export function drawUfo3D(ctx: CanvasRenderingContext2D, o: UfoDrawOpts): boolea
 
   // ---- framing ----
   const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1.25 : 1.75);
+  const viewH = o.viewH ?? (ctx.canvas.clientHeight || ctx.canvas.height);
+  const elevDeg = o.elevDeg ?? clampA(((o.y - viewH * 0.55) / Math.max(1, viewH)) * 70, 22);
+  const elev = (elevDeg * Math.PI) / 180;
+  // seen from steeply above (Stage 1-2 shmup) the disc is almost round on screen: give the frame more height so
+  // the near rim + wobble never get clipped (the shallow views used everywhere else keep the original 0.95)
   const cssW = Math.ceil(W * 1.3);
-  const cssH = Math.ceil(W * 0.95);
+  const cssH = Math.ceil(W * (0.95 + 0.42 * Math.max(0, Math.min(1, (Math.abs(elevDeg) - 25) / 37))));
   const pw = Math.max(2, Math.round(cssW * pr));
   const ph = Math.max(2, Math.round(cssH * pr));
   if (pw !== rendererW || ph !== rendererH) {
@@ -286,9 +291,6 @@ export function drawUfo3D(ctx: CanvasRenderingContext2D, o: UfoDrawOpts): boolea
     rendererW = pw;
     rendererH = ph;
   }
-  const viewH = o.viewH ?? (ctx.canvas.clientHeight || ctx.canvas.height);
-  const elevDeg = o.elevDeg ?? clampA(((o.y - viewH * 0.55) / Math.max(1, viewH)) * 70, 22);
-  const elev = (elevDeg * Math.PI) / 180;
   // distance so that the frame shows cssH/W units vertically (1 unit = diameter = W px)
   const dist = cssH / W / (2 * Math.tan(((FOV / 2) * Math.PI) / 180));
   camera.aspect = cssW / cssH;

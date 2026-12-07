@@ -53,6 +53,7 @@ const CSS = `
 .sr-hostile .sr-txt{border-color:#f43f5e;color:#fecdd3}
 .sr-name{font-size:9px;margin-bottom:6px;letter-spacing:1px}
 .sr-hint{position:absolute;right:8px;bottom:4px;font-size:6px;color:#64748b}
+.sr-box.sr-top{bottom:auto;top:10%}
 @media (max-width:760px),(max-height:430px){.sr-box{width:calc(100% - 3.2%);gap:8px}.sr-pt{width:64px;height:64px}
   .sr-txt{min-height:64px;font-size:8px;padding:7px 8px}.sr-name{font-size:7px;margin-bottom:4px}}
 `;
@@ -87,7 +88,7 @@ export class ShmupRadio {
   private gap = 0;
   private blipAcc = 0;
 
-  constructor(host: HTMLElement, private sound: RadioSound) {
+  constructor(private host: HTMLElement, private sound: RadioSound) {
     if (!document.getElementById(STYLE_ID)) {
       const st = document.createElement('style');
       st.id = STYLE_ID;
@@ -96,7 +97,7 @@ export class ShmupRadio {
     }
     this.box = document.createElement('div');
     this.box.className = 'sr-box';
-    this.box.innerHTML = `<div class="sr-pt"><div class="sr-face"></div><div class="sr-jaw"></div><div class="sr-static"></div><div class="sr-scan"></div><div class="sr-tag"></div></div><div class="sr-txt"><div class="sr-name"></div><span class="sr-body"></span><div class="sr-hint">Z / TAP: SKIP</div></div>`;
+    this.box.innerHTML = `<div class="sr-pt"><div class="sr-face"></div><div class="sr-jaw"></div><div class="sr-static"></div><div class="sr-scan"></div><div class="sr-tag"></div></div><div class="sr-txt"><div class="sr-name"></div><span class="sr-body"></span><div class="sr-hint">${'ontouchstart' in window ? 'PUNCH: SKIP' : 'Z / ENTER: SKIP'}</div></div>`;
     this.face = this.box.querySelector('.sr-face') as HTMLDivElement;
     this.jaw = this.box.querySelector('.sr-jaw') as HTMLDivElement;
     this.tag = this.box.querySelector('.sr-tag') as HTMLDivElement;
@@ -109,6 +110,8 @@ export class ShmupRadio {
   /** Queue a block of lines (they play back to back). */
   play(lines: RadioLine[]): void {
     this.queue.push(...lines);
+    // portrait phones: the jets fly at the bottom, so the radio sits up under the HUD instead
+    this.box.classList.toggle('sr-top', this.host.clientHeight > this.host.clientWidth * 1.1);
   }
 
   get busy(): boolean {

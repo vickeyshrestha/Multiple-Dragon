@@ -18,6 +18,7 @@ import type { SoundEngine } from './audio';
 import type { FighterId, Player } from './types';
 
 const TAU = Math.PI * 2;
+const TOUCH_UI = typeof window !== 'undefined' && 'ontouchstart' in window;
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const R = Math.random;
 
@@ -46,6 +47,7 @@ export interface ShmupHost {
 
 const ASSETS = {
   bg: '/sprites/shmup/stage1_2_jungle_cloud_bg.webp',
+  enemies: '/sprites/shmup/enemy_planes_top_gigawing.webp',
   clouds: '/sprites/shmup/stage1_2_cloud_layer.webp',
   jets: ['/sprites/shmup/jet_player2_crimson.webp', '/sprites/shmup/jet_player3_blue.webp', '/sprites/shmup/jet_player4_emerald.webp'],
 };
@@ -66,6 +68,7 @@ const ready = (i: HTMLImageElement | null | undefined): i is HTMLImageElement =>
 export function ensureShmupAssets(): void {
   img(ASSETS.bg);
   img(ASSETS.clouds);
+  img(ASSETS.enemies);
   for (const j of ASSETS.jets) img(j);
   ensureJetModel();
   ensureUfoModel();
@@ -77,7 +80,7 @@ interface Bullet { on: boolean; x: number; y: number; vx: number; vy: number; r:
 interface Shot { on: boolean; x: number; y: number; vx: number; vy: number; dmg: number; owner: number; kind: 0 | 1 }
 interface Missile { on: boolean; x: number; y: number; vx: number; vy: number; owner: number; life: number }
 interface Star { on: boolean; x: number; y: number; vx: number; vy: number; t: number; val: number }
-interface Boom { on: boolean; x: number; y: number; size: number; t: number; dur: number; kind: 0 | 1 | 2 }
+interface Boom { on: boolean; x: number; y: number; size: number; t: number; dur: number; kind: 0 | 1 | 2 | 3 }
 interface Spark { on: boolean; x: number; y: number; vx: number; vy: number; life: number; max: number; c: string }
 interface RiseBall { on: boolean; x0: number; y0: number; x1: number; y1: number; d0: number; t: number; dur: number }
 type CapKind = 'P' | 'L' | 'M' | 'B';
@@ -130,6 +133,15 @@ const BULLET_COLORS: Array<[string, string]> = [
   ['#a855f7', '#efe2ff'],
   ['#ff6a1a', '#fff1c4'],
 ];
+
+/** Giga Wing sheet frame per enemy class, and its on-screen width as a multiple of the hit radius */
+const ENEMY_FRAME: Record<'drone' | 'interceptor' | 'gunship' | 'carrier', number> = { drone: 0, interceptor: 1, gunship: 2, carrier: 3 };
+const ENEMY_DRAW_K: Record<'drone' | 'interceptor' | 'gunship' | 'carrier', number> = { drone: 3.0, interceptor: 2.9, gunship: 2.3, carrier: 2.15 };
+
+/** difficulty: share of bullets kept in every fan / ring, bullet speed scale, and the on-screen bullet cap */
+const PATTERN_DENSITY = 0.6;
+const BULLET_SPEED = 0.85;
+const BULLET_CAP = 170;
 
 const FIGHTER_NAMES: Record<FighterId, string> = { saroj: 'SAROJ', kiran: 'KIRAN', striker: 'MANOJ', khukuri: 'ABHAS' };
 const ALL_FIGHTERS: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
@@ -208,6 +220,10 @@ export class ShmupStage {
   private W = 1280;
   private H = 720;
   private u = 1;
+  /** HUD / title text scale on top of u (portrait phones) */
+  private hk = 1;
+  /** extra drop (share of H) for hovering enemies / bosses so the portrait radio box never hides them */
+  private skyTop = 0;
   private time = 0;
   private waveClock = 0;
   private phase: 'intro' | 'flight' | 'midboss' | 'bossEnter' | 'boss' | 'retreat' | 'outro' | 'fade' = 'intro';
@@ -237,7 +253,9 @@ export class ShmupStage {
   private events: Array<{ t: number; run: () => void; done?: boolean }> = [];
   private radioCues: Array<{ t: number; lines: Array<[Who, string]>; clock: 'stage' | 'wave'; done?: boolean }> = [];
   private orbs: HTMLCanvasElement[] = [];
-  private enemySprites = new Map<EType, HTMLCanvasElement>();
+  /** cached Giga Wing enemy sprites: 0..3 = scout / needle / gunship / carrier (nose down), 4..7 = explosion */
+  private enemyFrames: HTMLCanvasElement[] = [];
+  private liveBullets = 0;
   private flameSprite: HTMLCanvasElement | null = null;
   private dragX = 0;
   private dragY = 0;
@@ -278,12 +296,7 @@ export class ShmupStage {
       const f = real ? real.fighter : spare.shift() ?? 'kiran';
       this.speakers.set(n, { name: `P${n} · ${FIGHTER_NAMES[f]}`, portrait: `/portraits/${f}.jpg`, color: real ? real.color : WING_COLORS[n - 1] });
     }
-    infos.forEach((info, i) => {
-      this.pilots.push({
-        info, idx: i, x: 0, y: 0, vx: 0, vy: 0, bank: 0, state: 'enter', t: 0, invuln: 3, spread: 1, laser: 0, missiles: 0,
-        bombs: 2, shield: 0, fireT: 0, missileT: 0, muzzle: 0, sheet: i === 0 ? null : img(ASSETS.jets[(i - 1) % 3]), laserHitY: 0,
-      });
-    });
+    infos.forEach((info) => this.addPilot(info));
     this.view();
     this.pilots.forEach((p) => this.placeForEntry(p, 1.0));
     this.buildTimeline();
@@ -293,6 +306,34 @@ export class ShmupStage {
     window.addEventListener('pointercancel', this.onPointerUp);
     hostApi.sound.playShmupMusic(false);
     hostApi.sound.playJetRoar(2.4);
+  }
+
+  /** P1 flies the 3D jet; P2 / P3 / P4 get the crimson / blue / emerald sheets by player number. */
+  private addPilot(info: ShmupPilotInfo): Pilot {
+    const num = Number(/\d/.exec(info.label)?.[0] ?? '1');
+    const i = this.pilots.length;
+    const p: Pilot = {
+      info, idx: i, x: 0, y: 0, vx: 0, vy: 0, bank: 0, state: 'enter', t: 0, invuln: 3, spread: 1, laser: 0, missiles: 0,
+      bombs: 2, shield: 0, fireT: 0, missileT: 0, muzzle: 0, sheet: info.slotIdx === 0 ? null : img(ASSETS.jets[(Math.max(2, num) - 2) % 3]), laserHitY: 0,
+    };
+    this.pilots.push(p);
+    return p;
+  }
+
+  private syncT = 0;
+  /** Players who drop in mid-flight (PRESS START) scramble their jet up from the bottom of the screen. */
+  private syncPilots(dt: number): void {
+    this.syncT -= dt;
+    if (this.syncT > 0) return;
+    this.syncT = 0.3;
+    for (const info of this.hostApi.pilots()) {
+      if (this.pilots.some((p) => p.info.p === info.p)) continue;
+      const p = this.addPilot(info);
+      this.view();
+      this.placeForEntry(p, 0);
+      p.invuln = 3;
+      this.hostApi.sound.playJetRoar(1.6);
+    }
   }
 
   destroy(): void {
@@ -337,7 +378,11 @@ export class ShmupStage {
     const v = this.hostApi.view();
     this.W = v.w;
     this.H = v.h;
-    this.u = Math.max(0.62, Math.min(v.w, v.h) / 720);
+    const portrait = v.h > v.w * 1.1;
+    // portrait phones (540x960 canvas shown ~390 css px wide): slightly bigger sprites, much bigger HUD text
+    this.u = portrait ? 0.88 : Math.max(0.62, Math.min(v.w, v.h) / 720);
+    this.hk = portrait ? 1.75 : 1;
+    this.skyTop = portrait ? 0.12 : 0; // portrait: the radio box covers the top of the sky
   }
 
   private placeForEntry(p: Pilot, delay: number): void {
@@ -386,124 +431,73 @@ export class ShmupStage {
       }
       this.flameSprite = c;
     }
-    const sprite = (type: EType, size: number, draw: (g: CanvasRenderingContext2D, s: number) => void) => {
+  }
+
+  /**
+   * Giga Wing-style biomech enemy sheet (2x4): top row = the 4 enemy classes drawn nose-UP, so each is cropped to its
+   * opaque bounds and pre-rotated 180 deg onto its own cached canvas (nose diving south, engines trailing above);
+   * bottom row = the 4-frame biomech explosion. Built once when the image has loaded (one-time getImageData only).
+   */
+  private buildEnemySprites(): boolean {
+    if (this.enemyFrames.length) return true;
+    const sh = img(ASSETS.enemies);
+    if (!ready(sh)) return false;
+    const cw = Math.floor(sh.naturalWidth / 4);
+    const ch = Math.floor(sh.naturalHeight / 2);
+    const scan = document.createElement('canvas');
+    scan.width = cw;
+    scan.height = ch;
+    const sg = scan.getContext('2d', { willReadFrequently: true });
+    if (!sg) return false;
+    const frames: HTMLCanvasElement[] = [];
+    for (let i = 0; i < 8; i++) {
+      const col = i % 4;
+      const row = i < 4 ? 0 : 1;
+      sg.clearRect(0, 0, cw, ch);
+      sg.drawImage(sh, col * cw, row * ch, cw, ch, 0, 0, cw, ch);
+      const data = sg.getImageData(0, 0, cw, ch).data;
+      let x0 = cw;
+      let y0 = ch;
+      let x1 = -1;
+      let y1 = -1;
+      for (let y = 0; y < ch; y++) {
+        for (let x = 0; x < cw; x++) {
+          if (data[(y * cw + x) * 4 + 3] > 24) {
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            if (y > y1) y1 = y;
+          }
+        }
+      }
+      if (x1 < x0) {
+        x0 = 0;
+        y0 = 0;
+        x1 = cw - 1;
+        y1 = ch - 1;
+      }
+      const w = x1 - x0 + 3;
+      const h = y1 - y0 + 3;
       const c = document.createElement('canvas');
-      c.width = c.height = size;
-      const g = c.getContext('2d');
-      if (g) {
-        g.translate(size / 2, size / 2);
-        draw(g, size / 2);
+      if (i < 4) {
+        c.width = w;
+        c.height = h;
+        const g = c.getContext('2d');
+        if (g) {
+          g.translate(w / 2, h / 2);
+          g.rotate(Math.PI); // nose down
+          g.drawImage(scan, x0 - 1, y0 - 1, w, h, -w / 2, -h / 2, w, h);
+        }
+      } else {
+        // explosion frames keep a square, centred canvas so the 4 frames line up
+        const sz = Math.max(w, h);
+        c.width = c.height = sz;
+        c.getContext('2d')?.drawImage(scan, x0 - 1, y0 - 1, w, h, (sz - w) / 2, (sz - h) / 2, w, h);
       }
-      this.enemySprites.set(type, c);
-    };
-    const glow = (g: CanvasRenderingContext2D, r: number, col: string) => {
-      const gr = g.createRadialGradient(0, 0, 0, 0, 0, r);
-      gr.addColorStop(0, '#ffffff');
-      gr.addColorStop(0.35, col);
-      gr.addColorStop(1, col + '00');
-      g.fillStyle = gr;
-      g.beginPath();
-      g.arc(0, 0, r, 0, TAU);
-      g.fill();
-    };
-    // drone: the "triangular box" - an alien tetra-drone, nose pointing +x (rotated to its heading when drawn)
-    sprite('drone', 72, (g, s) => {
-      g.fillStyle = '#3b1d5e';
-      g.strokeStyle = '#c084fc';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(s * 0.9, 0);
-      g.lineTo(-s * 0.7, -s * 0.72);
-      g.lineTo(-s * 0.4, 0);
-      g.lineTo(-s * 0.7, s * 0.72);
-      g.closePath();
-      g.fill();
-      g.stroke();
-      g.fillStyle = '#6d28d9';
-      g.beginPath();
-      g.moveTo(s * 0.55, 0);
-      g.lineTo(-s * 0.35, -s * 0.36);
-      g.lineTo(-s * 0.35, s * 0.36);
-      g.closePath();
-      g.fill();
-      glow(g, s * 0.32, '#22d3ee');
-    });
-    // twin-wing interceptor
-    sprite('interceptor', 96, (g, s) => {
-      for (const sd of [-1, 1]) {
-        g.fillStyle = '#0f3a3a';
-        g.strokeStyle = '#2dd4bf';
-        g.lineWidth = 3;
-        g.beginPath();
-        g.moveTo(s * 0.2, sd * s * 0.12);
-        g.lineTo(-s * 0.85, sd * s * 0.92);
-        g.lineTo(-s * 0.45, sd * s * 0.3);
-        g.lineTo(-s * 0.6, sd * s * 0.12);
-        g.closePath();
-        g.fill();
-        g.stroke();
-      }
-      g.fillStyle = '#134e4a';
-      g.beginPath();
-      g.ellipse(0, 0, s * 0.8, s * 0.2, 0, 0, TAU);
-      g.fill();
-      g.strokeStyle = '#f0abfc';
-      g.stroke();
-      glow(g, s * 0.22, '#f472b6');
-    });
-    // armored gunship (faces down the screen: nose +x rotated to +y when drawn)
-    sprite('gunship', 168, (g, s) => {
-      g.fillStyle = '#2a2f45';
-      g.strokeStyle = '#94a3b8';
-      g.lineWidth = 4;
-      g.beginPath();
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * TAU + Math.PI / 6;
-        g.lineTo(Math.cos(a) * s * 0.78, Math.sin(a) * s * 0.62);
-      }
-      g.closePath();
-      g.fill();
-      g.stroke();
-      g.fillStyle = '#4b5577';
-      g.fillRect(-s * 0.95, -s * 0.18, s * 0.4, s * 0.36);
-      g.fillRect(s * 0.55, -s * 0.18, s * 0.4, s * 0.36);
-      for (const [x, y] of [[-s * 0.35, -s * 0.3], [-s * 0.35, s * 0.3], [s * 0.3, 0]]) {
-        g.fillStyle = '#1e2235';
-        g.beginPath();
-        g.arc(x, y, s * 0.16, 0, TAU);
-        g.fill();
-        g.save();
-        g.translate(x, y);
-        glow(g, s * 0.1, '#fb7185');
-        g.restore();
-      }
-      glow(g, s * 0.2, '#facc15');
-    });
-    // mini-carrier
-    sprite('carrier', 280, (g, s) => {
-      g.fillStyle = '#1f2937';
-      g.strokeStyle = '#a78bfa';
-      g.lineWidth = 5;
-      g.beginPath();
-      g.ellipse(0, 0, s * 0.92, s * 0.55, 0, 0, TAU);
-      g.fill();
-      g.stroke();
-      g.fillStyle = '#312e81';
-      g.beginPath();
-      g.ellipse(0, 0, s * 0.62, s * 0.34, 0, 0, TAU);
-      g.fill();
-      g.fillStyle = '#0b1020';
-      g.fillRect(-s * 0.85, -s * 0.12, s * 0.3, s * 0.24);
-      g.fillRect(s * 0.55, -s * 0.12, s * 0.3, s * 0.24);
-      for (let k = 0; k < 10; k++) {
-        const a = (k / 10) * TAU;
-        g.save();
-        g.translate(Math.cos(a) * s * 0.76, Math.sin(a) * s * 0.44);
-        glow(g, s * 0.06, k % 2 ? '#22d3ee' : '#f472b6');
-        g.restore();
-      }
-      glow(g, s * 0.26, '#a855f7');
-    });
+      frames.push(c);
+    }
+    this.enemyFrames = frames;
+    return true;
   }
 
   private buildTimeline(): void {
@@ -648,8 +642,9 @@ export class ShmupStage {
     const e = take(this.enemies);
     if (!e) return null;
     const u = this.u;
-    const base = { drone: 4, interceptor: 12, gunship: 75, carrier: 440 }[type];
-    const hp = type === 'drone' || type === 'interceptor' ? base * (1 + 0.25 * (this.pilots.length - 1)) : base * this.hpScale;
+    // scout dart 18 / needle fighter 32 / twin-hull gunship 85 / command saucer-carrier 150 (more with more jets)
+    const base = { drone: 18, interceptor: 32, gunship: 85, carrier: 150 }[type];
+    const hp = base * (1 + 0.3 * (this.pilots.length - 1));
     Object.assign(e, {
       on: true, type, x, y, vx: 0, vy: 0, hp, max: hp, r: { drone: 22, interceptor: 30, gunship: 58, carrier: 110 }[type] * u, t: 0,
       sx: x, sy: y, a: 0, b: 0, side: 1, fireT: 0.6 + R() * 1.2, fireT2: 1.5, flash: 0, drop: null, ang: Math.PI / 2, done: false, path: 0,
@@ -700,7 +695,7 @@ export class ShmupStage {
         e.side = side;
         const tgt = this.nearestPilot(this.W / 2, this.H);
         e.sx = clamp((tgt ? tgt.x : this.W / 2) + (R() - 0.5) * 160 * this.u, this.W * 0.15, this.W * 0.85);
-        e.sy = this.H * (0.28 + R() * 0.16);
+        e.sy = this.H * (0.28 + this.skyTop + R() * 0.16);
       }
     }
   }
@@ -708,7 +703,7 @@ export class ShmupStage {
   private gunship(cx: number, drop: CapKind | null): void {
     const e = this.spawnEnemy('gunship', this.W * cx, -90 * this.u);
     if (e) {
-      e.sy = this.H * (0.16 + R() * 0.12);
+      e.sy = this.H * (0.16 + this.skyTop + R() * 0.12);
       e.drop = drop;
       e.fireT = 1.6;
     }
@@ -719,7 +714,7 @@ export class ShmupStage {
     if (this.enemies.some((e) => e.on && e.type === 'carrier')) return;
     const e = this.spawnEnemy('carrier', this.W * 0.5, -160 * this.u);
     if (e) {
-      e.sy = this.H * 0.2;
+      e.sy = this.H * (0.2 + this.skyTop);
       e.drop = drop;
       e.fireT = 2.4;
     }
@@ -727,8 +722,12 @@ export class ShmupStage {
 
   // ------------------------------------------------------------ bullets
   private bullet(x: number, y: number, ang: number, spd: number, c: number, r = 6): Bullet | null {
+    // readability cap: never more than this many enemy bullets on screen at once (gaps stay dodgeable)
+    if (this.liveBullets >= BULLET_CAP) return null;
     const b = take(this.bullets);
     if (!b) return null;
+    this.liveBullets++;
+    spd *= BULLET_SPEED;
     b.on = true;
     b.x = x;
     b.y = y;
@@ -749,10 +748,12 @@ export class ShmupStage {
   }
 
   private fan(x: number, y: number, n: number, spread: number, spd: number, c: number, ang = this.aimAt(x, y), r = 6): void {
+    if (n > 3) n = Math.max(3, Math.round(n * PATTERN_DENSITY));
     for (let i = 0; i < n; i++) this.bullet(x, y, ang + (n === 1 ? 0 : (i / (n - 1) - 0.5) * spread), spd, c, r);
   }
 
   private ring(x: number, y: number, n: number, spd: number, c: number, off = 0, r = 6): void {
+    n = Math.max(6, Math.round(n * PATTERN_DENSITY));
     for (let i = 0; i < n; i++) this.bullet(x, y, off + (i / n) * TAU, spd, c, r);
   }
 
@@ -780,7 +781,7 @@ export class ShmupStage {
     s.val = val;
   }
 
-  private boom(x: number, y: number, size: number, kind: 0 | 1 | 2 = 0, dur = 0.6): void {
+  private boom(x: number, y: number, size: number, kind: 0 | 1 | 2 | 3 = 0, dur = 0.6): void {
     const b = take(this.booms);
     if (!b) return;
     b.on = true;
@@ -901,15 +902,19 @@ export class ShmupStage {
     const score = { drone: 150, interceptor: 300, gunship: 1500, carrier: 6000 }[e.type];
     const p = this.pilots[owner];
     if (p) p.info.p.score += score;
-    this.boom(e.x, e.y, e.r * (big ? 3.2 : 2.6), big ? 1 : 0, big ? 0.85 : 0.55);
-    if (big) this.later(0.15, () => this.boom(e.x + (R() - 0.5) * e.r, e.y + (R() - 0.5) * e.r, e.r * 2.2, 0, 0.6));
+    // the sheet's 4-frame biomech explosion (0.38 s); heavies get a second blast and a micro-shake
+    this.boom(e.x, e.y, e.r * (big ? 3.0 : 3.4), 3, 0.38);
+    if (big) this.later(0.12, () => this.boom(e.x + (R() - 0.5) * e.r, e.y + (R() - 0.5) * e.r, e.r * 2.2, 3, 0.38));
     this.sparkBurst(e.x, e.y, big ? 26 : 10, big ? '#fde68a' : '#c4b5fd');
     const nStars = { drone: 3, interceptor: 5, gunship: 14, carrier: 30 }[e.type];
     for (let i = 0; i < nStars; i++) this.star(e.x + (R() - 0.5) * e.r, e.y + (R() - 0.5) * e.r, 100);
     if (big) this.shake = Math.max(this.shake, e.type === 'carrier' ? 16 : 8);
     this.hostApi.sound.playShmupBoom(big);
     if (e.drop) this.dropCapsule(e.x, e.y, e.drop);
+    else if (e.type === 'gunship') this.dropCapsule(e.x, e.y); // gunship bombers always carry a capsule
+    else if (e.type === 'carrier') this.dropCapsule(e.x, e.y, (['L', 'M', 'B'] as CapKind[])[Math.floor(R() * 3)]);
     else if (e.type === 'interceptor' && this.killCount % 9 === 0) this.dropCapsule(e.x, e.y);
+    if (e.type === 'carrier') this.dropCapsule(e.x + 40 * this.u, e.y, 'P');
     if (e.type === 'carrier') this.bulletsToStars(e.x, e.y, 320 * this.u);
   }
 
@@ -925,7 +930,7 @@ export class ShmupStage {
 
   private midInPlane(): boolean {
     const pd = planeDepth(this.W, this.H);
-    return Math.abs(this.mid.depth - pd) < pd * 0.2;
+    return Math.abs(this.mid.depth - pd) < pd * 0.32;
   }
 
   private damageMid(dmg: number, owner: number): void {
@@ -1022,39 +1027,30 @@ export class ShmupStage {
       case 'enter': {
         // climbs out of the gorge in a wide spiral, roaring
         const a = m.t * 1.3;
-        const w = worldAt(W / 2 + Math.cos(a) * W * 0.18, H * 0.42 + Math.sin(a) * H * 0.12, pd * 2);
+        const w = worldAt(W / 2 + Math.cos(a) * W * 0.18, H * 0.3 + Math.sin(a) * H * 0.08, pd);
         m.tx = w.x;
         m.ty = w.y;
-        m.td = pd * 2.1;
-        maxSpd = 7;
-        if (m.t > 4.2) go('stalk');
+        m.td = pd; // climbs straight up to the jets' altitude
+        maxSpd = 9;
+        if (m.t > 2.6) go('stalk');
         break;
       }
       case 'stalk': {
-        // circles UNDER the squadron (out of reach), lobbing fireballs that climb to the jets' altitude
-        const depth = pd * 2.3;
-        const tws = target ? worldAt(target.x, target.y, depth) : { x: 0, y: 0 };
+        // hovers AT the jets' altitude in the upper sky (shootable), weaving over the target and spitting fireballs
         const a = m.life * 0.9;
-        m.tx = tws.x + Math.cos(a) * 5;
-        m.ty = tws.y + 3 + Math.sin(a) * 3;
-        m.td = depth;
+        const sx = clamp((target ? target.x : W / 2) + Math.cos(a) * W * 0.18, W * 0.15, W * 0.85);
+        const w = worldAt(sx, H * (0.24 + this.skyTop) + Math.sin(a * 1.3) * H * 0.06, pd);
+        m.tx = w.x;
+        m.ty = w.y;
+        m.td = pd;
         m.fireT -= dt;
         if (m.fireT <= 0 && m.frame && target) {
-          m.fireT = 0.85 - 0.25 * (1 - m.hp / m.max);
-          const r = take(this.rise);
-          if (r) {
-            r.on = true;
-            r.x0 = m.frame.mouthX;
-            r.y0 = m.frame.mouthY;
-            r.x1 = target.x + (R() - 0.5) * 90 * u;
-            r.y1 = target.y + (R() - 0.5) * 70 * u;
-            r.d0 = m.depth;
-            r.t = 0;
-            r.dur = 1.15;
-          }
+          m.fireT = 0.95 - 0.3 * (1 - m.hp / m.max);
+          if (m.cycle % 2 === 0) this.fan(m.frame.mouthX, m.frame.mouthY, 3 + Math.round(2 * (1 - m.hp / m.max)), 0.5, 210, 5, undefined, 8);
+          else this.ring(m.frame.mouthX, m.frame.mouthY, 10, 150, 5, R() * TAU, 7);
         }
         if (m.t > (m.cycle % 3 === 0 ? 4.5 : 3.2)) {
-          const order: MidMode[] = ['rise', 'slamWarn', 'strafe', 'slamWarn', 'rise'];
+          const order: MidMode[] = ['rise', 'strafe', 'slamWarn', 'rise', 'strafe'];
           go(order[m.cycle % order.length]);
           m.cycle++;
           if ((m.mode as MidMode) === 'slamWarn' && target) {
@@ -1066,7 +1062,7 @@ export class ShmupStage {
             const w0 = worldAt(m.strafeDir > 0 ? -W * 0.15 : W * 1.15, H * 0.24, pd);
             m.x = w0.x;
             m.y = w0.y;
-            m.depth = pd * 1.6;
+            m.depth = pd * 1.1;
           }
         }
         break;
@@ -1152,11 +1148,11 @@ export class ShmupStage {
         break;
       }
       case 'sink': {
-        m.td = pd * 2.4;
+        m.td = pd * 1.5;
         m.tx = m.x + m.vx * 0.3;
         m.ty = m.y + m.vy * 0.3;
         maxSpd = 12;
-        if (m.t > 1.3) go(m.cycle % 2 === 0 ? 'slamWarn' : 'stalk');
+        if (m.t > 0.7) go('stalk'); // short dip after the slam, then straight back up to the jets
         if ((m.mode as MidMode) === 'slamWarn' && target) {
           m.aimSX = target.x;
           m.aimSY = target.y;
@@ -1286,7 +1282,7 @@ export class ShmupStage {
     if (b.mode === 'enter') {
       const k = clamp(b.t / 3.6, 0, 1);
       const e = 1 - (1 - k) ** 3;
-      b.y = -H * 0.35 + (H * 0.24 + H * 0.35) * e;
+      b.y = -H * 0.35 + (H * (0.24 + this.skyTop) + H * 0.35) * e;
       if (k >= 1) {
         b.mode = 'fight';
         b.t = 0;
@@ -1300,7 +1296,7 @@ export class ShmupStage {
     }
     if (b.mode !== 'fight') return;
     b.x = W / 2 + Math.sin(b.t * 0.42) * W * 0.26;
-    b.y = H * 0.24 + Math.sin(b.t * 0.9) * H * 0.04;
+    b.y = H * (0.24 + this.skyTop) + Math.sin(b.t * 0.9) * H * 0.04;
     const ratio = b.hp / b.max;
     const sp = 1 + 0.15 * (this.pilots.length - 1);
     const cx = b.x;
@@ -1311,7 +1307,7 @@ export class ShmupStage {
     if (ratio > 0.7) {
       // phase 1: rotating radial rings + side-emitter aimed fans
       if (b.fA <= 0) {
-        b.fA = 0.85;
+        b.fA = 1.15;
         b.a += 0.19;
         this.ring(cx, cy, 22, 165 * sp, 0, b.a, 6);
       }
@@ -1323,29 +1319,29 @@ export class ShmupStage {
     } else if (ratio > 0.45) {
       // phase 2: twin counter-rotating spiral curtains + periodic dense ring
       if (b.fA <= 0) {
-        b.fA = 0.075;
+        b.fA = 0.13;
         b.a += 0.21;
         for (let k = 0; k < 2; k++) this.bullet(cx, cy, b.a + k * Math.PI, 175 * sp, 1, 6);
         this.bullet(cx, cy, -b.a * 0.8 + Math.PI / 2, 130 * sp, 4, 6);
       }
       if (b.fB <= 0) {
-        b.fB = 2.4;
+        b.fB = 3.2;
         this.ring(cx, cy, 32, 140 * sp, 0, R() * TAU, 6);
       }
     } else {
       // phase 3: flower curtain (alternating speeds), 4-arm spiral and fast aimed bursts
       if (b.fA <= 0) {
-        b.fA = 0.5;
+        b.fA = 0.75;
         b.a += 0.13;
         for (let i = 0; i < 18; i++) this.bullet(cx, cy, b.a + (i / 18) * TAU, (i % 2 ? 210 : 150) * sp, i % 2 ? 0 : 3, 6);
       }
       if (b.fC <= 0) {
-        b.fC = 0.11;
+        b.fC = 0.2;
         b.b += 0.27;
         for (let k = 0; k < 4; k++) this.bullet(cx, cy, b.b + (k * Math.PI) / 2, 185 * sp, 1, 5);
       }
       if (b.fB <= 0) {
-        b.fB = 1.25;
+        b.fB = 1.8;
         const a = this.aimAt(cx, cy);
         for (let i = 0; i < 5; i++) this.later(i * 0.06, () => this.bullet(cx, cy, a, 340 * sp, 2, 6));
       }
@@ -1362,7 +1358,7 @@ export class ShmupStage {
     this.bulletsToStars();
     for (const e of this.enemies) {
       if (!e.on) continue;
-      this.boom(e.x, e.y, e.r * 2.4, 0, 0.5);
+      this.boom(e.x, e.y, e.r * 3, 3, 0.38);
       e.on = false;
     }
     for (const p of this.pilots) p.info.p.score += 25000;
@@ -1467,6 +1463,7 @@ export class ShmupStage {
       if (ed.bomb) this.bomb(p);
     }
     this.radio.update(dt);
+    if (this.combatOn()) this.syncPilots(dt);
 
     this.updatePilots(dt);
     this.updateEnemies(dt);
@@ -1625,8 +1622,12 @@ export class ShmupStage {
           e.ang = Math.atan2(e.vy, e.vx);
           e.fireT -= dt;
           if (e.fireT <= 0 && firing) {
-            e.fireT = 2.2 - 0.9 * d + R() * 0.8;
-            this.bullet(e.x, e.y, this.aimAt(e.x, e.y), 185 + 60 * d, 0, 6);
+            e.fireT = 2.8 - 0.8 * d + R() * 1.0;
+            const aim = this.aimAt(e.x, e.y);
+            if (d > 0.4 && R() < 0.5) {
+              this.bullet(e.x - 7 * u, e.y, aim, 190 + 60 * d, 0, 6); // twin bolts
+              this.bullet(e.x + 7 * u, e.y, aim, 190 + 60 * d, 0, 6);
+            } else this.bullet(e.x, e.y, aim, 185 + 60 * d, 0, 6);
           }
           if (e.y > H + 60 * u) e.on = false;
           break;
@@ -1643,8 +1644,8 @@ export class ShmupStage {
             e.vy *= 1 - Math.min(1, dt * 5);
             if (e.fireT2 > 0) {
               e.fireT2 = 0;
-              const n = 3 + Math.round(2 * d);
-              this.fan(e.x, e.y, n, 0.55, 215 + 50 * d, 3, undefined, 6);
+              this.fan(e.x, e.y, 3, 0.42, 225 + 50 * d, 3, undefined, 6);
+              this.later(0.14, () => e.on && this.fan(e.x, e.y, 3, 0.42, 225 + 50 * d, 3, undefined, 6)); // rapid double burst
             }
           } else {
             e.vx += (-e.side * 420 * u - e.vx) * Math.min(1, dt * 2);
@@ -1668,7 +1669,9 @@ export class ShmupStage {
             if (e.fireT <= 0 && firing) {
               e.fireT = 1.35 - 0.45 * d;
               e.a += 0.23;
-              this.ring(e.x, e.y + 10 * u, 12 + Math.round(8 * d), 150 + 40 * d, 4, e.a, 6);
+              // dense fan curtain sweeping down from the twin hulls (offset each volley so the gaps move)
+              const n = 9 + Math.round(6 * d);
+              this.fan(e.x, e.y + 14 * u, n, 1.5, 150 + 40 * d, 4, Math.PI / 2 + Math.sin(e.a) * 0.18, 6);
             }
             if (e.fireT2 <= 0 && firing) {
               e.fireT2 = 2;
@@ -1696,17 +1699,21 @@ export class ShmupStage {
             e.y = -160 * u + (e.sy + 160 * u) * (1 - (1 - k) ** 3);
           } else if (e.t < 24) {
             e.x = W / 2 + Math.sin((e.t - 2.6) * 0.5) * W * 0.22;
+            e.ang += dt * 0.9; // the command saucer turns slowly on its axis
             const cyc = (e.t - 2.6) % 6;
             e.fireT -= dt;
             if (cyc < 3) {
               if (e.fireT <= 0) {
-                e.fireT = 0.09;
+                e.fireT = 0.16;
                 e.a += 0.24;
                 for (let k = 0; k < 2; k++) this.bullet(e.x, e.y, e.a + k * Math.PI, 160 + 30 * d, 1, 6);
               }
             } else if (cyc > 3.6 && e.fireT <= 0) {
               e.fireT = 0.7;
-              this.ring(e.x, e.y, 24, 150 + 40 * d, 0, R() * TAU, 6);
+              // concentric geometric rings: an inner fast ring inside a slower offset one
+              const off = R() * TAU;
+              this.ring(e.x, e.y, 24, 150 + 40 * d, 0, off, 6);
+              this.ring(e.x, e.y, 16, 105 + 30 * d, 4, off + Math.PI / 16, 6);
             }
             e.fireT2 -= dt;
             if (e.fireT2 <= 0) {
@@ -1870,8 +1877,10 @@ export class ShmupStage {
     const W = this.W;
     const H = this.H;
     const hitR = 8 * u; // cockpit core hitbox
+    let live = 0;
     for (const b of this.bullets) {
       if (!b.on) continue;
+      live++;
       b.vx += b.ax * dt;
       b.vy += b.ay * dt;
       b.x += b.vx * dt;
@@ -1900,6 +1909,7 @@ export class ShmupStage {
         }
       }
     }
+    this.liveBullets = live;
     // dragon fire: grows and fades
     for (const f of this.fire) {
       if (!f.on) continue;
@@ -2166,32 +2176,53 @@ export class ShmupStage {
   }
 
   private drawEnemies(ctx: CanvasRenderingContext2D): void {
+    if (!this.buildEnemySprites()) return;
+    const u = this.u;
+    const fl = this.flameSprite;
     for (const e of this.enemies) {
       if (!e.on) continue;
-      const spr = this.enemySprites.get(e.type);
-      if (!spr) continue;
-      const size = e.r * 2.5;
+      const spr = this.enemyFrames[ENEMY_FRAME[e.type]];
+      // display width from the class size; height keeps the sprite's aspect
+      const dw = e.r * ENEMY_DRAW_K[e.type];
+      const dh = dw * (spr.height / spr.width);
+      // nose-down sprites bank into their sideways drift; the carrier turns slowly on its axis
+      const rot = e.type === 'carrier' ? e.ang : clamp(-e.vx * 0.0015, -0.22, 0.22);
       ctx.save();
       ctx.translate(e.x, e.y);
-      ctx.rotate(e.type === 'drone' || e.type === 'interceptor' ? e.ang : Math.PI / 2);
       if (e.type === 'gunship' || e.type === 'carrier') {
-        ctx.globalAlpha = 0.35;
-        ctx.drawImage(spr, -size / 2 + 14 * this.u, -size / 2 + 18 * this.u, size, size); // drop shadow
-        ctx.globalAlpha = 1;
+        ctx.save();
+        ctx.globalAlpha = 0.3;
+        ctx.filter = 'brightness(0)';
+        ctx.translate(16 * u, 22 * u);
+        ctx.rotate(rot);
+        ctx.drawImage(spr, -dw / 2, -dh / 2, dw, dh); // drop shadow on the terrain
+        ctx.restore();
       }
-      ctx.drawImage(spr, -size / 2, -size / 2, size, size);
+      ctx.rotate(rot);
+      // engine thruster glow trailing above (behind) the hull
+      if (fl && e.type !== 'carrier') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.55 + 0.25 * Math.sin(this.time * 40 + e.sx);
+        const fw = dw * (e.type === 'gunship' ? 0.16 : 0.12);
+        const flen = dh * (0.42 + 0.08 * Math.sin(this.time * 33 + e.sy));
+        ctx.scale(1, -1);
+        ctx.drawImage(fl, -fw / 2, dh * 0.38, fw, flen);
+        ctx.restore();
+      }
+      ctx.drawImage(spr, -dw / 2, -dh / 2, dw, dh);
       if (e.flash > 0) {
         ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 0.6;
-        ctx.drawImage(spr, -size / 2, -size / 2, size, size);
+        ctx.globalAlpha = 0.55;
+        ctx.drawImage(spr, -dw / 2, -dh / 2, dw, dh);
       }
       ctx.restore();
       if ((e.type === 'gunship' || e.type === 'carrier') && e.hp < e.max) {
         const w = e.r * 1.6;
         ctx.fillStyle = 'rgba(0,0,0,0.5)';
-        ctx.fillRect(e.x - w / 2, e.y - e.r - 12 * this.u, w, 4 * this.u);
+        ctx.fillRect(e.x - w / 2, e.y - e.r - 12 * u, w, 4 * u);
         ctx.fillStyle = '#f87171';
-        ctx.fillRect(e.x - w / 2, e.y - e.r - 12 * this.u, w * clamp(e.hp / e.max, 0, 1), 4 * this.u);
+        ctx.fillRect(e.x - w / 2, e.y - e.r - 12 * u, w * clamp(e.hp / e.max, 0, 1), 4 * u);
       }
     }
   }
@@ -2227,7 +2258,7 @@ export class ShmupStage {
     if (!this.ufoBuf) this.ufoBuf = document.createElement('canvas');
     const cap = Math.min(900, W * 0.8);
     const bw = Math.ceil(cap * 1.4);
-    const bh = Math.ceil(cap * 1.1);
+    const bh = Math.ceil(cap * 1.45);
     if (this.ufoBuf.width !== bw || this.ufoBuf.height !== bh) {
       this.ufoBuf.width = bw;
       this.ufoBuf.height = bh;
@@ -2496,6 +2527,16 @@ export class ShmupStage {
         ctx.restore();
         continue;
       }
+      if (b.kind === 3 && this.enemyFrames.length === 8) {
+        // biomech explosion: flash -> purple burst -> fireball -> smoke ring, one frame each over 0.38 s
+        const fr = this.enemyFrames[4 + Math.min(3, Math.floor(k * 4))];
+        const s = b.size * (0.85 + k * 0.3);
+        ctx.save();
+        if (k > 0.8) ctx.globalAlpha = 1 - (k - 0.8) / 0.2;
+        ctx.drawImage(fr, b.x - s / 2, b.y - s / 2, s, s);
+        ctx.restore();
+        continue;
+      }
       if (ready(sh)) {
         const cw = sh.naturalWidth / 4;
         const ch = sh.naturalHeight / 2;
@@ -2512,7 +2553,7 @@ export class ShmupStage {
   private drawTitle(ctx: CanvasRenderingContext2D): void {
     const W = this.W;
     const H = this.H;
-    const u = this.u;
+    const u = this.u * this.hk;
     const t = this.time;
     const a = t < 0.4 ? t / 0.4 : t > 3.4 ? Math.max(0, 1 - (t - 3.4) / 0.8) : 1;
     if (a <= 0) return;
@@ -2521,21 +2562,29 @@ export class ShmupStage {
     ctx.fillStyle = 'rgba(2,6,23,0.65)';
     ctx.fillRect(0, H * 0.36, W, H * 0.2);
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#facc15';
-    ctx.font = `${Math.round(13 * u)}px "Press Start 2P", monospace`;
-    ctx.fillText('STAGE 1-2', W / 2, H * 0.42);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `${Math.round(22 * u)}px "Press Start 2P", monospace`;
-    ctx.fillText('HIMALAYAN PURSUIT', W / 2, H * 0.48);
-    ctx.fillStyle = '#7dd3fc';
-    ctx.font = `${Math.round(8 * u)}px "Press Start 2P", monospace`;
-    ctx.fillText('AUTO-FIRE - MOVE: ARROWS / STICK / DRAG - BOMB: A / SPACE / SPECIAL - SKIP RADIO: Z', W / 2, H * 0.53);
+    // text shrinks to fit narrow (portrait) screens
+    const fit = (txt: string, px: number, y: number, col: string) => {
+      let f = Math.round(px);
+      ctx.font = `${f}px "Press Start 2P", monospace`;
+      while (f > 6 && ctx.measureText(txt).width > W * 0.92) {
+        f--;
+        ctx.font = `${f}px "Press Start 2P", monospace`;
+      }
+      ctx.fillStyle = col;
+      ctx.fillText(txt, W / 2, y);
+    };
+    fit('STAGE 1-2', 13 * u, H * 0.42, '#facc15');
+    fit('HIMALAYAN PURSUIT', 22 * u, H * 0.48, '#ffffff');
+    if (TOUCH_UI) {
+      fit('AUTO-FIRE - DRAG OR STICK TO FLY', 8 * u, H * 0.525, '#7dd3fc');
+      fit('SPECIAL / KICK: BOMB - PUNCH: SKIP RADIO', 8 * u, H * 0.55, '#7dd3fc');
+    } else fit('AUTO-FIRE - MOVE: ARROWS / STICK / DRAG - BOMB: A / SPACE / SPECIAL - SKIP RADIO: Z', 8 * u, H * 0.53, '#7dd3fc');
     ctx.restore();
   }
 
   private drawHud(ctx: CanvasRenderingContext2D): void {
     const W = this.W;
-    const u = this.u;
+    const u = this.u * this.hk;
     const fs = Math.round(8 * u);
     ctx.save();
     ctx.font = `${fs}px "Press Start 2P", monospace`;
@@ -2568,7 +2617,7 @@ export class ShmupStage {
     // boss / mid-boss bars, else flight progress
     const barW = Math.min(W * 0.5, 560 * u);
     const bx = (W - barW) / 2;
-    const by = 62 * u;
+    const by = this.skyTop > 0 ? this.H * 0.235 : 62 * u; // portrait: below the radio box
     const bar = (label: string, ratio: number, col: string) => {
       ctx.fillStyle = 'rgba(2,6,23,0.7)';
       ctx.fillRect(bx - 4, by - 4, barW + 8, 24 * u);
@@ -2597,7 +2646,7 @@ export class ShmupStage {
       ctx.fillStyle = '#cbd5e1';
       ctx.textAlign = 'center';
       ctx.font = `${Math.round(7 * u)}px "Press Start 2P", monospace`;
-      ctx.fillText('STAGE 1-2  HIMALAYAN PURSUIT', W / 2, by - 1);
+      ctx.fillText('STAGE 1-2  HIMALAYAN PURSUIT', W / 2, this.skyTop > 0 ? by + 23 * u : by - 1);
     }
     ctx.restore();
   }

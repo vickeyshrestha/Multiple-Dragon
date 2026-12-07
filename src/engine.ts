@@ -1159,8 +1159,16 @@ export class BeatEmUpEngine {
       if (!this.running) return;
       this.sound.resumeIfNeeded();
 
-      if (this.shmup && !this.paused && code !== 'Escape' && code !== 'KeyP') {
+      const kbJoinOpen =
+        !this.isMobilePortrait &&
+        this.extraPlayers.length + this.pendingJoins.length < 3 &&
+        this.p1ActiveBrand !== 'keyboard' &&
+        this.p1Device !== 'keyboard' &&
+        !this.extraPlayers.some((s) => s.device === 'keyboard');
+      const kbJoinKey = this.pendingJoins.some((pj) => pj.device === 'keyboard') || (code === 'Enter' && kbJoinOpen);
+      if (this.shmup && !this.paused && code !== 'Escape' && code !== 'KeyP' && !kbJoinKey) {
         if (code === 'Space') e.preventDefault();
+        this.keys.add(code); // the jets steer from the held arrow keys
         if (!e.repeat) this.shmup.onKey(code);
         return;
       }
@@ -1261,6 +1269,12 @@ export class BeatEmUpEngine {
                 return;
               }
             }
+          }
+
+          if (this.shmup) {
+            // Stage 1-2: the only keyboard action the engine handles mid-flight is the drop-in join
+            if (code === 'Enter' && kbJoinOpen && !this.pendingJoins.some((pj) => pj.device === 'keyboard')) this.startJoinHeroSelect('keyboard', 'keyboard');
+            return;
           }
 
           // Per-player Continue / Hero Re-select on Keyboard when dead while teammates are alive
@@ -11574,6 +11588,7 @@ export class BeatEmUpEngine {
     const ctx = this.ctx;
     if (this.shmup) {
       this.shmup.render(ctx);
+      if (!this.isMobilePortrait && this.viewW >= 700) this.drawJoinSlots(ctx, this.viewW, this.viewH - 92, true); // drop-in mid-flight
       if (this.paused) this.drawPauseOverlay(ctx, this.viewW, this.viewH, this.viewW < 700 || this.viewH < 420);
       return;
     }
@@ -15173,71 +15188,7 @@ export class BeatEmUpEngine {
         ctx.restore();
       }
     } else {
-      const slotDefs: Array<{ num: 2 | 3 | 4; label: 'P2' | 'P3' | 'P4'; color: string }> = [
-        { num: 2, label: 'P2', color: '#38bdf8' },
-        { num: 3, label: 'P3', color: '#4ade80' },
-        { num: 4, label: 'P4', color: '#f472b6' },
-      ];
-      const availFighters = this.getAvailableFighters();
-      const pendingOrOpen = slotDefs.filter(
-        (sd) => !this.extraPlayers.some((ep) => ep.label === sd.label)
-      );
-      if (pendingOrOpen.length > 0 && !boss) {
-        const boxW = 214;
-        const gap = 8;
-        const startX = w - 12 - pendingOrOpen.length * boxW - (pendingOrOpen.length - 1) * gap;
-        const boxY = 44;
-        pendingOrOpen.forEach((sd, idx) => {
-          const bx = startX + idx * (boxW + gap);
-          const pj = this.pendingJoins.find((item) => item.slotNum === sd.num);
-          if (pj && availFighters.length > 0) {
-            const heroId = availFighters[pj.fighterIdx % availFighters.length];
-            const heroName = (CHARACTER_STORIES[heroId]?.displayName ?? heroId.toUpperCase()).slice(0, 10);
-            const portrait = this.getPortraitForFighter(heroId);
-            ctx.save();
-            ctx.fillStyle = 'rgba(12, 9, 20, 0.94)';
-            this.fillRoundedRect(ctx, bx, boxY, boxW, 74, 6);
-            ctx.strokeStyle = sd.color;
-            ctx.lineWidth = 2;
-            this.strokeRoundedRect(ctx, bx, boxY, boxW, 74, 6);
-            if (portrait.complete && portrait.naturalWidth > 0) {
-              ctx.save();
-              ctx.beginPath();
-              ctx.roundRect(bx + 8, boxY + 13, 46, 48, 5);
-              ctx.clip();
-              ctx.drawImage(portrait, bx + 8, boxY + 13, 46, 48);
-              ctx.restore();
-              ctx.strokeStyle = sd.color;
-              ctx.lineWidth = 1.5;
-              ctx.strokeRect(bx + 8, boxY + 13, 46, 48);
-            }
-            ctx.font = 'bold 8px "Press Start 2P", monospace';
-            ctx.fillStyle = sd.color;
-            ctx.fillText(`${sd.label} SELECT HERO`, bx + 62, boxY + 20);
-            ctx.font = 'bold 9px "Press Start 2P", monospace';
-            ctx.fillStyle = '#fde047';
-            ctx.fillText(`▲▼ ${heroName}`, bx + 62, boxY + 41);
-            ctx.font = '7px "Press Start 2P", monospace';
-            ctx.fillStyle = '#cbd5e1';
-            ctx.fillText(pj.device === 'keyboard' ? 'ENTER:OK X:BACK' : 'A/START:OK B:BACK', bx + 62, boxY + 60);
-            ctx.restore();
-          } else if (Math.floor(this.elapsed * 2.2) % 2 === 0) {
-            const slotDev = this.slotDevices[sd.num - 2] ?? 'gamepad0';
-            const promptTxt = slotDev === 'keyboard' ? `${sd.label} PRESS ENTER` : `${sd.label} PRESS START`;
-            ctx.save();
-            ctx.fillStyle = 'rgba(12, 9, 20, 0.8)';
-            this.fillRoundedRect(ctx, bx, boxY, boxW, 30, 6);
-            ctx.strokeStyle = sd.color;
-            ctx.lineWidth = 1.5;
-            this.strokeRoundedRect(ctx, bx, boxY, boxW, 30, 6);
-            ctx.font = 'bold 9px "Press Start 2P", monospace';
-            ctx.fillStyle = sd.color;
-            ctx.textAlign = 'center';
-            ctx.fillText(promptTxt, bx + boxW / 2, boxY + 19);
-            ctx.restore();
-          }
-        });
-      }
+      this.drawJoinSlots(ctx, w, 44, !boss);
     }
 
     // Flashing GO -> Arrow:
@@ -15437,6 +15388,74 @@ export class BeatEmUpEngine {
         ctx.fillText(pr.label, px, py);
         px += ctx.measureText(pr.label).width + 16;
       }
+    }
+  }
+
+  /** Top-right P2 / P3 / P4 "PRESS START" prompts and drop-in Hero Select cards (PC); also drawn over the shmups. */
+  private drawJoinSlots(ctx: CanvasRenderingContext2D, w: number, boxY: number, show: boolean): void {
+    const slotDefs: Array<{ num: 2 | 3 | 4; label: 'P2' | 'P3' | 'P4'; color: string }> = [
+      { num: 2, label: 'P2', color: '#38bdf8' },
+      { num: 3, label: 'P3', color: '#4ade80' },
+      { num: 4, label: 'P4', color: '#f472b6' },
+    ];
+    const availFighters = this.getAvailableFighters();
+    const pendingOrOpen = slotDefs.filter(
+      (sd) => !this.extraPlayers.some((ep) => ep.label === sd.label)
+    );
+    if (pendingOrOpen.length > 0 && show) {
+      const boxW = 214;
+      const gap = 8;
+      const startX = w - 12 - pendingOrOpen.length * boxW - (pendingOrOpen.length - 1) * gap;
+      pendingOrOpen.forEach((sd, idx) => {
+        const bx = startX + idx * (boxW + gap);
+        const pj = this.pendingJoins.find((item) => item.slotNum === sd.num);
+        if (pj && availFighters.length > 0) {
+          const heroId = availFighters[pj.fighterIdx % availFighters.length];
+          const heroName = (CHARACTER_STORIES[heroId]?.displayName ?? heroId.toUpperCase()).slice(0, 10);
+          const portrait = this.getPortraitForFighter(heroId);
+          ctx.save();
+          ctx.fillStyle = 'rgba(12, 9, 20, 0.94)';
+          this.fillRoundedRect(ctx, bx, boxY, boxW, 74, 6);
+          ctx.strokeStyle = sd.color;
+          ctx.lineWidth = 2;
+          this.strokeRoundedRect(ctx, bx, boxY, boxW, 74, 6);
+          if (portrait.complete && portrait.naturalWidth > 0) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.roundRect(bx + 8, boxY + 13, 46, 48, 5);
+            ctx.clip();
+            ctx.drawImage(portrait, bx + 8, boxY + 13, 46, 48);
+            ctx.restore();
+            ctx.strokeStyle = sd.color;
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(bx + 8, boxY + 13, 46, 48);
+          }
+          ctx.font = 'bold 8px "Press Start 2P", monospace';
+          ctx.fillStyle = sd.color;
+          ctx.fillText(`${sd.label} SELECT HERO`, bx + 62, boxY + 20);
+          ctx.font = 'bold 9px "Press Start 2P", monospace';
+          ctx.fillStyle = '#fde047';
+          ctx.fillText(`▲▼ ${heroName}`, bx + 62, boxY + 41);
+          ctx.font = '7px "Press Start 2P", monospace';
+          ctx.fillStyle = '#cbd5e1';
+          ctx.fillText(pj.device === 'keyboard' ? 'ENTER:OK X:BACK' : 'A/START:OK B:BACK', bx + 62, boxY + 60);
+          ctx.restore();
+        } else if (Math.floor(this.elapsed * 2.2) % 2 === 0) {
+          const slotDev = this.slotDevices[sd.num - 2] ?? 'gamepad0';
+          const promptTxt = slotDev === 'keyboard' ? `${sd.label} PRESS ENTER` : `${sd.label} PRESS START`;
+          ctx.save();
+          ctx.fillStyle = 'rgba(12, 9, 20, 0.8)';
+          this.fillRoundedRect(ctx, bx, boxY, boxW, 30, 6);
+          ctx.strokeStyle = sd.color;
+          ctx.lineWidth = 1.5;
+          this.strokeRoundedRect(ctx, bx, boxY, boxW, 30, 6);
+          ctx.font = 'bold 9px "Press Start 2P", monospace';
+          ctx.fillStyle = sd.color;
+          ctx.textAlign = 'center';
+          ctx.fillText(promptTxt, bx + boxW / 2, boxY + 19);
+          ctx.restore();
+        }
+      });
     }
   }
 
