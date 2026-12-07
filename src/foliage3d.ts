@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { webglPixelRatio } from './graphicsSettings';
 import { drawSilhouetteShadow } from './sprites';
+import { ensureKathmanduFlowers, getKathmanduFlowerVariants, type FlowerVariant } from './kathmanduFlowers';
 import { ensureKathmanduTrees, getKathmanduTreeVariants, pickTreeVariant, type TreeVariant } from './kathmanduTrees';
 
 /**
@@ -74,6 +75,20 @@ interface BillboardTree {
   flip: 1 | -1;
 }
 
+/** Stage 1 instanced flower (one slot in its variant's InstancedMeshes) */
+interface FlowerInstance {
+  x: number;
+  y: number;
+  z: number;
+  size: number;
+  yaw: number;
+  phase: number;
+}
+interface FlowerBatch {
+  meshes: THREE.InstancedMesh[];
+  items: FlowerInstance[];
+}
+
 /** pooled 2D falling leaf (drawn on the game canvas right above the foliage layer) */
 interface Leaf2D {
   active: boolean;
@@ -140,6 +155,8 @@ export class Foliage3DEngine {
   private ambLight: THREE.AmbientLight;
   private trees: TreeNode[] = [];
   private billboards: BillboardTree[] = [];
+  private flowerBatches: FlowerBatch[] = [];
+  private flowerTmp = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(0, 0, 0, 'ZXY'), p: new THREE.Vector3(), s: new THREE.Vector3() };
   private leafPool: Leaf2D[] = Array.from({ length: LEAF_POOL }, () => ({ active: false, x: 0, y: 0, groundY: 0, seed: 0, size: 5, color: LEAF_COLORS[0], rest: 0, fade: 1 }));
   private leaf2dTimer = 0;
   private flowers: FlowerNode[] = [];
@@ -256,6 +273,11 @@ export class Foliage3DEngine {
     this.billboards = [];
     for (const l of this.leafPool) l.active = false;
     for (const f of this.flowers) this.scene.remove(f.root);
+    for (const fb of this.flowerBatches) for (const m of fb.meshes) {
+      this.scene.remove(m);
+      m.dispose();
+    }
+    this.flowerBatches = [];
     for (const l of this.leaves) this.scene.remove(l.mesh);
     for (const s of this.streaks) {
       this.scene.remove(s.mesh);
@@ -332,6 +354,55 @@ export class Foliage3DEngine {
       this.buildProceduralTrees(treePositions, leafPalette);
     }
 
+    if (stage === 1) {
+      // Kathmandu: the colourful flower set, same curb clusters as before
+      const ready = getKathmanduFlowerVariants();
+      if (ready) this.buildFlowerSet(flowerPositions, ready);
+      else
+        void ensureKathmanduFlowers().then((list) => {
+          if (this.activeStage !== 1 || this.flowerBatches.length > 0) return;
+          if (list) this.buildFlowerSet(flowerPositions, list);
+          else this.buildProceduralFlowers(flowerPositions);
+        });
+      return;
+    }
+    this.buildProceduralFlowers(flowerPositions);
+  }
+
+  /** Curb clusters of 3-4 flowers; every flower of one variant is drawn by one InstancedMesh per material. */
+  private buildFlowerSet(flowerPositions: number[], list: FlowerVariant[]): void {
+    const items: FlowerInstance[][] = list.map(() => []);
+    for (let i = 0; i < flowerPositions.length; i++) {
+      const wx = flowerPositions[i];
+      const clusterCount = 3 + (i % 2);
+      for (let c = 0; c < clusterCount; c++) {
+        const fx = wx + (c - 1.5) * 18 + Math.sin(i + c) * 5;
+        const fy = this.laneTop + 4 + (c % 2) * 8;
+        const v = (i * 2 + c) % list.length; // neighbours always differ in colour
+        items[v].push({
+          x: fx,
+          y: this.toThreeY(fy),
+          z: 10 - (c % 2) * 4,
+          size: 48 + ((i * 7 + c * 5) % 4) * 5, // ~48-63 px tall: thin stems, blooms readable at street scale
+          yaw: ((i * 3 + c * 5) % 7) * 0.9,
+          phase: i * 0.9 + c * 1.4,
+        });
+      }
+    }
+    for (let v = 0; v < list.length; v++) {
+      if (items[v].length === 0) continue;
+      const meshes = list[v].parts.map((p) => {
+        const im = new THREE.InstancedMesh(p.geometry, p.material, items[v].length);
+        im.frustumCulled = false; // instances span the whole street; per-flower culling happens in the update
+        im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.scene.add(im);
+        return im;
+      });
+      this.flowerBatches.push({ meshes, items: items[v] });
+    }
+  }
+
+  private buildProceduralFlowers(flowerPositions: number[]): void {
     const flowerColors = [0xf97316, 0xfacc15, 0xec4899, 0xef4444, 0xa855f7];
     for (let i = 0; i < flowerPositions.length; i++) {
       const wx = flowerPositions[i];
@@ -760,6 +831,28 @@ export class Foliage3DEngine {
       tr.upper.rotation.z = lean + sway;
       tr.crown.rotation.z = sway * 1.35;
       tr.crown.rotation.x = Math.cos(this.elapsed * (isStorm ? 4.4 : 1.5) + tr.phase) * (isStorm ? 0.06 : 0.018);
+    }
+
+    // Stage 1 flower set: on-screen flowers packed to the front of each batch (count = visible), swaying in the breeze
+    const T = this.flowerTmp;
+    for (const fb of this.flowerBatches) {
+      let n = 0;
+      for (const it of fb.items) {
+        if (it.x < cameraX - 80 || it.x > cameraX + this.viewW + 80) continue;
+        const sway = Math.sin(this.elapsed * (isStorm ? 7.5 : 2.6) + it.phase) * (isStorm ? 0.24 : 0.07);
+        T.e.set(Math.cos(this.elapsed * 2.1 + it.phase) * (isStorm ? 0.12 : 0.03), it.yaw, -windDir * windStrength * 0.16 + sway);
+        T.q.setFromEuler(T.e);
+        T.p.set(it.x, it.y, it.z);
+        T.s.setScalar(it.size);
+        T.m.compose(T.p, T.q, T.s);
+        for (const m of fb.meshes) m.setMatrixAt(n, T.m);
+        n++;
+      }
+      for (const m of fb.meshes) {
+        m.count = n;
+        m.visible = n > 0;
+        if (n > 0) m.instanceMatrix.needsUpdate = true;
+      }
     }
 
     for (const fl of this.flowers) {

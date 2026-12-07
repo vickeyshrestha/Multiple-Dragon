@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { ensureKathmanduTrees } from './kathmanduTrees';
+import { ensureKathmanduFlowers } from './kathmanduFlowers';
 
 const T = (f: string) => `/textures/${f}`;
 const STAGE123 = [
@@ -84,7 +85,7 @@ function loadOne(url: string): Promise<HTMLImageElement | null> {
 export function preloadStageTextures(stage: number, timeoutMs = 12000): Promise<void> {
   const list = STAGE_TEXTURES[stage] ?? [];
   const jobs: Promise<unknown>[] = list.map(loadOne);
-  if (stage === 1) jobs.push(ensureKathmanduTrees()); // street trees ready before the stage appears
+  if (stage === 1) jobs.push(ensureKathmanduTrees(), ensureKathmanduFlowers()); // street trees + flowers ready before the stage appears
   const all = Promise.all(jobs).then(() => undefined);
   return Promise.race([all, new Promise<void>((r) => setTimeout(r, timeoutMs))]);
 }
