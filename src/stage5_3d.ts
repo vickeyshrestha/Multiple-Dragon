@@ -1065,13 +1065,34 @@ export class Stage5World3D {
 
       const geo = new THREE.PlaneGeometry(460, 256, 1, 1);
       geo.rotateX(-Math.PI / 2 + Math.atan2(-dy, dz));
+      // oval fade so the image's square-cut bottom / right edges melt into the snow
+      const fade = document.createElement('canvas');
+      fade.width = 256;
+      fade.height = 144;
+      const fc = fade.getContext('2d');
+      if (fc) {
+        fc.fillStyle = '#000';
+        fc.fillRect(0, 0, 256, 144);
+        fc.save();
+        fc.translate(128, 76);
+        fc.scale(1, 144 / 256);
+        const g = fc.createRadialGradient(0, 0, 0, 0, 0, 128);
+        g.addColorStop(0, '#fff');
+        g.addColorStop(0.72, '#fff');
+        g.addColorStop(0.97, '#000');
+        fc.fillStyle = g;
+        fc.fillRect(-128, -136, 256, 272);
+        fc.restore();
+      }
+      const fadeTex = new THREE.CanvasTexture(fade);
       const mat = new THREE.MeshBasicMaterial({
         map: this.chasmTex,
+        alphaMap: fadeTex,
         transparent: true,
         depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
+        // laneZToWorldYZ puts the hole exactly under its screen lane, but that point sits slightly below the flat
+        // tilted floor mid-lane, so a depth test hid it: draw it over the snow instead
+        depthTest: false,
       });
       this.chasmMesh = new THREE.Mesh(geo, mat);
       this.chasmMesh.renderOrder = 2;

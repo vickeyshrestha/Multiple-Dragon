@@ -1521,7 +1521,13 @@ export class BeatEmUpEngine {
     return t === 'vickey' || t === 'mahanayak' || t === 'quesadilla1' || t === 'quesadilla2' || t === 'broccoli' || t === 'wakanda' || t === 'bearbahadur';
   }
 
+  /** Broccoli now stands as tall as his co-bosses Wakanda and Bear Bahadur (0.75 of the original cave-boss height). */
   private getBroccoliBossScale(): number {
+    return this.getCaveBossBaseScale() * 0.75;
+  }
+
+  /** Original Broccoli height reference (2x Mahanayak): the co-boss size is still derived from it. */
+  private getCaveBossBaseScale(): number {
     const mahanayakImg = this.sprites.get('mahanayak/mahanayak_01.png');
     const targetBossH = (mahanayakImg ? this.sprites.getVisibleBounds(mahanayakImg).visibleHeight : 175) * 1.42 * 2.0;
     const bRefImg = this.sprites.get('broccoli/walk_01.png');
@@ -15665,10 +15671,10 @@ export class BeatEmUpEngine {
     return t === 'wakanda' || t === 'bearbahadur';
   }
 
-  /** Co-bosses render at 0.75x Broccoli's height (the sheets are stored with a 300px standing pose). */
+  /** Co-bosses render at 0.75x the cave-boss base height, same as Broccoli (the sheets are stored with a 300px standing pose). */
   private getCaveDuoScale(): number {
     const b = this.sprites.get('broccoli/walk_01.png');
-    const bh = b ? this.sprites.getVisibleBounds(b).visibleHeight * this.getBroccoliBossScale() : 480;
+    const bh = b ? this.sprites.getVisibleBounds(b).visibleHeight * this.getCaveBossBaseScale() : 480;
     return (bh * 0.75) / 300;
   }
 

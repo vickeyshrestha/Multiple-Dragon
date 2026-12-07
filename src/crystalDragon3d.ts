@@ -2,9 +2,11 @@
  * Live 3D "Crystalwing" kaiju dragon for the second (Two-Headed) Quesadilla fight in the True Final Stage.
  * Model: public/assets/models/crystalwing_dragon.glb (skinned, textures resized to 512 px, gltfpack -cc).
  *
- * The pack has no forward-flight cycle, only hovering clips, so:
- *   - 'fly'  = lv3_lvup (big wing beats, looped)
- *   - 'roar' = lv2_show (rears its head while hovering)
+ * The pack has no forward-flight cycle (lv3_lvup does not loop: its last frame snaps back to the first), so:
+ *   - 'fly'  = the seamless lv2_idle hover clip + a procedural wing-beat cycle on the wing bones (root stroke with a
+ *              lagging follow-through on the wing fingers) and a body bob synced to the strokes
+ *   - 'roar' = lv2_show (rears its head while hovering), wings settle to a slow beat
+ * A real-time shadow is cast by the sun onto an invisible ShadowMaterial ground plane under the dragon.
  * The engine moves the whole dragon through a real perspective camera space (camera at the origin looking down -Z,
  * fov 40, units ~ metres), so distance, turns, banking and the final charge into the lens are true 3D.
  *
@@ -56,6 +58,23 @@ let mixer: THREE.AnimationMixer | null = null;
 const actions: Partial<Record<DragonAnim, THREE.AnimationAction>> = {};
 let currentAnim: DragonAnim | null = null;
 
+interface WingBone {
+  bone: THREE.Object3D;
+  /** body forward axis (model +Z) in the bone's parent space: the stroke rotates the wing about it */
+  axis: THREE.Vector3;
+  /** +1 / -1: which side of the body (so both wings rise together) */
+  side: number;
+  amp: number;
+  lag: number;
+  base: THREE.Quaternion;
+}
+const wingBones: WingBone[] = [];
+let flapPhase = 0;
+let flapWeight = 1;
+const flapQ = new THREE.Quaternion();
+/** camera-space height of the snowfield the shadow lands on */
+const GROUND_Y = -3.2;
+
 let renderer: THREE.WebGLRenderer | null = null;
 let rendererW = 0;
 let rendererH = 0;
@@ -65,15 +84,35 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.1, 400);
 const pivot = new THREE.Group();
 const tmpV = new THREE.Vector3();
+const SUN_DIR = new THREE.Vector3(-0.3, 1, 0.35).normalize();
+const SUN = new THREE.DirectionalLight(0xfff0d8, 2.4);
+const shadowMat = new THREE.ShadowMaterial({ color: 0x0b1a2e, opacity: 0.4, transparent: true, depthWrite: false });
+const shadowGround = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), shadowMat);
 {
   scene.add(new THREE.HemisphereLight(0xe0efff, 0x8b8f9c, 1.35));
-  const sun = new THREE.DirectionalLight(0xfff0d8, 2.4); // crisp Himalayan daylight from the upper left
+  const sun = SUN; // crisp Himalayan daylight, high and slightly in front: casts the real-time shadow
   sun.position.set(-6, 10, 6);
   scene.add(sun);
   const rim = new THREE.DirectionalLight(0x9fd6ff, 1.4); // icy back rim so the dark scales read against the sky
   rim.position.set(4, 3, -8);
   scene.add(rim);
   scene.add(pivot);
+  scene.add(sun.target);
+  sun.castShadow = true;
+  sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = 0.03;
+  sun.shadow.radius = 4;
+  const sc = sun.shadow.camera;
+  sc.left = -6;
+  sc.right = 6;
+  sc.top = 6;
+  sc.bottom = -6;
+  sc.near = 1;
+  sc.far = 60;
+  shadowGround.rotation.x = -Math.PI / 2;
+  shadowGround.receiveShadow = true;
+  shadowGround.renderOrder = -1;
+  scene.add(shadowGround);
 }
 
 onCanvasCacheReset(() => dropRenderer());
@@ -109,6 +148,7 @@ async function load(): Promise<void> {
     o.frustumCulled = false; // skinned bounds are stale while animating
     const m = o as THREE.Mesh;
     if (m.isMesh) {
+      m.castShadow = true;
       const mats = Array.isArray(m.material) ? m.material : [m.material];
       for (const mat of mats) {
         const sm = mat as THREE.MeshStandardMaterial;
@@ -123,7 +163,7 @@ async function load(): Promise<void> {
   });
 
   mixer = new THREE.AnimationMixer(model);
-  const fly = gltf.animations.find((c) => c.name === 'lv3_lvup') ?? gltf.animations[0];
+  const fly = gltf.animations.find((c) => c.name === 'lv2_idle') ?? gltf.animations[0];
   const roar = gltf.animations.find((c) => c.name === 'lv2_show') ?? fly;
   if (fly) actions.fly = mixer.clipAction(fly);
   if (roar) actions.roar = mixer.clipAction(roar);
@@ -145,6 +185,26 @@ async function load(): Promise<void> {
   headFallback = new THREE.Vector3(0, (box.max.y - centre.y) * s * 0.55, (box.max.z - centre.z) * s * 0.85);
   pivot.add(holder);
   root = holder;
+
+  // wing-beat rig: wing roots (Bone014 / its mirror off Spine2), then the wing fingers with a lagging follow-through
+  pivot.updateMatrixWorld(true);
+  const pivotInv = new THREE.Matrix4().copy(pivot.matrixWorld).invert();
+  const parentQ = new THREE.Quaternion();
+  const groups: Array<[RegExp, number, number]> = [
+    [/^Bone014(\(mirrored\))?_/, 0.62, 0],
+    [/^Bone0(15|18|23|28)(\(mirrored\))?_/, 0.24, 0.55],
+    [/^Bone0(16|19|24|29)(\(mirrored\))?_/, 0.2, 1.0],
+  ];
+  model.traverse((o) => {
+    if (!(o as THREE.Bone).isBone || !o.parent) return;
+    const g = groups.find(([re]) => re.test(o.name));
+    if (!g) return;
+    o.parent.getWorldQuaternion(parentQ);
+    const axis = new THREE.Vector3(0, 0, 1).applyQuaternion(parentQ.invert()).normalize();
+    o.getWorldPosition(tmpV).applyMatrix4(pivotInv);
+    const side = Math.sign(tmpV.x) || 1;
+    wingBones.push({ bone: o, axis, side: side || 1, amp: g[1], lag: g[2], base: new THREE.Quaternion() });
+  });
 }
 
 function dropRenderer(): void {
@@ -169,6 +229,8 @@ function getRenderer(): THREE.WebGLRenderer | null {
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.15;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
     } catch {
       renderer = null;
       return null;
@@ -235,10 +297,23 @@ export function renderDragon(viewW: number, viewH: number, dt: number, pose: Dra
   }
 
   setAnim(pose.anim);
-  mixer.timeScale = pose.animSpeed ?? 1;
-  mixer.update(Math.min(0.1, Math.max(0, dt)));
+  const step = Math.min(0.1, Math.max(0, dt));
+  mixer.timeScale = pose.anim === 'fly' ? 1 : pose.animSpeed ?? 1;
+  mixer.update(step);
 
-  pivot.position.set(pose.x, pose.y, pose.z);
+  // procedural wing beat (~1 beat / 0.95 s, faster when it hurries); a slow lazy beat while it roars
+  const rate = pose.anim === 'fly' ? pose.animSpeed ?? 1 : 0.45;
+  flapWeight += ((pose.anim === 'fly' ? 1 : 0.35) - flapWeight) * Math.min(1, step * 4);
+  flapPhase = (flapPhase + step * ((Math.PI * 2) / 0.95) * rate) % (Math.PI * 2);
+  for (const w of wingBones) {
+    w.base.copy(w.bone.quaternion);
+    const a = (Math.sin(flapPhase - w.lag) * w.amp + w.amp * 0.22) * flapWeight * w.side;
+    flapQ.setFromAxisAngle(w.axis, a);
+    w.bone.quaternion.premultiply(flapQ);
+  }
+  const bob = -Math.cos(flapPhase) * 0.16 * flapWeight; // body lifts on each downstroke
+
+  pivot.position.set(pose.x, pose.y + bob, pose.z);
   pivot.rotation.set(-pose.pitch, pose.yaw, -pose.roll, 'YXZ');
   pivot.updateMatrixWorld(true);
 
@@ -246,7 +321,25 @@ export function renderDragon(viewW: number, viewH: number, dt: number, pose: Dra
   camera.position.set(0, 0, 0);
   camera.lookAt(0, 0, -1);
   camera.updateProjectionMatrix();
+  // real-time shadow: sun follows the dragon; fades out when it is far away / high up / near the lens
+  const shadowMap = isTouchDevice() ? 512 : 1024;
+  if (SUN.shadow.mapSize.x !== shadowMap) {
+    SUN.shadow.mapSize.set(shadowMap, shadowMap);
+    SUN.shadow.map?.dispose();
+    SUN.shadow.map = null;
+  }
+  // aim the shadow camera at where the shadow actually lands (body projected along the sun ray onto the ground)
+  const lift = Math.max(0, pose.y - GROUND_Y) / SUN_DIR.y;
+  SUN.target.position.set(pose.x - SUN_DIR.x * lift * 0.5, GROUND_Y + (pose.y - GROUND_Y) * 0.5, pose.z - SUN_DIR.z * lift * 0.5);
+  SUN.position.copy(SUN.target.position).addScaledVector(SUN_DIR, 30);
+  SUN.target.updateMatrixWorld();
+  shadowGround.position.set(pose.x, GROUND_Y, pose.z);
+  const height = pose.y - GROUND_Y;
+  shadowMat.opacity = 0.62 * Math.max(0, Math.min(1, (70 + pose.z) / 30)) * Math.max(0, Math.min(1, 1.6 - height / 14)) * Math.max(0, Math.min(1, (-pose.z - 3) / 4));
+  shadowGround.visible = shadowMat.opacity > 0.01;
+
   r.render(scene, camera);
+  for (const w of wingBones) w.bone.quaternion.copy(w.base); // keep the clip pose clean (mixer skips unchanged values)
 
   if (headBone) headBone.getWorldPosition(tmpV);
   else tmpV.copy(headFallback).applyMatrix4(pivot.matrixWorld);
