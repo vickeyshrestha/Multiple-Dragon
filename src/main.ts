@@ -676,7 +676,7 @@ function renderMobileDesktopNoticeScreen(): void {
 function renderMainMenuScreen(): void {
   clearPressEnterListener();
   const stageSave = loadLocalStageSave();
-  const canContinue = stageSave.lastStage >= 2;
+  const canContinue = stageSave.unlockedStage >= 2;
   const appVer = window.desktopApp?.version || CURRENT_APP_VERSION;
   const nativeWrap = isNativeWrapper();
   overlay.innerHTML = `
@@ -695,7 +695,7 @@ function renderMainMenuScreen(): void {
             canContinue
               ? 'background:linear-gradient(180deg,#16a34a 0%,#14532d 100%);border-color:#4ade80;'
               : 'opacity:0.42;cursor:not-allowed;filter:grayscale(1);'
-          }">${canContinue ? `CONTINUE (STAGE ${stageSave.lastStage})` : 'CONTINUE'}</button>
+          }">CONTINUE</button>
           ${devModeUnlocked ? '<button id="menu-dev" class="arcade-btn" style="background:linear-gradient(180deg,#7c3aed 0%,#4c1d95 100%);border-color:#c084fc;">DEV MODE (STAGE SELECT)</button>' : ''}
           <button id="menu-options" class="arcade-btn secondary">OPTIONS</button>
           ${
@@ -723,7 +723,7 @@ function renderMainMenuScreen(): void {
     renderFighterSelectScreen();
   });
   document.getElementById('menu-continue')?.addEventListener('click', () => {
-    if (stageSave.lastStage >= 2) {
+    if (stageSave.unlockedStage >= 2) {
       renderContinueStageScreen();
     }
   });
@@ -769,14 +769,15 @@ function renderMainMenuScreen(): void {
 function renderContinueStageScreen(): void {
   clearPressEnterListener();
   const save = loadLocalStageSave();
-  // Continue = pick up where the player left off: only the last stage they reached, no stage list
-  const stage = save.lastStage;
+  // Continue = any stage the player has reached, always from that stage's main starting point
+  // (Stage 3 starts at the Ciya Cafe; its 3-1 jet section, like 1-2, is never offered on its own)
+  const stages = ([1, 2, 3, 4, 5] as const).filter((st) => st <= save.unlockedStage);
   const labels: Record<1 | 2 | 3 | 4 | 5, string> = {
     1: 'STAGE 1: KATHMANDU',
     2: 'STAGE 2: POKHARA (THUNDERSTORM)',
     3: 'STAGE 3: POKHARA, CIYA CAFE',
     4: 'FINAL STAGE: CHITWAN',
-    5: 'TRUE FINAL STAGE: HIMALAYAS & MUSTANG',
+    5: 'TRUE FINAL: HIMALAYAS & MUSTANG',
   };
   if (save.fighter) selectedFighter = save.fighter;
 
@@ -784,7 +785,7 @@ function renderContinueStageScreen(): void {
     <div class="press-start-bg">
       <div class="panel" style="background:rgba(10,16,24,0.92);border-color:#4ade80;max-width:560px;">
         <div class="arcade-title" style="color:#4ade80;">CONTINUE</div>
-        <div class="subtitle">RESUME FROM ${labels[stage]}</div>
+        <div class="subtitle">CHOOSE A STAGE YOU HAVE REACHED</div>
         <div style="margin:10px 0;display:flex;gap:8px;justify-content:center;align-items:center;font-size:11px;color:#e2e8f0;">
           <span>FIGHTER:</span>
           <select id="cont-fighter" style="background:#0f172a;color:#facc15;border:1px solid #4ade80;border-radius:6px;padding:6px 10px;font-family:'Press Start 2P',monospace;font-size:10px;">
@@ -795,7 +796,14 @@ function renderContinueStageScreen(): void {
           </select>
         </div>
         <div class="menu-stack">
-          <button id="cont-start" class="arcade-btn" style="background:linear-gradient(180deg,#16a34a 0%,#14532d 100%);border-color:#4ade80;">START ${labels[stage]}</button>
+          ${stages
+            .map(
+              (st) =>
+                `<button class="arcade-btn cont-stage" data-stage="${st}" style="${
+                  st === save.lastStage ? 'background:linear-gradient(180deg,#16a34a 0%,#14532d 100%);border-color:#4ade80;' : ''
+                }">${labels[st]}${st === save.lastStage ? ' ◄ LAST' : ''}</button>`
+            )
+            .join('')}
           <button id="btn-continue-back" class="arcade-btn secondary">BACK TO MENU</button>
         </div>
       </div>
@@ -827,8 +835,11 @@ function renderContinueStageScreen(): void {
     });
   };
 
-  document.getElementById('cont-start')?.addEventListener('click', () => {
-    void launchStage(stage);
+  overlay.querySelectorAll<HTMLButtonElement>('.cont-stage').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const st = Number(btn.dataset.stage) as 1 | 2 | 3 | 4 | 5;
+      if (stages.includes(st)) void launchStage(st);
+    });
   });
   document.getElementById('btn-continue-back')?.addEventListener('click', () => renderMainMenuScreen());
 }
