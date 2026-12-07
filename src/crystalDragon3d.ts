@@ -202,9 +202,27 @@ async function load(): Promise<void> {
     o.parent.getWorldQuaternion(parentQ);
     const axis = new THREE.Vector3(0, 0, 1).applyQuaternion(parentQ.invert()).normalize();
     o.getWorldPosition(tmpV).applyMatrix4(pivotInv);
-    const side = Math.sign(tmpV.x) || 1;
-    wingBones.push({ bone: o, axis, side: side || 1, amp: g[1], lag: g[2], base: new THREE.Quaternion() });
+    wingBones.push({ bone: o, axis, side: 1, amp: g[1], lag: g[2], base: new THREE.Quaternion() });
   });
+  // measure which way a positive turn moves each wing's arm (mirrored bones have mirrored frames): flip the sign per
+  // wing so a positive flap angle always LIFTS the wing -> both wings beat together (up, up / down, down)
+  const probeQ = new THREE.Quaternion();
+  const before = new THREE.Vector3();
+  const sideFor = new Map<boolean, number>();
+  for (const w of wingBones) {
+    if (!/^Bone014/.test(w.bone.name) || !w.bone.children[0]) continue;
+    const child = w.bone.children[0];
+    model.updateMatrixWorld(true);
+    child.getWorldPosition(before);
+    const saved = w.bone.quaternion.clone();
+    w.bone.quaternion.premultiply(probeQ.setFromAxisAngle(w.axis, 0.15));
+    model.updateMatrixWorld(true);
+    child.getWorldPosition(tmpV);
+    w.bone.quaternion.copy(saved);
+    sideFor.set(/mirrored/.test(w.bone.name), tmpV.y >= before.y ? 1 : -1);
+  }
+  model.updateMatrixWorld(true);
+  for (const w of wingBones) w.side = sideFor.get(/mirrored/.test(w.bone.name)) ?? 1;
 }
 
 function dropRenderer(): void {
