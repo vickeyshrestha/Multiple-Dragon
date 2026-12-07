@@ -1200,15 +1200,19 @@ export class SideShmupStage {
         break;
       }
       case 'diveOut': {
-        // banks away and dives deep behind the flight plane (out of reach)
-        const k = clamp(d.t / 1.2, 0, 1);
-        d.depthK = smooth(0, 1, k);
-        d.x = ease(d.x, W * 0.8, 1.5);
-        d.roll = Math.sin(k * Math.PI) * 0.5;
-        d.pitch = -0.2 * k;
+        // stays in the flight plane and rockets off the right edge of the screen, banking hard
+        const k = clamp(d.t / 0.9, 0, 1);
+        const span = d.frame ? d.frame.spanPx : 500 * u;
+        if (d.t < dt * 1.5) this.hostApi.sound.playJetRoar(1.1);
+        d.depthK = 0;
+        d.x += (160 + 1500 * k * k) * (W / 1280) * dt;
+        d.roll = Math.sin(Math.min(1, d.t / 0.7) * Math.PI * 0.5) * 0.45;
+        d.pitch = -0.12 * k;
         d.jaw = ease(d.jaw, 0, 6);
         d.glow = ease(d.glow, 0, 4);
-        if (d.t >= 1.3) {
+        if (R() < dt * 30) this.sparkBurst(d.x - span * 0.3, d.y + (R() - 0.5) * 50 * u, 1, '#e2e8f0', 80);
+        if (d.x > W + span * 0.8 || d.t >= 2.5) {
+          d.x = W + span * 0.8;
           const tgt = this.nearestPilot(W / 2, this.H / 2);
           d.laneY = clamp(tgt?.y ?? this.H / 2, this.bandY(0.12), this.bandY(0.88));
           this.go('laneWarn');
@@ -1217,8 +1221,8 @@ export class SideShmupStage {
         break;
       }
       case 'laneWarn': {
-        // 0.65 s red danger lane; the dragon lines up far off to the right
-        d.depthK = 1;
+        // 0.65 s red danger lane; the dragon lines up just off the right edge
+        d.depthK = 0;
         d.y = ease(d.y, d.laneY, 4);
         d.roll = ease(d.roll, 0, 4);
         if (d.t >= 0.65) {
