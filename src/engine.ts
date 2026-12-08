@@ -769,6 +769,12 @@ export class BeatEmUpEngine {
     return roster.filter((f) => !used.has(f));
   }
 
+  /** beat-'em-up cutscenes hold drop-in joins; in the shmup / run & gun stages their (possibly stale) flags never do */
+  private joinCutsceneBlocked(): boolean {
+    if (this.shmup) return false;
+    return !!(this.stageIntroCutscene || this.bossCutscene || this.bossIntroPending || this.ufoAbduction);
+  }
+
   private startJoinHeroSelect(device: DeviceChoice, brand: 'keyboard' | ControllerBrand): void {
     if (this.isMobilePortrait) return;
     if (this.extraPlayers.length + this.pendingJoins.length >= 3) return;
@@ -1335,10 +1341,7 @@ export class BeatEmUpEngine {
           if (
             !this.isMobilePortrait &&
             this.extraPlayers.length + this.pendingJoins.length < 3 &&
-            !this.stageIntroCutscene &&
-            !this.bossCutscene &&
-            !this.bossIntroPending &&
-            !this.ufoAbduction
+            !this.joinCutsceneBlocked()
           ) {
             if (
               code === 'Enter' &&
@@ -2250,6 +2253,11 @@ export class BeatEmUpEngine {
     this.touchHeld.clear();
     const host = this.canvas.parentElement ?? document.body;
     this.ufoAbduction = null;
+    // the beat-'em-up is suspended for the whole shmup / run & gun stage: no cutscene of it can still be pending
+    // (a leftover boss-outro flag from the stage before used to block drop-in joins in Stage 2-2 and 3-2)
+    this.bossCutscene = null;
+    this.bossIntroPending = false;
+    this.stageIntroCutscene = null;
     this.stageTransitionTimer = 0;
     this.keys.clear();
     const kbMove = () => {
@@ -2388,10 +2396,7 @@ export class BeatEmUpEngine {
           joinIdx >= 0 &&
           this.extraPlayers.length + this.pendingJoins.length < 3 &&
           !this.paused &&
-          !this.stageIntroCutscene &&
-          !this.bossCutscene &&
-          !this.bossIntroPending &&
-          !this.ufoAbduction &&
+          !this.joinCutsceneBlocked() &&
           !this.flyCameraMode
         ) {
           this.joinPlayer2('gamepad', joinIdx, pads[joinIdx].brand);
@@ -2441,10 +2446,7 @@ export class BeatEmUpEngine {
         g.startPressed &&
         !(this.p1PadUsed && gp1Idx === this.p1ActivePadIndex) &&
         !this.paused &&
-        !this.stageIntroCutscene &&
-        !this.bossCutscene &&
-        !this.bossIntroPending &&
-        !this.ufoAbduction &&
+        !this.joinCutsceneBlocked() &&
         !this.flyCameraMode
       ) {
         this.joinPlayer2('gamepad', gp1Idx, g.brand);
@@ -2694,7 +2696,7 @@ export class BeatEmUpEngine {
     }
 
     // Drop-in additional players (up to P4) if Start pressed on an unassigned controller
-    if (!this.isMobilePortrait && this.extraPlayers.length + this.pendingJoins.length < 3 && !this.paused && !this.stageIntroCutscene && !this.bossCutscene && !this.bossIntroPending && !this.ufoAbduction) {
+    if (!this.isMobilePortrait && this.extraPlayers.length + this.pendingJoins.length < 3 && !this.paused && !this.joinCutsceneBlocked()) {
       const claimed = new Set<number>();
       const p1Idx = padIndexOf(this.p1Device);
       if (p1Idx >= 0) claimed.add(p1Idx);
