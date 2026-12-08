@@ -3965,8 +3965,9 @@ export class ContraStage {
       ctx.scale(m.s, m.s);
       this.hostApi.pokharaBackdrop(ctx, (this.camX * k) / m.s);
       ctx.restore();
-      // below Stage 2-1's lane line there is only its bare sky edge (a yellow strip over black): continue the lake instead
-      const ly = top + (GY - 8) * k + sy * 0.2;
+      // Stage 2-1's lake stops 16 px above its lane line and only the yellow bottom of its sky gradient shows below
+      // that: continue the lake from the lake's own bottom edge down
+      const ly = Math.floor(sy * 0.2 + (this.hostApi.pokharaLaneTop() - 16) * m.s) - 1;
       const lg = ctx.createLinearGradient(0, ly, 0, top + VH * k + 40);
       lg.addColorStop(0, '#16405a');
       lg.addColorStop(1, '#06182a');
