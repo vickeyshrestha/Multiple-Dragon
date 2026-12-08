@@ -1469,6 +1469,7 @@ function renderAdminLoginScreen(): void {
     const u = (document.getElementById('admin-user') as HTMLInputElement)?.value.trim();
     const p = (document.getElementById('admin-pass') as HTMLInputElement)?.value.trim();
     if (u === 'vickeyshrestha' && p === 'vickeyshrestha') {
+      persistence.markOwnerDevice(); // the owner's own browser is never tracked
       void renderAdminDashboardScreen();
     } else {
       const err = document.getElementById('admin-err');
@@ -1500,7 +1501,11 @@ async function renderAdminDashboardScreen(): Promise<void> {
               <td>${escapeHtml(l.device_type)}</td>
               <td>${escapeHtml(`${l.os_name} / ${l.browser_name}`)}</td>
               <td>${escapeHtml(l.screen_res || '-')}</td>
-              <td><button class="arcade-btn admin-del-btn" data-id="${escapeHtml(l.id || '')}" data-created="${escapeHtml(l.created_at || '')}" style="padding:3px 7px;font-size:8px;">DEL</button></td>
+              <td style="white-space:nowrap;"><button class="arcade-btn admin-del-btn" data-id="${escapeHtml(l.id || '')}" data-created="${escapeHtml(l.created_at || '')}" style="padding:3px 7px;font-size:8px;">DEL</button>${
+                l.ip_address
+                  ? ` <button class="arcade-btn secondary admin-ignore-btn" data-ip="${escapeHtml(l.ip_address)}" style="padding:3px 7px;font-size:8px;">HIDE IP</button>`
+                  : ''
+              }</td>
             </tr>`;
           })
           .join('');
@@ -1537,6 +1542,12 @@ async function renderAdminDashboardScreen(): Promise<void> {
       const id = btn.dataset.id || undefined;
       const created = btn.dataset.created || undefined;
       await persistence.deleteVisitLog(id, created);
+      void renderAdminDashboardScreen();
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>('.admin-ignore-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.ip) persistence.ignoreIp(btn.dataset.ip);
       void renderAdminDashboardScreen();
     });
   });

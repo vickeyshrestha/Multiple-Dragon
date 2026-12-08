@@ -10,6 +10,25 @@ const TOKEN_STORAGE_KEY = 'cik_session_token';
 const NAME_STORAGE_KEY = 'cik_player_name';
 const LOCAL_SCORES_KEY = 'cik_local_high_scores';
 const LOCAL_VISITS_KEY = 'cik_local_visit_logs';
+/** Owner settings, kept on the owner's own devices only (no addresses are stored in the code). */
+const OWNER_DEVICE_KEY = 'cik_owner_device';
+const IGNORED_IPS_KEY = 'cik_ignored_ips';
+function ignoredIps(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(IGNORED_IPS_KEY) || '[]') as string[]);
+  } catch {
+    return new Set();
+  }
+}
+/** Visit rows deleted from the admin screen (kept hidden even if the server refuses the delete). */
+const HIDDEN_VISITS_KEY = 'cik_hidden_visit_ids';
+function hiddenVisitIds(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(HIDDEN_VISITS_KEY) || '[]') as string[]);
+  } catch {
+    return new Set();
+  }
+}
 
 export interface VisitLogRow {
   id?: string;
@@ -229,7 +248,32 @@ export class GamePersistence {
     }
   }
 
+  /** This browser belongs to the owner (admin logged in here): never send its visits. */
+  markOwnerDevice(): void {
+    try {
+      localStorage.setItem(OWNER_DEVICE_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  /** Hide an address from the admin list and stop logging visits from it on this device. */
+  ignoreIp(ip: string): void {
+    try {
+      const set = ignoredIps();
+      set.add(ip);
+      localStorage.setItem(IGNORED_IPS_KEY, JSON.stringify([...set]));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   async logVisitTelemetry(): Promise<void> {
+    try {
+      if (localStorage.getItem(OWNER_DEVICE_KEY) === '1') return;
+    } catch {
+      // ignore storage errors
+    }
     const ua = navigator.userAgent || '';
     const isTablet = /iPad|Tablet|PlayBook|Silk/i.test(ua) || (/Android/i.test(ua) && !/Mobile/i.test(ua));
     const isMobile = !isTablet && (/Mobi|Android|iPhone|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua));
@@ -276,6 +320,7 @@ export class GamePersistence {
       // ignore geo lookup timeout/adblock
     }
 
+    if (ip_address && ignoredIps().has(ip_address)) return;
     if (
       city &&
       city.toLowerCase().includes('fort worth') &&
@@ -326,8 +371,13 @@ export class GamePersistence {
           .order('created_at', { ascending: false })
           .limit(limit);
         if (!error && data) {
+          const hidden = hiddenVisitIds();
+          const ignored = ignoredIps();
           return (data as VisitLogRow[]).filter(
-            (r) => !(r.city && r.city.toLowerCase().includes('fort worth'))
+            (r) =>
+              !(r.city && r.city.toLowerCase().includes('fort worth')) &&
+              !(r.ip_address && ignored.has(r.ip_address)) &&
+              !(r.id && hidden.has(r.id))
           );
         }
       } catch {
@@ -336,16 +386,31 @@ export class GamePersistence {
     }
     try {
       const localRaw = localStorage.getItem(LOCAL_VISITS_KEY);
-      return localRaw ? (JSON.parse(localRaw) as VisitLogRow[]).slice(0, limit) : [];
+      return localRaw
+        ? (JSON.parse(localRaw) as VisitLogRow[]).filter((r) => !(r.ip_address && ignoredIps().has(r.ip_address))).slice(0, limit)
+        : [];
     } catch {
       return [];
     }
   }
 
   async deleteVisitLog(id?: string, createdAt?: string): Promise<void> {
+    if (id) {
+      // remember it locally first: without a DELETE policy on cik_visit_logs Supabase silently deletes nothing
+      try {
+        const hidden = hiddenVisitIds();
+        hidden.add(id);
+        localStorage.setItem(HIDDEN_VISITS_KEY, JSON.stringify([...hidden].slice(-500)));
+      } catch {
+        // ignore storage errors
+      }
+    }
     if (client && id) {
       try {
-        await client.from('cik_visit_logs').delete().eq('id', id);
+        const { data, error } = await client.from('cik_visit_logs').delete().eq('id', id).select('id');
+        if (error || !data || data.length === 0) {
+          console.warn('[admin] visit log not deleted on the server (run the cik_visit_logs delete-policy migration)', error?.message ?? '');
+        }
       } catch {
         // ignore network errors
       }
