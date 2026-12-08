@@ -1430,6 +1430,7 @@ export class ContraStage {
 
   private bomb(h: Hero): void {
     h.bombs--;
+    this.hostApi.rumble?.(h.info.slotIdx, 0.75, 0.9, 240);
     this.flash = 1;
     this.shake = 22;
     this.hostApi.sound.playBigExplosion(0.9);
@@ -1449,6 +1450,7 @@ export class ContraStage {
     h.hp -= dmg;
     h.invuln = 1.6;
     h.hurtT = 0.4;
+    this.hostApi.rumble?.(h.info.slotIdx, h.hp <= 0 ? 0.95 : 0.6, h.hp <= 0 ? 1 : 0.85, h.hp <= 0 ? 280 : 150);
     const dir = h.x < fromX ? -1 : 1;
     h.vx = 0;
     if (h.ground && !h.wet) {

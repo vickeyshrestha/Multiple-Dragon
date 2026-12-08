@@ -942,6 +942,7 @@ export class SideShmupStage {
     p.state = 'boom';
     p.t = 0;
     p.charge = 0;
+    this.hostApi.rumble?.(p.info.slotIdx, 0.9, 1, 260);
     // a jet that goes down costs a life (never the last one: the bridge stage can't strand the squadron)
     p.info.p.lives = Math.max(1, p.info.p.lives - 1);
     p.spread = Math.max(1, p.spread - 1);

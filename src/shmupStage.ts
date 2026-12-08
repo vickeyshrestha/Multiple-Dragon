@@ -45,6 +45,8 @@ export interface ShmupHost {
   padEdges(slotIdx: number): { bomb: boolean; skip: boolean };
   /** slot uses the keyboard (bomb on A / Space) */
   usesKeyboard(slotIdx: number): boolean;
+  /** controller rumble for a slot's own pad (no-op on the keyboard) */
+  rumble?(slotIdx: number, strong: number, weak: number, ms: number): void;
   finish(): void;
 }
 
@@ -946,6 +948,7 @@ export class ShmupStage {
   private bomb(p: Pilot): void {
     if (p.state !== 'fly' || p.bombs <= 0 || !this.combatOn()) return;
     p.bombs--;
+    this.hostApi.rumble?.(p.info.slotIdx, 0.7, 0.9, 220);
     p.invuln = Math.max(p.invuln, 2);
     p.shield = Math.max(p.shield, 1.2);
     this.flash = 0.55;
@@ -1020,6 +1023,7 @@ export class ShmupStage {
     if (p.shield > 0) return;
     p.state = 'boom';
     p.t = 0;
+    this.hostApi.rumble?.(p.info.slotIdx, 0.9, 1, 260);
     // a jet that goes down costs a life (never the last one: the bridge stage can't strand the squadron)
     p.info.p.lives = Math.max(1, p.info.p.lives - 1);
     p.spread = Math.max(1, p.spread - 1);

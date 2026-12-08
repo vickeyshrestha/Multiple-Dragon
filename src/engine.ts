@@ -2288,6 +2288,7 @@ export class BeatEmUpEngine {
         return { bomb: !!g && (g.specialPressed || g.jumpPressed || g.kickPressed), skip: !!g && g.punchPressed };
       },
       usesKeyboard,
+      rumble: (slotIdx: number, strong: number, weak: number, ms: number) => this.rumbleSlot(slotIdx, strong, weak, ms),
       chargeHeld: (slotIdx: number) => {
         const kb =
           usesKeyboard(slotIdx) &&
@@ -5627,7 +5628,7 @@ export class BeatEmUpEngine {
       this.sound.playSoccerHit();
       this.sound.playMetalClang();
       this.screenShake = Math.max(this.screenShake, isKnockdown ? 8 : 3);
-      this.vibratePlayerPad(p.id === 'player2', isKnockdown ? 0.55 : 0.2, 0.7, isKnockdown ? 120 : 60);
+      this.vibratePlayerPad(p, isKnockdown ? 0.55 : 0.2, 0.7, isKnockdown ? 120 : 60);
       const hl = this.tankHullPx(en.z) * 0.5;
       const ix = Math.max(en.x - hl, Math.min(en.x + hl, ball.x));
       const iy = en.z - 60 - Math.random() * 40;
@@ -5650,7 +5651,7 @@ export class BeatEmUpEngine {
     en.hitFlash = 0.2;
     this.sound.playSoccerHit();
     this.screenShake = Math.max(this.screenShake, isKnockdown ? 10 : 5);
-    this.vibratePlayerPad(p.id === 'player2', isKnockdown ? 0.78 : 0.42, 0.85, isKnockdown ? 170 : 90);
+    this.vibratePlayerPad(p, isKnockdown ? 0.78 : 0.42, 0.85, isKnockdown ? 170 : 90);
     this.spawnSpark(
       en.x,
       en.z - 80,
@@ -5929,12 +5930,32 @@ export class BeatEmUpEngine {
     }
   }
 
-  private vibratePlayerPad(isP2: boolean, strong: number, weak: number, durationMs: number): void {
-    if (!isP2) {
-      if (this.p1ActiveBrand !== 'keyboard') {
-        vibrateGamepad(this.p1ActivePadIndex, strong, weak, durationMs);
-      }
-    } else if (this.p2ActiveBrand !== 'keyboard' && (this.p2Device === 'gamepad0' || this.p2Device === 'gamepad1')) {
+  /** the gamepad index a player slot plays on (0 = P1, 1..3 = P2..P4), or -1 for the keyboard */
+  private padIndexForSlot(slotIdx: number): number {
+    const fromDevice = (d: DeviceChoice): number => (/^gamepad[0-3]$/.test(d) ? Number(d.slice(7)) : -1);
+    if (slotIdx === 0) {
+      if (this.p1ActiveBrand === 'keyboard') return -1;
+      return this.p1Device.startsWith('gamepad') ? fromDevice(this.p1Device) : this.p1ActivePadIndex;
+    }
+    const slot = this.extraPlayers[slotIdx - 1];
+    if (!slot || slot.brand === 'keyboard') return -1;
+    return fromDevice(slot.device);
+  }
+
+  /** rumble one player's own controller (every player, P1..P4) */
+  public rumbleSlot(slotIdx: number, strong: number, weak: number, durationMs: number): void {
+    const idx = this.padIndexForSlot(slotIdx);
+    if (idx >= 0) vibrateGamepad(idx, strong, weak, durationMs);
+  }
+
+  /** who: a Player (P1..P4), or the legacy flag (false = P1, true = P2) */
+  private vibratePlayerPad(who: boolean | Player, strong: number, weak: number, durationMs: number): void {
+    let slotIdx = 0;
+    if (who === true) slotIdx = this.extraPlayers.findIndex((s) => s.id === 'player2') + 1;
+    else if (who !== false && who !== this.player) slotIdx = this.extraPlayers.findIndex((s) => s.player === who) + 1;
+    if (slotIdx > 0 || who === false || who === this.player) {
+      this.rumbleSlot(slotIdx, strong, weak, durationMs);
+    } else if (who === true && this.p2ActiveBrand !== 'keyboard' && (this.p2Device === 'gamepad0' || this.p2Device === 'gamepad1')) {
       vibrateGamepad(this.p2Device === 'gamepad1' ? 1 : 0, strong, weak, durationMs);
     }
   }
@@ -6081,7 +6102,7 @@ export class BeatEmUpEngine {
         this.sound.playPunch(brk.hp <= 0);
       }
       this.screenShake = brk.hp <= 0 ? (brk.type === 'car' ? 12 : 6) : 4;
-      this.vibratePlayerPad(isP2, brk.hp <= 0 ? 0.72 : 0.3, brk.hp <= 0 ? 0.9 : 0.45, brk.hp <= 0 ? 170 : 75);
+      this.vibratePlayerPad(p, brk.hp <= 0 ? 0.72 : 0.3, brk.hp <= 0 ? 0.9 : 0.45, brk.hp <= 0 ? 170 : 75);
       const breakWords =
         brk.type === 'car'
           ? ['CRUNCH!', 'SMASH!', 'SHATTER!', 'CLANG!', 'BOOM!']
@@ -6162,7 +6183,7 @@ export class BeatEmUpEngine {
         this.sound.playPunch(heavy);
       }
       this.screenShake = heavy ? 8 : 4;
-      this.vibratePlayerPad(isP2, heavy ? 0.62 : 0.24, heavy ? 0.85 : 0.42, heavy ? 145 : 70);
+      this.vibratePlayerPad(p, heavy ? 0.62 : 0.24, heavy ? 0.85 : 0.42, heavy ? 145 : 70);
       const targetSnapshot = {
         id: en.id,
         name: en.name,
@@ -6272,7 +6293,7 @@ export class BeatEmUpEngine {
     this.sound.playPunch(true);
     this.screenShake = 10;
     this.hitStop = 0.09;
-    this.vibratePlayerPad(isP2, 0.7, 0.9, 160);
+    this.vibratePlayerPad(p, 0.7, 0.9, 160);
     this.spawnBlood(en.x, en.z - 120, en.z, en.x >= p.x ? 1 : -1, 10);
     if (en.bikeHitsRemaining > 0) {
       en.bikeHitAnim = 0.42;
@@ -7573,8 +7594,7 @@ export class BeatEmUpEngine {
           if (en.animTime >= triggerT && en.animTime <= triggerT + 0.12 && !en.attackHitPlayer) {
             this.screenShake = isQuesadilla ? 18 : 10;
             this.sound.playSlam();
-            this.vibratePlayerPad(false, 0.55, 0.7, 150);
-            if (this.player2) this.vibratePlayerPad(true, 0.55, 0.7, 150);
+            for (let si = 0; si <= this.extraPlayers.length; si++) this.rumbleSlot(si, 0.55, 0.7, 150); // the ground shakes for everyone
             this.spawnSpark(
               en.x + en.facing * 40,
               en.z - 20,
@@ -8072,7 +8092,7 @@ export class BeatEmUpEngine {
     p.hitFlash = 0.2;
     this.sound.playPunch(knockdown);
     this.screenShake = knockdown ? 9 : 4;
-    this.vibratePlayerPad(p.id === 'player2', knockdown ? 0.85 : 0.48, knockdown ? 1.0 : 0.68, knockdown ? 210 : 120);
+    this.vibratePlayerPad(p, knockdown ? 0.85 : 0.48, knockdown ? 1.0 : 0.68, knockdown ? 210 : 120);
     this.spawnSpark(p.x, p.z - 105, `-${amount}`, '#ef4444');
     this.spawnBlood(p.x, p.z - 105, p.z, dir, knockdown ? 16 : 9);
 
@@ -9762,7 +9782,7 @@ export class BeatEmUpEngine {
     this.sound.playMetalClang();
     if (heavy) this.sound.playPunch(true);
     this.screenShake = heavy ? 7 : 3;
-    this.vibratePlayerPad(isP2, heavy ? 0.55 : 0.2, heavy ? 0.75 : 0.35, heavy ? 120 : 60);
+    this.vibratePlayerPad(p, heavy ? 0.55 : 0.2, heavy ? 0.75 : 0.35, heavy ? 120 : 60);
     const ix = Math.max(near, Math.min(far, p.x + p.facing * 40));
     const iy = en.z - 70 - Math.random() * 40;
     this.spawnSpark(ix, iy - 20, light ? 'CLANG!' : heavy ? 'KRAANG!' : 'DENT!', light ? '#cbd5e1' : '#facc15');
