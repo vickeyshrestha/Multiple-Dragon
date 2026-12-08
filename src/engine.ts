@@ -6578,7 +6578,10 @@ export class BeatEmUpEngine {
     }
 
     // Trigger next wave
-    const nextWave = this.waves.find((w) => !w.spawned && leadX >= w.triggerX);
+    // co-op: a fight (whose arena pans the camera to its lock point) only starts once the REARMOST living player
+    // reaches it, so the camera never jumps ahead and drags the players behind with the screen's left edge
+    const triggerX = alivePlayers.length > 1 && !allowBacktrackStage3Street ? minPlayerX : leadX;
+    const nextWave = this.waves.find((w) => !w.spawned && triggerX >= w.triggerX);
     if (nextWave) {
       nextWave.spawned = true;
       this.spawnWaveEnemies(nextWave);
