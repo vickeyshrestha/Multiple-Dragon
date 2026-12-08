@@ -366,6 +366,78 @@ export function alienSprites(): Spr[] | null {
   return alienFrames;
 }
 
+// ------------------------------------------------------------------ Stage 2-2 photoreal terrain + foliage
+// stage2_2_terrain_foliage.webp: 2x4 on #00FF00, 2720x1530 at 60%. Top row: grass/moss cap strip, rock & soil
+// fill, left cliff cap, right cliff cap. Bottom row: tall palm, angled palm, fern / broad-leaf bush, reeds & shrubs.
+const TERRAIN_RECTS: Rect[] = [
+  // (the soil fill is cropped inside its jagged top edge so it tiles fully opaque)
+  [51, 149, 627, 417], [736, 195, 1302, 673], [1478, 159, 1988, 678], [2092, 159, 2600, 678],
+  [129, 868, 557, 1443], [815, 962, 1247, 1443], [1412, 1156, 1988, 1444], [2092, 1133, 2667, 1444],
+];
+export interface TerrainArt {
+  /** keyed cells (moonlit), canvas px; w / h = canvas size */
+  grass: HTMLCanvasElement;
+  capL: HTMLCanvasElement;
+  capR: HTMLCanvasElement;
+  palm: HTMLCanvasElement;
+  palm2: HTMLCanvasElement;
+  fern: HTMLCanvasElement;
+  reeds: HTMLCanvasElement;
+  /** the rock & soil fill mirrored 2x2 so it tiles without seams (use as a pattern) */
+  soil: HTMLCanvasElement;
+}
+let terrainImg: HTMLImageElement | null = null;
+let terrain: TerrainArt | null = null;
+export function warmTerrain(): void {
+  if (terrainImg) return;
+  terrainImg = new Image();
+  terrainImg.decoding = 'async';
+  terrainImg.onload = () => terrainArt();
+  terrainImg.src = '/sprites/contra/stage2_2_terrain_foliage.webp';
+}
+/** keyed once into offscreen canvases (tight crop, 1px de-spill, a cool moonlight grade); null until loaded */
+export function terrainArt(): TerrainArt | null {
+  if (terrain) return terrain;
+  const im = terrainImg;
+  if (!im || !im.complete || !im.naturalWidth) return null;
+  const cells = TERRAIN_RECTS.map(([x0, y0, x1, y1], i) => {
+    const w = Math.round((x1 - x0 + 1) * SHEET_SCALE);
+    const h = Math.round((y1 - y0 + 1) * SHEET_SCALE);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    if (!g) return c;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(im, x0 * SHEET_SCALE, y0 * SHEET_SCALE, w, h, 0, 0, w, h);
+    if (i !== 1) chromaKey(g, w, h);
+    // moonlit night grade to sit in the Pokhara night: cooler, darker, foliage keeps its sheen
+    g.globalCompositeOperation = 'source-atop';
+    g.fillStyle = i >= 4 ? 'rgba(14,34,64,0.34)' : 'rgba(12,22,46,0.32)';
+    g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = 'source-over';
+    return c;
+  });
+  const src = cells[1];
+  const soil = document.createElement('canvas');
+  soil.width = src.width * 2;
+  soil.height = src.height * 2;
+  const sg = soil.getContext('2d');
+  if (sg) {
+    for (let j = 0; j < 2; j++) {
+      for (let i = 0; i < 2; i++) {
+        sg.save();
+        sg.translate(i ? soil.width : 0, j ? soil.height : 0);
+        sg.scale(i ? -1 : 1, j ? -1 : 1);
+        sg.drawImage(src, 0, 0);
+        sg.restore();
+      }
+    }
+  }
+  terrain = { grass: cells[0], capL: cells[2], capR: cells[3], palm: cells[4], palm2: cells[5], fern: cells[6], reeds: cells[7], soil };
+  return terrain;
+}
+
 /** Strip the neon-green backdrop (soft edge) and de-spill the green fringe within a pixel of the cut. One-off. */
 function chromaKey(g: CanvasRenderingContext2D, w: number, h: number): void {
   const id = g.getImageData(0, 0, w, h);

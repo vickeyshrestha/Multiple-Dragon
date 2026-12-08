@@ -46,7 +46,8 @@ export interface SpawnSpec {
 }
 export type RadioId =
   | 'kickoff' | 'kickoff2' | 'ambush' | 'stealth' | 'bridge' | 'zoneB' | 'outpost' | 'midIn' | 'midHalf' | 'midDown'
-  | 'zoneC' | 'river' | 'zoneD' | 'ruins' | 'finalPush' | 'bossIn' | 'bossHalf' | 'bossDown';
+  | 'zoneC' | 'river' | 'zoneD' | 'ruins' | 'finalPush' | 'bossIn' | 'bossHalf' | 'bossDown'
+  | 'lore1' | 'lore2' | 'lore3' | 'lore4' | 'lore5' | 'lore6' | 'lore7' | 'midTalk1' | 'midTalk2' | 'midTalk3';
 export type Cue =
   | { x: number; k: 'arena'; waves: SpawnSpec[][]; done?: boolean }
   | { x: number; k: 'spawn'; s: SpawnSpec[]; done?: boolean }
@@ -126,6 +127,7 @@ export function buildLevel(): Level {
   ledge(3250, 3650, 330, 'rock');
   o('sandbag', 3060);
   o('crate', 3420);
+  radio(1700, 'lore1');
   radio(2350, 'ambush');
   arena(2500, [
     [R('trooper', 3, 0.8), R('raptor', 2, 1.2)],
@@ -146,6 +148,7 @@ export function buildLevel(): Level {
     [R('orb', 2, 1.6), R('raptor', 3, 0.8)],
     [Lf('crawler', 3, 0.6), R('trooper', 2, 1), P('turret', 5320, 320)],
   ]);
+  radio(4700, 'lore2');
   radio(5900, 'stealth');
   lake(6000, 6900, true);
   ledge(6200, 6480, 450, 'wood');
@@ -172,6 +175,7 @@ export function buildLevel(): Level {
   o('barrel', 9320);
   cues.push({ x: 8100, k: 'drone', drop: 'H' });
   radio(8500, 'outpost');
+  radio(10600, 'lore3');
   arena(8700, [
     [P('trooper', 9000, 430), P('trooper', 9300, 430), R('trooper', 2, 0.8), P('turret', 8800, 310)],
     [R('raptor', 4, 0.7), P('dilo', 9300, 430)],
@@ -209,6 +213,7 @@ export function buildLevel(): Level {
   // ================================================================ ZONE C: SETI RIVER GORGE
   cues.push({ x: 14700, k: 'zone', zone: 2 });
   radio(14750, 'zoneC');
+  radio(16800, 'lore4');
   cues.push({ x: 14750, k: 'trickle', mix: ['trooper', 'raptor', 'ptero', 'crawler'], every: 2.8 });
   lake(15000, 16200, true);
   ledge(15000, 16200, 440, 'stone');
@@ -237,6 +242,7 @@ export function buildLevel(): Level {
     [R('raptor', 4, 0.6), Lf('crawler', 3, 0.5)],
   ]);
   radio(19300, 'river');
+  radio(20700, 'lore5');
   lake(19400, 20400, true);
   ledge(19700, 20100, 440, 'stone');
   spawn(19400, [R('orb', 2, 1.8), R('ptero', 3, 1.2), P('turret', 19900, 440)]);
@@ -276,6 +282,8 @@ export function buildLevel(): Level {
   o('barrier', 23600);
   spawn(22000, [P('pod', 22400, 430), P('pod', 22900, 310), P('pod', 23500, 430)]);
   radio(22300, 'ruins');
+  radio(24000, 'lore6');
+  radio(25600, 'lore7');
   arena(22400, [
     [R('trooper', 4, 0.7)],
     [R('trike', 1), R('raptor', 3, 0.8)],

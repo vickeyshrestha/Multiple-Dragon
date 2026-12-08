@@ -13,7 +13,7 @@
  * - Star Fox-style radio banter (ShmupRadio HTML overlay)
  * Everything is pooled; creatures, bosses, scenery tiles and patterns are pre-rendered once.
  */
-import { alienSprites, blit, bossPortrait, creatureArt, HERO_H, heroRunDiag, heroSheet, heroUp, heroWalk, warmAlien, warmHeroSheets, type CreatureArt, type HeroFrame, type HeroSheet, type Spr } from './contraArt';
+import { alienSprites, blit, bossPortrait, creatureArt, HERO_H, heroRunDiag, heroSheet, heroUp, heroWalk, terrainArt, warmAlien, warmHeroSheets, warmTerrain, type CreatureArt, type HeroFrame, type HeroSheet, type Spr, type TerrainArt } from './contraArt';
 import { buildLevel, GY, VH, WF, WS, ZONE_NAMES, type CapKind, type Cue, type EType, type Level, type ObstKind, type Plat, type RadioId, type SpawnSpec } from './contraLevel';
 import { RetroWaterShader } from './waterShader';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
@@ -36,6 +36,8 @@ export interface ContraHost extends ShmupHost {
   pokharaBackdrop(ctx: CanvasRenderingContext2D, cameraX: number): void;
   /** Stage 2-1's foreground weather (rain streaks, wind-blown leaves) in host view px */
   pokharaForeground(ctx: CanvasRenderingContext2D): void;
+  /** is it raining in the shared Pokhara weather (drives the rain splash rings) */
+  pokharaRaining(): boolean;
 }
 
 const TAU = Math.PI * 2;
@@ -75,6 +77,7 @@ const prop = (k: PropKey) => img(PROPS[k]);
 export function ensureContraAssets(): void {
   warmHeroSheets();
   warmAlien();
+  warmTerrain();
   (Object.keys(PROPS) as PropKey[]).forEach((k) => prop(k));
   ensureDinoFrames();
   ensureSoldierFrames(); // 3D soldiers (rigged + baked once)
@@ -237,8 +240,8 @@ const SCRIPT: Record<RadioId, Array<[Who, string]>> = {
     [1, 'Aim in eight directions! Up-diagonal for the ones on the ledges, and keep that trigger down!'],
   ],
   bridge: [
-    [3, 'Wooden bridge ahead. Anybody else hear ticking?'],
-    [4, "Don't stop on it! These old bridges are rigged to blow!"],
+    [3, 'Old stone bridge ahead. Anybody else hear cracking?'],
+    [4, "Don't stop on it! The aliens have been chewing through the supports!"],
   ],
   stealth: [
     [2, 'Deep water ahead, and those flying saucers are scanning the surface.'],
@@ -247,12 +250,12 @@ const SCRIPT: Record<RadioId, Array<[Who, string]>> = {
   ],
   zoneB: [
     [1, 'Sarangkot ridge! The aliens built an outpost right on the paragliding launch!'],
-    [3, 'Energy barriers on the trail. Shoot them down before they shoot us down!'],
-    [2, 'That supply gunship is carrying a heavy machine gun. Bust it open!'],
+    [3, 'Soldiers in alien gear up on the ledges. Shoot them down before they shoot us down!'],
+    [2, 'Those are Nepali army fatigues... but their eyes are glowing green. Mind control!'],
   ],
   outpost: [
-    [4, "Barrels marked with alien glyphs. Pretty sure that means 'explosive'."],
-    [3, "Or 'chiya'. Either way, I'm shooting them."],
+    [4, "Alien glyphs painted on the rocks. Pretty sure that means 'keep out'."],
+    [3, "Or 'chiya ahead'. Either way, I'm going through."],
   ],
   midIn: [
     ['DRAGON', 'KRRRAAASH! THE STORM ANSWERS TO VAJRA-NAG! YOUR LITTLE GUNS ARE THUNDER WITHOUT LIGHTNING!'],
@@ -266,14 +269,16 @@ const SCRIPT: Record<RadioId, Array<[Who, string]>> = {
     [3, "Its whole body is sparking now! It's like Kathmandu load-shedding in reverse!"],
   ],
   midDown: [
-    [2, 'The crystal dragon is going down! Shattered like a dropped chiya glass!'],
+    [2, 'The crystal dragon is going down! The purple crystals are shattering!'],
+    ['DRAGON', 'THE SKY... IS QUIET AGAIN. GUARD YOUR MOUNTAIN, LITTLE ONES... THE STRANGERS ARE NOT DONE...'],
+    [1, "It sank into the lake... like it's going back to sleep. Rest, old guardian."],
     [4, 'Supply drops on the ground! Grab everything!'],
     [1, 'The trail drops into the Seti gorge. Ciya Cafe is on the other side!'],
   ],
   zoneC: [
     [3, "The Seti gorge... the water's so white it looks like milk tea."],
     [2, "Don't drink it. It's full of alien eggs."],
-    [4, 'Pods on the cliffs! Shoot them before they hatch!'],
+    [4, "Then why is that raptor drinking it?! Don't answer that. Shoot!"],
   ],
   river: [
     [1, 'Another deep stretch. Dive to dodge the saucers!'],
@@ -286,6 +291,59 @@ const SCRIPT: Record<RadioId, Array<[Who, string]>> = {
   ruins: [
     [1, "Alien biomass everywhere. This must be where they're breeding the dinosaurs!"],
     [3, 'Somebody call the Department of Archaeology. And an exterminator.'],
+  ],
+  lore1: [
+    [2, 'Okay, serious question. HOW are there dinosaurs in Pokhara?'],
+    [1, "That Alienship didn't just fly over Phewa. It hovered over the lake for hours before Stage 2-1."],
+    [4, "Fishtail's blindspot... the one side of Machhapuchhre nobody's allowed to climb. Nobody would see a landing there."],
+    [3, "So the aliens parked behind a sacred mountain and started a dino farm. Classic."],
+  ],
+  lore2: [
+    [4, 'These raptors have scars... like stitches. Somebody built them.'],
+    [1, 'Fossils. The Kali Gandaki gorge is full of ammonite fossils, the shaligram stones. The aliens must have dug deeper.'],
+    [2, "They're cooking dinosaurs out of fossil DNA?! That's not science, that's a horror movie!"],
+    [3, "A horror movie with a really good lake view."],
+  ],
+  lore3: [
+    [3, 'Why do the aliens need dinosaurs anyway? They already have laser guns.'],
+    [1, "Lasers run out of charge. Dinosaurs eat whatever's around and never stop. Cheap, tough foot soldiers."],
+    [4, "And the soldiers? Some of those guys were trekking guides last week. I recognise the jacket."],
+    [2, "Then aim for their weapons when you can. We bring them home after this."],
+  ],
+  lore4: [
+    [2, "That crystal dragon back there... it wasn't alien. It spoke our language."],
+    [4, "Vajra-Nag. My aaama used to tell stories about a storm serpent sleeping under Machhapuchhre, guarding the summit."],
+    [1, "Guarding the blindspot. That's why the aliens landed there. They didn't hide from the dragon, they went FOR it."],
+    [3, "So they woke up an ancient legend and pointed it at us. Rude."],
+  ],
+  lore5: [
+    [1, "Its crystals were glowing the same purple as the Alienship's engines."],
+    [2, "They're feeding on it. Using its storm to power something."],
+    [4, "Which means whatever's left at the end of this trail is going to be even worse."],
+  ],
+  lore6: [
+    [3, "These ruins weren't built by anybody I've heard of. Look at the carvings. Dragons... and stars falling."],
+    [1, "Someone has seen this before. A long, long time ago."],
+    [2, "Great. So the aliens aren't visiting. They're coming BACK."],
+  ],
+  lore7: [
+    [4, "Purple vines everywhere. They're wrapping the whole forest."],
+    [1, "Then the ruins are their nest. Every dinosaur we've fought started here."],
+    [3, "Burn the nest, end the farm. Then chiya. Strictly in that order."],
+  ],
+  midTalk1: [
+    [4, "Vajra-Nag! We're not your enemy! Those purple crystals on your back... they're ALIEN!"],
+    ['DRAGON', 'SILENCE! THE SKY-STRANGERS FREED ME FROM A THOUSAND YEARS OF STONE. THEY GAVE ME NEW CRYSTALS. NEW THUNDER!'],
+    [1, "They didn't free you, they put a leash on you! Shoot the crystals, squad!"],
+  ],
+  midTalk2: [
+    [2, "Every crystal we crack, it's roaring less like a monster and more like it's in pain!"],
+    ['DRAGON', 'THE VOICES... THEY WHISPER... THE MOUNTAIN... I WAS THE MOUNTAIN\'S GUARDIAN...'],
+    [3, "It's remembering! Keep it up, but don't get fried!"],
+  ],
+  midTalk3: [
+    ['DRAGON', 'MAKE IT STOP! BREAK THE STAR-STONES... OR I WILL BREAK YOU!'],
+    [4, "It's almost free! Finish it, gently as a hail of bullets can be!"],
   ],
   finalPush: [
     [2, 'Hoofbeats... something HUGE is galloping this way!'],
@@ -379,7 +437,7 @@ export class ContraStage {
     on: false, mode: 'enter' as MidMode, last: '' as MidMode | '', t: 0, n: 0, hit: false, hitMask: 0, x: 0, y: 0, vx: 0, vy: 0,
     sx: 0, sy: 0, sd: 1, depth: 1, haze: 0, face: -1 as 1 | -1, yaw: 0.35, yawT: 0.35, pitch: 0, roll: 0,
     flapPh: 0, beat: 1, beatT: 1, beatRate: 7.5, glide: 0, glideT: 0, tuck: 1, rest: 0, headYaw: -1.3, headPitch: 0, charge: 0,
-    hp: 1, max: 1, flash: 0, flashCd: 0, p2: false, halfSaid: false, cycle: 0, dissolve: 0, deadT: 0, boomT: 0, crashed: false, crashT: 0,
+    hp: 1, max: 1, flash: 0, flashCd: 0, p2: false, halfSaid: false, talk: 0, cycle: 0, dissolve: 0, deadT: 0, boomT: 0, crashed: false, crashT: 0,
     homeX: 0, beamA: 0, beamA0: 0, beamA1: 0, beamLen: 0, beamX: 0, beamY: 0, sfxT: 0, swoopDir: 1 as 1 | -1, slamX: 0,
     trailT: 0, trail: [] as Array<{ x: number; y: number; a: number; d: number }>,
   };
@@ -905,6 +963,7 @@ export class ContraStage {
     this.view();
     this.syncDock(dt);
     this.radio.update(dt);
+    this.updateRainSplashes(dt);
     this.syncHeroes(dt);
     this.fadeIn = Math.max(0, this.fadeIn - dt * 0.9);
     this.titleT = Math.max(0, this.titleT - dt);
@@ -1191,7 +1250,8 @@ export class ContraStage {
       this.splash(h.x, WS, 0.8);
     }
     h.crouch = !!h.ground && !h.wet && my > 0 && mx === 0;
-    const lock = bt.lock && !!h.ground;
+    // holding FIRE (punch: X key / pad X / touch ATK) or Shift plants the hero: the stick only aims (auto-fire keeps shooting)
+    const lock = (bt.lock || bt.fire) && !!h.ground;
     // movement
     const spd = SPEED * (h.wet ? 0.62 : 1);
     if (h.sub) h.vx = mx * 70;
@@ -2435,9 +2495,10 @@ export class ContraStage {
     const m = this.mid;
     m.on = true;
     m.t = 0;
-    m.max = m.hp = Math.round(540 * this.playerScale());
+    m.max = m.hp = Math.round(324 * this.playerScale()); // -40%
     m.p2 = false;
     m.halfSaid = false;
+    m.talk = 0;
     m.cycle = 0;
     m.last = '';
     m.dissolve = 0;
@@ -2651,12 +2712,13 @@ export class ContraStage {
       }
       case 'hover': {
         m.face = toward;
-        m.x = ease(m.x, m.homeX, 1.6);
-        m.y = ease(m.y, hoverY + Math.sin(this.time * 2.2) * 16, 3);
-        m.depth = ease(m.depth, 1, 3);
-        m.haze = ease(m.haze, 0, 3);
+        // holds its spot in the air (no drift, no bob) so the heroes get a real window to shoot it
+        m.x = ease(m.x, m.homeX, 4);
+        m.y = ease(m.y, hoverY, 4);
+        m.depth = ease(m.depth, 1, 4);
+        m.haze = ease(m.haze, 0, 4);
         if (tgt) headPitchT = clamp(Math.atan2(tgt.y - 90 - m.y, Math.abs(tgt.x - m.x)) * 0.7, -0.3, 0.7);
-        if (m.t > (m.p2 ? 0.45 : 0.85)) this.midPick(tgt);
+        if (m.t > (m.p2 ? 1.8 : 2.6)) this.midPick(tgt);
         break;
       }
       case 'breathWarn': {
@@ -2987,6 +3049,16 @@ export class ContraStage {
       m.hitMask = m.mode === 'slamLand' ? m.hitMask : 0;
       if (m.mode !== 'slamLand') this.midContact(1);
     }
+    if (m.mode !== 'die' && m.talk < 1 && m.hp < m.max * 0.8) {
+      m.talk = 1;
+      this.say('midTalk1');
+    } else if (m.mode !== 'die' && m.talk < 2 && m.halfSaid && m.hp < m.max * 0.38) {
+      m.talk = 2;
+      this.say('midTalk2');
+    } else if (m.mode !== 'die' && m.talk < 3 && m.hp < m.max * 0.15) {
+      m.talk = 3;
+      this.say('midTalk3');
+    }
     if (!m.halfSaid && m.hp < m.max * 0.5 && m.mode !== 'die') {
       m.halfSaid = true;
       m.p2 = true;
@@ -3002,8 +3074,8 @@ export class ContraStage {
     const m = this.mid;
     m.cycle++;
     let opts: MidMode[] = ['breathWarn', 'orbs', 'swoopUp', 'slamUp', 'breathWarn'];
-    if (m.p2) opts.push('swoopUp', 'stormUp', 'slamUp');
-    if (m.cycle % 5 === 0) opts = ['stormUp'];
+    if (m.p2) opts.push('orbs', 'slamUp');
+    if (m.cycle % 7 === 0) opts = ['stormUp'];
     let next = opts[Math.floor(R() * opts.length)];
     if (next === m.last && opts.length > 1) next = opts[(opts.indexOf(next) + 1) % opts.length];
     if (next === 'breathWarn') {
@@ -3852,7 +3924,32 @@ export class ContraStage {
       this.drawMid(ctx);
       ctx.restore();
     }
-    tileLayer(this.night(L.jungle), 0.6, GY - 420 + 24, z === 3 ? 0.75 : 1);
+    const T = terrainArt();
+    if (T) {
+      // a back row of darker moonlit palms at 0.6 parallax (deterministic, no tiling seams)
+      const par = 0.6;
+      const step = 460;
+      const base = top + (GY - 40) * k + sy * par;
+      const wl = (this.camX * par) - 300;
+      const wr = (this.camX * par) + this.VW + 300;
+      ctx.globalAlpha = z === 3 ? 0.75 : 1;
+      ctx.filter = 'brightness(0.62)';
+      for (let i = Math.floor(wl / step); i * step < wr; i++) {
+        const hsh = ContraStage.hash(i * 1.913 + 7);
+        const im = hsh > 0.5 ? T.palm2 : T.palm;
+        if (hsh < 0.3) continue;
+        const h = (170 + hsh * 80) * k;
+        const w = (h * im.width) / im.height;
+        const x = (i * step + hsh * 140 - this.camX * par) * k + sx * par;
+        ctx.save();
+        ctx.translate(x, base + hsh * 14 * k);
+        if (hsh * 7 % 1 > 0.5) ctx.scale(-1, 1);
+        ctx.drawImage(im, -w / 2, -h, w, h);
+        ctx.restore();
+      }
+      ctx.filter = 'none';
+      ctx.globalAlpha = 1;
+    } else tileLayer(this.night(L.jungle), 0.6, GY - 420 + 24, z === 3 ? 0.75 : 1);
     // low mist drifting through the jungle line
     const fx = this.skyFx;
     if (fx) {
@@ -3870,7 +3967,10 @@ export class ContraStage {
   private drawWorld(ctx: CanvasRenderingContext2D): void {
     const camL = this.camX - 60;
     const camR = this.camX + this.VW + 60;
+    const T = terrainArt();
+    if (T) this.drawPalms(ctx, T, camL, camR);
     this.drawPlats(ctx, camL, camR);
+    if (T) this.drawUnderbrush(ctx, T, camL, camR, false);
     this.drawObst(ctx, camL, camR);
     this.drawPicks(ctx);
     this.drawEnemies(ctx, camL, camR);
@@ -3879,13 +3979,16 @@ export class ContraStage {
     if (this.stag.on) this.drawStag(ctx);
     for (const h of this.heroes) this.drawHero(ctx, h);
     this.drawWater(ctx, camL, camR);
+    this.drawShoreFoam(ctx, camL, camR);
+    this.drawRainSplashes(ctx);
     this.drawShots(ctx);
     this.drawEBullets(ctx);
     this.drawFx(ctx);
     if (this.mid.on && this.midLayer() === 'near') this.drawMid(ctx); // diving at the lens: over everything
     // foreground ferns
     const L = this.layers;
-    if (L) {
+    if (T) this.drawUnderbrush(ctx, T, camL, camR, true);
+    else if (L) {
       const step = 1300;
       const first = Math.floor((this.camX * 1.15) / step) - 1;
       for (let i = first; i < first + 3 + this.VW / step; i++) {
@@ -3959,12 +4062,235 @@ export class ContraStage {
     return true;
   }
 
+  // ------------------------------------------------------------ photoreal terrain + foliage (stage2_2_terrain_foliage)
+  private soilPat: CanvasPattern | null = null;
+  private soilPattern(ctx: CanvasRenderingContext2D, T: TerrainArt): CanvasPattern | null {
+    if (!this.soilPat) {
+      this.soilPat = ctx.createPattern(T.soil, 'repeat');
+      const k = 230 / (T.soil.width / 2); // one source cell ~230 world wide
+      this.soilPat?.setTransform(new DOMMatrix([k, 0, 0, k, 0, 0]));
+    }
+    return this.soilPat;
+  }
+
+  /** is the plat continued at the same height on that side (ground, ledge or bridge), i.e. not a drop-off edge? */
+  private platJoined(p: Plat, side: -1 | 1): boolean {
+    const ex = side < 0 ? p.x0 : p.x1;
+    for (const q of this.level.plats) {
+      if (q === p || !q.alive || q.kind === 'floor' || Math.abs(q.y - p.y) > 4) continue;
+      if (side < 0 ? Math.abs(q.x1 - ex) < 3 : Math.abs(q.x0 - ex) < 3) return true;
+    }
+    return false;
+  }
+
+  /** grass & moss overhang strip tiled along the top (mirrored every other tile so it never shows a seam) */
+  private grassStrip(ctx: CanvasRenderingContext2D, T: TerrainArt, p: Plat, x0: number, x1: number, gh: number): void {
+    const g = T.grass;
+    const gw = (gh * g.width) / g.height;
+    const top = p.y - gh * 0.3; // blades rise ~20 above the floor line, the moss / roots hang below it
+    const sx0 = p.x0 - 8;
+    const first = Math.max(0, Math.floor((x0 - sx0) / gw) - 1);
+    for (let i = first, x = sx0 + first * gw; x < Math.min(x1, p.x1 + 8); i++, x += gw - 2) {
+      const w = Math.min(gw, p.x1 + 8 - x);
+      if (w <= 4) break;
+      const flip = (i + Math.floor(p.x0 / 97)) % 2 === 1;
+      const sw = (w / gw) * g.width;
+      if (flip) {
+        ctx.save();
+        ctx.translate(x + w, top);
+        ctx.scale(-1, 1);
+        ctx.drawImage(g, g.width - sw, 0, sw, g.height, 0, 0, w, gh);
+        ctx.restore();
+      } else ctx.drawImage(g, 0, 0, sw, g.height, x, top, w, gh);
+    }
+  }
+
+  private drawGroundT(ctx: CanvasRenderingContext2D, T: TerrainArt, p: Plat, x0: number, x1: number): void {
+    // rock & damp soil body
+    ctx.fillStyle = this.soilPattern(ctx, T) ?? '#3b3026';
+    ctx.fillRect(x0, p.y + 6, x1 - x0, VH - p.y);
+    const sh = ctx.createLinearGradient(0, p.y, 0, VH);
+    sh.addColorStop(0, 'rgba(0,0,0,0.05)');
+    sh.addColorStop(1, 'rgba(0,0,0,0.5)');
+    ctx.fillStyle = sh;
+    ctx.fillRect(x0, p.y + 6, x1 - x0, VH - p.y);
+    // jagged moss-draped cliff caps over the drop-off corners
+    const cw = 128;
+    const ch = (cw * T.capL.height) / T.capL.width;
+    if (!this.platJoined(p, -1)) ctx.drawImage(T.capL, p.x0 - 30, p.y - 16, cw, ch);
+    if (!this.platJoined(p, 1)) ctx.drawImage(T.capR, p.x1 - cw + 30, p.y - 16, cw, ch);
+    this.grassStrip(ctx, T, p, x0, x1, 66);
+  }
+
+  private drawLedgeT(ctx: CanvasRenderingContext2D, T: TerrainArt, p: Plat, x0: number, x1: number): void {
+    // a floating rock slab: soil body with a tapered underside, rock caps hanging off both ends
+    ctx.beginPath();
+    ctx.moveTo(x0, p.y);
+    ctx.lineTo(x1, p.y);
+    ctx.lineTo(x1 - 10, p.y + p.thick * 0.8);
+    ctx.quadraticCurveTo((x0 + x1) / 2, p.y + p.thick * 1.5, x0 + 10, p.y + p.thick * 0.8);
+    ctx.closePath();
+    ctx.fillStyle = this.soilPattern(ctx, T) ?? '#3b3026';
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fill();
+    const cw = Math.min(96, (p.x1 - p.x0) * 0.32);
+    const ch = (cw * T.capL.height) / T.capL.width;
+    ctx.drawImage(T.capL, p.x0 - cw * 0.2, p.y - cw * 0.12, cw, ch);
+    ctx.drawImage(T.capR, p.x1 - cw * 0.8, p.y - cw * 0.12, cw, ch);
+    this.grassStrip(ctx, T, p, x0, x1, 50);
+  }
+
+  private static hash(n: number): number {
+    const v = Math.sin(n * 12.9898) * 43758.5453;
+    return v - Math.floor(v);
+  }
+
+  /** world-locked wet palms standing on the ground segments, behind the actors (moonlit) */
+  private drawPalms(ctx: CanvasRenderingContext2D, T: TerrainArt, camL: number, camR: number): void {
+    for (const p of this.level.plats) {
+      if (!p.alive || !p.ground || p.kind === 'floor' || p.x1 < camL - 400 || p.x0 > camR + 400) continue;
+      const step = 680;
+      for (let x = Math.ceil(p.x0 / step) * step; x < p.x1 - 60; x += step) {
+        const hsh = ContraStage.hash(x * 0.37 + p.y);
+        if (hsh < 0.35) continue;
+        const px = x + (hsh - 0.5) * 220;
+        if (px < camL - 250 || px > camR + 250 || px < p.x0 + 40 || px > p.x1 - 40) continue;
+        const im = hsh > 0.58 ? T.palm2 : T.palm;
+        const h = 270 + hsh * 90;
+        const w = (h * im.width) / im.height;
+        const flip = ContraStage.hash(x + 3.1) > 0.5;
+        ctx.save();
+        ctx.translate(px, p.y + 6);
+        if (flip) ctx.scale(-1, 1);
+        ctx.drawImage(im, -w / 2, -h, w, h);
+        ctx.restore();
+      }
+    }
+  }
+
+  /** fern / broad-leaf clusters on the grass line and ledge ends, reeds and shrubs on the shoreline banks */
+  private drawUnderbrush(ctx: CanvasRenderingContext2D, T: TerrainArt, camL: number, camR: number, front: boolean): void {
+    for (const p of this.level.plats) {
+      const natural = p.kind === 'grass' || p.kind === 'rock' || p.kind === 'stone';
+      if (!p.alive || !natural || p.x1 < camL - 200 || p.x0 > camR + 200) continue;
+      if (p.ground) {
+        const step = front ? 1150 : 340;
+        for (let x = Math.ceil(p.x0 / step) * step; x < p.x1; x += step) {
+          const hsh = ContraStage.hash(x * 0.71 + (front ? 9 : 0));
+          if (hsh < (front ? 0.45 : 0.25)) continue;
+          const bx = x + (hsh - 0.5) * 160;
+          if (bx < p.x0 + 50 || bx > p.x1 - 50 || bx < camL - 160 || bx > camR + 160) continue;
+          const im = !front && hsh > 0.8 ? T.reeds : T.fern;
+          const h = front ? 120 + hsh * 30 : 78 + hsh * 34;
+          const w = (h * im.width) / im.height;
+          ctx.globalAlpha = front ? 0.9 : 1;
+          ctx.drawImage(im, bx - w / 2, (front ? VH + 8 : p.y + 10) - h, w, h);
+        }
+        ctx.globalAlpha = 1;
+        // reeds on the banks where the ground drops into the lake
+        if (!front) {
+          for (const side of [-1, 1] as const) {
+            if (this.platJoined(p, side)) continue;
+            const ex = side < 0 ? p.x0 : p.x1;
+            if (!this.inWater(ex - side * 30)) continue;
+            const h = 84;
+            const w = (h * T.reeds.width) / T.reeds.height;
+            ctx.drawImage(T.reeds, ex - side * 10 - w / 2, WS + 10 - h, w, h);
+          }
+        }
+      } else if (!front) {
+        // a bush tucked at one end of the ledge
+        const left = ContraStage.hash(p.id) > 0.5;
+        const h = 54;
+        const w = (h * T.fern.width) / T.fern.height;
+        if (p.x1 - p.x0 > w * 1.4) ctx.drawImage(T.fern, left ? p.x0 + 18 : p.x1 - 18 - w, p.y + 8 - h, w, h);
+      }
+    }
+  }
+
+  /** animated foam and ripples where the cliff banks meet the lake */
+  private drawShoreFoam(ctx: CanvasRenderingContext2D, camL: number, camR: number): void {
+    for (const p of this.level.plats) {
+      if (!p.alive || !p.ground || p.kind === 'floor' || p.x1 < camL - 150 || p.x0 > camR + 150) continue;
+      for (const side of [-1, 1] as const) {
+        if (this.platJoined(p, side)) continue;
+        const ex = side < 0 ? p.x0 : p.x1;
+        if (ex < camL - 150 || ex > camR + 150 || !this.inWater(ex - side * 30)) continue;
+        const out = -side; // into the water
+        for (let i = 0; i < 5; i++) {
+          const ph = (this.time * 0.55 + i * 0.2) % 1;
+          const x = ex + out * (8 + ph * 90);
+          ctx.strokeStyle = `rgba(214,240,255,${0.5 * (1 - ph)})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(x, WS + 2 + i * 2, 16 + ph * 26, 3 + ph * 2, 0, 0, TAU);
+          ctx.stroke();
+        }
+        // churned foam hugging the rock
+        ctx.fillStyle = 'rgba(236,248,255,0.55)';
+        for (let i = 0; i < 6; i++) {
+          const wob = Math.sin(this.time * 3 + i * 1.7) * 3;
+          ctx.beginPath();
+          ctx.ellipse(ex + out * (4 + i * 7) + wob, WS + 1 + (i % 2), 7 - i * 0.6, 2.4, 0, 0, TAU);
+          ctx.fill();
+        }
+      }
+    }
+  }
+
+  /** pooled rain splash rings on the platforms and the lake surface */
+  private splashes = pool<{ on: boolean; x: number; y: number; t: number }>(90, () => ({ on: false, x: 0, y: 0, t: 0 }));
+  private splashAcc = 0;
+  private updateRainSplashes(dt: number): void {
+    for (const s of this.splashes) if (s.on && (s.t += dt) > 0.38) s.on = false;
+    if (!this.hostApi.pokharaRaining()) return;
+    this.splashAcc += dt * 46;
+    while (this.splashAcc >= 1) {
+      this.splashAcc -= 1;
+      const x = this.camX + R() * this.VW;
+      let y = this.groundAt(x);
+      if (y >= WF - 1 && this.inWater(x)) y = WS;
+      else if (R() < 0.4) {
+        // sometimes land on a ledge over that spot instead
+        for (const p of this.level.plats) if (p.alive && p.oneWay && p.kind !== 'floor' && x >= p.x0 && x <= p.x1 && p.y < y) { y = p.y; break; }
+      }
+      const s = take(this.splashes);
+      if (!s) break;
+      s.on = true;
+      s.x = x;
+      s.y = y;
+      s.t = 0;
+    }
+  }
+  private drawRainSplashes(ctx: CanvasRenderingContext2D): void {
+    ctx.lineWidth = 1.4;
+    for (const s of this.splashes) {
+      if (!s.on) continue;
+      const f = s.t / 0.38;
+      ctx.strokeStyle = `rgba(205,228,255,${0.55 * (1 - f)})`;
+      ctx.beginPath();
+      ctx.ellipse(s.x, s.y, 2 + f * 11, 1 + f * 2.6, 0, 0, TAU);
+      ctx.stroke();
+    }
+  }
+
   private drawPlats(ctx: CanvasRenderingContext2D, camL: number, camR: number): void {
     const P = this.pat;
+    const T = terrainArt();
     for (const p of this.level.plats) {
       if (!p.alive || p.kind === 'floor' || p.x1 < camL || p.x0 > camR) continue;
       const x0 = Math.max(p.x0, camL);
       const x1 = Math.min(p.x1, camR);
+      const natural = p.kind === 'grass' || p.kind === 'rock' || p.kind === 'stone';
+      if (T && natural && p.ground) {
+        this.drawGroundT(ctx, T, p, x0, x1);
+        continue;
+      }
+      if (T && natural && !p.ground) {
+        this.drawLedgeT(ctx, T, p, x0, x1);
+        continue;
+      }
       if (p.ground) {
         const body = P.get(p.kind === 'rock' ? 'rock' : p.kind === 'stone' ? 'stone' : 'dirt');
         ctx.fillStyle = body ?? '#4a3523';
@@ -5215,6 +5541,22 @@ export class ContraStage {
       ctx.textAlign = 'right';
       ctx.fillText(h.state === 'dead' ? 'RESPAWN' : `LIFE×${h.info.p.lives}`, x + colW - 6 * u, y + 44 * u);
     });
+    // persistent stage info, centred at the top (like the other stages); drops below the hero panels when they span the width
+    {
+      const panelsW = Math.min(4, n) * (colW + pad) + pad;
+      const ty = panelsW > W * 0.5 - 140 * u ? pad + 50 * u + 14 * u : pad + 12 * u;
+      ctx.textAlign = 'center';
+      ctx.font = `${Math.round(8 * u)}px "Press Start 2P", monospace`;
+      const label = "STAGE 2-2: FISHTAIL'S BLINDSPOT";
+      const tw = ctx.measureText(label).width + 16 * u;
+      ctx.fillStyle = 'rgba(2,6,23,0.6)';
+      ctx.fillRect(W / 2 - tw / 2, ty - 10 * u, tw, 26 * u);
+      ctx.fillStyle = '#facc15';
+      ctx.fillText(label, W / 2, ty);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = `${Math.round(6 * u)}px "Press Start 2P", monospace`;
+      ctx.fillText(ZONE_NAMES[this.zone] ?? '', W / 2, ty + 11 * u);
+    }
     // stage title / zone banner
     const cx = W / 2;
     const cy = this.offY + VH * this.k * 0.36;

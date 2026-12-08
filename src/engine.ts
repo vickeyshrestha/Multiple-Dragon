@@ -2300,6 +2300,7 @@ export class BeatEmUpEngine {
         this.weather.drawBackgroundWeather(ctx);
       },
       pokharaForeground: (ctx: CanvasRenderingContext2D) => this.weather.drawForegroundWeather(ctx),
+      pokharaRaining: () => this.weather.preset === 'rain',
       buttons: (slotIdx: number) => {
         const kb = usesKeyboard(slotIdx);
         const t = slotIdx === 0 ? this.touchHeld : null;
