@@ -982,12 +982,12 @@ export class ContraStage {
       const tr = this.trickle;
       tr.t -= dt;
       if (tr.t <= 0) {
-        tr.t = tr.every * (0.75 + R() * 0.5);
+        tr.t = tr.every * 0.75 * (0.75 + R() * 0.5); // a bit busier than the cue pace
         let free = 0;
         for (const e of this.enemies) if (e.on && !e.lock) free++;
-        if (free < 6) {
+        if (free < 7) {
           const t = tr.mix[Math.floor(R() * tr.mix.length)];
-          this.spawn({ t, at: R() < 0.22 && t !== 'ptero' ? 'L' : 'R', runner: t === 'trooper' && R() < 0.45 }, false);
+          this.spawn({ t, at: R() < 0.22 && t !== 'ptero' ? 'L' : 'R', runner: t === 'trooper' && R() < 0.5 }, false);
         }
       }
     }
@@ -1590,10 +1590,20 @@ export class ContraStage {
     const g = this.walkPhys(e, dt);
     if (g) {
       if (e.mode === 'leap') e.mode = 'go';
-      if (Math.abs(dx) > 170) e.face = dx > 0 ? 1 : -1;
-      e.vx = e.face * 330;
+      if (Math.abs(dx) > 140) e.face = dx > 0 ? 1 : -1;
+      e.vx = e.face * 385;
       e.fireT -= dt;
-      const above = tgt && tgt.y < e.y - 70 && Math.abs(dx) < 320;
+      const above = tgt && tgt.y < e.y - 70 && Math.abs(dx) < 340;
+      // pounce: a hero 180-300 ahead on the same level gets leapt at
+      if (tgt && !tgt.sub && e.fireT <= 0 && dx * e.face > 180 && dx * e.face < 300 && Math.abs(tgt.y - e.y) < 60) {
+        e.vy = -620;
+        e.vx = e.face * 560;
+        e.grounded = false;
+        e.mode = 'leap';
+        e.fireT = 1.4 + R();
+        e.x += e.vx * dt;
+        return;
+      }
       const edge = !this.ledgeAhead(e, 50);
       const block = this.obst.some((o) => o.alive && Math.abs(o.x - (e.x + e.face * 60)) < o.w / 2 + 10 && e.y > o.y - o.h);
       if ((above && e.fireT <= 0) || (edge && tgt && Math.sign(dx) === e.face && R() < 0.9) || block) {
@@ -1623,19 +1633,19 @@ export class ContraStage {
       if (e.modeT > 0.14 && e.burst === 0) {
         e.burst = 1;
         if (live) {
-          this.bullet(e.x + e.face * 62, e.y - 92, e.face * 560, 0, 'acid', 9, 1);
+          this.bullet(e.x + e.face * 62, e.y - 92, e.face * 660, 0, 'acid', 9, 1);
           this.hostApi.sound.playWhoosh();
         }
       }
       if (e.modeT > 0.35) {
         e.mode = 'go';
-        e.fireT = 1.5 + R() * 1.5;
+        e.fireT = 1.0 + R() * 1.0;
       }
       return;
     }
     if (g) {
       if (e.mode === 'leap') e.mode = 'go';
-      e.vx = e.face * 380;
+      e.vx = e.face * 420;
       e.fireT -= dt;
       const ahead = live ? dx * e.face : -1;
       const lane = live ? Math.abs(live.y - e.y) < 120 : false;
@@ -1648,7 +1658,7 @@ export class ContraStage {
       }
       const raised = e.y < GY - 40;
       const edge = !this.ledgeAhead(e, 46);
-      const lunge = live && lane && ahead > 120 && ahead < 250 && e.fireT < 0.8 && R() < 2.5 * dt;
+      const lunge = live && lane && ahead > 110 && ahead < 280 && e.fireT < 1.0 && R() < 4 * dt;
       // gaps at ground level are leapt; from a raised ledge it mostly just drops off
       if ((edge && (!raised || e.ph < 0.35)) || lunge) {
         e.vy = lunge ? -560 : -760;
@@ -1695,13 +1705,13 @@ export class ContraStage {
     if (e.mode === 'warn') {
       e.vx = 0;
       if (R() < 0.4) this.spark(e.x - e.face * 60, e.y - 4, -e.face * (40 + R() * 80), -R() * 80, 0.5, 'rgba(160,140,110,0.8)', 300, 4);
-      if (e.modeT > 0.8) {
+      if (e.modeT > 0.6) {
         e.mode = 'charge';
         e.modeT = 0;
         this.hostApi.sound.playRhinoGrunt();
       }
     } else if (e.mode === 'charge') {
-      e.vx = e.face * 560;
+      e.vx = e.face * 620;
       if (R() < 0.5) this.spark(e.x - e.face * 80, e.y - 4, -e.face * 60, -R() * 100, 0.5, 'rgba(160,140,110,0.8)', 300, 5);
       const passed = tgt ? (tgt.x - e.x) * e.face < -260 : true;
       const wall = e.x < this.camX + 60 || e.x > this.camX + this.VW - 60 || !this.ledgeAhead(e, 90);
@@ -1712,15 +1722,15 @@ export class ContraStage {
       }
     } else if (e.mode === 'skid') {
       e.vx *= 0.9;
-      if (e.modeT > 0.6) {
+      if (e.modeT > 0.5) {
         e.mode = 'go';
-        e.fireT = 1.2 + R();
+        e.fireT = 0.8 + R() * 0.7;
       }
     } else {
       e.face = dx > 0 ? 1 : -1;
       e.vx = this.ledgeAhead(e, 90) ? e.face * 70 : 0;
       e.fireT -= dt;
-      if (e.fireT <= 0 && tgt && Math.abs(tgt.y - e.y) < 90 && Math.abs(dx) < 820 && e.x > this.camX && e.x < this.camX + this.VW) {
+      if (e.fireT <= 0 && tgt && Math.abs(tgt.y - e.y) < 110 && Math.abs(dx) < 900 && e.x > this.camX && e.x < this.camX + this.VW) {
         e.mode = 'warn';
         e.modeT = 0;
       }
@@ -1740,7 +1750,7 @@ export class ContraStage {
       }
       if (e.modeT > 0.8) {
         e.mode = 'go';
-        e.fireT = 2.4 + R();
+        e.fireT = 1.7 + R() * 0.8;
       }
       return;
     }
@@ -1823,10 +1833,16 @@ export class ContraStage {
         e.grounded = false;
       } else if (!this.ledgeAhead(e, 20)) e.face = (-e.face) as 1 | -1;
       e.fireT -= dt;
-      if (e.fireT <= 0 && tgt && Math.sign(dx) === e.face) {
-        e.fireT = 2 + R() * 2;
+      if (e.fireT <= 0 && tgt && !tgt.sub && Math.sign(dx) === e.face) {
+        e.fireT = 1.2 + R() * 1.0;
         const m = this.trooperMuzzle(e, true);
-        this.plasma(m.x, m.y, e.face > 0 ? 0 : Math.PI, 360);
+        // snap-shot on the run, roughly at the hero (no longer only dead level)
+        const a = Math.atan2(tgt.y - 90 - m.y, tgt.x - m.x);
+        const lim = 0.5;
+        const base = e.face > 0 ? 0 : Math.PI;
+        let d = Math.atan2(Math.sin(a - base), Math.cos(a - base));
+        d = clamp(d, -lim, lim);
+        this.plasma(m.x, m.y, base + d, 420);
       }
       e.x += e.vx * dt;
       return;
@@ -1834,18 +1850,28 @@ export class ContraStage {
     if (e.mode === 'aim') {
       e.vx = 0;
       e.face = dx > 0 ? 1 : -1;
-      const want = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
-      e.aim = want;
+      // the pose snaps to 45 deg, the shots track the hero and lead a moving target
+      e.aim = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
       e.fireT -= dt;
       if (e.fireT <= 0) {
         e.burst++;
-        e.fireT = 0.16;
+        e.fireT = 0.14;
         const m = this.trooperMuzzle(e, false);
-        this.plasma(m.x, m.y, e.aim, 390);
-        if (e.burst >= 3) {
+        let ang = e.aim;
+        if (tgt && !tgt.sub) {
+          const sp = 460;
+          const tt = Math.hypot(tgt.x - m.x, tgt.y - 80 - m.y) / sp;
+          const px = tgt.x + tgt.vx * tt * 0.7;
+          const py = tgt.y - 80 + (tgt.ground ? 0 : tgt.vy * tt * 0.3);
+          const a = Math.atan2(py - m.y, px - m.x);
+          const d = Math.atan2(Math.sin(a - e.aim), Math.cos(a - e.aim));
+          ang = e.aim + clamp(d, -0.42, 0.42); // stays within the drawn barrel's sector
+        }
+        this.plasma(m.x, m.y, ang + (R() - 0.5) * 0.05, 460);
+        if (e.burst >= 4) {
           e.mode = 'go';
           e.modeT = 0;
-          e.fireT = 1.8 + R() * 1.2;
+          e.fireT = 1.1 + R() * 0.9;
           e.burst = 0;
         }
       }
@@ -1854,15 +1880,16 @@ export class ContraStage {
     e.face = dx > 0 ? 1 : -1;
     const dist = Math.abs(dx);
     const canStep = this.ledgeAhead(e, 24);
-    if (dist > 520 && canStep) e.vx = e.face * 140;
-    else if (dist < 230 && this.ledgeAhead({ ...e, face: (-e.face) as 1 | -1 } as Enemy, 24)) e.vx = -e.face * 100;
-    else e.vx = 0;
+    // close in to a firing range and keep shuffling instead of standing like a target
+    if (dist > 430 && canStep) e.vx = e.face * 175;
+    else if (dist < 210 && this.ledgeAhead({ ...e, face: (-e.face) as 1 | -1 } as Enemy, 24)) e.vx = -e.face * 120;
+    else e.vx = canStep && Math.sin(e.animT * 1.7 + e.id) > 0.55 ? e.face * 90 : 0;
     e.aim = e.face > 0 ? 0 : Math.PI;
     e.fireT -= dt;
-    if (e.fireT <= 0 && tgt && e.x > this.camX + 10 && e.x < this.camX + this.VW - 10) {
+    if (e.fireT <= 0 && tgt && !tgt.sub && e.x > this.camX + 10 && e.x < this.camX + this.VW - 10) {
       e.mode = 'aim';
       e.modeT = 0;
-      e.fireT = 0.35;
+      e.fireT = 0.28;
       e.burst = 0;
     }
     e.x += e.vx * dt;
