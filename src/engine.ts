@@ -268,6 +268,8 @@ export class BeatEmUpEngine {
   }
   public p2UsesMainKeys = false;
   private p1ActivePadIndex = 0;
+  /** P1 has played on a controller this session: that pad stays P1's (Start pauses) even after P1 touches the keyboard */
+  private p1PadUsed = false;
   private slotDevices: DeviceChoice[] = ['gamepad0', 'gamepad1', 'gamepad2'];
   private streetTrash: StreetTrash[] = [];
   private pendingJoins: PendingJoinSlot[] = [];
@@ -2373,14 +2375,14 @@ export class BeatEmUpEngine {
         const pi = padIndexOf(pj.device);
         if (pi >= 0) assignedPads.add(pi);
       }
-      const ownPad = this.p1ActiveBrand !== 'keyboard' ? this.p1ActivePadIndex : -1;
+      const ownPad = this.p1ActiveBrand !== 'keyboard' || this.p1PadUsed ? this.p1ActivePadIndex : -1;
       const freeActive =
         ownPad >= 0 && pads[ownPad]?.connected && !assignedPads.has(ownPad)
           ? ownPad
           : pads.findIndex((p, idx) => p.connected && p.anyActive && !p.startPressed && !assignedPads.has(idx));
       if (this.p1ActiveBrand === 'keyboard') {
         // P1 on the keyboard: a pad pressing Start drops in as the next player instead of taking over P1
-        const joinIdx = pads.findIndex((p, idx) => p.connected && p.startPressed && !assignedPads.has(idx));
+        const joinIdx = pads.findIndex((p, idx) => p.connected && p.startPressed && !assignedPads.has(idx) && !(this.p1PadUsed && idx === this.p1ActivePadIndex));
         if (
           joinIdx >= 0 &&
           this.extraPlayers.length + this.pendingJoins.length < 3 &&
@@ -2413,6 +2415,17 @@ export class BeatEmUpEngine {
         gp1Idx = p1i;
       }
     }
+    // Start on any controller that isn't another player's always reaches the pause logic (a reconnected pad can come
+    // back under a new index, which used to leave P1 unable to pause from the controller)
+    if (!(gp1 && gp1.startPressed)) {
+      const taken = new Set(this.extraPlayers.map((sl) => padIndexOf(sl.device)).filter((i) => i >= 0));
+      for (const pj of this.pendingJoins) taken.add(padIndexOf(pj.device));
+      const stray = pads.findIndex((p, idx) => p.connected && p.startPressed && !taken.has(idx));
+      if (stray >= 0) {
+        gp1 = pads[stray];
+        gp1Idx = stray;
+      }
+    }
     this.latestP1Gp = gp1 && gp1.connected ? gp1 : null;
     if (this.latestP1Gp && this.p1Device.startsWith('gamepad')) {
       this.p1ActiveBrand = this.latestP1Gp.brand;
@@ -2425,6 +2438,7 @@ export class BeatEmUpEngine {
         this.extraPlayers.length < 3 &&
         this.p1ActiveBrand === 'keyboard' &&
         g.startPressed &&
+        !(this.p1PadUsed && gp1Idx === this.p1ActivePadIndex) &&
         !this.paused &&
         !this.stageIntroCutscene &&
         !this.bossCutscene &&
@@ -2439,6 +2453,7 @@ export class BeatEmUpEngine {
       if (g.anyActive) {
         this.p1ActiveBrand = g.brand;
         this.p1ActivePadIndex = gp1Idx;
+        this.p1PadUsed = true;
         this.sound.resumeIfNeeded();
       }
       const p1Cont = !this.paused ? this.slotContinues.get(this.player) : undefined;
