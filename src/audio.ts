@@ -415,6 +415,12 @@ export class SoundEngine {
     this.playBossTrack('broccoli', false);
   }
 
+  /** Stage 2-2 run & gun: the Pokhara theme while running, the stage-2 boss theme for the final boss */
+  playContraMusic(boss: boolean): void {
+    this.currentStage = 2;
+    this.playBossTrack(boss ? 'boss2' : 'stage2', !boss);
+  }
+
   private playBossTrack(key: MusicKey, miniBoss: boolean): void {
     this.introMode = false;
     this.endingMode = false;

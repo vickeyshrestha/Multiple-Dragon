@@ -893,6 +893,7 @@ function renderDevModeScreen(): void {
           <button id="dev-stage-1" class="arcade-btn">STAGE 1: KATHMANDU</button>
           <button id="dev-stage-1-2" class="arcade-btn" style="border-color:#facc15;color:#facc15;">STAGE 1-2: HIMALAYAN PURSUIT (JET SHMUP)</button>
           <button id="dev-stage-2" class="arcade-btn">STAGE 2: POKHARA (THUNDERSTORM)</button>
+          <button id="dev-stage-2-2" class="arcade-btn" style="border-color:#4ade80;color:#4ade80;">STAGE 2-2: PHEWA JURASSIC RUN (RUN &amp; GUN)</button>
           <button id="dev-stage-3" class="arcade-btn">STAGE 3: POKHARA, CIYA CAFE</button>
           <button id="dev-stage-3-1" class="arcade-btn" style="border-color:#f472b6;color:#f472b6;">STAGE 3-1: TERAI SKY PURSUIT (SIDE JET SHMUP)</button>
           <button id="dev-stage-4" class="arcade-btn">FINAL STAGE: CHITWAN</button>
@@ -917,7 +918,7 @@ function renderDevModeScreen(): void {
     renderDevModeScreen();
   });
 
-  const launchStage = async (stage: 1 | 2 | 3 | 4 | 5, startInIcyCave = false, shmup: false | '1-2' | '3-1' = false) => {
+  const launchStage = async (stage: 1 | 2 | 3 | 4 | 5, startInIcyCave = false, shmup: false | '1-2' | '3-1' | '2-2' = false) => {
     overlay.innerHTML = '';
     sound.unlockAllAudio();
     if (stage === 1 && !shmup && !startInIcyCave) await playStage1Intro(selectedFighter);
@@ -940,12 +941,13 @@ function renderDevModeScreen(): void {
       startInIcyCave,
     });
     // Stage 1-2 / 3-1 are the jet shmups flown after Stage 1 / Stage 3: start from that stage's state and jump straight in
-    if (shmup) engine.startShmupStage(shmup);
+    if (shmup) engine.startShmupStage(shmup, shmup === '2-2'); // Stage 2-2 from Dev Mode: weapon / invuln / boss-warp keys
   };
 
   document.getElementById('dev-stage-1')?.addEventListener('click', () => { void launchStage(1); });
   document.getElementById('dev-stage-1-2')?.addEventListener('click', () => { void launchStage(1, false, '1-2'); });
   document.getElementById('dev-stage-2')?.addEventListener('click', () => { void launchStage(2); });
+  document.getElementById('dev-stage-2-2')?.addEventListener('click', () => { void launchStage(2, false, '2-2'); });
   document.getElementById('dev-stage-3')?.addEventListener('click', () => { void launchStage(3); });
   document.getElementById('dev-stage-3-1')?.addEventListener('click', () => { void launchStage(3, false, '3-1'); });
   document.getElementById('dev-stage-4')?.addEventListener('click', () => { void launchStage(4); });
