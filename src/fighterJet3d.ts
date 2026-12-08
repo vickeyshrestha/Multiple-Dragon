@@ -152,8 +152,75 @@ roughnessFactor = clamp(roughnessFactor * mix(1.25, 0.85, triLum) * mix(1.0, 0.6
   mat.needsUpdate = true;
 }
 
+/**
+ * Afterburner: the model's own exhaust is a few untextured emissive plume cones ("Material.003", with stacked torus rings "Material.004") that alias
+ * into noisy cyan pixels at gameplay size. They are hidden and each one is replaced, at the same nozzle and length,
+ * by a soft additive plume: a white-hot core cone inside a longer cyan glow cone, faded toward the tip and along the
+ * silhouette (so it has no hard edges) and flickering slightly.
+ */
+const uPlumeTime = { value: 0 };
+const plumeVert = `
+varying vec2 vUv;
+varying float vFacing;
+void main() {
+  vUv = uv;
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vec3 n = normalize(normalMatrix * normal);
+  vFacing = abs(dot(n, normalize(-mv.xyz)));
+  gl_Position = projectionMatrix * mv;
+}`;
+const plumeFrag = `
+uniform vec3 uCore;
+uniform vec3 uTail;
+uniform float uGain;
+uniform float uTime;
+uniform float uSeed;
+varying vec2 vUv;
+varying float vFacing;
+void main() {
+  float a = vUv.y; // 0 at the nozzle, 1 at the tip
+  float flick = 0.86 + 0.14 * sin(uTime * 47.0 + uSeed * 6.0 + a * 18.0) * sin(uTime * 23.0 + uSeed);
+  float I = pow(1.0 - a, 1.7) * pow(vFacing, 1.6) * uGain * flick;
+  // shock diamonds: faint bright bands near the nozzle
+  I *= 1.0 + 0.35 * smoothstep(0.55, 1.0, sin(a * 30.0 - uTime * 30.0)) * (1.0 - a);
+  vec3 col = mix(uCore, uTail, smoothstep(0.0, 0.75, a));
+  gl_FragColor = vec4(col, clamp(I, 0.0, 1.0));
+}`;
+function plumeMat(core: number, tail: number, gain: number, seed: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uCore: { value: new THREE.Color(core) }, uTail: { value: new THREE.Color(tail) }, uGain: { value: gain }, uTime: uPlumeTime, uSeed: { value: seed } },
+    vertexShader: plumeVert,
+    fragmentShader: plumeFrag,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    fog: false,
+    toneMapped: false,
+  });
+}
+/** replace one spiky flame mesh (box in holder space) with the soft plume */
+function addPlume(parent: THREE.Object3D, box: THREE.Box3, seed: number): void {
+  const size = box.getSize(new THREE.Vector3());
+  const c = box.getCenter(new THREE.Vector3());
+  const len = Math.max(0.02, size.z) * 1.15;
+  const r = Math.max(0.006, Math.max(size.x, size.y) * 0.5);
+  const make = (rNozzle: number, rTip: number, l: number, mat: THREE.ShaderMaterial) => {
+    const g = new THREE.CylinderGeometry(rTip, rNozzle, l, 18, 1, true);
+    g.rotateX(-Math.PI / 2); // cylinder +Y (tip) -> -Z, behind the jet
+    g.translate(c.x, c.y, box.max.z - l / 2);
+    const m = new THREE.Mesh(g, mat);
+    m.frustumCulled = false;
+    m.renderOrder = 10;
+    parent.add(m);
+  };
+  make(r * 1.05, r * 0.35, len, plumeMat(0x7ff6ff, 0x1d4ed8, 0.75, seed)); // outer glow
+  make(r * 0.62, r * 0.12, len * 0.62, plumeMat(0xffffff, 0x22d3ee, 1.0, seed + 1.7)); // white-hot core
+}
+
 /** call right before rendering: jet space follows the banking holder */
 function syncHullSpace(): void {
+  uPlumeTime.value = (performance.now() / 1000) % 1000;
   scene.updateMatrixWorld(true);
   worldToJet.copy(holder.matrixWorld).invert();
 }
@@ -182,9 +249,20 @@ export function ensureJetModel(): void {
     model.scale.multiplyScalar(k);
     model.position.set(-c.x * k, -c.y * k, -c.z * k);
     const touch = isTouchDevice();
+    model.updateMatrixWorld(true);
+    const flames: THREE.Mesh[] = [];
     model.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
+      const m0 = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.Material;
+      if (m0?.name === 'Material.003') {
+        flames.push(m); // the exhaust plume cones
+        return;
+      }
+      if (m0?.name === 'Material.004') {
+        m.visible = false; // the little torus "shock rings" stacked along each plume (they alias into speckle)
+        return;
+      }
       m.frustumCulled = false;
       const mats = Array.isArray(m.material) ? m.material : [m.material];
       mats.forEach((mat, i) => {
@@ -206,6 +284,11 @@ export function ensureJetModel(): void {
         if (cur.isMeshStandardMaterial) envMats.push({ m: cur, base: cur.envMapIntensity });
         if (cur.name === 'steel-01' || (pm.name === 'steel-01')) triplanarHull(cur);
       });
+    });
+    // spiky flame meshes -> soft additive afterburner plumes (boxes in holder space: the model is not parented yet)
+    flames.forEach((f, i) => {
+      f.visible = false;
+      addPlume(holder, new THREE.Box3().setFromObject(f, true), i * 2.3);
     });
     holder.add(model);
   })().then(
