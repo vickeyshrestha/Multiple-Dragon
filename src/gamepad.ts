@@ -18,6 +18,11 @@ export interface GamepadInput {
 }
 
 const prevButtonState: Record<number, boolean[]> = {};
+/** pads whose axis 9 has been seen resting at the POV-hat idle value (~1.29): only those read it as a hat. A plain
+ * axis (a trigger resting at -1, say) there would otherwise hold a direction forever. */
+const hatSeen: Record<number, boolean> = {};
+/** radial stick deadzone (a worn stick drifting past a small square deadzone kept walking on its own) */
+const STICK_DEAD = 0.42;
 /** Per-pad result of the current frame: every caller in the same frame sees the same just-pressed edges
  * (menus + game loop both polling used to steal Start / button presses from each other). */
 const frameCache: Record<number, { t: number; ts: number; res: GamepadInput }> = {};
@@ -145,6 +150,32 @@ export function getConnectedGamepads(): Array<{ index: number; id: string; brand
   return list;
 }
 
+/**
+ * Re-order the buttons of an Xbox pad the browser did NOT map to the W3C standard layout into standard indices.
+ * A Series X|S / One pad over Bluetooth seen as a raw HID device (the Windows exe, some Chromium builds) reports
+ * A=0 B=1 X=3 Y=4 LB=6 RB=7 View=10 Menu=11 Guide=12 LS=13 RS=14, D-pad on a hat axis; read as standard, X fired
+ * the Y action, Y did nothing and Menu could not pause.
+ */
+function toStandardButtons(gp: Gamepad, raw: boolean[]): boolean[] {
+  if (gp.mapping === 'standard' || !/xbox|045e|microsoft/i.test(gp.id) || raw.length < 12) return raw;
+  const b = (i: number) => !!raw[i];
+  const std: boolean[] = new Array(17).fill(false);
+  std[0] = b(0); // A
+  std[1] = b(1); // B
+  std[2] = b(3); // X
+  std[3] = b(4); // Y
+  std[4] = b(6); // LB
+  std[5] = b(7); // RB
+  std[6] = b(8); // LT (when exposed as a button)
+  std[7] = b(9); // RT
+  std[8] = b(10); // View
+  std[9] = b(11); // Menu
+  std[10] = b(13); // LS
+  std[11] = b(14); // RS
+  std[16] = b(12); // Guide
+  return std;
+}
+
 export function pollGamepad(index: number): GamepadInput {
   const empty: GamepadInput = {
     connected: false,
@@ -164,6 +195,7 @@ export function pollGamepad(index: number): GamepadInput {
   if (!gp || !gp.connected) {
     delete prevButtonState[index];
     delete frameCache[index];
+    delete hatSeen[index];
     return empty;
   }
   const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -171,14 +203,23 @@ export function pollGamepad(index: number): GamepadInput {
   if (cached && nowMs - cached.t < 4) return cached.res; // same frame: identical edges for every caller
 
   const prev = prevButtonState[index] ?? [];
-  const cur = gp.buttons.map((b) => Boolean(b && (b.pressed || b.value > 0.5)));
+  const raw = gp.buttons.map((b) => Boolean(b && (b.pressed || b.value > 0.5)));
+  const cur = toStandardButtons(gp, raw);
   const justPressed = (btnIdx: number): boolean => Boolean(cur[btnIdx] && !prev[btnIdx]);
   prevButtonState[index] = cur;
 
   const axX = gp.axes[0] ?? 0;
   const axY = gp.axes[1] ?? 0;
-  let mx = Math.abs(axX) > 0.28 ? (axX > 0 ? 1 : -1) : 0;
-  let mz = Math.abs(axY) > 0.28 ? (axY > 0 ? 1 : -1) : 0;
+  let mx = 0;
+  let mz = 0;
+  if (Math.hypot(axX, axY) > STICK_DEAD) {
+    // 8-way: a component counts once it carries a fair share of the push (diagonals at ~45 deg read both)
+    const ax = Math.abs(axX);
+    const ay = Math.abs(axY);
+    const m = Math.max(ax, ay);
+    if (ax > m * 0.45) mx = axX > 0 ? 1 : -1;
+    if (ay > m * 0.45) mz = axY > 0 ? 1 : -1;
+  }
 
   // D-Pad (standard mapping: 12=Up, 13=Down, 14=Left, 15=Right)
   if (cur[14]) mx = -1;
@@ -187,7 +228,8 @@ export function pollGamepad(index: number): GamepadInput {
   if (cur[13]) mz = 1;
 
   // Fallback POV hat switch (common on non-standard macOS/USB controllers on axis 9)
-  if (gp.mapping !== 'standard' && gp.axes.length > 9 && !cur[12] && !cur[13] && !cur[14] && !cur[15]) {
+  if (gp.mapping !== 'standard' && gp.axes.length > 9 && (gp.axes[9] ?? 0) > 1.1) hatSeen[index] = true;
+  if (hatSeen[index] && gp.mapping !== 'standard' && gp.axes.length > 9 && !cur[12] && !cur[13] && !cur[14] && !cur[15]) {
     const hat = gp.axes[9];
     if (hat >= -1.05 && hat <= 1.05) {
       if (hat < -0.75 || hat > 0.75) mz = -1;

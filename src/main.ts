@@ -2995,6 +2995,7 @@ function bindTouchControls(): void {
   };
   pad?.addEventListener('pointerup', endDrag);
   pad?.addEventListener('pointercancel', endDrag);
+  pad?.addEventListener('lostpointercapture', endDrag); // capture lost without an up/cancel: never leave a direction held
 
   const pauseBtn = document.getElementById('btn-pause');
   pauseBtn?.addEventListener('pointerdown', (e) => {

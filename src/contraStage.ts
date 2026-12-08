@@ -13,12 +13,14 @@
  * - Star Fox-style radio banter (ShmupRadio HTML overlay)
  * Everything is pooled; creatures, bosses, scenery tiles and patterns are pre-rendered once.
  */
-import { blit, bossPortrait, creatureArt, HERO_H, heroSheet, heroUp, heroWalk, warmHeroSheets, type CreatureArt, type HeroFrame, type HeroSheet, type Spr } from './contraArt';
+import { alienSprites, blit, bossPortrait, creatureArt, HERO_H, heroRunDiag, heroSheet, heroUp, heroWalk, warmAlien, warmHeroSheets, type CreatureArt, type HeroFrame, type HeroSheet, type Spr } from './contraArt';
 import { buildLevel, GY, VH, WF, WS, ZONE_NAMES, type CapKind, type Cue, type EType, type Level, type ObstKind, type Plat, type RadioId, type SpawnSpec } from './contraLevel';
 import { drawPanorama, ensurePanorama } from './photoPanorama';
 import { RetroWaterShader } from './waterShader';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { dinoFrames, ensureDinoFrames } from './dino3d';
+import { ensureSoldierFrames, soldierFrames } from './soldier3d';
+import { bridgeArt, ensureBridgeArt } from './bridge3d';
 import { dragonMouth, dragonPoint, DRAGON_BOX, ensureDragonModel, renderDragon, type DragonPose } from './stormDragon3d';
 import { ensureStagModel, renderStag, STAG_BOX, STAG_CY, STAG_SCALE, stagPoint, type StagPose } from './spiritStag3d';
 import type { ShmupHost, ShmupPilotInfo } from './shmupStage';
@@ -67,9 +69,13 @@ const prop = (k: PropKey) => img(PROPS[k]);
 /** Warm every Stage 2-2 asset (call when Stage 2 starts so the hand-off is instant). */
 export function ensureContraAssets(): void {
   warmHeroSheets();
+  warmAlien();
   (Object.keys(PROPS) as PropKey[]).forEach((k) => prop(k));
   void ensurePanorama();
-  ensureDinoFrames(); // the boss models stream in later, as the player nears them (see update)
+  ensureDinoFrames();
+  ensureSoldierFrames(); // 3D soldiers (rigged + baked once)
+  ensureBridgeArt(); // stone-arch bridge (baked once)
+  // the boss models stream in later, as the player nears them (see update)
   window.setTimeout(() => creatureArt(), 1500);
 }
 
@@ -89,17 +95,18 @@ const CAP_NAMES: Record<CapKind, string> = { S: 'SPREAD SHOT', L: 'RAPID LASER',
 
 interface ESpec { hp: number; w: number; h: number; score: number; fly?: boolean }
 const SPEC: Record<EType, ESpec> = {
-  raptor: { hp: 3, w: 130, h: 122, score: 200 },
+  raptor: { hp: 3, w: 182, h: 171, score: 200 }, // +40%
   dilo: { hp: 5, w: 64, h: 116, score: 300 },
-  trike: { hp: 28, w: 300, h: 170, score: 1500 },
+  trike: { hp: 12, w: 420, h: 238, score: 1500 }, // +40%; takes ~12 hits (exempt from the one-hit rule)
   ankylo: { hp: 34, w: 300, h: 140, score: 2000 }, // the 3D stegosaurus: tall enough for a crouching shot
   ptero: { hp: 3, w: 96, h: 40, score: 250, fly: true },
-  trooper: { hp: 2, w: 40, h: 124, score: 150 },
+  trooper: { hp: 2, w: 50, h: 165, score: 150 }, // 3D soldiers, human height
   orb: { hp: 6, w: 70, h: 46, score: 500, fly: true },
   pod: { hp: 12, w: 84, h: 120, score: 800 }, // 1.3x art
   crawler: { hp: 2, w: 56, h: 32, score: 150 },
   drone: { hp: 5, w: 120, h: 50, score: 600, fly: true },
   turret: { hp: 10, w: 56, h: 122, score: 700 }, // gun on a TURRET_LIFT pedestal
+  alien: { hp: 1, w: 72, h: 112, score: 300 }, // biomech runner: tight torso/head box
 };
 
 // ------------------------------------------------------------------ pooled entities
@@ -168,9 +175,13 @@ interface Enemy {
   aim: number;
   burst: number;
   spawned: number;
+  /** which 3D soldier model (troopers) */
+  skin: number;
+  /** gait phase in cycles (troopers) */
+  ph: number;
 }
 interface Shot { on: boolean; x: number; y: number; vx: number; vy: number; dmg: number; kind: 0 | 1 | 2 | 3; life: number; owner: number; pierce: boolean; hits: number[] }
-type BKind = 'plasma' | 'spit' | 'mortar' | 'wave' | 'rock' | 'flame';
+type BKind = 'plasma' | 'spit' | 'mortar' | 'wave' | 'rock' | 'flame' | 'acid';
 interface EBul { on: boolean; x: number; y: number; vx: number; vy: number; r: number; kind: BKind; life: number; dmg: number; tx: number; ty: number; t: number }
 interface Pick { on: boolean; kind: CapKind | 'hp' | 'rupee' | 'gold'; x: number; y: number; vx: number; vy: number; t: number; rest: boolean }
 interface Spark { on: boolean; x: number; y: number; vx: number; vy: number; life: number; max: number; c: string; g: number; s: number }
@@ -324,7 +335,7 @@ export class ContraStage {
   private heroes: Hero[] = [];
   private enemies = pool<Enemy>(64, () => ({
     on: false, id: 0, t: 'raptor' as EType, x: 0, y: 0, vx: 0, vy: 0, face: -1 as 1 | -1, hp: 1, max: 1, w: 10, h: 10, flash: 0,
-    mode: '', modeT: 0, fireT: 0, animT: 0, grounded: false, lock: false, runner: false, drop: null as CapKind | null, baseY: 0, aim: 0, burst: 0, spawned: 0,
+    mode: '', modeT: 0, fireT: 0, animT: 0, grounded: false, lock: false, runner: false, drop: null as CapKind | null, baseY: 0, aim: 0, burst: 0, spawned: 0, skin: 0, ph: 0,
   }));
   /** the Phewa-lake GLSL water (same shader as Stage 2's lakeshore), rendered full-view and clipped to the water lanes */
   private water3d: RetroWaterShader | null = null;
@@ -382,7 +393,8 @@ export class ContraStage {
     this.art = creatureArt();
     this.midPic = bossPortrait();
     this.buildStatics();
-    for (const od of this.level.obst) this.addObst(od.kind, od.x, od.y);
+    // no sandbag (egg / stone stacks) or energy-barrier roadblocks in Stage 2-2: the path stays open
+    for (const od of this.level.obst) if (od.kind !== 'sandbag' && od.kind !== 'barrier') this.addObst(od.kind, od.x, od.y);
     const infos = hostApi.pilots();
     const used = new Set<FighterId>(infos.map((i) => i.fighter));
     const spare = ALL_FIGHTERS.filter((f) => !used.has(f));
@@ -1055,6 +1067,7 @@ export class ContraStage {
 
   private spawn(s: SpawnSpec, lock: boolean): Enemy | null {
     if (s.t === 'ptero') return null; // no flying dinosaurs in Stage 2-2
+    if (s.t === 'dilo') s = { ...s, t: 'trooper' }; // the frilled spitter is gone: a soldier holds its post
     const e = take(this.enemies);
     if (!e) return null;
     const sp = SPEC[s.t];
@@ -1078,6 +1091,8 @@ export class ContraStage {
     e.aim = Math.PI;
     e.burst = 0;
     e.spawned = 0;
+    e.skin = Math.floor(R() * 3);
+    e.ph = R();
     e.grounded = false;
     if (typeof s.at === 'number') e.x = s.at;
     else e.x = s.at === 'R' ? this.camX + this.VW + 70 : this.camX - 70;
@@ -1413,7 +1428,7 @@ export class ContraStage {
         this.boom(cx + 40, GY + 6, 60);
         this.hostApi.sound.playShmupBoom(true);
         this.shake = Math.max(this.shake, 10);
-        for (let i = 0; i < 6; i++) this.debrisAt(cx + (R() - 0.5) * 120, GY, '#6b4a2b', 14);
+        for (let i = 0; i < 6; i++) this.debrisAt(cx + (R() - 0.5) * 120, GY, i % 2 ? '#a39883' : '#7d735f', 14);
         this.splash(cx, WS, 1.4);
       }
     }
@@ -1467,9 +1482,13 @@ export class ContraStage {
         case 'turret':
           this.uTurret(e, dt, tgt);
           break;
+        case 'alien':
+          this.uAlien(e, dt, dx, tgt);
+          break;
       }
+      if (!e.on) continue;
       // contact damage
-      if (e.t !== 'pod' && e.t !== 'turret' && e.t !== 'drone' && e.t !== 'orb') {
+      if (e.t !== 'pod' && e.t !== 'turret' && e.t !== 'drone' && e.t !== 'orb' && e.mode !== 'die') {
         const ex0 = e.x - e.w * 0.38;
         const ex1 = e.x + e.w * 0.38;
         const ey0 = SPEC[e.t].fly ? e.y - e.h / 2 : e.y - e.h;
@@ -1542,6 +1561,60 @@ export class ContraStage {
         e.grounded = false;
         e.mode = 'leap';
         e.fireT = 1.2 + R();
+      }
+    }
+    e.x += e.vx * dt;
+  }
+
+  /** biomech runner: sprints one way, spits acid down the lane, pounces gaps and lunges; ignores divers */
+  private uAlien(e: Enemy, dt: number, dx: number, tgt: Hero | null): void {
+    const g = this.walkPhys(e, dt);
+    if (e.mode === 'die') {
+      e.vx *= Math.max(0, 1 - 8 * dt);
+      e.x += e.vx * dt;
+      if (e.modeT > 0.35) e.on = false;
+      return;
+    }
+    const live = tgt && !tgt.sub ? tgt : null; // a submerged hero is invisible: just run past
+    const onScreen = e.x > this.camX + 40 && e.x < this.camX + this.VW - 40;
+    if (e.mode === 'spit') {
+      e.vx = 0;
+      if (e.modeT > 0.14 && e.burst === 0) {
+        e.burst = 1;
+        if (live) {
+          this.bullet(e.x + e.face * 62, e.y - 92, e.face * 560, 0, 'acid', 9, 1);
+          this.hostApi.sound.playWhoosh();
+        }
+      }
+      if (e.modeT > 0.35) {
+        e.mode = 'go';
+        e.fireT = 1.5 + R() * 1.5;
+      }
+      return;
+    }
+    if (g) {
+      if (e.mode === 'leap') e.mode = 'go';
+      e.vx = e.face * 380;
+      e.fireT -= dt;
+      const ahead = live ? dx * e.face : -1;
+      const lane = live ? Math.abs(live.y - e.y) < 120 : false;
+      if (live && onScreen && lane && ahead > 260 && e.fireT <= 0) {
+        e.mode = 'spit';
+        e.modeT = 0;
+        e.burst = 0;
+        e.vx = 0;
+        return;
+      }
+      const raised = e.y < GY - 40;
+      const edge = !this.ledgeAhead(e, 46);
+      const lunge = live && lane && ahead > 120 && ahead < 250 && e.fireT < 0.8 && R() < 2.5 * dt;
+      // gaps at ground level are leapt; from a raised ledge it mostly just drops off
+      if ((edge && (!raised || e.ph < 0.35)) || lunge) {
+        e.vy = lunge ? -560 : -760;
+        e.vx = e.face * (lunge ? 520 : 470);
+        e.grounded = false;
+        e.mode = 'leap';
+        if (lunge) e.fireT = 1.4 + R();
       }
     }
     e.x += e.vx * dt;
@@ -1676,7 +1749,26 @@ export class ContraStage {
     if (e.vx !== 0) e.face = e.vx > 0 ? 1 : -1;
   }
 
+  /** aim frame for the trooper's current aim (0 up, 1 up-diagonal, 2 level, 3 down-diagonal) */
+  private aimIndex(e: Enemy): number {
+    let la = e.face > 0 ? e.aim : Math.PI - e.aim;
+    while (la > Math.PI) la -= TAU;
+    while (la < -Math.PI) la += TAU;
+    return clamp(Math.round(la / (Math.PI / 4)) + 2, 0, 3);
+  }
+
+  /** world muzzle of a trooper's gun (3D soldier frames when baked, else the old rifle) */
+  private trooperMuzzle(e: Enemy, moving: boolean): { x: number; y: number } {
+    const F = soldierFrames(e.skin);
+    if (!F) return moving ? { x: e.x + e.face * 30, y: e.y - 84 } : { x: e.x + Math.cos(e.aim) * 36, y: e.y - 84 + Math.sin(e.aim) * 36 };
+    const m = moving ? F.moveMuzzle : F.muzzle[this.aimIndex(e)];
+    return { x: e.x + e.face * m.x, y: e.y + m.y };
+  }
+
   private uTrooper(e: Enemy, dt: number, dx: number, dy: number, tgt: Hero | null): void {
+    // gait phase follows ground speed so the planted foot never skates (reversed when backing off)
+    const F = soldierFrames(e.skin);
+    if (F && e.vx !== 0) e.ph += (e.vx * e.face >= 0 ? 1 : -1) * (Math.abs(e.vx) * dt) / (e.runner ? F.runCycle : F.walkCycle);
     const g = this.walkPhys(e, dt);
     if (!g) {
       e.x += e.vx * dt;
@@ -1692,7 +1784,8 @@ export class ContraStage {
       e.fireT -= dt;
       if (e.fireT <= 0 && tgt && Math.sign(dx) === e.face) {
         e.fireT = 2 + R() * 2;
-        this.plasma(e.x + e.face * 30, e.y - 84, e.face > 0 ? 0 : Math.PI, 360);
+        const m = this.trooperMuzzle(e, true);
+        this.plasma(m.x, m.y, e.face > 0 ? 0 : Math.PI, 360);
       }
       e.x += e.vx * dt;
       return;
@@ -1706,7 +1799,8 @@ export class ContraStage {
       if (e.fireT <= 0) {
         e.burst++;
         e.fireT = 0.16;
-        this.plasma(e.x + Math.cos(e.aim) * 36, e.y - 84 + Math.sin(e.aim) * 36, e.aim, 390);
+        const m = this.trooperMuzzle(e, false);
+        this.plasma(m.x, m.y, e.aim, 390);
         if (e.burst >= 3) {
           e.mode = 'go';
           e.modeT = 0;
@@ -1813,15 +1907,24 @@ export class ContraStage {
   }
 
   private hurtEnemy(e: Enemy, dmg: number, owner: number): void {
-    if (!e.on) return;
-    // Stage 2-2: every non-boss enemy dies to a single hit
-    e.hp = dmg > 0 ? 0 : e.hp;
+    if (!e.on || e.mode === 'die') return;
+    // Stage 2-2: every non-boss enemy dies to a single hit, except the triceratops, which soaks a burst
+    if (e.t === 'trike') e.hp -= dmg >= 25 ? 4 : dmg > 0 ? 1 : 0;
+    else e.hp = dmg > 0 ? 0 : e.hp;
     e.flash = 0.08;
     if (e.hp > 0) return;
-    e.on = false;
     const sc = SPEC[e.t].score;
     const hero = this.heroes[owner];
     if (hero) hero.info.p.score += sc;
+    if (e.t === 'alien') {
+      // flash frame, smoke frame, then back to the pool (uAlien)
+      e.mode = 'die';
+      e.modeT = 0;
+      this.hostApi.sound.playShmupBoom(false);
+      for (let i = 0; i < 8; i++) this.spark(e.x, e.y - 70, (R() - 0.5) * 420, -R() * 360, 0.6, '#a3e635', 1000, 3 + R() * 2);
+      return;
+    }
+    e.on = false;
     const big = e.t === 'trike' || e.t === 'ankylo' || e.t === 'drone' || e.t === 'turret' || e.t === 'pod';
     const cy = SPEC[e.t].fly ? e.y : e.y - e.h / 2;
     this.boom(e.x, cy, big ? 120 : 64);
@@ -1917,7 +2020,7 @@ export class ContraStage {
         continue;
       }
       for (const e of this.enemies) {
-        if (!e.on) continue;
+        if (!e.on || e.mode === 'die') continue;
         const fly = SPEC[e.t].fly;
         const ey0 = fly ? e.y - e.h / 2 : e.y - e.h;
         const ey1 = fly ? e.y + e.h / 2 : e.y;
@@ -3801,6 +3904,46 @@ export class ContraStage {
     }
   }
 
+  /** each bridge's full span (its contiguous fuse segments), so a segment knows its slice of the baked bridge */
+  private bridgeSpans: Map<Plat, [number, number]> | null = null;
+  private drawBridgeSeg(ctx: CanvasRenderingContext2D, p: Plat): boolean {
+    const A = bridgeArt();
+    if (!A) return false;
+    if (!this.bridgeSpans) {
+      const m = new Map<Plat, [number, number]>();
+      const segs = this.level.plats.filter((q) => q.kind === 'bridge').sort((a, b) => a.x0 - b.x0);
+      let run: Plat[] = [];
+      const flush = () => {
+        if (!run.length) return;
+        const span: [number, number] = [run[0].x0, run[run.length - 1].x1];
+        for (const q of run) m.set(q, span);
+        run = [];
+      };
+      for (const q of segs) {
+        if (run.length && Math.abs(q.x0 - run[run.length - 1].x1) > 1) flush();
+        run.push(q);
+      }
+      flush();
+      this.bridgeSpans = m;
+    }
+    const span = this.bridgeSpans.get(p);
+    if (!span) return false;
+    const s = A.spr;
+    const kx = (span[1] - span[0]) / (A.x1 - A.x0); // stretch the model to the span (vertical scale stays)
+    const pxk = s.c.width / s.w;
+    // the first / last segment also carry the sprite's margins (abutment slopes)
+    const wx0 = p.x0 - span[0] < 1 ? span[0] - s.ox * kx : p.x0;
+    const wx1 = span[1] - p.x1 < 1 ? span[0] + (s.w - s.ox) * kx : p.x1;
+    const sx0 = (s.ox + (wx0 - span[0]) / kx) * pxk;
+    const sx1 = (s.ox + (wx1 - span[0]) / kx) * pxk;
+    ctx.drawImage(s.c, sx0, 0, sx1 - sx0, s.c.height, wx0, p.y - s.oy, wx1 - wx0, s.h);
+    if (p.fuse >= 0 && Math.floor(this.time * 10) % 2 === 0) {
+      ctx.fillStyle = 'rgba(239,68,68,0.45)';
+      ctx.fillRect(p.x0, p.y - 26, p.x1 - p.x0, 34);
+    }
+    return true;
+  }
+
   private drawPlats(ctx: CanvasRenderingContext2D, camL: number, camR: number): void {
     const P = this.pat;
     for (const p of this.level.plats) {
@@ -3831,6 +3974,8 @@ export class ContraStage {
           ctx.fillStyle = 'rgba(0,0,0,0.35)';
           ctx.fillRect(ex === p.x0 ? ex : ex - 8, p.y, 8, VH - p.y);
         }
+      } else if (p.kind === 'bridge' && this.drawBridgeSeg(ctx, p)) {
+        // the baked stone-arch bridge slice
       } else if (p.kind === 'bridge') {
         ctx.fillStyle = P.get('wood') ?? '#6b4a2b';
         ctx.fillRect(x0, p.y, x1 - x0, 16);
@@ -3924,10 +4069,6 @@ export class ContraStage {
             ctx.fillStyle = '#7a5532';
             ctx.fillRect(x0, y0, o.w, o.h);
           }
-          ctx.fillStyle = '#facc15';
-          ctx.font = '10px "Press Start 2P", monospace';
-          ctx.textAlign = 'center';
-          ctx.fillText('?', o.x, y0 + o.h * 0.6);
           break;
         case 'sandbag':
           for (let r = 0; r < 3; r++) {
@@ -4062,7 +4203,9 @@ export class ContraStage {
     const pul = this.pulFrames();
     for (const e of this.enemies) {
       if (!e.on || e.x < camL - 150 || e.x > camR + 150) continue;
-      const flip = e.face < 0;
+      let flip = e.face < 0;
+      let soldier = false;
+      let alpha = 1;
       let spr: Spr | null = null;
       let sc = 1;
       switch (e.t) {
@@ -4071,7 +4214,7 @@ export class ContraStage {
           if (f3) spr = !e.grounded ? f3.alt[0] : f3.run[Math.floor(e.animT * 15) % f3.run.length];
           else {
             spr = !e.grounded ? A.raptorLeap : A.raptorRun[Math.floor(e.animT * 12) % 6];
-            sc = 1.6; // the 2D stand-in (shown while the 3D frames bake) at the new raptor size
+            sc = 2.24; // the 2D stand-in (shown while the 3D frames bake) at the raptor size
           }
           break;
         }
@@ -4083,7 +4226,7 @@ export class ContraStage {
           if (f3) spr = e.mode === 'charge' ? f3.alt[Math.floor(e.animT * 14) % f3.alt.length] : f3.run[Math.floor(e.animT * (e.vx !== 0 ? 7 : 2.5)) % f3.run.length];
           else {
             spr = A.trike[Math.floor(e.animT * (e.mode === 'charge' ? 12 : 4)) % 4];
-            sc = 1.5;
+            sc = 2.1;
           }
           break;
         }
@@ -4097,38 +4240,64 @@ export class ContraStage {
           }
           break;
         }
-          break;
         case 'ptero':
           spr = A.ptero[Math.floor(e.animT * (e.mode === 'dive' ? 4 : 9)) % 4];
           break;
-        case 'trooper':
-          spr = e.vx !== 0 ? A.trooper[Math.floor(e.animT * 8) % 4] : A.trooper[4];
+        case 'trooper': {
+          const F = soldierFrames(e.skin);
+          if (F) {
+            soldier = true;
+            if (!e.grounded) spr = F.air;
+            else if (e.mode === 'aim') {
+              const ai = this.aimIndex(e);
+              spr = e.burst > 0 && e.fireT > 0.1 ? F.fire[ai] : F.aim[ai];
+            } else if (e.vx !== 0) {
+              const arr = e.runner ? F.run : F.walk;
+              spr = arr[Math.floor((((e.ph % 1) + 1) % 1) * arr.length) % arr.length];
+            } else spr = F.idle[Math.floor(e.animT * 2.5) % F.idle.length];
+          } else spr = e.vx !== 0 ? A.trooper[Math.floor(e.animT * 8) % 4] : A.trooper[4];
           break;
+        }
         case 'crawler':
           spr = A.crawler[Math.floor(e.animT * 10) % 2];
           break;
+        case 'alien': {
+          const F = alienSprites();
+          flip = e.face > 0; // sheet faces left
+          if (F) {
+            if (e.mode === 'die') {
+              spr = e.modeT < 0.15 ? F[6] : F[7];
+              if (e.modeT >= 0.15) alpha = clamp(1 - (e.modeT - 0.15) / 0.2, 0, 1);
+            } else if (e.mode === 'spit') spr = F[4];
+            else if (!e.grounded) spr = F[5];
+            else spr = F[Math.floor(e.animT * 14) % 4];
+          }
+          break;
+        }
         case 'pod':
           sc = 1.3;
           spr = A.pod[e.mode === 'open' ? (e.modeT < 0.25 || e.modeT > 1.1 ? 1 : 2) : 0];
           break;
       }
       // ground shadow
-      if (!SPEC[e.t].fly) {
+      if (!SPEC[e.t].fly && e.mode !== 'die') {
         ctx.fillStyle = 'rgba(0,0,0,0.28)';
         ctx.beginPath();
         ctx.ellipse(e.x, e.y, e.w * 0.42, 6, 0, 0, TAU);
         ctx.fill();
       }
       if (spr) {
+        if (alpha < 1) ctx.globalAlpha = alpha;
         blit(ctx, spr, e.x, e.y, flip, sc);
-        if (e.flash > 0) {
+        ctx.globalAlpha = 1;
+        if (e.flash > 0 && e.mode !== 'die') {
           ctx.globalCompositeOperation = 'lighter';
           ctx.globalAlpha = 0.7;
           blit(ctx, spr, e.x, e.y, flip, sc);
           ctx.globalAlpha = 1;
           ctx.globalCompositeOperation = 'source-over';
         }
-        if (e.t === 'trooper') this.drawRifle(ctx, e);
+        if (e.t === 'trooper' && !soldier) this.drawRifle(ctx, e);
         if (e.t === 'trike' && e.mode === 'warn') {
           ctx.fillStyle = Math.floor(this.time * 12) % 2 ? '#ef4444' : '#fde047';
           ctx.font = '18px "Press Start 2P", monospace';
@@ -4283,6 +4452,12 @@ export class ContraStage {
       const up = heroUp(h.fighter);
       const sh0 = heroSheet(h.fighter);
       if (up && sh0) return { sh: sh0, f: up };
+    }
+    // running (or wading) while aiming diagonally up: the dedicated run-and-fire cycle, ~13 FPS scaled by speed
+    if (Math.abs(h.vx) > 5 && !!h.ground && !h.sub && !h.crouch && h.hurtT <= 0 && h.aimY < 0 && h.aimX !== 0) {
+      const d = heroRunDiag(h.fighter);
+      const f = d && d.frames[Math.floor(h.walkT * 1.13) % d.frames.length];
+      if (d && f) return { sh: d, f };
     }
     if (this.heroWalking(h)) {
       const w = heroWalk(h.fighter);
@@ -4514,6 +4689,24 @@ export class ContraStage {
           ctx.fillStyle = '#fdf4ff';
           ctx.beginPath();
           ctx.arc(b.x, b.y, 4, 0, TAU);
+          ctx.fill();
+          break;
+        }
+        case 'acid': {
+          const g = this.glow.get('#a3e635');
+          if (g) {
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.drawImage(g, b.x - 22, b.y - 16, 44, 32);
+            ctx.globalCompositeOperation = 'source-over';
+          }
+          const dir = Math.sign(b.vx) || 1;
+          ctx.fillStyle = 'rgba(132,204,22,0.55)';
+          ctx.beginPath();
+          ctx.ellipse(b.x - dir * 12, b.y, 14, 4, 0, 0, TAU);
+          ctx.fill();
+          ctx.fillStyle = '#ecfccb';
+          ctx.beginPath();
+          ctx.ellipse(b.x, b.y, 8, 5, 0, 0, TAU);
           ctx.fill();
           break;
         }

@@ -30,7 +30,7 @@ export interface Water { x0: number; x1: number; deep: boolean }
 export type ObstKind = 'crate' | 'sandbag' | 'barrel' | 'barrier';
 export interface ObstDef { kind: ObstKind; x: number; y: number }
 
-export type EType = 'raptor' | 'dilo' | 'trike' | 'ankylo' | 'ptero' | 'trooper' | 'orb' | 'pod' | 'crawler' | 'drone' | 'turret';
+export type EType = 'raptor' | 'dilo' | 'trike' | 'ankylo' | 'ptero' | 'trooper' | 'orb' | 'pod' | 'crawler' | 'drone' | 'turret' | 'alien';
 export type CapKind = 'S' | 'L' | 'H' | 'B';
 export interface SpawnSpec {
   t: EType;
@@ -251,6 +251,18 @@ export function buildLevel(): Level {
   cues.push({ x: 21300, k: 'drone', drop: 'B' });
 
   // ================================================================ ZONE D: ANCIENT RUINS OF BEGNAS
+  // biomech alien runners: waves of 2-5 off the right edge and dropping from ledges (Zones A-C)
+  spawn(2000, [R('alien', 3, 0.45)]);
+  spawn(2650, [P('alien', 2900, 430), P('alien', 3050, 430), P('alien', 3500, 330)]);
+  spawn(4400, [R('alien', 2, 0.5), P('alien', 5150, 320), P('alien', 5250, 320)]);
+  spawn(7900, [R('alien', 4, 0.4)]);
+  spawn(8400, [P('alien', 8700, 310), P('alien', 8800, 310), P('alien', 9200, 430)]);
+  spawn(11000, [P('alien', 11300, 320), P('alien', 11400, 320), R('alien', 3, 0.45)]);
+  spawn(13200, [R('alien', 5, 0.38)]);
+  spawn(16600, [P('alien', 17100, 320), P('alien', 17200, 320), R('alien', 2, 0.5)]);
+  spawn(18400, [P('alien', 18900, 320), P('alien', 19000, 320), P('alien', 18450, 430), R('alien', 2, 0.5)]);
+  spawn(20800, [R('alien', 4, 0.42)]);
+
   cues.push({ x: 21900, k: 'zone', zone: 3 });
   radio(21950, 'zoneD');
   cues.push({ x: 21950, k: 'trickle', mix: ['trooper', 'raptor', 'crawler', 'ptero', 'trooper'], every: 2.6 });

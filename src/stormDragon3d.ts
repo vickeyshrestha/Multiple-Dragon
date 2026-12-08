@@ -197,7 +197,18 @@ function rigMaterial(mat: THREE.MeshStandardMaterial, toRig: THREE.Matrix4): THR
         float dHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
         float dNoise(vec3 p) { vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(mix(dHash(i), dHash(i + vec3(1,0,0)), f.x), mix(dHash(i + vec3(0,1,0)), dHash(i + vec3(1,1,0)), f.x), f.y),
-                     mix(mix(dHash(i + vec3(0,0,1)), dHash(i + vec3(1,0,1)), f.x), mix(dHash(i + vec3(0,1,1)), dHash(i + vec3(1,1,1)), f.x), f.y), f.z); }`
+                     mix(mix(dHash(i + vec3(0,0,1)), dHash(i + vec3(1,0,1)), f.x), mix(dHash(i + vec3(0,1,1)), dHash(i + vec3(1,1,1)), f.x), f.y), f.z); }
+        // 3D cellular noise: F1 / F2 distances -> overlapping scale plates and the crevices between them
+        vec2 dVoro(vec3 x) {
+          vec3 p = floor(x); vec3 f = fract(x); float d1 = 8.0; float d2 = 8.0;
+          for (int k = -1; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+            vec3 b = vec3(float(i), float(j), float(k));
+            vec3 r = b - f + 0.85 * vec3(dHash(p + b), dHash(p + b + 17.3), dHash(p + b + 31.7));
+            float d = dot(r, r);
+            if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+          }
+          return vec2(sqrt(d1), sqrt(d2));
+        }`
       )
       .replace(
         '#include <clipping_planes_fragment>',
@@ -215,9 +226,33 @@ function rigMaterial(mat: THREE.MeshStandardMaterial, toRig: THREE.Matrix4): THR
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
+        float cm = clamp((min(diffuseColor.r, diffuseColor.b) - diffuseColor.g) * 5.0, 0.0, 1.0);
+        {
+          // retexture: the source atlas is mush, so the hide is procedural: overlapping scale plates with dark
+          // crevices, indigo-black back -> steel-blue flanks -> pale silver belly; crystals get clean amethyst facets
+          vec2 F = dVoro(vRig * 6.0);
+          float crevice = 1.0 - smoothstep(0.02, 0.11, F.y - F.x);
+          float dome = 1.0 - smoothstep(0.0, 0.6, F.x);
+          float side = clamp(normal.y * 0.5 + 0.5, 0.0, 1.0);
+          vec3 hide = mix(vec3(0.46, 0.5, 0.62), vec3(0.15, 0.19, 0.38), smoothstep(0.05, 0.32, side));
+          hide = mix(hide, vec3(0.06, 0.07, 0.17), smoothstep(0.45, 0.85, side));
+          hide *= 0.82 + 0.36 * dNoise(vRig * 2.6);
+          hide *= 0.7 + 0.42 * dome;
+          hide = mix(hide, hide * 0.45, crevice * 0.8);
+          hide += vec3(0.16, 0.07, 0.3) * pow(1.0 - dome, 2.5) * (1.0 - crevice) * 0.5; // violet sheen at plate rims
+          vec3 amethyst = mix(vec3(0.3, 0.1, 0.62), vec3(0.86, 0.62, 1.0), smoothstep(0.25, 0.85, dNoise(vRig * 8.0)));
+          vec3 crystal = mix(diffuseColor.rgb, amethyst, 0.6);
+          float wingK = smoothstep(0.3, 0.8, vWing);
+          float bodyK = (1.0 - cm) * (1.0 - wingK);
+          diffuseColor.rgb = mix(crystal, mix(diffuseColor.rgb, hide, 0.85), bodyK);
+          // wing membranes: smooth leathery indigo-violet with darker veins (the backlit glow below stays)
+          float veins = 1.0 - smoothstep(0.0, 0.05, abs(dNoise(vRig * vec3(1.5, 6.0, 1.5)) - 0.5));
+          vec3 membrane = mix(vec3(0.14, 0.11, 0.3), vec3(0.34, 0.24, 0.58), dNoise(vRig * 2.2));
+          membrane *= 1.0 - 0.45 * veins;
+          diffuseColor.rgb = mix(diffuseColor.rgb, membrane, wingK * (1.0 - cm * 0.6) * 0.85);
+        }
         {
           // violet crystals: glassy fresnel rim, sparkling glints and an electric charge crawling through them
-          float cm = clamp((min(diffuseColor.r, diffuseColor.b) - diffuseColor.g) * 5.0, 0.0, 1.0);
           vec3 vd = normalize(vViewPosition);
           float fres = pow(1.0 - abs(dot(normal, vd)), 3.0);
           float glint = step(0.985, dHash(floor(vRig * 60.0) + floor(uTime * 6.0)));

@@ -157,9 +157,9 @@ void dinoRig(inout vec3 p, inout vec3 n) {
 }`;
 
 const DEFS: Record<Species, SpeciesDef> = {
-  raptor: { url: '/assets/models/stage2_2_raptor.glb', scale: 122, anchorZ: 0.43, box: { l: -1.32, r: 1.15, top: 1.2, bottom: -0.16 }, rig: RAPTOR_RIG },
+  raptor: { url: '/assets/models/stage2_2_raptor.glb', scale: 171, anchorZ: 0.43, box: { l: -1.32, r: 1.15, top: 1.2, bottom: -0.16 }, rig: RAPTOR_RIG },
   stego: { url: '/assets/models/stage2_2_stego.glb', scale: 34, anchorZ: 1.2, box: { l: -5.8, r: 3.6, top: 4.5, bottom: -0.45 }, rig: STEGO_RIG },
-  trike: { url: '/assets/models/stage2_2_trike.glb', scale: 44, anchorZ: 0.3, box: { l: -4.7, r: 4.4, top: 4.3, bottom: -0.45 }, rig: TRIKE_RIG },
+  trike: { url: '/assets/models/stage2_2_trike.glb', scale: 61.6, anchorZ: 0.3, box: { l: -4.7, r: 4.4, top: 4.3, bottom: -0.45 }, rig: TRIKE_RIG },
 };
 
 /** sprite pixels per world unit (matches the 2D creature art) */

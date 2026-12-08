@@ -49,6 +49,7 @@ export function warmHeroSheets(): void {
   (['saroj', 'kiran', 'striker', 'khukuri'] as FighterId[]).forEach((f) => {
     sheetImg(f);
     walkImg(f);
+    diagImg(f);
   });
   upImage();
 }
@@ -184,6 +185,86 @@ export function heroWalk(f: FighterId): HeroSheet | null {
   return sh;
 }
 
+// ------------------------------------------------------------------ diagonal-up run-and-fire sheets
+// <hero>_contra_rundiag.webp: 2x4 grid, 2720x1530 at 60%, #00FF00, baked muzzle flames painted out offline.
+// Measured: figure bbox (top = head, bottom = lowest foot, right = barrel tip), head-centre x, barrel tip.
+// Abhas' sheet is a mixed pose sheet (stand, 4 run, jump, kneel, hurt): only its run frames 1-4 cycle.
+interface DiagTemplate { rects: Rect[]; ax: number[]; muzzle: Array<[number, number]>; cycle: number[] }
+const ALL8 = [0, 1, 2, 3, 4, 5, 6, 7];
+const DIAG: Record<FighterId, DiagTemplate> = {
+  khukuri: {
+    rects: [[158, 75, 574, 735], [757, 78, 1261, 732], [1406, 85, 1944, 734], [2111, 86, 2606, 734], [94, 851, 567, 1502], [835, 808, 1238, 1377], [1483, 1020, 1967, 1502], [2186, 874, 2576, 1502]],
+    ax: [323, 1018, 1697, 2362, 296, 988, 1661, 2228],
+    muzzle: [[571, 123], [1258, 141], [1941, 144], [2603, 156], [564, 879], [1235, 911], [1963, 1168], [2573, 907]],
+    cycle: [1, 2, 3, 4],
+  },
+  striker: {
+    rects: [[94, 88, 568, 737], [818, 88, 1256, 734], [1539, 84, 1944, 737], [2111, 87, 2606, 735], [94, 851, 571, 1502], [863, 858, 1253, 1503], [1508, 862, 1929, 1502], [2131, 852, 2608, 1501]],
+    ax: [297, 999, 1686, 2345, 297, 980, 1664, 2333],
+    muzzle: [[565, 117], [1253, 152], [1941, 141], [2601, 152], [566, 866], [1250, 895], [1926, 895], [2604, 874]],
+    cycle: ALL8,
+  },
+  saroj: {
+    rects: [[158, 75, 566, 736], [756, 77, 1249, 733], [1405, 84, 1936, 734], [2111, 86, 2602, 734], [94, 849, 568, 1502], [771, 852, 1248, 1505], [1555, 853, 1932, 1503], [2217, 854, 2572, 1502]],
+    ax: [324, 1018, 1691, 2363, 296, 975, 1655, 2309],
+    muzzle: [[563, 146], [1246, 157], [1933, 153], [2599, 154], [564, 876], [1245, 884], [1928, 871], [2567, 913]],
+    cycle: ALL8,
+  },
+  kiran: {
+    rects: [[158, 71, 559, 735], [756, 76, 1245, 733], [1406, 85, 1927, 734], [2111, 84, 2600, 734], [94, 847, 570, 1502], [783, 852, 1253, 1499], [1487, 855, 1941, 1503], [2182, 853, 2606, 1503]],
+    ax: [325, 999, 1688, 2363, 296, 978, 1671, 2335],
+    muzzle: [[555, 144], [1242, 156], [1924, 155], [2597, 145], [566, 866], [1250, 892], [1938, 897], [2603, 884]],
+    cycle: ALL8,
+  },
+};
+const diagImgs = new Map<FighterId, HTMLImageElement>();
+const diags = new Map<FighterId, HeroSheet>();
+function diagImg(f: FighterId): HTMLImageElement {
+  let i = diagImgs.get(f);
+  if (!i) {
+    i = new Image();
+    i.decoding = 'async';
+    i.onload = () => heroRunDiag(f);
+    i.src = `/sprites/contra/${f}_contra_rundiag.webp`;
+    diagImgs.set(f, i);
+  }
+  return i;
+}
+/** The keyed diagonal-up run cycle (bottom-centre anchored, idle-pose scale, facing right); null until loaded. */
+export function heroRunDiag(f: FighterId): HeroSheet | null {
+  const done = diags.get(f);
+  if (done) return done;
+  const im = diagImg(f);
+  if (!im.complete || !im.naturalWidth) return null;
+  const t = DIAG[f];
+  const hs = t.cycle.map((i) => t.rects[i][3] - t.rects[i][1]).sort((a, b) => a - b);
+  const outK = OUT_STAND_PX / hs[Math.floor(hs.length / 2)];
+  const pad = 6;
+  const frames: HeroFrame[] = [];
+  for (const i of t.cycle) {
+    const [x0, y0, x1, y1] = t.rects[i];
+    const sx = Math.max(0, x0 - pad);
+    const sy = Math.max(0, y0 - pad);
+    const ex = Math.min(2720, x1 + pad);
+    const ey = Math.min(1530, y1 + pad);
+    const w = Math.ceil((ex - sx) * outK);
+    const h = Math.ceil((ey - sy) * outK);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    if (!g) return null;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(im, sx * SHEET_SCALE, sy * SHEET_SCALE, (ex - sx) * SHEET_SCALE, (ey - sy) * SHEET_SCALE, 0, 0, w, h);
+    chromaKey(g, w, h);
+    const m = t.muzzle[i];
+    frames.push({ c, ax: (t.ax[i] - sx) * outK, ay: (y1 + 1 - sy) * outK, mx: (m[0] - sx) * outK, my: (m[1] - sy) * outK });
+  }
+  const sh: HeroSheet = { frames, k: HERO_H / OUT_STAND_PX };
+  diags.set(f, sh);
+  return sh;
+}
+
 // ------------------------------------------------------------------ straight-up firing pose
 // contra_shootup.webp: one row of 4 heroes (Abhas, Manoj, Saroj, Kiran) firing straight up, same 2720x1530 at 60%.
 // Measured: body bounds with the baked muzzle flame cut off (top = barrel tip), head top, belt centre x.
@@ -234,6 +315,55 @@ export function heroUp(f: FighterId): HeroFrame | null {
   const fr: HeroFrame = { c, ax: (t.ax - sx) * outK, ay: (y1 + 1 - sy) * outK, mx: (t.muzzleX - sx) * outK, my: 0 };
   ups.set(f, fr);
   return fr;
+}
+
+// ------------------------------------------------------------------ Stage 2-2 biomech alien runner
+// enemy_contra_alien_runner.webp: 2x4 grid on #00FF00, 2720x1530 at 60%. Frames face LEFT.
+// [0..3] sprint, [4] spit, [5] pounce, [6] death flash, [7] smoke. Rect = [x0,y0,x1,y1,anchorX] in sheet px.
+const ALIEN_RECTS: Array<[number, number, number, number, number]> = [
+  [52, 176, 675, 661, 287], [732, 202, 1351, 610, 940], [1425, 257, 2017, 672, 1617], [2098, 211, 2688, 655, 2293],
+  [79, 947, 639, 1444, 317], [726, 835, 1299, 1401, 982], [1463, 880, 1984, 1449, 1675], [2110, 923, 2626, 1358, 2348],
+];
+/** sheet px -> world units (sprint frame ~485px tall -> ~150 world) */
+const ALIEN_K = 0.31;
+let alienImg: HTMLImageElement | null = null;
+let alienFrames: Spr[] | null = null;
+export function warmAlien(): void {
+  if (alienImg) return;
+  alienImg = new Image();
+  alienImg.decoding = 'async';
+  alienImg.onload = () => alienSprites();
+  alienImg.src = '/sprites/contra/enemy_contra_alien_runner.webp';
+}
+/** Keyed alien frames (bottom-centre anchored, facing left; blit with flip to face right); null until loaded. */
+export function alienSprites(): Spr[] | null {
+  if (alienFrames) return alienFrames;
+  const im = alienImg;
+  if (!im || !im.complete || !im.naturalWidth) return null;
+  // one canvas for the whole sheet keyed once, then each frame copied out
+  const out: Spr[] = [];
+  ALIEN_RECTS.forEach(([x0, y0, x1, y1, ax], i) => {
+    const pad = 4;
+    const sx = Math.max(0, x0 - pad);
+    const sy = Math.max(0, y0 - pad);
+    const ex = Math.min(2720, x1 + pad);
+    const ey = Math.min(1530, y1 + pad);
+    const wv = (ex - sx) * ALIEN_K;
+    const hv = (ey - sy) * ALIEN_K;
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(wv * ART_RES);
+    c.height = Math.ceil(hv * ART_RES);
+    const g = c.getContext('2d', { willReadFrequently: true });
+    if (!g) return;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(im, sx * SHEET_SCALE, sy * SHEET_SCALE, (ex - sx) * SHEET_SCALE, (ey - sy) * SHEET_SCALE, 0, 0, c.width, c.height);
+    chromaKey(g, c.width, c.height);
+    // feet on the rect bottom; the smoke puff (7) sits on its own base a little higher
+    const foot = i === 7 ? Math.min(ey, 1440) : y1;
+    out.push({ c, ox: (ax - sx) * ALIEN_K, oy: (foot - sy) * ALIEN_K, w: wv, h: hv });
+  });
+  if (out.length === ALIEN_RECTS.length) alienFrames = out;
+  return alienFrames;
 }
 
 /** Strip the neon-green backdrop (soft edge) and de-spill the green fringe within a pixel of the cut. One-off. */

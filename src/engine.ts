@@ -1393,6 +1393,17 @@ export class BeatEmUpEngine {
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
     });
+    // a key (or touch) released while the window lost focus never sends its up event: drop every held input,
+    // or the hero keeps running in that direction when play resumes
+    const releaseAll = () => {
+      this.keys.clear();
+      this.touchHeld.clear();
+      this.touchChargeHeld = false;
+    };
+    window.addEventListener('blur', releaseAll);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) releaseAll();
+    });
 
     this.canvas.addEventListener('pointerdown', (e) => {
       if (!this.running) return;
