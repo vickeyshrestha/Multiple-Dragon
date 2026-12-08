@@ -14,7 +14,7 @@ import { drawJet3D, ensureJetModel, JET_PAINT } from './fighterJet3d';
 import { drawUfo3D, ensureUfoModel, ufoPortraitCanvas } from './ufo3d';
 import { chovarPortrait, chovarProject, chovarUnproject, ensureChovarModel, planeDepth, renderChovar, type ChovarFrame } from './chovarDragon3d';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
-import { CineCam, JetShowcase, MOOD_JUNGLE, type CineTarget } from './shmupCinematic';
+import { CineCam, JetOutro, JetShowcase, MOOD_JUNGLE, type CineTarget } from './shmupCinematic';
 import { Silhouette } from './shadowCaster';
 import { BOSS_VOICE, ShmupBossVoice } from './shmupBossVoice';
 import type { SoundEngine } from './audio';
@@ -289,7 +289,8 @@ export class ShmupStage {
     cycle: 0, fireT: 0, tx: 0, ty: 0, td: 0, aimSX: 0, aimSY: 0, strafeDir: 1, spinV: 0, frame: null as ChovarFrame | null, defeated: false, roarT: 0,
   };
   /** pre-stage 3D jet showcase (jungle mist) and the boss / mini-boss intro camera */
-  private show = new JetShowcase('top', MOOD_JUNGLE, 7.5);
+  private show = new JetShowcase('top', MOOD_JUNGLE, 8.5);
+  private outro = new JetOutro('top', MOOD_JUNGLE);
   private cine = new CineCam();
   private onPointerDown = (e: PointerEvent) => this.pointerDown(e);
   private onPointerMove = (e: PointerEvent) => this.pointerMove(e);
@@ -363,6 +364,7 @@ export class ShmupStage {
 
   destroy(): void {
     this.show.reset();
+    this.outro.reset();
     this.cine.reset(); // the jets' showcase emphasis never outlives the stage
     this.radio.destroy();
     this.hostApi.canvas.removeEventListener('pointerdown', this.onPointerDown);
@@ -472,6 +474,22 @@ export class ShmupStage {
       ctx.fillText('- SQUAD COMMS -', W / 2, y + h / 2);
       ctx.restore();
     }
+  }
+
+  /** Player 1's pilot (the one the showcase presents), and its gameplay slot */
+  private leadPilot(): Pilot | undefined {
+    return this.pilots.find((p) => p.info.slotIdx === 0) ?? this.pilots[0];
+  }
+  private entrySlot(p: Pilot): { x: number; y: number } {
+    const n = this.pilots.length;
+    const slotX = n === 1 ? 0.5 : 0.5 + (p.idx - (n - 1) / 2) * 0.16;
+    return { x: this.W * slotX, y: this.H * 0.78 };
+  }
+  private syncHandoff(): void {
+    const lead = this.leadPilot();
+    if (!lead) return;
+    const s = this.entrySlot(lead);
+    this.show.setHandoff({ x: s.x, y: s.y, size: 104 * this.u });
   }
 
   private placeForEntry(p: Pilot, delay: number): void {
@@ -1064,9 +1082,11 @@ export class ShmupStage {
     this.phase = 'midboss';
     this.phaseT = 0;
     this.show.skip(); // (dev jumps straight to a boss: never stay in the showcase)
-    this.cine.start(3.4, [
-      { until: 1.4, target: () => this.midCineTarget(1.45) },
-      { until: 2.5, target: () => this.squadCineTarget(1.32) },
+    // his face (dutch tilt) -> whip to P1's jet, rolled the other way -> the two-shot -> settle into gameplay
+    this.cine.start(4.0, [
+      { until: 1.5, target: () => this.midFaceTarget(1.95, 0.07) },
+      { until: 2.5, target: () => this.leadCineTarget(2.2, -0.08) },
+      { until: 3.3, target: () => this.squadCineTarget(1.28, 0.02) },
     ], this.W, this.H);
     const url = chovarPortrait();
     if (url) this.chovarPortraitUrl = url;
@@ -1349,7 +1369,22 @@ export class ShmupStage {
     return { x: p.sx, y: p.sy, zoom };
   }
 
-  private squadCineTarget(zoom: number): CineTarget | null {
+  /** Chovar ko Putali's face (his mouth on the 3D frame), else his body */
+  private midFaceTarget(zoom: number, roll: number): CineTarget | null {
+    const f = this.mid.frame;
+    if (this.mid.on && f) return { x: f.mouthX * 0.7 + f.bodyX * 0.3, y: f.mouthY * 0.7 + f.bodyY * 0.3, zoom, roll };
+    const t = this.midCineTarget(zoom);
+    return t ? { ...t, roll } : null;
+  }
+
+  /** a tight shot of Player 1's jet */
+  private leadCineTarget(zoom: number, roll: number): CineTarget | null {
+    const p = this.leadPilot();
+    if (!p || (p.state !== 'fly' && p.state !== 'enter')) return this.squadCineTarget(zoom * 0.7);
+    return { x: p.x, y: p.y, zoom, roll };
+  }
+
+  private squadCineTarget(zoom: number, roll = 0): CineTarget | null {
     const fly = this.pilots.filter((p) => p.state === 'fly' || p.state === 'enter');
     if (!fly.length) return null;
     let x = 0;
@@ -1358,7 +1393,7 @@ export class ShmupStage {
       x += p.x;
       y += p.y;
     }
-    return { x: x / fly.length, y: Math.min(y / fly.length, this.H * 0.85), zoom };
+    return { x: x / fly.length, y: Math.min(y / fly.length, this.H * 0.85), zoom, roll };
   }
 
   private endMid(): void {
@@ -1375,9 +1410,11 @@ export class ShmupStage {
     this.phase = 'bossEnter';
     this.phaseT = 0;
     this.show.skip();
-    this.cine.start(3.6, [
-      { until: 1.6, target: () => ({ x: this.boss.x, y: Math.max(this.boss.y, this.H * 0.12), zoom: 1.5 }) },
-      { until: 2.7, target: () => this.squadCineTarget(1.32) },
+    // up into the alien ship's dome (tilted) -> whip down to P1's jet -> the squadron -> settle into gameplay
+    this.cine.start(4.0, [
+      { until: 1.7, target: () => ({ x: this.boss.x, y: Math.max(this.boss.y - this.boss.w * 0.08, this.H * 0.12), zoom: 1.9, roll: -0.06 }) },
+      { until: 2.7, target: () => this.leadCineTarget(2.2, 0.08) },
+      { until: 3.4, target: () => this.squadCineTarget(1.28, -0.02) },
     ], this.W, this.H);
     for (const e of this.enemies) if (e.on && e.type === 'carrier') e.done = true; // carriers clear the airspace
     const pc = ufoPortraitCanvas(this.time, 256);
@@ -1531,6 +1568,8 @@ export class ShmupStage {
       this.phase = 'outro';
       this.phaseT = 0;
       this.radio.play(this.lines(S7));
+      this.outro.start(); // the squadron's send-off: three cut shots of them blasting off at jet speed
+      this.hostApi.sound.playJetRoar(3);
     }
   }
 
@@ -1555,12 +1594,28 @@ export class ShmupStage {
         }
       }
     }
+    this.syncHandoff();
+    if (this.outro.on) this.outro.update(dt);
     if (this.show.on) {
       const wasReleased = this.show.released;
       this.show.update(dt);
       if (this.show.released && !wasReleased) {
-        // the dissolve begins: the squadron flies in for real and the short STAGE title runs
-        this.pilots.forEach((p) => this.placeForEntry(p, 0.05));
+        // the dissolve begins: the showcased jet IS P1, already at its slot (the showcase camera ends on the exact
+        // gameplay framing), so P1 just takes control there; the wingmen fly in from the bottom edge as usual
+        const lead = this.leadPilot();
+        let k = 0;
+        for (const p of this.pilots) {
+          if (p === lead) {
+            const s = this.entrySlot(p);
+            p.x = s.x;
+            p.y = s.y;
+            p.vx = 0;
+            p.vy = 0;
+            p.bank = 0;
+            p.state = 'fly';
+            p.invuln = Math.max(p.invuln, 2.2);
+          } else this.placeForEntry(p, 0.35 + 0.2 * k++);
+        }
         this.phaseT = 1.2;
       }
     }
@@ -1623,7 +1678,7 @@ export class ShmupStage {
     this.updateBullets(dt);
     this.updateFx(dt);
 
-    if (this.phase === 'outro' && this.phaseT > 3 && !this.radio.busy) {
+    if (this.phase === 'outro' && this.phaseT > 3 && !this.radio.busy && !this.outro.on) {
       this.phase = 'fade';
       this.phaseT = 0;
     }
@@ -2179,9 +2234,13 @@ export class ShmupStage {
     if (m.on && m.mode === 'slamWarn') this.drawReticle(ctx, m.aimSX, m.aimSY, m.t);
     ctx.restore();
     this.cine.drawBars(ctx, W, H);
-    if (this.show.on) this.show.draw(ctx, W, H, u, this.pilots.length, this.time);
+    if (this.show.on) {
+      this.syncHandoff();
+      this.show.draw(ctx, W, H, u, this.time);
+    }
+    if (this.outro.on) this.outro.draw(ctx, W, H, this.pilots.length, this.time);
     this.drawDock(ctx);
-    if (!this.show.on || this.show.released) this.drawHud(ctx);
+    if ((!this.show.on || this.show.released) && !this.outro.on) this.drawHud(ctx);
     if (this.flash > 0) {
       ctx.fillStyle = `rgba(255,255,255,${Math.min(1, this.flash)})`;
       ctx.fillRect(0, 0, W, H);

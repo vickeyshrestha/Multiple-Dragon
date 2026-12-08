@@ -17,7 +17,7 @@ import { ensureSanctumModel, renderSanctum, sanctumPlaneDepth, sanctumPortrait, 
 import { drawPanorama, ensurePanorama, wispLayer } from './photoPanorama';
 import { BOSS_VOICE, ShmupBossVoice } from './shmupBossVoice';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
-import { CineCam, JetShowcase, MOOD_STRATO, type CineTarget } from './shmupCinematic';
+import { CineCam, JetOutro, JetShowcase, MOOD_STRATO, type CineTarget } from './shmupCinematic';
 import type { ShmupHost, ShmupPilotInfo } from './shmupStage';
 import type { FighterId } from './types';
 
@@ -286,7 +286,8 @@ export class SideShmupStage {
   }
 
   /** pre-stage 3D jet showcase (60,000 ft cloud fog) and the boss intro camera */
-  private show = new JetShowcase('side', MOOD_STRATO, 7.5);
+  private show = new JetShowcase('side', MOOD_STRATO, 8.5);
+  private outro = new JetOutro('side', MOOD_STRATO);
   private cine = new CineCam();
 
   get docked(): boolean {
@@ -321,6 +322,7 @@ export class SideShmupStage {
 
   destroy(): void {
     this.show.reset();
+    this.outro.reset();
     this.cine.reset(); // the jets' showcase emphasis never outlives the stage
     this.radio.destroy();
     this.hostApi.canvas.removeEventListener('pointerdown', this.onPointerDown);
@@ -375,6 +377,20 @@ export class SideShmupStage {
   /** Top of the flyable sky (under the HUD boxes). */
   private get skyY(): number {
     return 8 + 44 * this.u * this.hk + 14 * this.u;
+  }
+
+  /** Player 1's pilot (the one the showcase presents), and its gameplay slot */
+  private leadPilot(): Pilot | undefined {
+    return this.pilots.find((p) => p.info.slotIdx === 0) ?? this.pilots[0];
+  }
+  private entrySlot(p: Pilot): { x: number; y: number } {
+    return { x: this.W * (this.portrait ? 0.14 : 0.16), y: this.slotY(p) };
+  }
+  private syncHandoff(): void {
+    const lead = this.leadPilot();
+    if (!lead) return;
+    const s = this.entrySlot(lead);
+    this.show.setHandoff({ x: s.x, y: s.y, size: 150 * this.u });
   }
 
   private placeForEntry(p: Pilot, delay: number): void {
@@ -1022,7 +1038,23 @@ export class SideShmupStage {
     return (x - f.mouthX) ** 2 + (y - f.mouthY) ** 2 < hr * hr;
   }
 
-  private squadCineTarget(zoom: number): CineTarget | null {
+  /** the Sanctum Dragon's face (its mouth on the 3D frame), else its body */
+  private dragonFaceTarget(zoom: number, roll: number): CineTarget | null {
+    const d = this.dragon;
+    if (!d.on) return null;
+    const f = d.frame;
+    if (f) return { x: Math.min(f.mouthX, this.W * 0.86), y: f.mouthY, zoom, roll };
+    return { x: Math.min(d.x, this.W * 0.82), y: d.y, zoom: zoom * 0.75, roll };
+  }
+
+  /** a tight shot of Player 1's jet */
+  private leadCineTarget(zoom: number, roll: number): CineTarget | null {
+    const p = this.leadPilot();
+    if (!p || (p.state !== 'fly' && p.state !== 'enter')) return this.squadCineTarget(zoom * 0.7);
+    return { x: p.x, y: p.y, zoom, roll };
+  }
+
+  private squadCineTarget(zoom: number, roll = 0): CineTarget | null {
     const fly = this.pilots.filter((p) => p.state === 'fly' || p.state === 'enter');
     if (!fly.length) return null;
     let x = 0;
@@ -1031,7 +1063,7 @@ export class SideShmupStage {
       x += p.x;
       y += p.y;
     }
-    return { x: Math.max(x / fly.length, this.W * 0.2), y: y / fly.length, zoom };
+    return { x: Math.max(x / fly.length, this.W * 0.2), y: y / fly.length, zoom, roll };
   }
 
   private startDragon(): void {
@@ -1044,9 +1076,11 @@ export class SideShmupStage {
     this.phase = 'boss';
     this.phaseT = 0;
     this.show.skip(); // (dev jumps straight to the boss: never stay in the showcase)
-    this.cine.start(3.6, [
-      { until: 1.6, target: () => (this.dragon.on ? { x: Math.min(this.dragon.x, this.W * 0.82), y: this.dragon.y, zoom: 1.45 } : null) },
-      { until: 2.7, target: () => this.squadCineTarget(1.32) },
+    // the dragon's face (dutch tilt) -> whip to P1's jet, rolled the other way -> the two-shot -> settle
+    this.cine.start(4.0, [
+      { until: 1.7, target: () => this.dragonFaceTarget(1.95, 0.07) },
+      { until: 2.7, target: () => this.leadCineTarget(2.2, -0.08) },
+      { until: 3.4, target: () => this.squadCineTarget(1.28, 0.02) },
     ], this.W, this.H);
     const url = sanctumPortrait();
     if (url) this.dragonPortraitUrl = url;
@@ -1344,6 +1378,8 @@ export class SideShmupStage {
           this.phase = 'outro';
           this.phaseT = 0;
           this.radio.play(this.lines(S_DRAGON_DOWN));
+          this.outro.start(); // the squadron's send-off: three cut shots of them blasting off at jet speed
+          this.hostApi.sound.playJetRoar(3);
         }
         break;
       }
@@ -1359,12 +1395,27 @@ export class SideShmupStage {
     this.view();
     this.time += dt;
     this.dragonVoice?.update(dt, this.dragon.on && this.dragon.mode !== 'die');
+    this.syncHandoff();
+    if (this.outro.on) this.outro.update(dt);
     if (this.show.on) {
       const wasReleased = this.show.released;
       this.show.update(dt);
       if (this.show.released && !wasReleased) {
-        // the dissolve begins: the squadron flies in for real and the short STAGE title runs
-        this.pilots.forEach((p) => this.placeForEntry(p, 0.05));
+        // the dissolve begins: the showcased jet IS P1, already at its slot (the showcase camera ends on the exact
+        // gameplay framing), so P1 just takes control there; the wingmen fly in from the left edge as usual
+        const lead = this.leadPilot();
+        let k = 0;
+        for (const p of this.pilots) {
+          if (p === lead) {
+            const s = this.entrySlot(p);
+            p.x = s.x;
+            p.y = s.y;
+            p.vx = 0;
+            p.vy = 0;
+            p.state = 'fly';
+            p.invuln = Math.max(p.invuln, 2.2);
+          } else this.placeForEntry(p, 0.35 + 0.2 * k++);
+        }
         this.phaseT = 1.2;
       }
     }
@@ -1422,7 +1473,7 @@ export class SideShmupStage {
     this.updateBullets(dt);
     this.updateFx(dt);
 
-    if (this.phase === 'outro' && this.phaseT > 4 && !this.radio.busy) {
+    if (this.phase === 'outro' && this.phaseT > 4 && !this.radio.busy && !this.outro.on) {
       this.phase = 'fade';
       this.phaseT = 0;
     }
@@ -1914,9 +1965,13 @@ export class SideShmupStage {
     this.drawStarsAndFx(ctx);
     ctx.restore();
     this.cine.drawBars(ctx, W, H);
-    if (this.show.on) this.show.draw(ctx, W, H, this.u, this.pilots.length, this.time);
+    if (this.show.on) {
+      this.syncHandoff();
+      this.show.draw(ctx, W, H, this.u, this.time);
+    }
+    if (this.outro.on) this.outro.draw(ctx, W, H, this.pilots.length, this.time);
     this.drawDock(ctx);
-    if (!this.show.on || this.show.released) this.drawHud(ctx);
+    if ((!this.show.on || this.show.released) && !this.outro.on) this.drawHud(ctx);
     if (this.flash > 0) {
       ctx.fillStyle = `rgba(255,255,255,${Math.min(1, this.flash)})`;
       ctx.fillRect(0, 0, W, H);

@@ -132,12 +132,14 @@ body.desktop-app .arcade-shell {
       transparent 1px,
       transparent 3px
     ),
+    /* aperture grille: smooth R/G/B tint ramps over 6 px with NO dark stop. The old 1 px stripes (with a black step)
+       aliased into dark vertical hairlines on 125% / 150% scaled displays. */
     repeating-linear-gradient(
       90deg,
-      rgba(255, 40, 40, 0.085) 0px,
-      rgba(40, 255, 80, 0.075) 1px,
-      rgba(60, 130, 255, 0.09) 2px,
-      rgba(0, 0, 0, 0.04) 3px
+      rgba(255, 60, 60, 0.05) 0px,
+      rgba(60, 255, 100, 0.045) 2px,
+      rgba(80, 140, 255, 0.05) 4px,
+      rgba(255, 60, 60, 0.05) 6px
     );
   box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.45);
 }

@@ -53,7 +53,7 @@ const showLights: Array<{ l: THREE.DirectionalLight; base: number }> = [];
     scene.add(l);
     showLights.push({ l, base: i });
   };
-  add(0xffffff, 2.6, 1.6, 3.2, 2.4); // crisp key
+  add(0xfff0dc, 1.7, 1.6, 3.2, 2.4); // crisp warm key (the low sun)
   add(0x9ad8ff, 3.2, -2.2, 1.4, -3.0); // cold rim from behind
   add(0xffb27a, 0.9, 0.2, -2.5, 0.8); // warm bounce under the wings
 }
@@ -69,8 +69,14 @@ function applyLook(k: number): void {
     s.l.intensity = s.base * k;
   }
   uShow.value = k;
-  for (const e of envMats) e.m.envMapIntensity = e.base * (1 + 0.55 * k);
+  for (const e of envMats) e.m.envMapIntensity = e.base * (1 - 0.3 * k); // the studio env washed the paint pastel against the bright cinematic sky
 }
+/** cinematic zoom: render the gameplay jets at a higher resolution while the boss-intro camera is zoomed in on them */
+let resScale = 1;
+export function setJetResolutionScale(k: number): void {
+  resScale = Math.round(Math.max(1, Math.min(2.5, k)) * 2) / 2; // 0.5 steps: no renderer resize every frame
+}
+
 /** boss-intro beats: 0..1 showcase emphasis on the gameplay jets (always ramp back to 0 when combat starts) */
 export function setJetShowcaseBoost(k: number): void {
   boost = Math.max(0, Math.min(1, k));
@@ -143,6 +149,16 @@ float triLum = 0.5;`)
           float ao = mix(mix(0.72, 0.5, uShow), 1.0, smoothstep(0.12, 0.6, triLum));
           float cavity = mix(mix(0.62, 0.42, uShow), 1.0, smoothstep(-0.7, 0.35, normalize(vTriNrm).y));
           diffuseColor.rgb *= ao * cavity;
+          // cinematic-only detail (showcase / boss-intro beats): engraved panel lines, anti-aliased with fwidth and
+          // faded out once they get too fine to resolve, so the hull reads as built-up metal panels, not plastic
+          if (uShow > 0.001) {
+            vec3 q = vTriPos * vec3(5.0, 5.0, 3.2);
+            vec3 fw = max(fwidth(q), vec3(1e-4));
+            vec3 gd = 0.5 - abs(fract(q) - 0.5); // distance to the nearest panel seam (cells)
+            vec3 ln = (1.0 - smoothstep(vec3(0.006), vec3(0.006) + fw * 1.3, gd)) * (1.0 - smoothstep(vec3(0.06), vec3(0.16), fw));
+            float line = max(ln.z, ln.y) * w.x + max(ln.x, ln.z) * w.y + max(ln.x, ln.y) * w.z;
+            diffuseColor.rgb *= mix(1.0, 0.5, clamp(line, 0.0, 1.0) * uShow);
+          }
         }`
       )
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -358,7 +374,7 @@ export function drawJet3D(ctx: CanvasRenderingContext2D, x: number, y: number, s
   if (!r) return false;
   lastUse = performance.now();
   const css = Math.ceil(size * 1.5);
-  const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1.25 : 1.75);
+  const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1.25 : 1.75) * resScale;
   const pw = Math.max(16, Math.round(css * pr));
   if (pw !== rendererW || pw !== rendererH) {
     r.setPixelRatio(1);
@@ -399,7 +415,7 @@ export function drawJetSide3D(ctx: CanvasRenderingContext2D, x: number, y: numbe
   lastUse = performance.now();
   const cssW = Math.ceil(size * 1.3);
   const cssH = Math.ceil(size * 0.8);
-  const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1.25 : 1.75);
+  const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1.25 : 1.75) * resScale;
   const pw = Math.max(16, Math.round(cssW * pr));
   const ph = Math.max(16, Math.round(cssH * pr));
   if (pw !== rendererW || ph !== rendererH) {
@@ -481,7 +497,7 @@ export function drawJetShowcase(
   camera.fov = cam.fov;
   camera.aspect = w / h;
   camera.near = 0.02;
-  camera.far = 60;
+  camera.far = 250;
   camera.position.set(...cam.eye);
   camera.up.set(...cam.up).normalize();
   camera.lookAt(...cam.target);
