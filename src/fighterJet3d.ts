@@ -39,6 +39,43 @@ scene.add(bankGroup);
   scene.add(rim);
 }
 
+/**
+ * Showcase look (pre-stage jet inspection and boss-intro beats only): a crisp key, a cold rim and a warm under-fill
+ * on top of the gameplay rig, glossier / deeper-AO hull shading and a stronger reflection. `applyLook(0)` restores
+ * the exact gameplay look, and every gameplay draw applies the current boost (0 unless a cinematic beat is running).
+ */
+const showLights: Array<{ l: THREE.DirectionalLight; base: number }> = [];
+{
+  const add = (c: number, i: number, x: number, y: number, z: number) => {
+    const l = new THREE.DirectionalLight(c, 0);
+    l.position.set(x, y, z);
+    l.visible = false;
+    scene.add(l);
+    showLights.push({ l, base: i });
+  };
+  add(0xffffff, 2.6, 1.6, 3.2, 2.4); // crisp key
+  add(0x9ad8ff, 3.2, -2.2, 1.4, -3.0); // cold rim from behind
+  add(0xffb27a, 0.9, 0.2, -2.5, 0.8); // warm bounce under the wings
+}
+const uShow = { value: 0 };
+const envMats: Array<{ m: THREE.MeshStandardMaterial; base: number }> = [];
+let boost = 0;
+let lookNow = -1;
+function applyLook(k: number): void {
+  if (k === lookNow) return;
+  lookNow = k;
+  for (const s of showLights) {
+    s.l.visible = k > 0.001;
+    s.l.intensity = s.base * k;
+  }
+  uShow.value = k;
+  for (const e of envMats) e.m.envMapIntensity = e.base * (1 + 0.55 * k);
+}
+/** boss-intro beats: 0..1 showcase emphasis on the gameplay jets (always ramp back to 0 when combat starts) */
+export function setJetShowcaseBoost(k: number): void {
+  boost = Math.max(0, Math.min(1, k));
+}
+
 onCanvasCacheReset(() => dropRenderer());
 
 /**
@@ -72,6 +109,7 @@ function triplanarHull(mat: THREE.MeshStandardMaterial): void {
   paintNow = JET_PAINT[0];
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWorldToJet = { value: worldToJet };
+    shader.uniforms.uShow = uShow;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 uniform mat4 uWorldToJet;
@@ -87,6 +125,7 @@ varying vec3 vTriNrm;`)
       .replace('#include <common>', `#include <common>
 varying vec3 vTriPos;
 varying vec3 vTriNrm;
+uniform float uShow;
 float triLum = 0.5;`)
       .replace(
         '#include <map_fragment>',
@@ -100,13 +139,14 @@ float triLum = 0.5;`)
           vec4 tc = tx * w.x + ty * w.y + tz * w.z;
           triLum = dot(tc.rgb, vec3(0.333));
           // paint + panel-seam AO (low contrast) + cavity: faces turned down / inward sit in shadow
-          float ao = mix(0.72, 1.0, smoothstep(0.12, 0.6, triLum));
-          float cavity = mix(0.62, 1.0, smoothstep(-0.7, 0.35, normalize(vTriNrm).y));
+          // (showcase: deeper panel AO + crevice shading)
+          float ao = mix(mix(0.72, 0.5, uShow), 1.0, smoothstep(0.12, 0.6, triLum));
+          float cavity = mix(mix(0.62, 0.42, uShow), 1.0, smoothstep(-0.7, 0.35, normalize(vTriNrm).y));
           diffuseColor.rgb *= ao * cavity;
         }`
       )
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = clamp(roughnessFactor * mix(1.25, 0.85, triLum), 0.05, 1.0);`);
+roughnessFactor = clamp(roughnessFactor * mix(1.25, 0.85, triLum) * mix(1.0, 0.62, uShow), 0.05, 1.0);`);
   };
   mat.customProgramCacheKey = () => 'jet-hull-paint';
   mat.needsUpdate = true;
@@ -163,6 +203,7 @@ export function ensureJetModel(): void {
           else m.material = sm;
         }
         const cur = (Array.isArray(m.material) ? m.material[i] : m.material) as THREE.MeshStandardMaterial;
+        if (cur.isMeshStandardMaterial) envMats.push({ m: cur, base: cur.envMapIntensity });
         if (cur.name === 'steel-01' || (pm.name === 'steel-01')) triplanarHull(cur);
       });
     });
@@ -250,6 +291,7 @@ export function drawJet3D(ctx: CanvasRenderingContext2D, x: number, y: number, s
   camera.lookAt(0, 0, 0.04);
   camera.updateProjectionMatrix();
   bankGroup.rotation.set(-pitch, 0, bank, 'ZXY');
+  applyLook(boost);
   setPaint(paint);
   syncHullSpace();
   r.render(scene, camera);
@@ -294,12 +336,98 @@ export function drawJetSide3D(ctx: CanvasRenderingContext2D, x: number, y: numbe
   camera.updateProjectionMatrix();
   // pitch about the wing axis (+ = nose up), roll about the nose axis
   bankGroup.rotation.set(-pitch, 0, roll, 'ZXY');
+  applyLook(boost);
   setPaint(paint);
   syncHullSpace();
   r.render(scene, camera);
   ctx.save();
   if (alpha < 1) ctx.globalAlpha *= Math.max(0, alpha);
   ctx.drawImage(r.domElement, 0, 0, pw, ph, x - cssW / 2, y - cssH / 2, cssW, cssH);
+  ctx.restore();
+  return true;
+}
+
+/** one jet of a showcase formation, in jet units (1 = nose-to-tail; nose = +Z, wings = X, up = +Y) */
+export interface ShowcaseJet {
+  pos: [number, number, number];
+  /** roll about the nose (+ = right wing down), pitch (+ = nose up), yaw (+ = nose toward -X) */
+  bank: number;
+  pitch: number;
+  yaw: number;
+  paint: number;
+}
+export interface ShowcaseCam {
+  eye: [number, number, number];
+  target: [number, number, number];
+  up: [number, number, number];
+  fov: number;
+}
+
+/**
+ * Pre-stage / boss-intro showcase: renders the whole formation through a free perspective camera into a (w x h) rect
+ * at (x, y), with the showcase lights / shading and dense distance fog in the stage's mood colour. Everything it
+ * changes on the shared scene (fog, camera lens, look, position) is put back before it returns, so the very next
+ * gameplay draw renders exactly as before.
+ */
+export function drawJetShowcase(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  jets: ShowcaseJet[],
+  cam: ShowcaseCam,
+  fog: { color: number; near: number; far: number },
+  alpha = 1
+): boolean {
+  ensureJetModel();
+  if (loadState !== 'ready' || jets.length === 0 || w < 8 || h < 8) return false;
+  const r = getRenderer();
+  if (!r) return false;
+  lastUse = performance.now();
+  // full-screen pass: cap the pixel count so the showcase stays inside the frame budget
+  const sc = Math.min(1, 1600 / w, isTouchDevice() ? 0.75 : 1);
+  const pw = Math.max(16, Math.round(w * sc));
+  const ph = Math.max(16, Math.round(h * sc));
+  if (pw !== rendererW || ph !== rendererH) {
+    r.setPixelRatio(1);
+    r.setSize(pw, ph, false);
+    rendererW = pw;
+    rendererH = ph;
+  }
+  camera.fov = cam.fov;
+  camera.aspect = w / h;
+  camera.near = 0.02;
+  camera.far = 60;
+  camera.position.set(...cam.eye);
+  camera.up.set(...cam.up).normalize();
+  camera.lookAt(...cam.target);
+  camera.updateProjectionMatrix();
+  const prevFog = scene.fog;
+  scene.fog = new THREE.Fog(fog.color, fog.near, fog.far);
+  applyLook(1);
+  r.autoClear = false;
+  r.clear();
+  for (const j of jets) {
+    bankGroup.position.set(...j.pos);
+    bankGroup.rotation.set(-j.pitch, j.yaw, j.bank, 'YXZ');
+    setPaint(j.paint);
+    syncHullSpace();
+    r.render(scene, camera);
+  }
+  // restore the gameplay rig exactly
+  r.autoClear = true;
+  bankGroup.position.set(0, 0, 0);
+  bankGroup.rotation.set(0, 0, 0);
+  scene.fog = prevFog;
+  applyLook(boost);
+  camera.fov = FOV;
+  camera.near = 0.05;
+  camera.far = 20;
+  camera.updateProjectionMatrix();
+  ctx.save();
+  if (alpha < 1) ctx.globalAlpha *= Math.max(0, alpha);
+  ctx.drawImage(r.domElement, 0, 0, pw, ph, x, y, w, h);
   ctx.restore();
   return true;
 }

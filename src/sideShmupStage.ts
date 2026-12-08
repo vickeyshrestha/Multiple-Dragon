@@ -17,6 +17,7 @@ import { ensureSanctumModel, renderSanctum, sanctumPlaneDepth, sanctumPortrait, 
 import { drawPanorama, ensurePanorama, wispLayer } from './photoPanorama';
 import { BOSS_VOICE, ShmupBossVoice } from './shmupBossVoice';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
+import { CineCam, JetShowcase, MOOD_STRATO, type CineTarget } from './shmupCinematic';
 import type { ShmupHost, ShmupPilotInfo } from './shmupStage';
 import type { FighterId } from './types';
 
@@ -280,7 +281,13 @@ export class SideShmupStage {
     window.addEventListener('pointercancel', this.onPointerUp);
     hostApi.sound.playShmupMusic(false);
     hostApi.sound.playJetRoar(2.4);
+    this.cine.reset();
+    this.show.start();
   }
+
+  /** pre-stage 3D jet showcase (60,000 ft cloud fog) and the boss intro camera */
+  private show = new JetShowcase('side', MOOD_STRATO, 7.5);
+  private cine = new CineCam();
 
   get docked(): boolean {
     return this.dockH > 0;
@@ -313,6 +320,8 @@ export class SideShmupStage {
   }
 
   destroy(): void {
+    this.show.reset();
+    this.cine.reset(); // the jets' showcase emphasis never outlives the stage
     this.radio.destroy();
     this.hostApi.canvas.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
@@ -322,10 +331,18 @@ export class SideShmupStage {
 
   // ------------------------------------------------------------ input
   onKey(code: string): void {
+    if (this.show.on && !this.show.released) {
+      if (['KeyZ', 'Enter', 'KeyX', 'Space', 'KeyA', 'KeyC'].includes(code)) this.show.skip();
+      return;
+    }
     if (code === 'KeyZ' || code === 'Enter') this.radio.skip();
   }
 
   private pointerDown(e: PointerEvent): void {
+    if (this.show.on && !this.show.released) {
+      this.show.skip();
+      return;
+    }
     if (e.pointerType === 'mouse') return;
     this.dragging = true;
     this.lastPX = e.clientX;
@@ -598,7 +615,7 @@ export class SideShmupStage {
     ev(200, () => this.needles(3));
     ev(STAGE_LEN, () => this.startDragon());
     this.radioCues.push(
-      { t: 1.2, lines: S1, clock: 'stage' },
+      { t: 0.35, lines: S1, clock: 'stage' }, // right away: it plays over the pre-stage jet showcase
       { t: 33 * TS, lines: S2, clock: 'wave' },
       { t: 78 * TS, lines: S3, clock: 'wave' },
       { t: 124 * TS, lines: S4, clock: 'wave' },
@@ -1005,6 +1022,18 @@ export class SideShmupStage {
     return (x - f.mouthX) ** 2 + (y - f.mouthY) ** 2 < hr * hr;
   }
 
+  private squadCineTarget(zoom: number): CineTarget | null {
+    const fly = this.pilots.filter((p) => p.state === 'fly' || p.state === 'enter');
+    if (!fly.length) return null;
+    let x = 0;
+    let y = 0;
+    for (const p of fly) {
+      x += p.x;
+      y += p.y;
+    }
+    return { x: Math.max(x / fly.length, this.W * 0.2), y: y / fly.length, zoom };
+  }
+
   private startDragon(): void {
     const d = this.dragon;
     const hp = 3800 * (1 + 0.5 * (this.pilots.length - 1));
@@ -1014,6 +1043,11 @@ export class SideShmupStage {
     });
     this.phase = 'boss';
     this.phaseT = 0;
+    this.show.skip(); // (dev jumps straight to the boss: never stay in the showcase)
+    this.cine.start(3.6, [
+      { until: 1.6, target: () => (this.dragon.on ? { x: Math.min(this.dragon.x, this.W * 0.82), y: this.dragon.y, zoom: 1.45 } : null) },
+      { until: 2.7, target: () => this.squadCineTarget(1.32) },
+    ], this.W, this.H);
     const url = sanctumPortrait();
     if (url) this.dragonPortraitUrl = url;
     this.radio.play(this.lines(S_DRAGON_IN));
@@ -1325,7 +1359,17 @@ export class SideShmupStage {
     this.view();
     this.time += dt;
     this.dragonVoice?.update(dt, this.dragon.on && this.dragon.mode !== 'die');
-    this.phaseT += dt;
+    if (this.show.on) {
+      const wasReleased = this.show.released;
+      this.show.update(dt);
+      if (this.show.released && !wasReleased) {
+        // the dissolve begins: the squadron flies in for real and the short STAGE title runs
+        this.pilots.forEach((p) => this.placeForEntry(p, 0.05));
+        this.phaseT = 1.2;
+      }
+    }
+    if (!this.show.on || this.show.released) this.phaseT += dt; // the intro waits for the showcase
+    this.cine.update(dt, this.W, this.H);
     if (this.phase === 'flight' && this.waveClock < STAGE_LEN) this.waveClock += dt;
     this.fadeIn = Math.max(0, this.fadeIn - dt * 1.2);
     this.flash = Math.max(0, this.flash - dt * 1.6);
@@ -1361,6 +1405,10 @@ export class SideShmupStage {
     }
     for (const p of this.pilots) {
       const ed = this.hostApi.padEdges(p.info.slotIdx);
+      if (this.show.on && !this.show.released) {
+        if (ed.skip || ed.bomb) this.show.skip();
+        continue;
+      }
       if (ed.skip) this.radio.skip();
     }
     this.radio.update(dt);
@@ -1831,6 +1879,7 @@ export class SideShmupStage {
     ctx.rect(0, 0, W, H);
     ctx.clip();
     if (this.shake > 0) ctx.translate((R() - 0.5) * this.shake, (R() - 0.5) * this.shake);
+    this.cine.apply(ctx, W, H); // boss-intro camera (identity in gameplay)
     this.drawBackground(ctx);
     const d = this.dragon;
     let frame: SanctumFrame | null = null;
@@ -1860,17 +1909,19 @@ export class SideShmupStage {
     if (d.on && d.mode === 'laser' && frame) this.drawLaser(ctx, frame);
     this.drawCapsules(ctx);
     this.drawShots(ctx);
-    this.drawPilots(ctx);
+    if (!this.show.on || this.show.released) this.drawPilots(ctx); // the showcase renders the squadron itself
     this.drawBullets(ctx);
     this.drawStarsAndFx(ctx);
     ctx.restore();
+    this.cine.drawBars(ctx, W, H);
+    if (this.show.on) this.show.draw(ctx, W, H, this.u, this.pilots.length, this.time);
     this.drawDock(ctx);
-    this.drawHud(ctx);
+    if (!this.show.on || this.show.released) this.drawHud(ctx);
     if (this.flash > 0) {
       ctx.fillStyle = `rgba(255,255,255,${Math.min(1, this.flash)})`;
       ctx.fillRect(0, 0, W, H);
     }
-    if (this.phase === 'intro' || (this.phase === 'flight' && this.phaseT < 1.2 && this.time < 6)) this.drawTitle(ctx);
+    if ((this.phase === 'intro' && (!this.show.on || this.show.released)) || (this.phase === 'flight' && this.phaseT < 1.2 && this.time < 6)) this.drawTitle(ctx);
     const fade = Math.max(this.fadeIn, this.fadeOut);
     if (fade > 0) {
       ctx.fillStyle = this.fadeOut > 0 ? `rgba(255,255,255,${fade})` : `rgba(0,0,0,${fade})`;
