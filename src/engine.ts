@@ -2415,9 +2415,9 @@ export class BeatEmUpEngine {
         gp1Idx = p1i;
       }
     }
-    // Start on any controller that isn't another player's always reaches the pause logic (a reconnected pad can come
-    // back under a new index, which used to leave P1 unable to pause from the controller)
-    if (!(gp1 && gp1.startPressed)) {
+    // with every seat taken (no drop-in possible), Start on a controller that isn't another player's still pauses
+    // (a reconnected pad can come back under a new index); otherwise an unassigned pad's Start is a drop-in join
+    if (!(gp1 && gp1.startPressed) && this.extraPlayers.length + this.pendingJoins.length >= 3) {
       const taken = new Set(this.extraPlayers.map((sl) => padIndexOf(sl.device)).filter((i) => i >= 0));
       for (const pj of this.pendingJoins) taken.add(padIndexOf(pj.device));
       const stray = pads.findIndex((p, idx) => p.connected && p.startPressed && !taken.has(idx));
@@ -2697,7 +2697,7 @@ export class BeatEmUpEngine {
       const claimed = new Set<number>();
       const p1Idx = padIndexOf(this.p1Device);
       if (p1Idx >= 0) claimed.add(p1Idx);
-      else if (this.p1ActiveBrand !== 'keyboard') claimed.add(this.p1ActivePadIndex);
+      else if (this.p1ActiveBrand !== 'keyboard' || this.p1PadUsed) claimed.add(this.p1ActivePadIndex);
       for (const s of this.extraPlayers) {
         const si = padIndexOf(s.device);
         if (si >= 0) claimed.add(si);
