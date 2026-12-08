@@ -21,13 +21,14 @@ const ELEV = (15 * Math.PI) / 180;
 /** raw model coordinates (Y up, front = +Z) */
 const RAW = {
   wheels: [
-    { z: 0.32, side: 1 },
-    { z: 0.32, side: -1 },
-    { z: -0.36, side: 1 },
-    { z: -0.36, side: -1 },
+    { z: 0.336, side: 1 },
+    { z: 0.336, side: -1 },
+    { z: -0.37, side: 1 },
+    { z: -0.37, side: -1 },
   ],
-  wheelY: -0.155,
-  wheelR: 0.098,
+  /** axle centres least-squares fitted to the tyre treads (spinning about anything else makes them wobble) */
+  wheelY: -0.127,
+  wheelR: 0.118,
   wheelX: 0.17,
   turretMinY: 0.183,
   turretZ: [-0.13, 0.2] as const,
@@ -95,6 +96,7 @@ let renderer: THREE.WebGLRenderer | null = null;
 let rendererW = 0;
 let rendererH = 0;
 let lastUse = 0;
+let lastKey = '';
 let idleTimer: number | null = null;
 const scene = new THREE.Scene();
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -6000, 6000);
@@ -197,7 +199,6 @@ async function buildRig(): Promise<Rig> {
   const idx = geo.getIndex()!;
   const triCount = idx.count / 3;
   const lists: number[][] = [[], [], [], [], [], []]; // 0 body, 1..4 wheels, 5 turret
-  const wheelBoxes = RAW.wheels.map(() => new THREE.Box3());
   for (let t = 0; t < triCount; t++) {
     const a = idx.getX(t * 3);
     const b = idx.getX(t * 3 + 1);
@@ -206,7 +207,7 @@ async function buildRig(): Promise<Rig> {
     const y = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
     const z = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
     let part = 0;
-    if (Math.abs(x) > RAW.wheelX && y < RAW.wheelY + RAW.wheelR * 0.72) {
+    if (Math.abs(x) > RAW.wheelX && y < RAW.wheelY + RAW.wheelR * 0.8) {
       for (let w = 0; w < 4; w++) {
         const wd = RAW.wheels[w];
         if (Math.sign(x) !== wd.side) continue;
@@ -217,9 +218,6 @@ async function buildRig(): Promise<Rig> {
       }
     }
     if (part === 0 && y > RAW.turretMinY && z > RAW.turretZ[0] && z < RAW.turretZ[1]) part = 5;
-    if (part >= 1 && part <= 4) {
-      for (const v of [a, b, c]) wheelBoxes[part - 1].expandByPoint(tmpV.set(pos.getX(v), pos.getY(v), pos.getZ(v)));
-    }
     lists[part].push(a, b, c);
   }
 
@@ -266,11 +264,7 @@ async function buildRig(): Promise<Rig> {
   body.add(partMesh(lists[0]));
   const wheels: THREE.Group[] = [];
   for (let w = 0; w < 4; w++) {
-    const box = wheelBoxes[w];
-    const wd = RAW.wheels[w];
-    const wz = box.isEmpty() ? wd.z : (box.min.z + box.max.z) / 2;
-    const wy = box.isEmpty() ? RAW.wheelY : minY + (box.max.z - box.min.z) / 2;
-    const c = N(cx, wy, wz);
+    const c = N(cx, RAW.wheelY, RAW.wheels[w].z);
     const grp = new THREE.Group();
     grp.position.copy(c);
     const m = partMesh(lists[1 + w]);
@@ -311,6 +305,7 @@ function dropRenderer(): void {
   }
   renderer = null;
   rendererW = rendererH = 0;
+  lastKey = '';
 }
 
 export function releasePoliceTruckRenderer(): void {
@@ -365,9 +360,11 @@ export function drawPoliceTruck3D(ctx: CanvasRenderingContext2D, o: PoliceTruckP
   const cssW = Math.ceil(L * 1.7);
   const above = L * 0.82 + lift;
   const cssH = Math.ceil(above + L * 0.42);
-  const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1 : 1.25);
-  const pw = Math.max(2, Math.round(cssW * pr));
-  const ph = Math.max(2, Math.round(cssH * pr));
+  const pw = Math.max(2, Math.round(cssW));
+  const ph = Math.max(2, Math.round(cssH));
+  // a parked truck / settled wreck does not change: reuse the last frame instead of re-rendering it
+  const key = [Math.round(L), Math.round(o.heading * 200), Math.round(o.aimYaw * 200), Math.round(o.wheelSpin * 50), Math.round(liftRaw), Math.round((o.roll ?? 0) * 200), Math.round((o.pitch ?? 0) * 200), Math.round((o.recoil ?? 0) * 40), Math.round((o.flash ?? 0) * 40), Math.round((o.char ?? 0) * 40), o.noTurret ? 1 : 0, o.noContact ? 1 : 0].join(',');
+  const cached = key === lastKey && pw === rendererW && ph === rendererH;
   if (pw !== rendererW || ph !== rendererH) {
     r.setPixelRatio(1);
     r.setSize(pw, ph, false);
@@ -392,7 +389,7 @@ export function drawPoliceTruck3D(ctx: CanvasRenderingContext2D, o: PoliceTruckP
   if (root.parent !== scene) scene.add(root);
   root.updateMatrixWorld(true);
 
-  const mapSize = isTouchDevice() ? 512 : 1024;
+  const mapSize = 512;
   if (sun.shadow.mapSize.x !== mapSize) {
     sun.shadow.mapSize.set(mapSize, mapSize);
     sun.shadow.map?.dispose();
@@ -420,7 +417,8 @@ export function drawPoliceTruck3D(ctx: CanvasRenderingContext2D, o: PoliceTruckP
   camera.top = above;
   camera.bottom = -(cssH - above);
   camera.updateProjectionMatrix();
-  r.render(scene, camera);
+  if (!cached) r.render(scene, camera);
+  lastKey = o.noContact ? '' : key;
 
   const left = o.screenX - cssW / 2;
   const top = o.groundY - above + (o.vibY ?? 0);

@@ -9936,7 +9936,7 @@ export class BeatEmUpEngine {
   // ===================== Final Stage: Nepal Police armoured truck (ally in the first Quesadilla fight) =====================
 
   private policeAlly: {
-    phase: 'enter' | 'fight' | 'launched' | 'wreck';
+    phase: 'enter' | 'fight' | 'parked' | 'launched' | 'wreck';
     x: number;
     z: number;
     heading: number;
@@ -10038,8 +10038,6 @@ export class BeatEmUpEngine {
       };
       a.tx = this.cameraX + this.viewW * 0.3;
       a.tz = a.z + 20;
-      this.sound.playSiren();
-      this.sound.playPoliceEngine(1.2);
       this.spawnSpark(this.cameraX + this.viewW * 0.5, this.laneTop - 10, 'NEPAL POLICE TO THE RESCUE!', '#60a5fa');
     }
     a.t += dt;
@@ -10065,6 +10063,17 @@ export class BeatEmUpEngine {
       if (a.shot.t > 0.32) a.shot = null;
     }
 
+    // survived the fight (Quesadilla fled before he could stomp it): park where it stands, never tag along
+    if ((a.phase === 'enter' || a.phase === 'fight') && (wave.cleared || !q || q.hp <= 0 || this.pendingMiniExitDone || this.bossCutscene?.mode === 'miniOutro')) {
+      if (!this.policeStomp) a.phase = 'parked';
+    }
+    if (a.phase === 'parked') {
+      a.speed = Math.max(0, a.speed - 400 * dt);
+      a.x += Math.cos(a.heading) * a.speed * dt;
+      a.z += (Math.sin(a.heading) * a.speed * dt) / POLICE_DEPTH_K;
+      a.wheelSpin += (a.speed * dt) / Math.max(1, this.policeLenPx(a.z) * 0.1);
+      return;
+    }
     if (a.phase === 'enter' || a.phase === 'fight') {
       // Quesadilla snaps at 40% HP: he goes for the truck (once)
       if (q && q.hp > 0 && !this.policeStompDone && !this.policeStomp && q.hp <= q.maxHp * 0.4 && a.phase === 'fight') {
@@ -10104,7 +10113,7 @@ export class BeatEmUpEngine {
       a.z += (Math.sin(a.heading) * a.speed * dt) / POLICE_DEPTH_K;
       const b = this.getWalkableBounds(a.x);
       a.z = Math.max(b.minY + 8, Math.min(b.maxY - 10, a.z));
-      a.wheelSpin += (a.speed * dt) / Math.max(1, this.policeLenPx(a.z) * 0.09);
+      a.wheelSpin += (a.speed * dt) / Math.max(1, this.policeLenPx(a.z) * 0.1);
       // turret tracks Quesadilla
       if (q && q.hp > 0) {
         const want = Math.atan2((q.z - a.z) * POLICE_DEPTH_K, q.x - a.x);
@@ -10119,18 +10128,13 @@ export class BeatEmUpEngine {
             a.fireT = 5;
             a.recoil = 1;
             a.shot = { x0: a.muzzleWX || a.x, y0: a.muzzleY || a.z - 120, x1: q.x, y1: q.z - 80 + q.yOffset, t: 0, hit: false };
-            this.sound.playBazookaFire();
+            this.sound.playTankShellBoom();
             const R = Math.random;
             for (let i = 0; i < 3; i++) {
               this.pushBlast({ k: BFX.SMOKE, x: a.shot.x0, y: a.shot.y0, vx: (R() - 0.5) * 40, vy: -30 - R() * 30, life: 0.8 + R() * 0.4, size: 12 + R() * 10, c: 1, grow: 0.8 });
             }
           }
         }
-      }
-      a.sirenT -= dt;
-      if (a.sirenT <= 0) {
-        a.sirenT = 6;
-        if (a.t > 1) this.sound.playSiren();
       }
     } else if (a.phase === 'launched') {
       a.vy -= 1900 * dt;
@@ -10295,7 +10299,7 @@ export class BeatEmUpEngine {
   private drawPoliceAlly(a: NonNullable<BeatEmUpEngine['policeAlly']>): void {
     const ctx = this.ctx;
     const L = this.policeLenPx(a.z);
-    const alive = a.phase === 'enter' || a.phase === 'fight';
+    const alive = a.phase === 'enter' || a.phase === 'fight' || a.phase === 'parked';
     const sx = a.x - this.cameraX;
     const res = drawPoliceTruck3D(ctx, {
       screenX: sx,
@@ -10311,7 +10315,7 @@ export class BeatEmUpEngine {
       flash: a.flash,
       char: a.phase === 'wreck' ? Math.min(1, 0.45 + a.t / 1.5) : a.phase === 'launched' ? 0.3 : 0,
       noTurret: !alive,
-      vibY: alive && a.speed > 20 ? Math.sin(this.realClock() * 40) * 0.6 : 0,
+      vibY: alive && a.phase !== 'parked' && a.speed > 20 ? Math.sin(this.realClock() * 40) * 0.6 : 0,
     });
     if (!res.ok) return;
     if (alive) {
