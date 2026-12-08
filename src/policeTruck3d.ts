@@ -21,15 +21,15 @@ const ELEV = (15 * Math.PI) / 180;
 /** raw model coordinates (Y up, front = +Z) */
 const RAW = {
   wheels: [
-    { z: 0.336, side: 1 },
-    { z: 0.336, side: -1 },
-    { z: -0.37, side: 1 },
-    { z: -0.37, side: -1 },
+    // hub centres measured from the round hub-cap pieces; the scan's wheels are not symmetric (front-left sits back)
+    { z: 0.347, y: -0.133, side: 1 },
+    { z: 0.291, y: -0.133, side: -1 },
+    { z: -0.368, y: -0.132, side: 1 },
+    { z: -0.36, y: -0.133, side: -1 },
   ],
   /** axle centres least-squares fitted to the tyre treads (spinning about anything else makes them wobble) */
-  wheelY: -0.127,
-  wheelR: 0.118,
-  wheelX: 0.17,
+  wheelR: 0.124,
+  wheelX: 0.15,
   turretMinY: 0.183,
   turretZ: [-0.13, 0.2] as const,
   turretPivot: [0, 0.02] as const, // x, z
@@ -199,25 +199,60 @@ async function buildRig(): Promise<Rig> {
   const idx = geo.getIndex()!;
   const triCount = idx.count / 3;
   const lists: number[][] = [[], [], [], [], [], []]; // 0 body, 1..4 wheels, 5 turret
+  // The tyres are made of ~140 separate little shells each (tread lugs, sidewalls, rim, bolts). A wheel takes WHOLE
+  // connected pieces only, and only pieces lying entirely inside its circle: a radius cut would tear lugs in half
+  // (half spinning, half glued to the body). Union-find over shared vertex indices gives the pieces.
+  const vCount = pos.count;
+  const par = new Int32Array(vCount);
+  for (let i = 0; i < vCount; i++) par[i] = i;
+  const find = (x: number): number => {
+    while (par[x] !== x) {
+      par[x] = par[par[x]];
+      x = par[x];
+    }
+    return x;
+  };
   for (let t = 0; t < triCount; t++) {
-    const a = idx.getX(t * 3);
-    const b = idx.getX(t * 3 + 1);
-    const c = idx.getX(t * 3 + 2);
-    const x = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3 - cx;
-    const y = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
-    const z = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
-    let part = 0;
-    if (Math.abs(x) > RAW.wheelX && y < RAW.wheelY + RAW.wheelR * 0.8) {
-      for (let w = 0; w < 4; w++) {
-        const wd = RAW.wheels[w];
-        if (Math.sign(x) !== wd.side) continue;
-        if (Math.hypot(z - wd.z, y - RAW.wheelY) <= RAW.wheelR) {
-          part = 1 + w;
+    const ra = find(idx.getX(t * 3));
+    const rb = find(idx.getX(t * 3 + 1));
+    const rc = find(idx.getX(t * 3 + 2));
+    par[rb] = ra;
+    par[rc] = ra;
+  }
+  // per piece: which wheel circle contains all of its vertices (-1 = none / mixed)
+  const pieceWheel = new Int8Array(vCount).fill(-2); // indexed by root; -2 = unset
+  for (let v = 0; v < vCount; v++) {
+    const r = find(v);
+    if (pieceWheel[r] === -1) continue;
+    const x = pos.getX(v) - cx;
+    const y = pos.getY(v);
+    const z = pos.getZ(v);
+    let w = -1;
+    if (Math.abs(x) >= RAW.wheelX) {
+      for (let i = 0; i < 4; i++) {
+        const wd = RAW.wheels[i];
+        if (Math.sign(x) === wd.side && Math.hypot(z - wd.z, y - wd.y) <= RAW.wheelR) {
+          w = i;
           break;
         }
       }
     }
-    if (part === 0 && y > RAW.turretMinY && z > RAW.turretZ[0] && z < RAW.turretZ[1]) part = 5;
+    if (pieceWheel[r] === -2) pieceWheel[r] = w;
+    else if (pieceWheel[r] !== w) pieceWheel[r] = -1;
+  }
+  for (let t = 0; t < triCount; t++) {
+    const a = idx.getX(t * 3);
+    const b = idx.getX(t * 3 + 1);
+    const c = idx.getX(t * 3 + 2);
+    const pw = pieceWheel[find(a)];
+    let part = 0;
+    if (pw >= 0) {
+      part = 1 + pw;
+    } else {
+      const y = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
+      const z = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+      if (y > RAW.turretMinY && z > RAW.turretZ[0] && z < RAW.turretZ[1]) part = 5;
+    }
     lists[part].push(a, b, c);
   }
 
@@ -264,7 +299,7 @@ async function buildRig(): Promise<Rig> {
   body.add(partMesh(lists[0]));
   const wheels: THREE.Group[] = [];
   for (let w = 0; w < 4; w++) {
-    const c = N(cx, RAW.wheelY, RAW.wheels[w].z);
+    const c = N(cx, RAW.wheels[w].y, RAW.wheels[w].z);
     const grp = new THREE.Group();
     grp.position.copy(c);
     const m = partMesh(lists[1 + w]);
