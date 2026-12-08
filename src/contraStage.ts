@@ -102,7 +102,7 @@ const SPEC: Record<EType, ESpec> = {
   raptor: { hp: 3, w: 182, h: 171, score: 200 }, // +40%
   dilo: { hp: 5, w: 64, h: 116, score: 300 },
   trike: { hp: 12, w: 420, h: 238, score: 1500 }, // +40%; takes ~12 hits (exempt from the one-hit rule)
-  ankylo: { hp: 34, w: 300, h: 140, score: 2000 }, // the 3D stegosaurus: tall enough for a crouching shot
+  ankylo: { hp: 14, w: 300, h: 140, score: 2000 }, // the 3D stegosaurus: ~14 hits (exempt from the one-hit rule)
   ptero: { hp: 3, w: 96, h: 40, score: 250, fly: true },
   trooper: { hp: 2, w: 50, h: 165, score: 150 }, // 3D soldiers, human height
   orb: { hp: 6, w: 70, h: 46, score: 500, fly: true },
@@ -186,6 +186,8 @@ interface Enemy {
   /** time spent standing in the lake / the sideways push of a hop out of it */
   wetT: number;
   hopVx: number;
+  /** soldiers: cooldown between evasive hops */
+  dodgeT: number;
 }
 interface Shot { on: boolean; x: number; y: number; vx: number; vy: number; dmg: number; kind: 0 | 1 | 2 | 3; life: number; owner: number; pierce: boolean; hits: number[] }
 type BKind = 'plasma' | 'spit' | 'mortar' | 'wave' | 'rock' | 'flame' | 'acid';
@@ -342,7 +344,7 @@ export class ContraStage {
   private heroes: Hero[] = [];
   private enemies = pool<Enemy>(64, () => ({
     on: false, id: 0, t: 'raptor' as EType, x: 0, y: 0, vx: 0, vy: 0, face: -1 as 1 | -1, hp: 1, max: 1, w: 10, h: 10, flash: 0,
-    mode: '', modeT: 0, fireT: 0, animT: 0, grounded: false, lock: false, runner: false, drop: null as CapKind | null, baseY: 0, aim: 0, burst: 0, spawned: 0, skin: 0, ph: 0, wetT: 0, hopVx: 0,
+    mode: '', modeT: 0, fireT: 0, animT: 0, grounded: false, lock: false, runner: false, drop: null as CapKind | null, baseY: 0, aim: 0, burst: 0, spawned: 0, skin: 0, ph: 0, wetT: 0, hopVx: 0, dodgeT: 0,
   }));
   /** the Phewa-lake GLSL water (same shader as Stage 2's lakeshore), rendered full-view and clipped to the water lanes */
   private water3d: RetroWaterShader | null = null;
@@ -1104,6 +1106,7 @@ export class ContraStage {
     e.ph = R();
     e.wetT = 0;
     e.hopVx = 0;
+    e.dodgeT = 0;
     e.grounded = false;
     let sy = s.y;
     if (typeof s.at === 'number') {
@@ -1816,32 +1819,78 @@ export class ContraStage {
     return { x: e.x + e.face * m.x, y: e.y + m.y };
   }
 
+  /** a platform a soldier can jump up onto: 60-250 above its feet, covering the landing spot ahead */
+  private ledgeAbove(e: Enemy, dir: number): Plat | null {
+    let best: Plat | null = null;
+    const lx = e.x + dir * 110;
+    for (const p of this.level.plats) {
+      if (!p.alive || p.kind === 'floor' || p.y > e.y - 60 || p.y < e.y - 250) continue;
+      if (lx < p.x0 + 20 || lx > p.x1 - 20) continue;
+      if (!best || p.y > best.y) best = p;
+    }
+    return best;
+  }
+
+  /** jump with enough lift to clear `rise` units, carrying vx */
+  private soldierJump(e: Enemy, rise: number, vx: number): void {
+    e.vy = -Math.min(1180, Math.sqrt(2 * GRAV * Math.max(60, rise + 45)));
+    e.vx = vx;
+    e.grounded = false;
+    e.mode = 'go';
+    e.burst = 0;
+  }
+
   private uTrooper(e: Enemy, dt: number, dx: number, dy: number, tgt: Hero | null): void {
     // gait phase follows ground speed so the planted foot never skates (reversed when backing off)
     const F = soldierFrames(e.skin);
-    if (F && e.vx !== 0) e.ph += (e.vx * e.face >= 0 ? 1 : -1) * (Math.abs(e.vx) * dt) / (e.runner ? F.runCycle : F.walkCycle);
+    const fast = e.runner || Math.abs(e.vx) > 160;
+    if (F && e.vx !== 0) e.ph += (e.vx * e.face >= 0 ? 1 : -1) * (Math.abs(e.vx) * dt) / (fast ? F.runCycle : F.walkCycle);
+    e.dodgeT = Math.max(0, e.dodgeT - dt);
+    const camL = this.camX + 34;
+    const camR = this.camX + this.VW - 34;
+    const onScreen = e.x > camL && e.x < camR;
     const g = this.walkPhys(e, dt);
     if (!g) {
       e.x += e.vx * dt;
+      // once in play a soldier never drifts off-screen where it can't be shot (it stays on the playfield plane)
+      if (!e.runner && e.spawned > 0) e.x = clamp(e.x, camL, camR);
       return;
     }
+    if (onScreen) e.spawned = 1;
+    const live = tgt && !tgt.sub ? tgt : null;
+    // evasive hop: a hero shot closing in at body height
+    if (live && onScreen && e.dodgeT <= 0) {
+      for (const sh of this.shots) {
+        if (!sh.on || Math.sign(sh.vx) !== Math.sign(e.x - sh.x) || Math.abs(sh.x - e.x) > 190 || sh.y < e.y - e.h || sh.y > e.y) continue;
+        e.dodgeT = 1.3 + R() * 0.8;
+        if (R() < 0.45) {
+          this.soldierJump(e, 150, e.face * (R() < 0.5 ? 120 : -120));
+          e.x += e.vx * dt;
+          return;
+        }
+        break;
+      }
+    }
     if (e.runner) {
-      e.vx = e.face * 250;
-      if (!this.ledgeAhead(e, 20) && e.y < GY - 20) {
-        // runners hop down off ledges like the jungle soldiers of old
-        e.vy = -300;
-        e.grounded = false;
-      } else if (!this.ledgeAhead(e, 20)) e.face = (-e.face) as 1 | -1;
+      e.vx = e.face * 300;
+      if (!this.ledgeAhead(e, 20)) {
+        // runners hop down off ledges, and leap gaps / water at ground level
+        if (e.y < GY - 20) {
+          e.vy = -300;
+          e.grounded = false;
+        } else this.soldierJump(e, 140, e.face * 340);
+      } else if (live && live.y < e.y - 80 && R() < 1.5 * dt) {
+        const up = this.ledgeAbove(e, e.face);
+        if (up) this.soldierJump(e, e.y - up.y, e.face * 300);
+      }
       e.fireT -= dt;
-      if (e.fireT <= 0 && tgt && !tgt.sub && Math.sign(dx) === e.face) {
+      if (e.fireT <= 0 && live && Math.sign(dx) === e.face) {
         e.fireT = 1.2 + R() * 1.0;
         const m = this.trooperMuzzle(e, true);
         // snap-shot on the run, roughly at the hero (no longer only dead level)
-        const a = Math.atan2(tgt.y - 90 - m.y, tgt.x - m.x);
-        const lim = 0.5;
+        const a = Math.atan2(live.y - 90 - m.y, live.x - m.x);
         const base = e.face > 0 ? 0 : Math.PI;
-        let d = Math.atan2(Math.sin(a - base), Math.cos(a - base));
-        d = clamp(d, -lim, lim);
+        const d = clamp(Math.atan2(Math.sin(a - base), Math.cos(a - base)), -0.5, 0.5);
         this.plasma(m.x, m.y, base + d, 420);
       }
       e.x += e.vx * dt;
@@ -1858,11 +1907,11 @@ export class ContraStage {
         e.fireT = 0.14;
         const m = this.trooperMuzzle(e, false);
         let ang = e.aim;
-        if (tgt && !tgt.sub) {
+        if (live) {
           const sp = 460;
-          const tt = Math.hypot(tgt.x - m.x, tgt.y - 80 - m.y) / sp;
-          const px = tgt.x + tgt.vx * tt * 0.7;
-          const py = tgt.y - 80 + (tgt.ground ? 0 : tgt.vy * tt * 0.3);
+          const tt = Math.hypot(live.x - m.x, live.y - 80 - m.y) / sp;
+          const px = live.x + live.vx * tt * 0.7;
+          const py = live.y - 80 + (live.ground ? 0 : live.vy * tt * 0.3);
           const a = Math.atan2(py - m.y, px - m.x);
           const d = Math.atan2(Math.sin(a - e.aim), Math.cos(a - e.aim));
           ang = e.aim + clamp(d, -0.42, 0.42); // stays within the drawn barrel's sector
@@ -1871,7 +1920,7 @@ export class ContraStage {
         if (e.burst >= 4) {
           e.mode = 'go';
           e.modeT = 0;
-          e.fireT = 1.1 + R() * 0.9;
+          e.fireT = 0.9 + R() * 0.8;
           e.burst = 0;
         }
       }
@@ -1880,19 +1929,49 @@ export class ContraStage {
     e.face = dx > 0 ? 1 : -1;
     const dist = Math.abs(dx);
     const canStep = this.ledgeAhead(e, 24);
-    // close in to a firing range and keep shuffling instead of standing like a target
-    if (dist > 430 && canStep) e.vx = e.face * 175;
-    else if (dist < 210 && this.ledgeAhead({ ...e, face: (-e.face) as 1 | -1 } as Enemy, 24)) e.vx = -e.face * 120;
-    else e.vx = canStep && Math.sin(e.animT * 1.7 + e.id) > 0.55 ? e.face * 90 : 0;
+    const back = (-e.face) as 1 | -1;
+    // vertical play: jump up to a hero on a ledge, drop down to one below, leap gaps toward them
+    if (live && live.y < e.y - 70 && dist < 520) {
+      const up = this.ledgeAbove(e, e.face) ?? this.ledgeAbove(e, back);
+      if (up && R() < 2.2 * dt) {
+        const dir = this.ledgeAbove(e, e.face) === up ? e.face : back;
+        this.soldierJump(e, e.y - up.y, dir * 240);
+        e.x += e.vx * dt;
+        return;
+      }
+    }
+    if (live && !canStep && dist > 120) {
+      if (live.y > e.y + 60) {
+        e.vy = -320; // hop down off the ledge toward the hero
+        e.vx = e.face * 230;
+        e.grounded = false;
+        e.x += e.vx * dt;
+        return;
+      }
+      if (e.y >= GY - 20 && R() < 3 * dt) {
+        this.soldierJump(e, 150, e.face * 330); // leap the gap / water
+        e.x += e.vx * dt;
+        return;
+      }
+    }
+    // sprint to a firing range, then keep repositioning (short dashes) instead of standing like a target
+    if (dist > 430 && canStep) e.vx = e.face * 280;
+    else if (dist < 210 && this.ledgeAhead({ ...e, face: back } as Enemy, 24)) e.vx = back * 200;
+    else {
+      const dash = Math.sin(e.animT * 1.9 + e.id * 1.7);
+      const dirD = dash > 0.6 ? e.face : dash < -0.75 ? back : 0;
+      e.vx = dirD !== 0 && this.ledgeAhead({ ...e, face: dirD } as Enemy, 24) ? dirD * 230 : 0;
+    }
     e.aim = e.face > 0 ? 0 : Math.PI;
     e.fireT -= dt;
-    if (e.fireT <= 0 && tgt && !tgt.sub && e.x > this.camX + 10 && e.x < this.camX + this.VW - 10) {
+    if (e.fireT <= 0 && live && onScreen) {
       e.mode = 'aim';
       e.modeT = 0;
-      e.fireT = 0.28;
+      e.fireT = 0.25;
       e.burst = 0;
     }
     e.x += e.vx * dt;
+    if (e.spawned > 0) e.x = clamp(e.x, camL, camR);
   }
 
   private uOrb(e: Enemy, dt: number, tgt: Hero | null): void {
@@ -1977,7 +2056,7 @@ export class ContraStage {
   private hurtEnemy(e: Enemy, dmg: number, owner: number): void {
     if (!e.on || e.mode === 'die') return;
     // Stage 2-2: every non-boss enemy dies to a single hit, except the triceratops, which soaks a burst
-    if (e.t === 'trike') e.hp -= dmg >= 25 ? 4 : dmg > 0 ? 1 : 0;
+    if (e.t === 'trike' || e.t === 'ankylo') e.hp -= dmg >= 25 ? 4 : dmg > 0 ? 1 : 0;
     else e.hp = dmg > 0 ? 0 : e.hp;
     e.flash = 0.08;
     if (e.hp > 0) return;
@@ -4188,7 +4267,7 @@ export class ContraStage {
               const ai = this.aimIndex(e);
               spr = e.burst > 0 && e.fireT > 0.1 ? F.fire[ai] : F.aim[ai];
             } else if (e.vx !== 0) {
-              const arr = e.runner ? F.run : F.walk;
+              const arr = e.runner || Math.abs(e.vx) > 160 ? F.run : F.walk;
               spr = arr[Math.floor((((e.ph % 1) + 1) % 1) * arr.length) % arr.length];
             } else spr = F.idle[Math.floor(e.animT * 2.5) % F.idle.length];
           } else spr = e.vx !== 0 ? A.trooper[Math.floor(e.animT * 8) % 4] : A.trooper[4];
