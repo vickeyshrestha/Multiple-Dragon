@@ -58,7 +58,7 @@ const KINDS: Record<MachineKind, KindDef> = {
     ],
     wheelR: 0.074,
     wheelZ: 0.085,
-    tint: [4.3, 3.0, 0.62],
+    tint: [1.12, 1.1, 1.06],
     halfW: 0.98,
     above: 1.12,
     below: 0.5,
@@ -79,7 +79,7 @@ const KINDS: Record<MachineKind, KindDef> = {
     ],
     wheelR: 0.099,
     wheelZ: 0.055,
-    tint: [4.0, 1.0, 0.42],
+    tint: [1.12, 1.1, 1.06],
     halfW: 0.84,
     above: 0.95,
     below: 0.5,
@@ -328,7 +328,7 @@ async function buildRig(kind: MachineKind): Promise<MachineRig> {
   if (material.metalnessMap) {
     // ORM texture: occlusion lives in its red channel
     material.aoMap = material.metalnessMap;
-    material.aoMapIntensity = 1.35;
+    material.aoMapIntensity = 1;
   }
   material.metalness = 0.55; // scales the map; no env map here, so keep the albedo readable
   material.roughness = 1;
