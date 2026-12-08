@@ -241,6 +241,11 @@ function syncHullSpace(): void {
   worldToJet.copy(holder.matrixWorld).invert();
 }
 
+/** loaded OR failed: nothing more is coming (the stage loader stops waiting) */
+export function jetModelSettled(): boolean {
+  return loadState === 'ready' || loadState === 'failed';
+}
+
 export function jetModelReady(): boolean {
   return loadState === 'ready';
 }

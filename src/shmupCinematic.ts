@@ -401,6 +401,20 @@ export class JetShowcase {
     this.released = false;
   }
 
+  /** loading screen: draw one mid-orbit frame offscreen so the showcase renderer, sky and cloud sprites are built */
+  warm(ctx: CanvasRenderingContext2D, W: number, H: number, u: number): void {
+    const on = this.on;
+    const t = this.t;
+    this.on = true;
+    this.t = this.dur * 0.3;
+    try {
+      this.draw(ctx, W, H, u, 0);
+    } finally {
+      this.on = on;
+      this.t = t;
+    }
+  }
+
   /** where P1 sits in gameplay (call every frame before update / draw) */
   setHandoff(h: JetHandoff): void {
     this.handoff = h;

@@ -70,6 +70,11 @@ const uniforms = {
 
 onCanvasCacheReset(() => dropRenderer());
 
+/** loaded OR failed: nothing more is coming (the stage loader stops waiting) */
+export function chovarSettled(): boolean {
+  return loadState === 'ready' || loadState === 'failed';
+}
+
 export function chovarReady(): boolean {
   return loadState === 'ready';
 }

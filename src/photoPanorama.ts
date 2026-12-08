@@ -176,10 +176,18 @@ function bakeLoop(S: HTMLCanvasElement, B: number): HTMLCanvasElement {
 }
 
 /** Kick off loading + stitching (idempotent). */
+let panoFailed = false;
+/** built OR failed (the stage loader stops waiting) */
+export function panoramaSettled(): boolean {
+  return strip !== null || panoFailed;
+}
+
 export function ensurePanorama(): Promise<void> {
   if (!building) {
+    panoFailed = false;
     building = build().catch(() => {
       building = null; // allow a retry on the next stage load
+      panoFailed = true;
     });
   }
   return building;

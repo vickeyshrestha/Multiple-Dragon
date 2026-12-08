@@ -12,9 +12,10 @@
  * - Star Fox-style radio chatter; on touch devices the radio has its own comms dock under the play area
  * Everything is pooled (bullets, shots, stars, particles) so a dense screen costs no allocations per frame.
  */
-import { drawJetSide3D, ensureJetModel, JET_PAINT } from './fighterJet3d';
-import { ensureSanctumModel, renderSanctum, sanctumPlaneDepth, sanctumPortrait, sanctumUnproject, type SanctumFrame } from './sanctumDragon3d';
-import { drawPanorama, ensurePanorama, wispLayer } from './photoPanorama';
+import { drawJetSide3D, ensureJetModel, JET_PAINT, jetModelSettled } from './fighterJet3d';
+import { ShmupLoader } from './shmupLoader';
+import { ensureSanctumModel, renderSanctum, sanctumPlaneDepth, sanctumSettled, sanctumPortrait, sanctumUnproject, type SanctumFrame } from './sanctumDragon3d';
+import { drawPanorama, ensurePanorama, panoramaSettled, wispLayer } from './photoPanorama';
 import { BOSS_VOICE, ShmupBossVoice } from './shmupBossVoice';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { CineCam, JetOutro, JetShowcase, MOOD_STRATO, type CineTarget } from './shmupCinematic';
@@ -279,10 +280,46 @@ export class SideShmupStage {
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('pointercancel', this.onPointerUp);
-    hostApi.sound.playShmupMusic(false);
-    hostApi.sound.playJetRoar(2.4);
     this.cine.reset();
-    this.show.start();
+    this.loader = new ShmupLoader(this.warmSteps(), 'STAGE 3-2', () => {
+      this.loader = null;
+      hostApi.sound.playShmupMusic(false);
+      hostApi.sound.playJetRoar(2.4);
+      this.show.start();
+    });
+  }
+
+  /** LOADING phase: every image / model of the stage, each 3D renderer drawn once offscreen to compile its shaders */
+  private loader: ShmupLoader | null = null;
+  private warmSteps() {
+    const pic = (src: string) => ({
+      ready: () => img(src).complete, // loaded or failed
+      warm: (c: CanvasRenderingContext2D) => {
+        const i = img(src);
+        if (ready(i)) c.drawImage(i, 0, 0, 8, 8);
+      },
+    });
+    return [
+      pic(ASSETS.enemies),
+      ...ASSETS.jets.map(pic),
+      { ready: panoramaSettled, warm: (c: CanvasRenderingContext2D, w: number, h: number) => drawPanorama(c, 0, w, h) },
+      { ready: jetModelSettled, warm: (c: CanvasRenderingContext2D, w: number, h: number) => drawJetSide3D(c, w / 2, h / 2, 150 * this.u, 0, 0, 1, JET_PAINT[0]) },
+      {
+        ready: jetModelSettled,
+        warm: (c: CanvasRenderingContext2D, w: number, h: number) => {
+          this.syncHandoff();
+          this.show.warm(c, w, h, this.u);
+        },
+      },
+      {
+        ready: sanctumSettled,
+        warm: (_c: CanvasRenderingContext2D, w: number, h: number) => {
+          const d = sanctumPlaneDepth(w, h);
+          const pt = sanctumUnproject(w / 2, h / 2, d, w, h);
+          renderSanctum(w, h, 0, { x: pt.x, y: pt.y, depth: d, yaw: 0, pitch: 0, roll: 0, flapRate: 1, flapAmp: 0.45, glide: 0, jaw: 0.5, glow: 0.5, hurt: 1, fogColor: this.skyColors().fog });
+        },
+      },
+    ];
   }
 
   /** pre-stage 3D jet showcase (60,000 ft cloud fog) and the boss intro camera */
@@ -333,6 +370,7 @@ export class SideShmupStage {
 
   // ------------------------------------------------------------ input
   onKey(code: string): void {
+    if (this.loader) return; // LOADING screen: no input yet
     if (this.show.on && !this.show.released) {
       if (['KeyZ', 'Enter', 'KeyX', 'Space', 'KeyA', 'KeyC'].includes(code)) this.show.skip();
       return;
@@ -341,6 +379,7 @@ export class SideShmupStage {
   }
 
   private pointerDown(e: PointerEvent): void {
+    if (this.loader) return; // LOADING screen: no input yet
     if (this.show.on && !this.show.released) {
       this.show.skip();
       return;
@@ -1393,6 +1432,10 @@ export class SideShmupStage {
   update(dt: number): void {
     if (!this.ctx) return;
     this.view();
+    if (this.loader) {
+      this.loader.update(Math.min(dt, 0.1), this.W, this.H);
+      return;
+    }
     this.time += dt;
     this.dragonVoice?.update(dt, this.dragon.on && this.dragon.mode !== 'die');
     this.syncHandoff();
@@ -1923,6 +1966,10 @@ export class SideShmupStage {
   render(ctx: CanvasRenderingContext2D): void {
     this.ctx = ctx;
     this.view();
+    if (this.loader) {
+      this.loader.draw(ctx, this.W, this.H);
+      return;
+    }
     const W = this.W;
     const H = this.H;
     ctx.save();

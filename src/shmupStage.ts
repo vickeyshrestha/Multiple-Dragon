@@ -10,9 +10,10 @@
  * - Star Fox-style radio chatter (shmupRadio) on a timeline
  * Everything is pooled (bullets, shots, stars, particles) so a dense screen costs no allocations per frame.
  */
-import { drawJet3D, ensureJetModel, JET_PAINT } from './fighterJet3d';
-import { drawUfo3D, ensureUfoModel, ufoPortraitCanvas } from './ufo3d';
-import { chovarPortrait, chovarProject, chovarUnproject, ensureChovarModel, planeDepth, renderChovar, type ChovarFrame } from './chovarDragon3d';
+import { drawJet3D, ensureJetModel, JET_PAINT, jetModelSettled } from './fighterJet3d';
+import { ShmupLoader } from './shmupLoader';
+import { drawUfo3D, ensureUfoModel, ufoModelSettled, ufoPortraitCanvas } from './ufo3d';
+import { chovarPortrait, chovarProject, chovarSettled, chovarUnproject, ensureChovarModel, planeDepth, renderChovar, type ChovarFrame } from './chovarDragon3d';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { CineCam, JetOutro, JetShowcase, MOOD_JUNGLE, type CineTarget } from './shmupCinematic';
 import { Silhouette } from './shadowCaster';
@@ -328,10 +329,48 @@ export class ShmupStage {
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('pointercancel', this.onPointerUp);
-    hostApi.sound.playShmupMusic(false);
-    hostApi.sound.playJetRoar(2.4);
     this.cine.reset();
-    this.show.start();
+    this.loader = new ShmupLoader(this.warmSteps(), 'STAGE 1-2', () => {
+      this.loader = null;
+      hostApi.sound.playShmupMusic(false);
+      hostApi.sound.playJetRoar(2.4);
+      this.show.start();
+    });
+  }
+
+  /** LOADING phase: every image / model of the stage, each 3D renderer drawn once offscreen to compile its shaders */
+  private loader: ShmupLoader | null = null;
+  private warmSteps() {
+    const pic = (src: string) => ({
+      ready: () => img(src).complete, // loaded or failed
+      warm: (c: CanvasRenderingContext2D) => {
+        const i = img(src);
+        if (ready(i)) c.drawImage(i, 0, 0, 8, 8);
+      },
+    });
+    return [
+      pic(ASSETS.bg),
+      pic(ASSETS.clouds),
+      pic(ASSETS.enemies),
+      ...ASSETS.jets.map(pic),
+      { ready: jetModelSettled, warm: (c: CanvasRenderingContext2D, w: number, h: number) => drawJet3D(c, w / 2, h / 2, 104 * this.u, 0, 0, 1, JET_PAINT[0]) },
+      {
+        ready: jetModelSettled,
+        warm: (c: CanvasRenderingContext2D, w: number, h: number) => {
+          this.syncHandoff();
+          this.show.warm(c, w, h, this.u);
+        },
+      },
+      { ready: ufoModelSettled, warm: (c: CanvasRenderingContext2D, w: number, h: number) => drawUfo3D(c, { key: 'warm', x: w / 2, y: h / 2, width: w * 0.5, time: 0, viewH: h, beam: 1 }) },
+      {
+        ready: chovarSettled,
+        warm: (_c: CanvasRenderingContext2D, w: number, h: number) => {
+          const d = planeDepth(w, h);
+          const pt = chovarUnproject(w / 2, h / 2, d, w, h);
+          renderChovar(w, h, 0, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0, flapRate: 1, flapAmp: 0.48, glide: 0, hurt: 1 });
+        },
+      },
+    ];
   }
 
   /** P1 flies the 3D jet; P2 / P3 / P4 get the crimson / blue / emerald sheets by player number. */
@@ -376,6 +415,7 @@ export class ShmupStage {
   // ------------------------------------------------------------ input
   /** Keyboard / virtual-button edge from the engine. */
   onKey(code: string): void {
+    if (this.loader) return; // LOADING screen: no input yet
     if (this.show.on && !this.show.released) {
       if (['KeyZ', 'Enter', 'KeyX', 'Space', 'KeyA', 'KeyC'].includes(code)) this.show.skip();
       return;
@@ -390,6 +430,7 @@ export class ShmupStage {
   }
 
   private pointerDown(e: PointerEvent): void {
+    if (this.loader) return; // LOADING screen: no input yet
     if (this.show.on && !this.show.released) {
       this.show.skip();
       return;
@@ -1577,6 +1618,10 @@ export class ShmupStage {
   update(dt: number): void {
     if (!this.ctx) return;
     this.view();
+    if (this.loader) {
+      this.loader.update(Math.min(dt, 0.1), this.W, this.H);
+      return;
+    }
     const W = this.W;
     const H = this.H;
     const u = this.u;
@@ -2198,6 +2243,10 @@ export class ShmupStage {
   render(ctx: CanvasRenderingContext2D): void {
     this.ctx = ctx;
     this.view();
+    if (this.loader) {
+      this.loader.draw(ctx, this.W, this.H);
+      return;
+    }
     const W = this.W;
     const H = this.H;
     const u = this.u;

@@ -65,6 +65,11 @@ const under = new THREE.PointLight(0x67e8f9, 3, 2.2, 1.6);
 
 onCanvasCacheReset(() => dropRenderer());
 
+/** loaded OR failed: nothing more is coming (the stage loader stops waiting) */
+export function ufoModelSettled(): boolean {
+  return loadState === 'ready' || loadState === 'failed';
+}
+
 export function ufoModelReady(): boolean {
   return loadState === 'ready';
 }

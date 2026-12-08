@@ -66,6 +66,11 @@ const fog = new THREE.Fog(0xb9d3e6, 30, 160);
 
 onCanvasCacheReset(() => dropRenderer());
 
+/** loaded OR failed: nothing more is coming (the stage loader stops waiting) */
+export function sanctumSettled(): boolean {
+  return loadState === 'ready' || loadState === 'failed';
+}
+
 export function sanctumReady(): boolean {
   return loadState === 'ready';
 }
