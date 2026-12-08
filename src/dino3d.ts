@@ -1,5 +1,5 @@
 /**
- * Stage 2-2 3D dinosaurs (velociraptor + triceratops). Static sculpts (public/assets/models/stage2_2_raptor.glb,
+ * Stage 2-2 3D dinosaurs (velociraptor + triceratops + stegosaurus). Static sculpts (public/assets/models/stage2_2_raptor.glb,
  * stage2_2_trike.glb, textures -> 1K, gltfpack -si 0.07 / 0.12 -cc) animated with a vertex-shader rig:
  * alternating legs swing from the hips with a knee bend, the tail sways, the head bobs, the raptor tucks for its
  * pounce and the triceratops lowers its horns to charge.
@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import type { Spr } from './contraArt';
 
-type Species = 'raptor' | 'trike';
+type Species = 'raptor' | 'trike' | 'stego';
 
 interface SpeciesDef {
   url: string;
@@ -44,6 +44,21 @@ void leg(inout vec3 p, inout vec3 n, float w, vec2 hip, float kneeY, float a, fl
 const RAPTOR_RIG = `${COMMON}
 void dinoRig(inout vec3 p, inout vec3 n) {
   vec3 o = p;
+  // the sculpt holds its neck bolt upright with the head turned sideways (+X, at the lens once framed): swing the
+  // head round to the running direction (+Z), then lay the neck forward and lift the snout level
+  float hy = smoothstep(0.82, 0.95, o.y) * smoothstep(0.55, 0.7, o.z);
+  vec2 hxz = rot2(vec2(p.x, p.z - 0.8), 1.5708 * hy);
+  p.x = hxz.x; p.z = 0.8 + hxz.y;
+  n.xz = rot2(n.xz, 1.5708 * hy);
+  float nk = (-0.75 + sin(uPhase * 2.0) * 0.06 - uLeap * 0.25) * smoothstep(0.62, 0.84, o.y) * smoothstep(0.45, 0.62, o.z);
+  vec2 nq = rot2(vec2(p.z - 0.6, p.y - 0.72), nk);
+  p.z = 0.6 + nq.x; p.y = 0.72 + nq.y;
+  n.zy = rot2(n.zy, nk);
+  vec2 hb = vec2(0.6, 0.72) + rot2(vec2(0.2, 0.2), -0.75);
+  float hl = 0.6 * hy;
+  vec2 hq2 = rot2(vec2(p.z, p.y) - hb, hl);
+  p.z = hb.x + hq2.x; p.y = hb.y + hq2.y;
+  n.zy = rot2(n.zy, hl);
   float right = smoothstep(-0.04, 0.04, o.x);
   float lm = max(smoothstep(0.52, 0.4, o.y) * smoothstep(0.74, 0.62, o.z) * smoothstep(0.02, 0.14, o.z), smoothstep(0.13, 0.07, o.y));
   float run = 1.0 - uLeap;
@@ -60,14 +75,20 @@ void dinoRig(inout vec3 p, inout vec3 n) {
   p.z = 0.15 + tx.x; p.x = tx.y;
   vec2 ty = rot2(vec2(p.z - 0.15, p.y - 0.62), -uLeap * 0.1 * tw);
   p.z = 0.15 + ty.x; p.y = 0.62 + ty.y;
-  // head + neck: bob twice per stride, thrust forward on the leap
-  float hw = smoothstep(0.5, 0.66, o.z) * smoothstep(0.62, 0.78, o.y);
-  vec2 hq = rot2(vec2(p.z - 0.58, p.y - 0.74), (sin(uPhase * 2.0) * 0.07 - uLeap * 0.35) * hw);
-  p.z = 0.58 + hq.x; p.y = 0.74 + hq.y;
   // feathered arms flare on the pounce
   float aw = smoothstep(0.5, 0.62, o.z) * smoothstep(0.66, 0.5, o.y) * smoothstep(0.3, 0.42, o.y) * smoothstep(0.1, 0.2, abs(o.x));
   p.x += sign(o.x) * uLeap * 0.12 * aw;
   p.y += uLeap * 0.05 * aw;
+  // running lean (torso tips forward over the hips, tail lifts) + a roll over each planted foot - real 3D body motion
+  float up = smoothstep(0.28, 0.5, o.y);
+  float lean = -(0.14 + uLeap * 0.08) * up;
+  vec2 lq = rot2(vec2(p.z - 0.43, p.y - 0.45), lean);
+  p.z = 0.43 + lq.x; p.y = 0.45 + lq.y;
+  n.zy = rot2(n.zy, lean);
+  float roll = sin(uPhase) * 0.08 * run * up;
+  vec2 rq = rot2(vec2(p.x, p.y - 0.45), roll);
+  p.x = rq.x; p.y = 0.45 + rq.y;
+  n.xy = rot2(n.xy, roll);
 }`;
 
 const TRIKE_RIG = `${COMMON}
@@ -100,8 +121,44 @@ void dinoRig(inout vec3 p, inout vec3 n) {
   p.z = 1.8 + hq.x; p.y = 2.3 + hq.y;
 }`;
 
+const STEGO_RIG = `${COMMON}
+void dinoRig(inout vec3 p, inout vec3 n) {
+  vec3 o = p;
+  float right = smoothstep(-0.15, 0.15, o.x);
+  float front = smoothstep(0.9, 1.6, o.z);
+  float cols = smoothstep(-0.95, -0.65, o.z) * smoothstep(0.65, 0.35, o.z) + smoothstep(1.85, 2.15, o.z) * smoothstep(3.2, 2.9, o.z);
+  float lm = smoothstep(1.3, 0.9, o.y) * cols;
+  float s0 = sin(uPhase) * 0.3;
+  float s1 = sin(uPhase + 3.14159) * 0.3;
+  float b0 = -(0.5 + 0.5 * cos(uPhase)) * 0.5;
+  float b1 = -(0.5 + 0.5 * cos(uPhase + 3.14159)) * 0.5;
+  vec3 pFR = p; vec3 nFR = n; leg(pFR, nFR, lm, vec2(2.5, 1.35), 0.62, s0, b0);
+  vec3 pFL = p; vec3 nFL = n; leg(pFL, nFL, lm, vec2(2.5, 1.35), 0.62, s1, b1);
+  vec3 pHR = p; vec3 nHR = n; leg(pHR, nHR, lm, vec2(-0.15, 1.6), 0.8, s1, b1);
+  vec3 pHL = p; vec3 nHL = n; leg(pHL, nHL, lm, vec2(-0.15, 1.6), 0.8, s0, b0);
+  vec3 pF = mix(pFL, pFR, right); vec3 pH = mix(pHL, pHR, right);
+  vec3 nF = mix(nFL, nFR, right); vec3 nH = mix(nHL, nHR, right);
+  p = mix(pH, pF, front); n = normalize(mix(nH, nF, front));
+  // tail: lazy sway on the walk; the thagomizer swipe (uCharge) whips it out toward the lens and back, lifted
+  float tw = smoothstep(-0.8, -4.4, o.z);
+  float sway = (sin(uPhase) * 0.07 + uCharge * sin(uPhase) * 0.75) * tw;
+  vec2 tx = rot2(vec2(p.z + 0.8, p.x), sway);
+  p.z = tx.x - 0.8; p.x = tx.y;
+  n.zx = rot2(n.zx, sway);
+  p.y += uCharge * 0.4 * tw * tw * (0.6 + 0.4 * abs(sin(uPhase)));
+  // head: a low nod with the gait
+  float hw = smoothstep(3.0, 3.6, o.z);
+  vec2 hq = rot2(vec2(p.z - 3.2, p.y - 1.9), sin(uPhase * 2.0) * 0.05 * hw);
+  p.z = 3.2 + hq.x; p.y = 1.9 + hq.y;
+  // body sways over the planted legs
+  float roll = sin(uPhase) * 0.035 * smoothstep(0.9, 1.6, o.y);
+  vec2 rq = rot2(vec2(p.x, p.y - 1.0), roll);
+  p.x = rq.x; p.y = 1.0 + rq.y;
+}`;
+
 const DEFS: Record<Species, SpeciesDef> = {
-  raptor: { url: '/assets/models/stage2_2_raptor.glb', scale: 122, anchorZ: 0.43, box: { l: -1.32, r: 0.8, top: 1.25, bottom: -0.16 }, rig: RAPTOR_RIG },
+  raptor: { url: '/assets/models/stage2_2_raptor.glb', scale: 122, anchorZ: 0.43, box: { l: -1.32, r: 1.15, top: 1.2, bottom: -0.16 }, rig: RAPTOR_RIG },
+  stego: { url: '/assets/models/stage2_2_stego.glb', scale: 34, anchorZ: 1.2, box: { l: -5.8, r: 3.6, top: 4.5, bottom: -0.45 }, rig: STEGO_RIG },
   trike: { url: '/assets/models/stage2_2_trike.glb', scale: 44, anchorZ: 0.3, box: { l: -4.7, r: 4.4, top: 4.3, bottom: -0.45 }, rig: TRIKE_RIG },
 };
 
@@ -113,7 +170,7 @@ const ELEV = 0.2;
 
 export interface DinoFrames {
   run: Spr[];
-  /** raptor pounce / trike horn-charge cycle */
+  /** raptor pounce / trike horn-charge cycle / stegosaurus tail swipe */
   alt: Spr[];
 }
 
@@ -143,7 +200,7 @@ export function ensureDinoFrames(): void {
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.15;
       renderer.setPixelRatio(1);
-      for (const sp of ['raptor', 'trike'] as Species[]) {
+      for (const sp of ['raptor', 'trike', 'stego'] as Species[]) {
         try {
           // retry: a dropped download (busy connection) shouldn't leave the 2D stand-ins forever
           let gltf: Awaited<ReturnType<typeof loader.loadAsync>> | null = null;
@@ -253,7 +310,7 @@ function bake(renderer: THREE.WebGLRenderer, sp: Species, root: THREE.Object3D):
     uniforms.uLeap.value = 0;
     uniforms.uCharge.value = 0;
     // body rises twice per stride (each footfall)
-    bob.position.y = Math.abs(Math.sin(ph2)) * (sp === 'raptor' ? 0.03 : 0.05);
+    bob.position.y = Math.abs(Math.sin(ph2)) * (sp === 'raptor' ? 0.035 : 0.05);
     run.push(snap());
   }
   if (sp === 'raptor') {
@@ -269,7 +326,7 @@ function bake(renderer: THREE.WebGLRenderer, sp: Species, root: THREE.Object3D):
       const ph2 = (i / N) * Math.PI * 2;
       uniforms.uPhase.value = ph2;
       uniforms.uCharge.value = 1;
-      bob.position.y = Math.abs(Math.sin(ph2)) * 0.08;
+      bob.position.y = Math.abs(Math.sin(ph2)) * (sp === 'stego' ? 0.03 : 0.08);
       alt.push(snap());
     }
   }

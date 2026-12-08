@@ -322,8 +322,8 @@ export class BeatEmUpEngine {
   }
   private set shmup(s: ShmupStage | SideShmupStage | ContraStage | null) {
     this.shmupStage = s;
-    // the jet stages always run through the Sony Trinitron CRT look, whatever the menu filter is (not the Stage 2-2 run & gun)
-    document.querySelector('.arcade-shell')?.classList.toggle('force-trinitron', !!s && !(s instanceof ContraStage));
+    // the jet stages and the Stage 2-2 run & gun always run through the Sony Trinitron CRT look, whatever the menu filter is
+    document.querySelector('.arcade-shell')?.classList.toggle('force-trinitron', !!s);
   }
   /** touch buttons held during the Stage 2-2 run & gun */
   private touchHeld = new Set<string>();

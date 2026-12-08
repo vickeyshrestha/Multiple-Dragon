@@ -17,6 +17,7 @@ type MusicKey =
   | 'quesadilla2'
   | 'shmup'
   | 'shmupBoss'
+  | 'contra'
   | 'ending';
 /** Global background-music loudness multiplier (+20%). */
 const BGM_GAIN = 1.2;
@@ -37,6 +38,7 @@ const MUSIC: Record<MusicKey, { src: string; volume: number }> = {
   ending: { src: '/audio/ending.mp3', volume: 0.45 },
   shmup: { src: '/audio/stage1_2.mp3', volume: 0.45 }, // Stage 1-2 aerial pursuit
   shmupBoss: { src: '/audio/stage1_2_boss.mp3', volume: 0.48 }, // Stage 1-2 Alienship fight
+  contra: { src: '/audio/stage2_2.mp3', volume: 0.45 }, // Stage 2-2 Phewa Jurassic Run (dark synthwave)
 };
 
 const SHMUP_BLAST_URL = '/audio/shmup_explosion.wav';
@@ -418,7 +420,7 @@ export class SoundEngine {
   /** Stage 2-2 run & gun: the Pokhara theme while running, the stage-2 boss theme for the final boss */
   playContraMusic(boss: boolean): void {
     this.currentStage = 2;
-    this.playBossTrack(boss ? 'boss2' : 'stage2', !boss);
+    this.playBossTrack(boss ? 'boss2' : 'contra', !boss);
   }
 
   private playBossTrack(key: MusicKey, miniBoss: boolean): void {

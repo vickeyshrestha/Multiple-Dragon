@@ -50,6 +50,7 @@ export function warmHeroSheets(): void {
     sheetImg(f);
     walkImg(f);
   });
+  upImage();
 }
 function sheetImg(f: FighterId): HTMLImageElement {
   let i = sheetImgs.get(f);
@@ -181,6 +182,58 @@ export function heroWalk(f: FighterId): HeroSheet | null {
   const sh: HeroSheet = { frames, k: HERO_H / OUT_STAND_PX };
   walks.set(f, sh);
   return sh;
+}
+
+// ------------------------------------------------------------------ straight-up firing pose
+// contra_shootup.webp: one row of 4 heroes (Abhas, Manoj, Saroj, Kiran) firing straight up, same 2720x1530 at 60%.
+// Measured: body bounds with the baked muzzle flame cut off (top = barrel tip), head top, belt centre x.
+interface UpTemplate { rect: Rect; head: number; ax: number; muzzleX: number }
+const UP: Record<FighterId, UpTemplate> = {
+  khukuri: { rect: [138, 254, 635, 1482], head: 482, ax: 386, muzzleX: 497 },
+  striker: { rect: [798, 261, 1287, 1482], head: 481, ax: 1043, muzzleX: 1154 },
+  saroj: { rect: [1458, 255, 1941, 1482], head: 486, ax: 1701, muzzleX: 1814 },
+  kiran: { rect: [2104, 261, 2589, 1483], head: 477, ax: 2343, muzzleX: 2465 },
+};
+const UP_URL = '/sprites/contra/contra_shootup.webp';
+let upImg: HTMLImageElement | null = null;
+const ups = new Map<FighterId, HeroFrame>();
+function upImage(): HTMLImageElement {
+  if (!upImg) {
+    upImg = new Image();
+    upImg.decoding = 'async';
+    upImg.onload = () => (['saroj', 'kiran', 'striker', 'khukuri'] as FighterId[]).forEach((f) => heroUp(f));
+    upImg.src = UP_URL;
+  }
+  return upImg;
+}
+
+/** The keyed straight-up firing frame (feet anchored bottom-centre, same body height as the idle pose); null until loaded. */
+export function heroUp(f: FighterId): HeroFrame | null {
+  const done = ups.get(f);
+  if (done) return done;
+  const im = upImage();
+  if (!im.complete || !im.naturalWidth) return null;
+  const t = UP[f];
+  const [x0, y0, x1, y1] = t.rect;
+  const outK = OUT_STAND_PX / (y1 - t.head); // head-to-heel = the cached standing height
+  const pad = 6;
+  const sx = Math.max(0, x0 - pad);
+  const sy = y0 + 2; // start just under the baked flame
+  const ex = Math.min(2720, x1 + pad);
+  const ey = Math.min(1530, y1 + pad);
+  const w = Math.ceil((ex - sx) * outK);
+  const h = Math.ceil((ey - sy) * outK);
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  if (!g) return null;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(im, sx * SHEET_SCALE, sy * SHEET_SCALE, (ex - sx) * SHEET_SCALE, (ey - sy) * SHEET_SCALE, 0, 0, w, h);
+  chromaKey(g, w, h);
+  const fr: HeroFrame = { c, ax: (t.ax - sx) * outK, ay: (y1 + 1 - sy) * outK, mx: (t.muzzleX - sx) * outK, my: 0 };
+  ups.set(f, fr);
+  return fr;
 }
 
 /** Strip the neon-green backdrop (soft edge) and de-spill the green fringe within a pixel of the cut. One-off. */

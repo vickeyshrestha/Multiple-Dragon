@@ -107,7 +107,8 @@ void stagRig(inout vec3 p, inout vec3 n) {
   vec2 knee = vec2(p.x, 0.3);
   p.xy = knee + rot2(p.xy - knee, kb);
   // head + antlers about the neck (+ = nose down, antlers forward)
-  float hm = smoothstep(-0.2, -0.42, p.x) * smoothstep(0.86, 1.08, p.y);
+  // wide soft mask: the neck bends over a long span instead of shearing at a seam
+  float hm = smoothstep(-0.12, -0.46, p.x) * smoothstep(0.74, 1.12, p.y);
   vec2 neck = vec2(-0.33, 1.02);
   float ha = uHead * hm;
   p.xy = neck + rot2(p.xy - neck, ha);

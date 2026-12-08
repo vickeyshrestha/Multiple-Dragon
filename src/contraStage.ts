@@ -13,9 +13,10 @@
  * - Star Fox-style radio banter (ShmupRadio HTML overlay)
  * Everything is pooled; creatures, bosses, scenery tiles and patterns are pre-rendered once.
  */
-import { blit, bossPortrait, creatureArt, HERO_H, heroSheet, heroWalk, warmHeroSheets, type CreatureArt, type HeroFrame, type HeroSheet, type Spr } from './contraArt';
+import { blit, bossPortrait, creatureArt, HERO_H, heroSheet, heroUp, heroWalk, warmHeroSheets, type CreatureArt, type HeroFrame, type HeroSheet, type Spr } from './contraArt';
 import { buildLevel, GY, VH, WF, WS, ZONE_NAMES, type CapKind, type Cue, type EType, type Level, type ObstKind, type Plat, type RadioId, type SpawnSpec } from './contraLevel';
 import { drawPanorama, ensurePanorama } from './photoPanorama';
+import { RetroWaterShader } from './waterShader';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { dinoFrames, ensureDinoFrames } from './dino3d';
 import { dragonMouth, dragonPoint, DRAGON_BOX, ensureDragonModel, renderDragon, type DragonPose } from './stormDragon3d';
@@ -79,6 +80,8 @@ const GRAV = 2500;
 const HERO_W = 50;
 const HP_MAX = 5;
 const SHOT_SPEED = 1180;
+/** turrets sit on a pedestal so the gun is above the crouching-shot line (no ground enemy below it but the crawler bugs) */
+const TURRET_LIFT = 66;
 type Weapon = 'N' | 'S' | 'L' | 'H';
 const FIRE_GAP: Record<Weapon, number> = { N: 0.11, S: 0.2, L: 0.075, H: 0.068 };
 const CAP_COLORS: Record<CapKind, string> = { S: '#f97316', L: '#22d3ee', H: '#facc15', B: '#c084fc' };
@@ -89,14 +92,14 @@ const SPEC: Record<EType, ESpec> = {
   raptor: { hp: 3, w: 130, h: 122, score: 200 },
   dilo: { hp: 5, w: 64, h: 116, score: 300 },
   trike: { hp: 28, w: 300, h: 170, score: 1500 },
-  ankylo: { hp: 34, w: 200, h: 84, score: 2000 },
+  ankylo: { hp: 34, w: 300, h: 140, score: 2000 }, // the 3D stegosaurus: tall enough for a crouching shot
   ptero: { hp: 3, w: 96, h: 40, score: 250, fly: true },
   trooper: { hp: 2, w: 40, h: 124, score: 150 },
   orb: { hp: 6, w: 70, h: 46, score: 500, fly: true },
-  pod: { hp: 12, w: 64, h: 92, score: 800 },
+  pod: { hp: 12, w: 84, h: 120, score: 800 }, // 1.3x art
   crawler: { hp: 2, w: 56, h: 32, score: 150 },
   drone: { hp: 5, w: 120, h: 50, score: 600, fly: true },
-  turret: { hp: 10, w: 56, h: 56, score: 700 },
+  turret: { hp: 10, w: 56, h: 122, score: 700 }, // gun on a TURRET_LIFT pedestal
 };
 
 // ------------------------------------------------------------------ pooled entities
@@ -323,6 +326,10 @@ export class ContraStage {
     on: false, id: 0, t: 'raptor' as EType, x: 0, y: 0, vx: 0, vy: 0, face: -1 as 1 | -1, hp: 1, max: 1, w: 10, h: 10, flash: 0,
     mode: '', modeT: 0, fireT: 0, animT: 0, grounded: false, lock: false, runner: false, drop: null as CapKind | null, baseY: 0, aim: 0, burst: 0, spawned: 0,
   }));
+  /** the Phewa-lake GLSL water (same shader as Stage 2's lakeshore), rendered full-view and clipped to the water lanes */
+  private water3d: RetroWaterShader | null = null;
+  /** pre-rendered soft clouds + mist wisps (built once) */
+  private skyFx: { clouds: HTMLCanvasElement[]; wisps: HTMLCanvasElement[] } | null = null;
   private shots = pool<Shot>(260, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, dmg: 1, kind: 0 as 0 | 1 | 2 | 3, life: 0, owner: 0, pierce: false, hits: [] as number[] }));
   private ebul = pool<EBul>(320, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, r: 6, kind: 'plasma' as BKind, life: 0, dmg: 1, tx: 0, ty: 0, t: 0 }));
   private picks = pool<Pick>(24, () => ({ on: false, kind: 'hp' as Pick['kind'], x: 0, y: 0, vx: 0, vy: 0, t: 0, rest: false }));
@@ -398,6 +405,10 @@ export class ContraStage {
 
   destroy(): void {
     this.radio.destroy();
+    // free the water shader's WebGL context
+    const gl = this.water3d?.canvas.getContext('webgl');
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    this.water3d = null;
     this.hostApi.canvas.removeEventListener('pointerdown', this.onPointerDown);
   }
 
@@ -427,7 +438,7 @@ export class ContraStage {
     while (this.cueIdx < this.level.cues.length && this.level.cues[this.cueIdx].x < x) {
       const c = this.level.cues[this.cueIdx++];
       if (c.k === 'zone') this.zone = c.zone;
-      if (c.k === 'trickle') this.trickle = { mix: c.mix, every: c.every, t: 2 };
+      if (c.k === 'trickle') this.trickle = { mix: c.mix.filter((t) => t !== 'ptero'), every: c.every, t: 2 };
       if (c.k === 'mid') {
         this.mid.on = false;
         this.mid.mode = 'gone';
@@ -977,7 +988,7 @@ export class ContraStage {
         this.say(c.id);
         break;
       case 'trickle':
-        this.trickle = { mix: c.mix, every: c.every, t: c.every };
+        this.trickle = { mix: c.mix.filter((t) => t !== 'ptero'), every: c.every, t: c.every };
         break;
       case 'spawn':
         for (const s of c.s) this.enqueue(s, false);
@@ -1040,7 +1051,10 @@ export class ContraStage {
     }
   }
 
+  private static readonly NO_DROPS = true;
+
   private spawn(s: SpawnSpec, lock: boolean): Enemy | null {
+    if (s.t === 'ptero') return null; // no flying dinosaurs in Stage 2-2
     const e = take(this.enemies);
     if (!e) return null;
     const sp = SPEC[s.t];
@@ -1109,7 +1123,7 @@ export class ContraStage {
     const bt = this.hostApi.buttons(slot);
     let mx = mv.mx > 0.35 ? 1 : mv.mx < -0.35 ? -1 : 0;
     let my = mv.my > 0.45 ? 1 : mv.my < -0.45 ? -1 : 0;
-    let fire = bt.fire;
+    let fire = bt.fire || this.phase === 'play'; // Stage 2-2 auto-fire
     let jumpEdge = bt.jump && !h.prevJump;
     const bombEdge = bt.bomb && !h.prevBomb;
     h.prevJump = bt.jump;
@@ -1240,7 +1254,7 @@ export class ContraStage {
 
   private heroMuzzle(h: Hero): { x: number; y: number } {
     const p = this.heroPose(h);
-    if (p && h.aimY <= 0 && !(h.aimX === 0 && h.aimY < 0)) {
+    if (p && h.aimY <= 0) {
       const { sh, f } = p;
       if (f.mx !== null && f.my !== null) return { x: h.x + (f.mx - f.ax) * sh.k * h.face, y: h.y + (f.my - f.ay) * sh.k };
     }
@@ -1786,7 +1800,7 @@ export class ContraStage {
 
   private uTurret(e: Enemy, dt: number, tgt: Hero | null): void {
     if (!tgt) return;
-    const want = Math.round(Math.atan2(tgt.y - 80 - (e.y - 36), tgt.x - e.x) / (Math.PI / 4)) * (Math.PI / 4);
+    const want = Math.round(Math.atan2(tgt.y - 80 - (e.y - 36 - TURRET_LIFT), tgt.x - e.x) / (Math.PI / 4)) * (Math.PI / 4);
     let d = want - e.aim;
     while (d > Math.PI) d -= TAU;
     while (d < -Math.PI) d += TAU;
@@ -1794,7 +1808,7 @@ export class ContraStage {
     e.fireT -= dt;
     if (e.fireT <= 0 && Math.abs(d) < 0.2 && e.x > this.camX && e.x < this.camX + this.VW) {
       e.fireT = 1.7;
-      this.plasma(e.x + Math.cos(e.aim) * 40, e.y - 36 + Math.sin(e.aim) * 40, e.aim, 400);
+      this.plasma(e.x + Math.cos(e.aim) * 40, e.y - 36 - TURRET_LIFT + Math.sin(e.aim) * 40, e.aim, 400);
     }
   }
 
@@ -1832,6 +1846,8 @@ export class ContraStage {
   }
 
   private dropPick(x: number, y: number, kind: Pick['kind']): void {
+    // Stage 2-2 has no item drops (enemies, crates, gunships and bosses leave nothing behind)
+    if (ContraStage.NO_DROPS) return;
     const p = take(this.picks);
     if (!p) return;
     p.on = true;
@@ -2851,7 +2867,7 @@ export class ContraStage {
     const s = this.stag;
     s.on = true;
     s.t = 0;
-    s.max = s.hp = Math.round(760 * this.playerScale());
+    s.max = s.hp = Math.round(456 * this.playerScale()); // 760 - 40%
     s.p2 = false;
     s.halfSaid = false;
     s.cycle = 0;
@@ -2897,7 +2913,7 @@ export class ContraStage {
       legAmp: s.legAmp,
       legOff: gallop ? [0, 0.7, Math.PI, Math.PI + 0.7] : [0, Math.PI, Math.PI, 0],
       legBias: s.legBias,
-      head: s.head,
+      head: clamp(s.head, -0.5, 0.6),
       tail: s.tail,
       glow: s.glow,
       antler: s.antler,
@@ -2964,8 +2980,11 @@ export class ContraStage {
     const toward: 1 | -1 = dx >= 0 ? 1 : -1;
     const ease = (v: number, to: number, k: number) => v + (to - v) * Math.min(1, dt * k);
     // agile 3D turn: spins through a 3/4 front view toward the new facing
-    const yawTo = s.face < 0 ? 0.35 : Math.PI - 0.35;
-    s.yaw = ease(s.yaw, yawTo, s.mode === 'dash' ? 4 : 11);
+    // attacks swing him further round to the lens so both antlers read
+    const showAntlers = s.mode === 'sweepWarn' || s.mode === 'sweep' || s.mode === 'dashWarn' || s.mode === 'howl' || s.mode === 'howlIntro' || s.mode === 'rear';
+    const yawOff = 0.35 + (showAntlers ? 0.3 : 0);
+    const yawTo = s.face < 0 ? yawOff : Math.PI - yawOff;
+    s.yaw = ease(s.yaw, yawTo, s.mode === 'dash' ? 4 : 9);
     s.glow = ease(s.glow, s.p2 ? 1 : 0.25, 2);
     // relax the pose toward neutral unless an attack drives it
     const relax = (k: number) => {
@@ -3036,12 +3055,20 @@ export class ContraStage {
         s.face = toward;
         s.gait = 0;
         const want = tgt ? tgt.x - s.face * 380 : s.x;
-        const v = clamp((want - s.x) * 2.4, -340, 340);
-        s.x = clamp(s.x + v * dt, L, Rr);
-        s.legAmp = ease(s.legAmp, Math.min(0.42, Math.abs(v) / 700 + 0.06), 8);
-        s.legPhase += dt * (4 + Math.abs(v) / 40);
+        let v = clamp((want - s.x) * 2.4, -340, 340);
+        if (v * s.face < 0) v = clamp(v, -140, 140); // backing off: short wary back-steps, not a glide
+        if (Math.abs(v) < 24) v = 0;
+        s.vx = ease(s.vx, v, 6);
+        s.x = clamp(s.x + s.vx * dt, L, Rr);
+        const spd = Math.abs(s.vx);
+        s.legAmp = ease(s.legAmp, spd < 12 ? 0 : Math.min(0.4, 0.16 + spd / 1000), 8);
+        // planted hooves: stride rate follows ground speed (leg ~130 units), reversed when stepping back
+        s.legPhase += dt * Math.sign(s.vx * s.face) * (spd / (Math.max(0.14, s.legAmp) * 130));
         s.tail = ease(s.tail, 0.2, 3);
-        if (s.t > (s.p2 ? 0.45 : 0.8) + R() * 0.3) this.stagPick(tgt, dx);
+        if (s.t > (s.p2 ? 0.45 : 0.8) + R() * 0.3) {
+          s.vx = 0;
+          this.stagPick(tgt, dx);
+        }
         break;
       }
       case 'dashWarn':
@@ -3140,7 +3167,7 @@ export class ContraStage {
         const k = (s.t % cyc) / cyc;
         const up = k < 0.72;
         s.pitch = up ? ease(s.pitch, 0.9, 9) : ease(s.pitch, 0, 30);
-        s.head = up ? -0.3 : 0.25;
+        s.head = ease(s.head, up ? -0.3 : 0.2, 9);
         s.legBias[0] = up ? Math.sin(this.time * 30) * 0.9 + 0.5 : -0.2;
         s.legBias[1] = up ? Math.cos(this.time * 30) * 0.9 + 0.5 : -0.2;
         s.legAmp = 0;
@@ -3196,9 +3223,17 @@ export class ContraStage {
         break;
       case 'sweep': {
         // antlers scoop forward through the ground and up
+        // a lunging gallop: the whole body dips onto the front legs while the head drives the antlers through
         const k = clamp(s.t / 0.3, 0, 1);
-        s.head = -0.5 + Math.sin(k * Math.PI * 0.85) * 1.5;
-        s.x = clamp(s.x + s.face * 260 * dt, L, Rr);
+        const scoop = Math.sin(k * Math.PI * 0.85);
+        s.head = ease(s.head, -0.35 + scoop * 0.85, 18);
+        s.pivotX = -0.4;
+        s.pivotY = 0;
+        s.pitch = ease(s.pitch, -0.2 * scoop, 14);
+        s.gait = 1;
+        s.legAmp = ease(s.legAmp, s.t < 0.36 ? 0.45 : 0, 10);
+        s.legPhase += dt * (s.t < 0.36 ? 15 : 0);
+        if (s.t < 0.36) s.x = clamp(s.x + s.face * 300 * dt, L, Rr);
         const tip = this.stagAt(-0.86, 1.25);
         this.stagStrike(Math.min(s.x, tip.x) - 40, s.y - 400, Math.max(s.x, tip.x) + s.face * 70 + 40, s.y, 2);
         if (s.t > 0.18 && s.n === 0) {
@@ -3541,6 +3576,7 @@ export class ContraStage {
       }
     }
     ctx.restore();
+    this.drawClouds(ctx, top, bandH, W, z);
     const L = this.layers;
     if (!L) return;
     // tiled parallax layers drawn in world-scaled screen space
@@ -3567,6 +3603,18 @@ export class ContraStage {
       ctx.globalAlpha = 1;
     }
     tileLayer(L.hillsNear, 0.22, GY - 300 - 20);
+    // aerial-perspective haze settling over the valley floor
+    {
+      const y0 = top + (GY - 300) * k;
+      const y1 = top + (GY - 40) * k;
+      const hz = ctx.createLinearGradient(0, y0, 0, y1);
+      const tint = z === 3 ? '250,190,140' : '226,236,244';
+      hz.addColorStop(0, `rgba(${tint},0)`);
+      hz.addColorStop(0.6, `rgba(${tint},0.3)`);
+      hz.addColorStop(1, `rgba(${tint},0.12)`);
+      ctx.fillStyle = hz;
+      ctx.fillRect(0, y0, W, y1 - y0);
+    }
     // lake band (zones A + C), with drifting Phewa boats
     if (z === 0 || z === 2 || (z === 1 && blend < 1) || (z === 3 && blend < 1)) {
       const a = z === 0 || z === 2 ? (z === 2 ? blend : 1) : 1 - blend;
@@ -3607,6 +3655,93 @@ export class ContraStage {
       ctx.restore();
     }
     tileLayer(L.jungle, 0.6, GY - 420 + 24, z === 3 ? 0.75 : 1);
+    // low mist drifting through the jungle line
+    const fx = this.skyFx;
+    if (fx) {
+      ctx.globalAlpha = z === 3 ? 0.22 : 0.32;
+      for (let i = 0; i < 4; i++) {
+        const cv = fx.wisps[i % fx.wisps.length];
+        const span = W + cv.width * k * 1.6;
+        const x = (((i * 0.29 * span + this.time * (9 + i * 3) - this.camX * 0.6 * k) % span) + span) % span - cv.width * k * 0.8;
+        ctx.drawImage(cv, x, top + (GY - 250 + (i % 2) * 40) * k, cv.width * k * 1.6, cv.height * k * 1.2);
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  /** a few soft cumulus drifting on the wind in front of the static Himalaya (pre-rendered, blit only) */
+  private drawClouds(ctx: CanvasRenderingContext2D, top: number, bandH: number, W: number, z: number): void {
+    if (!this.skyFx) this.skyFx = ContraStage.makeSkyFx();
+    const k = this.k;
+    const cl = this.skyFx.clouds;
+    ctx.globalAlpha = z === 3 ? 0.55 : 0.85;
+    for (let i = 0; i < 6; i++) {
+      const cv = cl[i % cl.length];
+      const sc = (0.75 + (i % 3) * 0.3) * k;
+      const w = cv.width * sc;
+      const span = W + w + 200;
+      // drift with the wind + a whisper of parallax
+      const x = (((i * 0.41 * span + this.time * (5 + (i % 3) * 3) - this.camX * 0.03 * k) % span) + span) % span - w - 100;
+      ctx.drawImage(cv, x, top + bandH * (0.03 + (i % 3) * 0.075), w, cv.height * sc);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  private static makeSkyFx(): { clouds: HTMLCanvasElement[]; wisps: HTMLCanvasElement[] } {
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const clouds: HTMLCanvasElement[] = [];
+    for (let v = 0; v < 3; v++) {
+      const c = document.createElement('canvas');
+      c.width = 420;
+      c.height = 150;
+      const g = c.getContext('2d');
+      if (!g) continue;
+      // puffs: lit tops, slightly blue-grey bellies
+      for (let i = 0; i < 16; i++) {
+        const x = 50 + rnd() * 320;
+        const base = 110 - Math.sin(((x - 50) / 320) * Math.PI) * 50;
+        const y = base - rnd() * 22;
+        const r = 26 + rnd() * 34 * Math.sin(((x - 30) / 360) * Math.PI);
+        const rg = g.createRadialGradient(x, y - r * 0.3, r * 0.1, x, y, r);
+        rg.addColorStop(0, 'rgba(255,255,255,0.9)');
+        rg.addColorStop(0.55, 'rgba(240,244,250,0.55)');
+        rg.addColorStop(1, 'rgba(225,232,242,0)');
+        g.fillStyle = rg;
+        g.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+      g.globalCompositeOperation = 'source-atop';
+      const sh = g.createLinearGradient(0, 40, 0, 140);
+      sh.addColorStop(0, 'rgba(255,255,255,0)');
+      sh.addColorStop(1, 'rgba(150,165,190,0.35)');
+      g.fillStyle = sh;
+      g.fillRect(0, 0, c.width, c.height);
+      clouds.push(c);
+    }
+    const wisps: HTMLCanvasElement[] = [];
+    for (let v = 0; v < 2; v++) {
+      const c = document.createElement('canvas');
+      c.width = 520;
+      c.height = 90;
+      const g = c.getContext('2d');
+      if (!g) continue;
+      for (let i = 0; i < 9; i++) {
+        const x = 60 + rnd() * 400;
+        const y = 45 + (rnd() - 0.5) * 24;
+        const r = 40 + rnd() * 40;
+        g.save();
+        g.translate(x, y);
+        g.scale(2.4, 0.5);
+        const rg = g.createRadialGradient(0, 0, 0, 0, 0, r);
+        rg.addColorStop(0, 'rgba(240,246,250,0.6)');
+        rg.addColorStop(1, 'rgba(240,246,250,0)');
+        g.fillStyle = rg;
+        g.fillRect(-r, -r, r * 2, r * 2);
+        g.restore();
+      }
+      wisps.push(c);
+    }
+    return { clouds, wisps };
   }
 
   private drawWorld(ctx: CanvasRenderingContext2D): void {
@@ -3952,8 +4087,16 @@ export class ContraStage {
           }
           break;
         }
-        case 'ankylo':
-          spr = e.mode === 'swing' && e.modeT > 0.2 && e.modeT < 0.6 ? A.ankylo[4] : A.ankylo[Math.floor(e.animT * 3) % 4];
+        case 'ankylo': {
+          // 3D stegosaurus: slow plodding walk, the swing plays the full thagomizer tail swipe
+          const f3 = dinoFrames('stego');
+          if (f3) spr = e.mode === 'swing' ? f3.alt[Math.min(f3.alt.length - 1, Math.floor((e.modeT / 0.8) * f3.alt.length))] : f3.run[Math.floor(e.animT * 5) % f3.run.length];
+          else {
+            sc = 1.45; // 2D stand-in while the 3D frames bake
+            spr = e.mode === 'swing' && e.modeT > 0.2 && e.modeT < 0.6 ? A.ankylo[4] : A.ankylo[Math.floor(e.animT * 3) % 4];
+          }
+          break;
+        }
           break;
         case 'ptero':
           spr = A.ptero[Math.floor(e.animT * (e.mode === 'dive' ? 4 : 9)) % 4];
@@ -3965,6 +4108,7 @@ export class ContraStage {
           spr = A.crawler[Math.floor(e.animT * 10) % 2];
           break;
         case 'pod':
+          sc = 1.3;
           spr = A.pod[e.mode === 'open' ? (e.modeT < 0.25 || e.modeT > 1.1 ? 1 : 2) : 0];
           break;
       }
@@ -4007,7 +4151,7 @@ export class ContraStage {
           }
           ctx.restore();
         }
-        if (e.t === 'drone') {
+        if (e.t === 'drone' && !ContraStage.NO_DROPS) {
           // hanging supply capsule
           ctx.strokeStyle = '#94a3b8';
           ctx.lineWidth = 2;
@@ -4076,6 +4220,19 @@ export class ContraStage {
   }
 
   private drawTurret(ctx: CanvasRenderingContext2D, e: Enemy): void {
+    // riveted pedestal
+    const pg = ctx.createLinearGradient(e.x - 22, 0, e.x + 22, 0);
+    pg.addColorStop(0, '#292524');
+    pg.addColorStop(0.45, '#78716c');
+    pg.addColorStop(1, '#1c1917');
+    ctx.fillStyle = pg;
+    ctx.fillRect(e.x - 22, e.y - TURRET_LIFT - 4, 44, TURRET_LIFT + 4);
+    ctx.fillStyle = '#44403c';
+    ctx.fillRect(e.x - 30, e.y - 10, 60, 10);
+    ctx.fillStyle = '#a8a29e';
+    for (let i = 0; i < 3; i++) ctx.fillRect(e.x - 16 + i * 14, e.y - TURRET_LIFT + 10, 3, 3);
+    ctx.save();
+    ctx.translate(0, -TURRET_LIFT);
     ctx.fillStyle = '#44403c';
     ctx.beginPath();
     ctx.ellipse(e.x, e.y - 10, 40, 14, 0, Math.PI, 0);
@@ -4099,6 +4256,7 @@ export class ContraStage {
     ctx.beginPath();
     ctx.arc(e.x, e.y - 36, 6, 0, TAU);
     ctx.fill();
+    ctx.restore();
   }
 
   // ------------------------------------------------------------ heroes
@@ -4120,6 +4278,12 @@ export class ContraStage {
   }
 
   private heroPose(h: Hero): { sh: HeroSheet; f: HeroFrame } | null {
+    // straight up: the dedicated vertical firing pose (diagonal-up keeps the _contra aim pose)
+    if (h.aimX === 0 && h.aimY < 0 && h.hurtT <= 0 && !h.sub) {
+      const up = heroUp(h.fighter);
+      const sh0 = heroSheet(h.fighter);
+      if (up && sh0) return { sh: sh0, f: up };
+    }
     if (this.heroWalking(h)) {
       const w = heroWalk(h.fighter);
       const f = w && w.frames[Math.floor(h.walkT) % w.frames.length];
@@ -4194,17 +4358,35 @@ export class ContraStage {
   }
 
   private drawWater(ctx: CanvasRenderingContext2D, camL: number, camR: number): void {
+    // 3D shader water: one render per frame, only while a lane is on screen
+    let gl: HTMLCanvasElement | null = null;
+    if (this.level.water.some((w) => !(w.x1 < camL || w.x0 > camR))) {
+      if (!this.water3d || this.water3d.isContextLost()) this.water3d = new RetroWaterShader();
+      if (this.water3d.render(this.time, this.camX / this.VW, WS / VH, WS / VH, 0, 1, 2)) gl = this.water3d.canvas;
+    }
     for (const w of this.level.water) {
       if (w.x1 < camL || w.x0 > camR) continue;
       const x0 = Math.max(w.x0, camL);
       const x1 = Math.min(w.x1, camR);
-      const g = ctx.createLinearGradient(0, WS, 0, VH);
-      g.addColorStop(0, w.deep ? 'rgba(30,96,120,0.78)' : 'rgba(60,140,160,0.7)');
-      g.addColorStop(1, w.deep ? 'rgba(6,30,48,0.95)' : 'rgba(18,60,72,0.92)');
-      ctx.fillStyle = g;
-      ctx.fillRect(x0, WS, x1 - x0, VH - WS);
+      if (gl) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x0, WS - 2, x1 - x0, VH - WS + 2);
+        ctx.clip();
+        ctx.fillStyle = w.deep ? 'rgba(8,40,62,0.5)' : 'rgba(30,90,110,0.3)'; // body under the translucent shader
+        ctx.fillRect(x0, WS + 4, x1 - x0, VH - WS);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(gl, this.camX, 0, this.VW, VH);
+        ctx.restore();
+      } else {
+        const g = ctx.createLinearGradient(0, WS, 0, VH);
+        g.addColorStop(0, w.deep ? 'rgba(30,96,120,0.78)' : 'rgba(60,140,160,0.7)');
+        g.addColorStop(1, w.deep ? 'rgba(6,30,48,0.95)' : 'rgba(18,60,72,0.92)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x0, WS, x1 - x0, VH - WS);
+      }
       // surface
-      ctx.strokeStyle = 'rgba(220,245,255,0.75)';
+      ctx.strokeStyle = gl ? 'rgba(220,245,255,0.4)' : 'rgba(220,245,255,0.75)';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       for (let x = x0; x <= x1; x += 12) {
@@ -4215,7 +4397,7 @@ export class ContraStage {
       ctx.stroke();
       ctx.strokeStyle = 'rgba(255,255,255,0.25)';
       ctx.lineWidth = 1.5;
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < (gl ? 0 : 6); i++) {
         const xx = x0 + ((i * 173 + this.time * 30) % Math.max(1, x1 - x0));
         ctx.beginPath();
         ctx.moveTo(xx, WS + 12 + i * 9);
@@ -4245,6 +4427,27 @@ export class ContraStage {
   }
 
   private drawShots(ctx: CanvasRenderingContext2D): void {
+    // pass 1 (normal blend): a dark rim + solid core, so shots stay visible against the bright sky, snow and spray
+    // (additive-only shots washed out to nothing over the white Himalaya)
+    ctx.lineCap = 'round';
+    for (const s of this.shots) {
+      if (!s.on) continue;
+      const sp = Math.hypot(s.vx, s.vy) || 1;
+      const ux = s.vx / sp;
+      const uy = s.vy / sp;
+      const len = s.kind === 2 ? 46 : s.kind === 3 ? 30 : 20;
+      const wdt = s.kind === 2 ? 5 : s.kind === 3 ? 6 : s.kind === 1 ? 5 : 4;
+      ctx.strokeStyle = 'rgba(40,16,0,0.75)';
+      ctx.lineWidth = wdt + 3;
+      ctx.beginPath();
+      ctx.moveTo(s.x - ux * len, s.y - uy * len);
+      ctx.lineTo(s.x, s.y);
+      ctx.stroke();
+      ctx.strokeStyle = s.kind === 2 ? '#0891b2' : s.kind === 1 ? '#ea580c' : '#f59e0b';
+      ctx.lineWidth = wdt;
+      ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
     ctx.globalCompositeOperation = 'lighter';
     for (const s of this.shots) {
       if (!s.on) continue;
