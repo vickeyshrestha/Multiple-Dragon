@@ -232,6 +232,10 @@ export function ensureStagModel(): void {
     (err) => {
       console.warn('[stag] model load failed', err);
       loadState = 'failed';
+      // a dropped download retries a few seconds later (the next render call restarts the load)
+      window.setTimeout(() => {
+        if (loadState === 'failed') loadState = 'idle';
+      }, 4000);
     }
   );
 }

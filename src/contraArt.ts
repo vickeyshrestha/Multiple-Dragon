@@ -46,7 +46,10 @@ const sheetImgs = new Map<FighterId, HTMLImageElement>();
 const sheets = new Map<FighterId, HeroSheet>();
 
 export function warmHeroSheets(): void {
-  (['saroj', 'kiran', 'striker', 'khukuri'] as FighterId[]).forEach((f) => sheetImg(f));
+  (['saroj', 'kiran', 'striker', 'khukuri'] as FighterId[]).forEach((f) => {
+    sheetImg(f);
+    walkImg(f);
+  });
 }
 function sheetImg(f: FighterId): HTMLImageElement {
   let i = sheetImgs.get(f);
@@ -96,6 +99,87 @@ export function heroSheet(f: FighterId): HeroSheet | null {
   }
   const sh: HeroSheet = { frames, k: HERO_H / OUT_STAND_PX };
   sheets.set(f, sh);
+  return sh;
+}
+
+// ------------------------------------------------------------------ walk sheets
+// <hero>_contra_walk.webp: a 2x4 grid of 8 walk frames (row-major), same 2720x1530 original at 60%, #00FF00 backdrop.
+// Measured on the originals: figure bounding box (bottom = lowest foot pixel), head-centre x (a stable horizontal
+// anchor through the stride), barrel tip.
+interface WalkTemplate { rects: Rect[]; ax: number[]; muzzle: Array<[number, number]> }
+const WALK: Record<FighterId, WalkTemplate> = {
+  saroj: {
+    rects: [[211, 72, 609, 739], [863, 74, 1290, 744], [1494, 74, 1972, 742], [2213, 75, 2646, 734], [156, 834, 612, 1497], [843, 831, 1284, 1503], [1501, 835, 1976, 1503], [2171, 836, 2652, 1501]],
+    ax: [334, 1011, 1696, 2372, 331, 1010, 1694, 2372],
+    muzzle: [[609, 352], [1290, 353], [1972, 353], [2646, 343], [612, 1111], [1284, 1125], [1976, 1123], [2652, 1130]],
+  },
+  kiran: {
+    rects: [[158, 71, 574, 736], [858, 76, 1284, 737], [1468, 77, 1968, 735], [2152, 84, 2628, 734], [135, 836, 605, 1502], [831, 833, 1281, 1504], [1477, 834, 1974, 1502], [2194, 834, 2648, 1505]],
+    ax: [325, 1020, 1706, 2362, 324, 1008, 1694, 2370],
+    muzzle: [[574, 356], [1284, 311], [1968, 307], [2628, 297], [605, 1068], [1281, 1085], [1974, 1096], [2648, 1089]],
+  },
+  striker: {
+    rects: [[150, 75, 597, 736], [795, 82, 1280, 731], [1546, 72, 1965, 740], [2164, 82, 2646, 736], [140, 842, 603, 1499], [811, 848, 1287, 1494], [1549, 842, 1971, 1508], [2166, 848, 2645, 1500]],
+    ax: [326, 1003, 1686, 2369, 319, 1000, 1681, 2356],
+    muzzle: [[597, 348], [1280, 329], [1965, 313], [2646, 315], [603, 1091], [1287, 1080], [1971, 1076], [2645, 1074]],
+  },
+  khukuri: {
+    rects: [[158, 75, 574, 735], [860, 80, 1284, 738], [1466, 84, 1971, 736], [2163, 87, 2628, 736], [141, 841, 608, 1499], [861, 842, 1289, 1505], [1522, 846, 1977, 1506], [2184, 834, 2650, 1506]],
+    ax: [323, 1016, 1711, 2361, 324, 1004, 1688, 2354],
+    muzzle: [[574, 355], [1284, 316], [1971, 319], [2628, 300], [608, 1070], [1289, 1087], [1977, 1104], [2650, 1088]],
+  },
+};
+export const HERO_WALK_URL = (f: FighterId) => `/sprites/contra/${f}_contra_walk.webp`;
+const walkImgs = new Map<FighterId, HTMLImageElement>();
+const walks = new Map<FighterId, HeroSheet>();
+function walkImg(f: FighterId): HTMLImageElement {
+  let i = walkImgs.get(f);
+  if (!i) {
+    i = new Image();
+    i.decoding = 'async';
+    i.onload = () => heroWalk(f); // key + slice as soon as it arrives, not on the first walking frame
+    i.src = HERO_WALK_URL(f);
+    walkImgs.set(f, i);
+  }
+  return i;
+}
+
+/**
+ * The 8 keyed walk frames for a hero (null until loaded). Every frame is anchored bottom-centre: ay is the frame's
+ * lowest foot pixel (anchorY = 1.0) and ax the head centre, so the cycle never jitters vertically or sideways. The
+ * scale matches the hero's idle frame so switching between walk and the other poses keeps the same size.
+ */
+export function heroWalk(f: FighterId): HeroSheet | null {
+  const done = walks.get(f);
+  if (done) return done;
+  const im = walkImg(f);
+  if (!im.complete || !im.naturalWidth) return null;
+  const t = WALK[f];
+  const hs = t.rects.map((r) => r[3] - r[1]).sort((a, b) => a - b);
+  const outK = OUT_STAND_PX / ((hs[3] + hs[4]) / 2); // median figure height -> the idle pose's cached height
+  const pad = 6;
+  const frames: HeroFrame[] = [];
+  for (let i = 0; i < 8; i++) {
+    const [x0, y0, x1, y1] = t.rects[i];
+    const sx = Math.max(0, x0 - pad);
+    const sy = Math.max(0, y0 - pad);
+    const ex = Math.min(2720, x1 + pad);
+    const ey = Math.min(1530, y1 + pad);
+    const w = Math.ceil((ex - sx) * outK);
+    const h = Math.ceil((ey - sy) * outK);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    if (!g) return null;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(im, sx * SHEET_SCALE, sy * SHEET_SCALE, (ex - sx) * SHEET_SCALE, (ey - sy) * SHEET_SCALE, 0, 0, w, h);
+    chromaKey(g, w, h);
+    const m = t.muzzle[i];
+    frames.push({ c, ax: (t.ax[i] - sx) * outK, ay: (y1 + 1 - sy) * outK, mx: (m[0] - sx) * outK, my: (m[1] - sy) * outK });
+  }
+  const sh: HeroSheet = { frames, k: HERO_H / OUT_STAND_PX };
+  walks.set(f, sh);
   return sh;
 }
 
