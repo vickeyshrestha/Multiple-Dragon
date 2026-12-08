@@ -5,8 +5,9 @@
  *   which unlocks sound for that element on iOS / Android, so later clips keep their audio.
  * - Clips are letterboxed with object-fit: contain, so the whole frame always stays on screen (in portrait the
  *   16:9 video shrinks to the screen width with black bars above / below).
- * - Cutscenes are unskippable: no SKIP button, and taps / keys / gamepad buttons do nothing while one plays
- *   (game keys are swallowed so nothing reaches the game underneath).
+ * - Cutscenes can be skipped (the whole sequence): Enter / Space / Esc / Z / X, gamepad A / X, or a tap.
+ *   (Start is not used: it pauses the game underneath.) A short grace period (and a press that is already held when it starts) never skips by accident; game keys are
+ *   swallowed so nothing reaches the game underneath.
  * - A clip that fails to load, or stalls for 12 s, is skipped instead of hanging the game.
  */
 
@@ -56,6 +57,8 @@ const CSS = `
 .vcs-card span{font-family:'Rajdhani',sans-serif;font-weight:600;color:#cbd5e1;font-size:clamp(14px,3.6vw,22px);line-height:1.4;max-width:720px}
 .vcs-load{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px}
 .vcs-load.on{display:flex}
+.vcs-skip{position:absolute;right:2.2vw;bottom:2.4vh;font-family:'Press Start 2P',monospace;font-size:clamp(8px,1.4vw,12px);color:#e2e8f0;background:rgba(0,0,0,.55);border:1px solid rgba(250,204,21,.6);padding:7px 10px;border-radius:4px;opacity:0;transition:opacity .5s ease;pointer-events:none}
+.vcs-skip.on{opacity:.85}
 .vcs-load b{font-family:'Press Start 2P',monospace;color:#facc15;font-size:clamp(12px,3vw,20px);letter-spacing:2px}
 .vcs-bar{width:min(420px,72vw);height:12px;border:2px solid #facc15;border-radius:3px;padding:2px;box-sizing:border-box}
 .vcs-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#f59e0b,#facc15);transition:width .25s ease}
@@ -96,6 +99,7 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
     <div class="vcs-cap"><b></b><span></span></div>
     <div class="vcs-card"><b></b><span></span></div>
     <div class="vcs-fancy"></div>
+    <div class="vcs-skip">SKIP ▶ ENTER / A / TAP</div>
     <div class="vcs-load"><b>LOADING</b><div class="vcs-bar"><i></i></div><span>Getting Kathmandu ready...</span></div>`;
   document.body.appendChild(root);
   const video = root.querySelector('video') as HTMLVideoElement;
@@ -125,15 +129,47 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
   };
   window.setTimeout(startBackground, 5000);
 
-  // unskippable: steps only end on their own (clip ended / card timer / broken-clip guard)
+  // SKIP: ends the current step and every step after it (the LOADING hold still runs when asked for)
+  const skipHint = root.querySelector('.vcs-skip') as HTMLElement;
+  const t0Skip = performance.now();
+  let skipped = false;
+  let endStep: (() => void) | null = null;
+  const canSkip = () => !skipped && performance.now() - t0Skip > 700;
+  const skip = () => {
+    if (!canSkip()) return;
+    skipped = true;
+    skipHint.classList.remove('on');
+    endStep?.();
+  };
+  window.setTimeout(() => !skipped && skipHint.classList.add('on'), 900);
   // swallow game keys while the cutscene plays (Esc would otherwise open the pause menu underneath)
   const onKey = (e: KeyboardEvent) => {
     if (['Enter', 'Space', 'Escape', 'KeyZ', 'KeyX', 'KeyC', 'KeyA', 'KeyP'].includes(e.code)) {
       e.preventDefault();
       e.stopPropagation();
+      if (!e.repeat && ['Enter', 'Space', 'Escape', 'KeyZ', 'KeyX'].includes(e.code)) skip();
     }
   };
   window.addEventListener('keydown', onKey, true);
+  root.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    skip();
+  });
+  // gamepads: A (0) / X (2) on a fresh press (buttons already held when the cutscene began don't count; Start is left
+  // alone: the game underneath reads it as pause)
+  const padHeld = new Map<number, boolean>();
+  const readPads = (): void => {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const gp of pads) {
+      if (!gp) continue;
+      const down = [0, 2].some((i) => !!gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.5));
+      const was = padHeld.get(gp.index);
+      padHeld.set(gp.index, down);
+      if (down && was === false) skip();
+    }
+  };
+  readPads();
+  const padTimer = window.setInterval(readPads, 50);
 
   const runVideo = (s: Extract<CutsceneStep, { kind: 'video' }>) =>
     new Promise<void>((resolve) => {
@@ -144,6 +180,7 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
       const finish = () => {
         if (done) return;
         done = true;
+        endStep = null;
         timers.forEach((t) => window.clearTimeout(t));
         window.clearInterval(watch);
         video.onended = null;
@@ -154,6 +191,7 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
         video.pause();
         resolve();
       };
+      endStep = finish;
       (cap.querySelector('b') as HTMLElement).textContent = s.caption ?? '';
       (cap.querySelector('span') as HTMLElement).textContent = s.sub ?? '';
       video.onended = s.holdEnd ? () => timers.push(window.setTimeout(finish, (s.holdEnd ?? 0) * 1000)) : finish;
@@ -214,11 +252,13 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
       const finish = () => {
         if (done) return;
         done = true;
+        endStep = null;
         window.clearTimeout(t0);
         window.clearTimeout(t1);
         card.classList.remove('on');
         window.setTimeout(resolve, 450);
       };
+      endStep = finish;
       (card.querySelector('b') as HTMLElement).textContent = s.text;
       (card.querySelector('span') as HTMLElement).textContent = s.sub ?? '';
       const t0 = window.setTimeout(() => !done && card.classList.add('on'), 30);
@@ -227,9 +267,12 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
 
   return (async () => {
     for (const s of steps) {
+      if (skipped) break;
       if (s.kind === 'video') await runVideo(s);
       else await runCard(s);
     }
+    window.clearInterval(padTimer);
+    skipHint.classList.remove('on');
     video.removeAttribute('src');
     video.load();
     buffers.forEach((b) => {
