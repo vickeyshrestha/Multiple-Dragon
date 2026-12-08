@@ -749,14 +749,12 @@ export class BeatEmUpEngine {
 
   private getStageHudLabel(): string {
     if (this.currentStage === 5) {
-      return this.cameraX >= STAGE5_ZONE2_START - 120
-        ? 'TRUE FINAL STAGE: MUSTANG'
-        : 'TRUE FINAL STAGE: SOMEWHERE IN HIMALAYAS';
+      return this.stage5CavePhase === 'outdoor' ? 'FINAL STAGE: HIMALAYAS' : 'FINAL STAGE PART 2: HIDDEN CAVE';
     }
-    if (this.currentStage === 4) return 'FINAL STAGE: CHITWAN';
-    if (this.currentStage === 3) return 'STAGE 3: CIYA CAFE';
-    if (this.currentStage === 2) return 'STAGE 2: POKHARA';
-    return 'STAGE 1: KATHMANDU';
+    if (this.currentStage === 4) return 'STAGE 4: CHITWAN';
+    if (this.currentStage === 3) return 'STAGE 3-1: POKHARA CIYA CAFE';
+    if (this.currentStage === 2) return 'STAGE 2-1: POKHARA';
+    return 'STAGE 1-1: KATHMANDU';
   }
 
   private getActivePlayerCount(): number {
@@ -15435,7 +15433,7 @@ export class BeatEmUpEngine {
       ctx.textAlign = 'center';
       ctx.font = compact ? '13px "Press Start 2P", monospace' : '22px "Press Start 2P", monospace';
       ctx.fillStyle = '#facc15';
-      ctx.fillText('STAGE 1 CLEAR!', w / 2, h * 0.34 + 44);
+      ctx.fillText('STAGE 1-1 CLEAR!', w / 2, h * 0.34 + 44);
       ctx.font = compact ? '10px "Press Start 2P", monospace' : '14px "Press Start 2P", monospace';
       ctx.fillStyle = '#93c5fd';
       ctx.fillText('NEXT STOP: POKHARA LAKESIDE...', w / 2, h * 0.34 + 82);
@@ -17324,7 +17322,7 @@ export class BeatEmUpEngine {
     const story = CHARACTER_STORIES[this.selectedFighter] ?? CHARACTER_STORIES.saroj;
     const title =
       sc.stage === 5
-        ? 'TRUE FINAL STAGE: HIMALAYAS & MUSTANG'
+        ? 'FINAL STAGE: HIMALAYAS'
         : sc.stage === 4
           ? story.stage4ArrivalTitle
           : sc.stage === 3

@@ -8,14 +8,17 @@ import type { Spr } from './contraArt';
 
 /** world units per model unit (the model spans ~39 units; bridges span ~560-620 world) */
 export const BRIDGE_SCALE = 16;
-/** model-space deck height the walkway is drawn at (the hero's feet) */
-const DECK_Y = 6.6;
+/** model-space height drawn on the ground line: the near parapet's coping (flat along the span, unlike the humped
+ * deck behind it), so the bridge's top edge lines up with the shore's grass */
+const DECK_Y = 8.1;
+/** the bridge body between the end piers (the low abutment slopes beyond it would spill onto the shore) */
+const BODY_X = 16.5;
 const RES = 1.6;
 const ELEV = 0.12;
 
 export interface BridgeArt {
   spr: Spr;
-  /** world x of the model's left / right abutment ends relative to spr origin */
+  /** world x of the bridge body's left / right ends relative to spr origin */
   x0: number;
   x1: number;
 }
@@ -173,12 +176,12 @@ function bake(renderer: THREE.WebGLRenderer, root: THREE.Object3D): BridgeArt {
   c.width = pw;
   c.height = ph;
   c.getContext('2d')?.drawImage(renderer.domElement, 0, 0);
-  // world origin: the deck at the left abutment end
-  const spr: Spr = { c, ox: (box.min.x - l) * BRIDGE_SCALE, oy: (top - DECK_Y) * BRIDGE_SCALE, w: wWorld, h: hWorld };
+  // world origin: the ground line at the left end of the bridge body
+  const spr: Spr = { c, ox: (-BODY_X - l) * BRIDGE_SCALE, oy: (top - DECK_Y) * BRIDGE_SCALE, w: wWorld, h: hWorld };
   root.traverse((o) => {
     const m = o as THREE.Mesh;
     if (m.isMesh) m.geometry.dispose();
   });
   mat.dispose();
-  return { spr, x0: 0, x1: (box.max.x - box.min.x) * BRIDGE_SCALE };
+  return { spr, x0: 0, x1: 2 * BODY_X * BRIDGE_SCALE };
 }

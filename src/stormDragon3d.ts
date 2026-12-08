@@ -228,28 +228,28 @@ function rigMaterial(mat: THREE.MeshStandardMaterial, toRig: THREE.Matrix4): THR
         `#include <emissivemap_fragment>
         float cm = clamp((min(diffuseColor.r, diffuseColor.b) - diffuseColor.g) * 5.0, 0.0, 1.0);
         {
-          // retexture: the source atlas is mush, so the hide is procedural: overlapping scale plates with dark
-          // crevices, indigo-black back -> steel-blue flanks -> pale silver belly; crystals get clean amethyst facets
+          // retexture, anchored to the source albedo's light/dark breakup but always DARKER than it (the hit flash
+          // and the electric veins brighten him in the fight): deep sapphire scale plates with crevices, saturated
+          // violet crystals, dark leathery wing membranes
+          vec3 orig = diffuseColor.rgb;
+          float lum = dot(orig, vec3(0.3, 0.59, 0.11));
           vec2 F = dVoro(vRig * 6.0);
           float crevice = 1.0 - smoothstep(0.02, 0.11, F.y - F.x);
           float dome = 1.0 - smoothstep(0.0, 0.6, F.x);
           float side = clamp(normal.y * 0.5 + 0.5, 0.0, 1.0);
-          vec3 hide = mix(vec3(0.46, 0.5, 0.62), vec3(0.15, 0.19, 0.38), smoothstep(0.05, 0.32, side));
-          hide = mix(hide, vec3(0.06, 0.07, 0.17), smoothstep(0.45, 0.85, side));
-          hide *= 0.82 + 0.36 * dNoise(vRig * 2.6);
-          hide *= 0.7 + 0.42 * dome;
-          hide = mix(hide, hide * 0.45, crevice * 0.8);
-          hide += vec3(0.16, 0.07, 0.3) * pow(1.0 - dome, 2.5) * (1.0 - crevice) * 0.5; // violet sheen at plate rims
-          vec3 amethyst = mix(vec3(0.3, 0.1, 0.62), vec3(0.86, 0.62, 1.0), smoothstep(0.25, 0.85, dNoise(vRig * 8.0)));
-          vec3 crystal = mix(diffuseColor.rgb, amethyst, 0.6);
+          vec3 hide = mix(vec3(0.03, 0.04, 0.1), vec3(0.13, 0.18, 0.36), smoothstep(0.01, 0.3, lum));
+          hide = mix(hide, hide * vec3(1.25, 1.2, 1.1), (1.0 - side) * 0.5); // a touch lighter underneath
+          hide *= 0.75 + 0.4 * dome;
+          hide *= 1.0 - 0.6 * crevice;
+          hide += vec3(0.07, 0.03, 0.14) * pow(1.0 - dome, 2.5) * (1.0 - crevice); // violet sheen at plate rims
+          vec3 crystal = mix(orig * vec3(0.85, 0.7, 1.05), vec3(0.3, 0.1, 0.6) * (0.55 + 0.9 * lum), 0.45);
           float wingK = smoothstep(0.3, 0.8, vWing);
           float bodyK = (1.0 - cm) * (1.0 - wingK);
-          diffuseColor.rgb = mix(crystal, mix(diffuseColor.rgb, hide, 0.85), bodyK);
-          // wing membranes: smooth leathery indigo-violet with darker veins (the backlit glow below stays)
+          diffuseColor.rgb = mix(crystal, hide, bodyK);
           float veins = 1.0 - smoothstep(0.0, 0.05, abs(dNoise(vRig * vec3(1.5, 6.0, 1.5)) - 0.5));
-          vec3 membrane = mix(vec3(0.14, 0.11, 0.3), vec3(0.34, 0.24, 0.58), dNoise(vRig * 2.2));
+          vec3 membrane = mix(vec3(0.06, 0.045, 0.15), vec3(0.17, 0.11, 0.32), dNoise(vRig * 2.2));
           membrane *= 1.0 - 0.45 * veins;
-          diffuseColor.rgb = mix(diffuseColor.rgb, membrane, wingK * (1.0 - cm * 0.6) * 0.85);
+          diffuseColor.rgb = mix(diffuseColor.rgb, membrane, wingK * (1.0 - cm * 0.6) * 0.9);
         }
         {
           // violet crystals: glassy fresnel rim, sparkling glints and an electric charge crawling through them

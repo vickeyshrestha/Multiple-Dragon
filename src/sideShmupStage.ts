@@ -2295,8 +2295,8 @@ export class SideShmupStage {
       ctx.fillStyle = col;
       ctx.fillText(txt, W / 2, y);
     };
-    fit('STAGE 3-1', 13 * u, H * 0.42, '#facc15');
-    fit('TERAI SKY PURSUIT', 22 * u, H * 0.48, '#ffffff');
+    fit('STAGE 3-2', 13 * u, H * 0.42, '#facc15');
+    fit('TERAI PURSUIT', 22 * u, H * 0.48, '#ffffff');
     if (TOUCH_UI) {
       fit('AUTO-FIRE - DRAG OR STICK TO FLY', 8 * u, H * 0.525, '#7dd3fc');
       fit('HOLD KICK / JUMP / SPECIAL: CHARGE BEAM', 8 * u, H * 0.555, '#7dd3fc');
@@ -2366,7 +2366,7 @@ export class SideShmupStage {
       ctx.fillStyle = '#cbd5e1';
       ctx.textAlign = 'center';
       ctx.font = `${Math.round(7 * u)}px "Press Start 2P", monospace`;
-      ctx.fillText('STAGE 3-1  TERAI SKY PURSUIT', W / 2, by - 1);
+      ctx.fillText('STAGE 3-2  TERAI PURSUIT', W / 2, by - 1);
     }
     ctx.restore();
   }

@@ -59,7 +59,7 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
     stage3ArrivalTitle: 'POKHARA: CIYA CAFE',
     stage3ArrivalText:
       'A tip points to Ciya Cafe’s rooftop lounge! Clear the street, ride the 5-floor elevator up, and settle the score with Clone #3!',
-    stage4ArrivalTitle: 'FINAL STAGE: CHITWAN',
+    stage4ArrivalTitle: 'STAGE 4: CHITWAN',
     stage4ArrivalText:
       'Blazing Chitwan heat, wild one-horned rhinos roaming Sauraha, and the legendary Mahanayak ahead! Time for the final showdown!',
     bossIntroDialogue: [
@@ -155,7 +155,7 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
     stage3ArrivalTitle: 'POKHARA: CIYA CAFE',
     stage3ArrivalText:
       'All leads point to Ciya Cafe! Fight through the street, battle up the 5-floor elevator, and face Clone #3 on the rooftop!',
-    stage4ArrivalTitle: 'FINAL STAGE: CHITWAN',
+    stage4ArrivalTitle: 'STAGE 4: CHITWAN',
     stage4ArrivalText:
       'Scorching Chitwan heat, wild rhinos on the safari road, and the legendary Mahanayak waiting at the end! Let’s finish this!',
     bossIntroDialogue: [
@@ -324,7 +324,7 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
     stage3ArrivalTitle: 'POKHARA: CIYA CAFE',
     stage3ArrivalText:
       'Word on the street says Clone #3 hid the Bullet keys on Ciya Cafe’s rooftop! Slice up the 8-floor elevator!',
-    stage4ArrivalTitle: 'FINAL STAGE: CHITWAN',
+    stage4ArrivalTitle: 'STAGE 4: CHITWAN',
     stage4ArrivalText:
       'Chitwan Safari heat, wild rhinos, and the legendary Mahanayak guarding the river crossing! Time for Abhas to reclaim the Bullet 350cc!',
     bossIntroDialogue: [

@@ -179,6 +179,9 @@ interface Enemy {
   skin: number;
   /** gait phase in cycles (troopers) */
   ph: number;
+  /** time spent standing in the lake / the sideways push of a hop out of it */
+  wetT: number;
+  hopVx: number;
 }
 interface Shot { on: boolean; x: number; y: number; vx: number; vy: number; dmg: number; kind: 0 | 1 | 2 | 3; life: number; owner: number; pierce: boolean; hits: number[] }
 type BKind = 'plasma' | 'spit' | 'mortar' | 'wave' | 'rock' | 'flame' | 'acid';
@@ -335,7 +338,7 @@ export class ContraStage {
   private heroes: Hero[] = [];
   private enemies = pool<Enemy>(64, () => ({
     on: false, id: 0, t: 'raptor' as EType, x: 0, y: 0, vx: 0, vy: 0, face: -1 as 1 | -1, hp: 1, max: 1, w: 10, h: 10, flash: 0,
-    mode: '', modeT: 0, fireT: 0, animT: 0, grounded: false, lock: false, runner: false, drop: null as CapKind | null, baseY: 0, aim: 0, burst: 0, spawned: 0, skin: 0, ph: 0,
+    mode: '', modeT: 0, fireT: 0, animT: 0, grounded: false, lock: false, runner: false, drop: null as CapKind | null, baseY: 0, aim: 0, burst: 0, spawned: 0, skin: 0, ph: 0, wetT: 0, hopVx: 0,
   }));
   /** the Phewa-lake GLSL water (same shader as Stage 2's lakeshore), rendered full-view and clipped to the water lanes */
   private water3d: RetroWaterShader | null = null;
@@ -394,7 +397,8 @@ export class ContraStage {
     this.midPic = bossPortrait();
     this.buildStatics();
     // no sandbag (egg / stone stacks) or energy-barrier roadblocks in Stage 2-2: the path stays open
-    for (const od of this.level.obst) if (od.kind !== 'sandbag' && od.kind !== 'barrier') this.addObst(od.kind, od.x, od.y);
+    // Stage 2-2 is clear of blockers: no sandbags, barriers, crates or explosive barrels
+    if (!ContraStage.NO_OBSTACLES) for (const od of this.level.obst) this.addObst(od.kind, od.x, od.y);
     const infos = hostApi.pilots();
     const used = new Set<FighterId>(infos.map((i) => i.fighter));
     const spare = ALL_FIGHTERS.filter((f) => !used.has(f));
@@ -1064,9 +1068,10 @@ export class ContraStage {
   }
 
   private static readonly NO_DROPS = true;
+  private static readonly NO_OBSTACLES = true;
 
   private spawn(s: SpawnSpec, lock: boolean): Enemy | null {
-    if (s.t === 'ptero') return null; // no flying dinosaurs in Stage 2-2
+    if (s.t === 'ptero' || s.t === 'pod' || s.t === 'turret') return null; // no flying dinos, bug pods or turrets in Stage 2-2
     if (s.t === 'dilo') s = { ...s, t: 'trooper' }; // the frilled spitter is gone: a soldier holds its post
     const e = take(this.enemies);
     if (!e) return null;
@@ -1093,15 +1098,26 @@ export class ContraStage {
     e.spawned = 0;
     e.skin = Math.floor(R() * 3);
     e.ph = R();
+    e.wetT = 0;
+    e.hopVx = 0;
     e.grounded = false;
-    if (typeof s.at === 'number') e.x = s.at;
-    else e.x = s.at === 'R' ? this.camX + this.VW + 70 : this.camX - 70;
+    let sy = s.y;
+    if (typeof s.at === 'number') {
+      e.x = s.at;
+      // enemies only ever enter from a screen edge: a placement inside the view moves to the nearer edge
+      const camL = this.camX;
+      const camR = this.camX + this.VW;
+      if (e.x > camL - 60 && e.x < camR + 60) {
+        e.x = e.x < camL + this.VW / 2 ? camL - 70 : camR + 70;
+        if (sy !== undefined && !sp.fly && !this.level.plats.some((p) => p.alive && Math.abs(p.y - sy!) < 2 && e.x >= p.x0 && e.x <= p.x1)) sy = undefined;
+      }
+    } else e.x = s.at === 'R' ? this.camX + this.VW + 70 : this.camX - 70;
     e.face = e.x > this.camX + this.VW / 2 ? -1 : 1;
     if (sp.fly) {
-      e.y = s.y ?? (s.t === 'drone' ? 150 + R() * 40 : 140 + R() * 150);
+      e.y = sy ?? (s.t === 'drone' ? 150 + R() * 40 : 140 + R() * 150);
       e.baseY = e.y;
     } else {
-      e.y = s.y ?? this.groundAt(e.x);
+      e.y = sy ?? this.groundAt(e.x);
       e.grounded = true;
     }
     if (s.t === 'turret' || s.t === 'pod') e.face = -1;
@@ -1421,6 +1437,9 @@ export class ContraStage {
     for (const p of this.level.plats) {
       if (p.kind !== 'bridge' || !p.alive || p.fuse < 0) continue;
       p.fuse -= dt;
+      // burning fuse: sparks and dust shaken out of the stonework (no flashing overlay)
+      if (R() < 0.7) this.spark(p.x0 + R() * (p.x1 - p.x0), p.y - 4, (R() - 0.5) * 160, -80 - R() * 220, 0.45, R() < 0.5 ? '#fbbf24' : '#f97316', 700, 2 + R() * 2);
+      if (R() < 0.3) this.spark(p.x0 + R() * (p.x1 - p.x0), p.y + 10, (R() - 0.5) * 40, 30 + R() * 60, 0.7, 'rgba(160,150,130,0.8)', 300, 3 + R() * 3);
       if (p.fuse <= 0) {
         p.alive = false;
         const cx = (p.x0 + p.x1) / 2;
@@ -1487,6 +1506,24 @@ export class ContraStage {
           break;
       }
       if (!e.on) continue;
+      // nobody wades around in the lake: after a beat in the water every walker hops out toward the heroes
+      if (!SPEC[e.t].fly && e.mode !== 'die') {
+        if (e.grounded && e.y >= WF - 1 && this.inWater(e.x)) {
+          e.wetT += dt;
+          if (e.wetT > 0.35) {
+            e.wetT = 0;
+            if (tgt) e.face = tgt.x > e.x ? 1 : -1;
+            e.vy = -1000 - R() * 120;
+            e.hopVx = e.face * (260 + R() * 80);
+            e.grounded = false;
+            this.splash(e.x, WS, 0.9);
+          }
+        } else if (e.grounded) {
+          e.wetT = 0;
+          e.hopVx = 0;
+        }
+        if (!e.grounded && e.hopVx !== 0) e.x += e.hopVx * dt;
+      }
       // contact damage
       if (e.t !== 'pod' && e.t !== 'turret' && e.t !== 'drone' && e.t !== 'orb' && e.mode !== 'die') {
         const ex0 = e.x - e.w * 0.38;
@@ -2307,7 +2344,7 @@ export class ContraStage {
     m.trail.length = 0;
     this.midSet('enter');
     this.trickle = null;
-    this.hostApi.sound.playContraMusic(true);
+    this.hostApi.sound.playContraMusic('mid'); // same track as the first Quesadilla encounter
   }
 
   private midSet(mode: MidMode): void {
@@ -2349,7 +2386,7 @@ export class ContraStage {
       headYaw: m.headYaw,
       headPitch: m.headPitch,
       charge: m.charge,
-      hurt: m.flash > 0 ? 0.55 : 0,
+      hurt: m.flash > 0 ? 0.28 : 0, // auto-fire keeps him flashing: keep it subtle so the hide never washes out
       dissolve: m.dissolve,
       haze: m.haze,
       time: this.time,
@@ -3931,16 +3968,11 @@ export class ContraStage {
     const s = A.spr;
     const kx = (span[1] - span[0]) / (A.x1 - A.x0); // stretch the model to the span (vertical scale stays)
     const pxk = s.c.width / s.w;
-    // the first / last segment also carry the sprite's margins (abutment slopes)
-    const wx0 = p.x0 - span[0] < 1 ? span[0] - s.ox * kx : p.x0;
-    const wx1 = span[1] - p.x1 < 1 ? span[0] + (s.w - s.ox) * kx : p.x1;
+    const wx0 = p.x0;
+    const wx1 = p.x1;
     const sx0 = (s.ox + (wx0 - span[0]) / kx) * pxk;
     const sx1 = (s.ox + (wx1 - span[0]) / kx) * pxk;
     ctx.drawImage(s.c, sx0, 0, sx1 - sx0, s.c.height, wx0, p.y - s.oy, wx1 - wx0, s.h);
-    if (p.fuse >= 0 && Math.floor(this.time * 10) % 2 === 0) {
-      ctx.fillStyle = 'rgba(239,68,68,0.45)';
-      ctx.fillRect(p.x0, p.y - 26, p.x1 - p.x0, 34);
-    }
     return true;
   }
 
@@ -5214,7 +5246,7 @@ export class ContraStage {
       ctx.fillText('STAGE 2-2', cx, cy - 8 * u);
       ctx.fillStyle = '#f8fafc';
       ctx.font = `${Math.round(12 * u)}px "Press Start 2P", monospace`;
-      ctx.fillText('PHEWA JURASSIC RUN · ROAD TO CIYA CAFE', cx, cy + 24 * u);
+      ctx.fillText("FISHTAIL'S BLINDSPOT", cx, cy + 24 * u);
       ctx.globalAlpha = 1;
     } else if (this.zoneBanner > 0) {
       const a = Math.min(1, this.zoneBanner, (3.4 - this.zoneBanner) * 2);

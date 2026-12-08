@@ -1151,7 +1151,7 @@ export function renderChitwanEpilogue(
       20
     );
     drawCenteredLines(
-      mode === 'broccoli' ? 'TRUE FINAL STAGE COMPLETE — ROLLING CREDITS...' : 'EPILOGUE COMPLETE — ROLLING CREDITS...',
+      mode === 'broccoli' ? 'FINAL STAGE COMPLETE — ROLLING CREDITS...' : 'EPILOGUE COMPLETE — ROLLING CREDITS...',
       compact ? 'bold 9px "Press Start 2P", monospace' : 'bold 11px "Press Start 2P", monospace',
       '#38bdf8',
       viewH * 0.54,

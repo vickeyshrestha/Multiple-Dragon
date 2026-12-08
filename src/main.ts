@@ -799,11 +799,11 @@ function renderContinueStageScreen(): void {
   // (Stage 3 starts at the Ciya Cafe; its 3-1 jet section, like 1-2, is never offered on its own)
   const stages = ([1, 2, 3, 4, 5] as const).filter((st) => st <= save.unlockedStage);
   const labels: Record<1 | 2 | 3 | 4 | 5, string> = {
-    1: 'STAGE 1: KATHMANDU',
-    2: 'STAGE 2: POKHARA (THUNDERSTORM)',
-    3: 'STAGE 3: POKHARA, CIYA CAFE',
-    4: 'FINAL STAGE: CHITWAN',
-    5: 'TRUE FINAL: HIMALAYAS & MUSTANG',
+    1: 'STAGE 1-1: KATHMANDU',
+    2: 'STAGE 2-1: POKHARA',
+    3: 'STAGE 3-1: POKHARA CIYA CAFE',
+    4: 'STAGE 4: CHITWAN',
+    5: 'FINAL STAGE: HIMALAYAS',
   };
   if (save.fighter) selectedFighter = save.fighter;
 
@@ -890,15 +890,15 @@ function renderDevModeScreen(): void {
           <button id="btn-dev-onehit" class="arcade-btn secondary" style="padding:6px 12px;font-size:10px;border-color:${devOneHitKillEnabled ? '#facc15' : '#64748b'};color:${devOneHitKillEnabled ? '#facc15' : '#cbd5e1'};">1 HIT KILL: ${devOneHitKillEnabled ? 'ON' : 'OFF'}</button>
         </div>
         <div class="menu-stack">
-          <button id="dev-stage-1" class="arcade-btn">STAGE 1: KATHMANDU</button>
-          <button id="dev-stage-1-2" class="arcade-btn" style="border-color:#facc15;color:#facc15;">STAGE 1-2: HIMALAYAN PURSUIT (JET SHMUP)</button>
-          <button id="dev-stage-2" class="arcade-btn">STAGE 2: POKHARA (THUNDERSTORM)</button>
-          <button id="dev-stage-2-2" class="arcade-btn" style="border-color:#4ade80;color:#4ade80;">STAGE 2-2: PHEWA JURASSIC RUN (RUN &amp; GUN)</button>
-          <button id="dev-stage-3" class="arcade-btn">STAGE 3: POKHARA, CIYA CAFE</button>
-          <button id="dev-stage-3-1" class="arcade-btn" style="border-color:#f472b6;color:#f472b6;">STAGE 3-1: TERAI SKY PURSUIT (SIDE JET SHMUP)</button>
-          <button id="dev-stage-4" class="arcade-btn">FINAL STAGE: CHITWAN</button>
-          <button id="dev-stage-5" class="arcade-btn" style="border-color:#38bdf8;color:#38bdf8;">TRUE FINAL STAGE: HIMALAYAS & MUSTANG</button>
-          <button id="dev-stage-5-cave" class="arcade-btn" style="border-color:#22d3ee;color:#22d3ee;">TRUE FINAL STAGE: UNDERGROUND ICE CAVE (BROCCOLI)</button>
+          <button id="dev-stage-1" class="arcade-btn">STAGE 1-1: KATHMANDU</button>
+          <button id="dev-stage-1-2" class="arcade-btn" style="border-color:#facc15;color:#facc15;">STAGE 1-2: PURSUIT OF ANSWER (JET SHMUP)</button>
+          <button id="dev-stage-2" class="arcade-btn">STAGE 2-1: POKHARA</button>
+          <button id="dev-stage-2-2" class="arcade-btn" style="border-color:#4ade80;color:#4ade80;">STAGE 2-2: FISHTAIL&rsquo;S BLINDSPOT (RUN &amp; GUN)</button>
+          <button id="dev-stage-3" class="arcade-btn">STAGE 3-1: POKHARA CIYA CAFE</button>
+          <button id="dev-stage-3-1" class="arcade-btn" style="border-color:#f472b6;color:#f472b6;">STAGE 3-2: TERAI PURSUIT (SIDE JET SHMUP)</button>
+          <button id="dev-stage-4" class="arcade-btn">STAGE 4: CHITWAN</button>
+          <button id="dev-stage-5" class="arcade-btn" style="border-color:#38bdf8;color:#38bdf8;">FINAL STAGE: HIMALAYAS</button>
+          <button id="dev-stage-5-cave" class="arcade-btn" style="border-color:#22d3ee;color:#22d3ee;">FINAL STAGE PART 2: HIDDEN CAVE</button>
           <button id="btn-dev-back" class="arcade-btn secondary">BACK TO MENU</button>
         </div>
       </div>
@@ -1578,7 +1578,7 @@ function renderFighterSelectScreen(): void {
   overlay.innerHTML = `
     <div class="panel">
       <div class="arcade-title">CHOOSE YOUR FIGHTER</div>
-      <div class="subtitle">${isPcDevice() ? 'INJURED DRAGONS • STAGE 1' : 'TAP A FIGHTER • TAP AGAIN TO CONFIRM'}</div>
+      <div class="subtitle">${isPcDevice() ? 'INJURED DRAGONS • STAGE 1-1' : 'TAP A FIGHTER • TAP AGAIN TO CONFIRM'}</div>
 
       <div class="fighter-grid">
         <div class="fighter-card" id="card-saroj" style="cursor:pointer;${selectedFighter === 'saroj' ? 'border:2px solid #facc15;box-shadow:0 0 18px rgba(250,204,21,0.45);' : 'opacity:0.78;border:2px solid #334155;'}">
@@ -2823,7 +2823,7 @@ function renderEndScreen(
         <div><b>WARDEN:</b> ${stats.bossDefeated ? 'DEFEATED' : 'STILL STANDING'}</div>
       </div>
       <div class="btn-row">
-        <button id="btn-retry" class="arcade-btn">RETRY STAGE 1</button>
+        <button id="btn-retry" class="arcade-btn">RETRY STAGE 1-1</button>
         <button id="btn-menu" class="arcade-btn secondary">MAIN MENU</button>
       </div>
       <div class="leaderboard">

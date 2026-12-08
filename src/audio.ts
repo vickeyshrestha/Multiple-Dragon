@@ -417,10 +417,11 @@ export class SoundEngine {
     this.playBossTrack('broccoli', false);
   }
 
-  /** Stage 2-2 run & gun: the Pokhara theme while running, the stage-2 boss theme for the final boss */
-  playContraMusic(boss: boolean): void {
+  /** Stage 2-2 run & gun: the run theme, the first-Quesadilla theme for the Vajra-Nag mid-boss, boss2 for the final boss */
+  playContraMusic(boss: boolean | 'mid'): void {
     this.currentStage = 2;
-    this.playBossTrack(boss ? 'boss2' : 'contra', !boss);
+    if (boss === 'mid') this.playBossTrack('quesadilla1', true);
+    else this.playBossTrack(boss ? 'boss2' : 'contra', !boss);
   }
 
   private playBossTrack(key: MusicKey, miniBoss: boolean): void {
