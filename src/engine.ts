@@ -414,6 +414,7 @@ export class BeatEmUpEngine {
   private chitwan3d: ChitwanWorld3D | null = null;
   private flyCameraMode = false;
   private oneHitKillMode = false;
+  private oneHitMinionsMode = false;
   private snowFootprints: Array<{ x: number; z: number; facing: 1 | -1; life: number; maxLife: number }> = [];
   private rhinos: ChitwanRhino[] = [];
   private ktmHazard = {
@@ -1593,6 +1594,30 @@ export class BeatEmUpEngine {
     return type === 'vickey' || type === 'mahanayak' ? 110 : 65;
   }
 
+  /** boss / mini-boss HP pool multiplier for the number of heroes in the fight */
+  private bossHpMult(n: number): number {
+    return n > 1 ? (n - 1) * 2 : 1;
+  }
+
+  /** a hero dropped in mid-fight: grow every live boss / mini-boss HP pool (keeping its current HP fraction) */
+  private rescaleBossHpForPlayers(): void {
+    const n = this.getActivePlayerCount();
+    for (const en of this.enemies) {
+      if (en.hpPlayers === undefined || en.hp <= 0 || n <= en.hpPlayers) continue;
+      const k = this.bossHpMult(n) / this.bossHpMult(en.hpPlayers);
+      en.maxHp = Math.round(en.maxHp * k);
+      en.hp = Math.max(1, Math.round(en.hp * k));
+      if (en.machine) en.machine.hpLag = en.hp;
+      en.hpPlayers = n;
+    }
+  }
+
+  /** dev: one-hit kills for this enemy (full mode: everyone; minions mode: everyone but bosses and mini-bosses) */
+  private oneHitFor(en: Enemy): boolean {
+    if (this.oneHitKillMode) return true;
+    return this.oneHitMinionsMode && en.hpPlayers === undefined && !this.isBossType(en.type) && !en.machine && en.type !== 'tank';
+  }
+
   private isBossType(t: EnemyType): boolean {
     return t === 'vickey' || t === 'mahanayak' || t === 'quesadilla1' || t === 'quesadilla2' || t === 'broccoli' || t === 'wakanda' || t === 'bearbahadur';
   }
@@ -1755,6 +1780,7 @@ export class BeatEmUpEngine {
       extraConfigs?: Array<{ fighter: FighterId; device: DeviceChoice }>;
       flyCamera?: boolean;
       oneHitKill?: boolean;
+      oneHitMinions?: boolean;
       startInIcyCave?: boolean;
     }
   ): void {
@@ -1766,6 +1792,7 @@ export class BeatEmUpEngine {
     this.flyCameraMode = Boolean(options?.flyCamera);
     if (options !== undefined) {
       this.oneHitKillMode = Boolean(options.oneHitKill);
+      this.oneHitMinionsMode = !this.oneHitKillMode && Boolean(options.oneHitMinions);
     }
     const prevP1GameOver = stage >= 2 && !options && this.player.lives <= 0;
     const prevExtras = stage >= 2 && !options ? [...this.extraPlayers] : [];
@@ -4879,6 +4906,7 @@ export class BeatEmUpEngine {
     if (this.currentStage === 5) this.updateCrystalDragon(dt);
     this.updateKtmHazard(dt);
     this.updateWavesAndCamera();
+    this.rescaleBossHpForPlayers();
     this.updateEnemies(dt);
     if (this.currentStage === 5 || this.streetRhinos.length > 0) this.updateStreetRhinos(dt);
     this.updateGunnerSystem(dt);
@@ -5659,7 +5687,7 @@ export class BeatEmUpEngine {
     }
 
     if (en.machine) {
-      const dmg = this.oneHitKillMode ? en.hp : isKnockdown ? ball.power : Math.max(4, Math.round(ball.power * 0.6));
+      const dmg = this.oneHitFor(en) ? en.hp : isKnockdown ? ball.power : Math.max(4, Math.round(ball.power * 0.6));
       this.hurtMachine(en, dmg, p, isKnockdown);
       this.sound.playSoccerHit();
       const sp = this.machineSpan(en);
@@ -5669,7 +5697,7 @@ export class BeatEmUpEngine {
     }
     if (en.type === 'tank') {
       // armor plate: metal clang + sparks (never blood), light shots only chip it, nothing staggers it
-      const dmg = this.oneHitKillMode ? en.hp : isKnockdown ? ball.power : Math.max(3, Math.round(ball.power * 0.35));
+      const dmg = this.oneHitFor(en) ? en.hp : isKnockdown ? ball.power : Math.max(3, Math.round(ball.power * 0.35));
       en.hp = Math.max(0, en.hp - dmg);
       en.hitFlash = isKnockdown ? 0.16 : 0.08;
       this.sound.playSoccerHit();
@@ -5694,7 +5722,7 @@ export class BeatEmUpEngine {
       return;
     }
 
-    en.hp = this.oneHitKillMode ? 0 : Math.max(0, en.hp - ball.power);
+    en.hp = this.oneHitFor(en) ? 0 : Math.max(0, en.hp - ball.power);
     en.hitFlash = 0.2;
     this.sound.playSoccerHit();
     this.screenShake = Math.max(this.screenShake, isKnockdown ? 10 : 5);
@@ -6227,7 +6255,7 @@ export class BeatEmUpEngine {
 
       p.attackHitIds.add(en.id);
 
-      en.hp = this.oneHitKillMode ? 0 : en.hp - baseDmg;
+      en.hp = this.oneHitFor(en) ? 0 : en.hp - baseDmg;
       en.hitFlash = 0.14;
       p.score += en.type === 'vickey' ? 60 : 40;
       p.specialCharge = Math.min(100, p.specialCharge + 8);
@@ -6982,7 +7010,7 @@ export class BeatEmUpEngine {
       champa: { name: 'CHATPATE CHAMPA', hp: 112, dmg: 13, spd: 168, score: 365 },
       vickey: { name: 'VICKEY SHRESTHA', hp: 1240, dmg: 44, spd: 175, score: 5000 },
       mahanayak: { name: 'MAHANAYAK', hp: 2400, dmg: 54, spd: 205, score: 8000 },
-      quesadilla1: { name: 'QUESADILLA', hp: 2400, dmg: 60, spd: 175, score: 10000 },
+      quesadilla1: { name: 'QUESADILLA', hp: 2880, dmg: 60, spd: 175, score: 10000 },
       quesadilla2: { name: 'TWO-HEADED QUESADILLA', hp: 2400, dmg: 70, spd: 190, score: 15000 },
       broccoli: { name: 'BROCCOLI', hp: 2800, dmg: 65, spd: 215, score: 25000 },
       wakanda: { name: 'WAKANDA', hp: 1500, dmg: 38, spd: 150, score: 12000 },
@@ -6997,7 +7025,7 @@ export class BeatEmUpEngine {
     const isAgileLady = type === 'kala' || type === 'rekha' || type === 'kalyani' || type === 'champa';
     const isBoss = this.isBossType(type);
     const nPlayers = this.getActivePlayerCount();
-    const bossHpMult = isBoss && nPlayers > 1 ? (nPlayers - 1) * 2 : 1;
+    const bossHpMult = isBoss ? this.bossHpMult(nPlayers) : 1;
     const bossDiffMult = isBoss && nPlayers > 1 ? 1 + (nPlayers - 1) * 0.5 : 1;
     const hp = Math.round(c.hp * bossHpMult);
     const dmg = Math.round(c.dmg * bossDiffMult);
@@ -7015,6 +7043,7 @@ export class BeatEmUpEngine {
       facing: x > this.player.x ? -1 : 1,
       hp,
       maxHp: hp,
+      hpPlayers: isBoss ? nPlayers : undefined,
       state: 'idle',
       stateTimer: 0,
       animTime: 0,
@@ -8148,7 +8177,7 @@ export class BeatEmUpEngine {
   }
 
   private damagePlayer(amount: number, dir: 1 | -1, knockdown: boolean, p: Player = this.player): void {
-    if (this.oneHitKillMode) return;
+    if (this.oneHitKillMode || this.oneHitMinionsMode) return;
     if (p.state === 'block') {
       const chip = Math.max(2, Math.floor(amount * 0.25));
       p.hp = Math.max(1, p.hp - chip);
@@ -9842,7 +9871,7 @@ export class BeatEmUpEngine {
     if (!hit) return;
     p.attackHitIds.add(en.id);
     const light = p.state === 'punch1' || p.state === 'punch2';
-    const dmg = this.oneHitKillMode ? en.hp : light ? Math.max(3, Math.round(baseDmg * 0.35)) : baseDmg;
+    const dmg = this.oneHitFor(en) ? en.hp : light ? Math.max(3, Math.round(baseDmg * 0.35)) : baseDmg;
     en.hp = Math.max(0, en.hp - dmg);
     en.hitFlash = light ? 0.08 : 0.16;
     p.score += light ? 10 : 40;
@@ -10435,6 +10464,7 @@ export class BeatEmUpEngine {
     // HP pool = Boss Vickey's (same player-count scaling); only her HP / difficulty numbers are referenced
     const ref = this.createEnemy('vickey', x, z);
     en.hp = en.maxHp = ref.maxHp;
+    en.hpPlayers = ref.hpPlayers;
     en.damage = ref.damage;
     en.name = kind === 'excavator' ? 'RAMPAGE EXCAVATOR' : 'RUNAWAY UTILITY TRUCK';
     en.facing = -1;
@@ -11010,7 +11040,7 @@ export class BeatEmUpEngine {
     p.attackHitIds.add(en.id);
     const light = p.state === 'punch1' || p.state === 'punch2';
     const heavy = isFinisher || isSpecial || p.state === 'punch3';
-    const dmg = this.oneHitKillMode ? en.hp : light ? Math.max(4, Math.round(baseDmg * 0.6)) : baseDmg;
+    const dmg = this.oneHitFor(en) ? en.hp : light ? Math.max(4, Math.round(baseDmg * 0.6)) : baseDmg;
     this.hurtMachine(en, dmg, p, heavy);
     p.score += light ? 10 : 40;
     p.specialCharge = Math.min(100, p.specialCharge + (light ? 3 : 8));
@@ -17069,12 +17099,12 @@ export class BeatEmUpEngine {
       ctx.textAlign = 'left';
     }
 
-    if (this.oneHitKillMode) {
+    if (this.oneHitKillMode || this.oneHitMinionsMode) {
       ctx.save();
       ctx.textAlign = 'center';
       ctx.font = compact ? '9px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
       ctx.fillStyle = '#facc15';
-      ctx.fillText('DEV: 1-HIT KILL + INVINCIBLE', w / 2, compact ? 122 : 50);
+      ctx.fillText(this.oneHitKillMode ? 'DEV: 1-HIT KILL + INVINCIBLE' : 'DEV: 1-HIT KILL (NON-BOSS) + INVINCIBLE', w / 2, compact ? 122 : 50);
       ctx.restore();
     }
 

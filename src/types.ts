@@ -225,6 +225,8 @@ export interface Enemy extends Fighter {
   ciyaStride?: number;
   tank?: TankBrain;
   machine?: MachineBrain;
+  /** bosses / mini-bosses: the player count their HP pool was scaled for (re-scaled when someone drops in) */
+  hpPlayers?: number;
   attackHitPlayer: boolean;
   scoreValue: number;
   damage: number;
