@@ -37,6 +37,14 @@ export const QUESADILLA_MINI_DEFEAT_DIALOGUE: CharacterDialogueLine[] = [
   { speaker: 'boss', name: 'QUESADILLA', text: "Ow, ow, my dorsal plates! Okay, tactical retreat! If my giant twin brother was here, you'd be finished... I'm telling him!" },
 ];
 
+/** After Quesadilla flees the first fight: the heroes salute the Nepal Police crew who fell helping them. */
+export function getPoliceThanksDialogue(heroName: string): CharacterDialogueLine[] {
+  return [
+    { speaker: 'player', name: heroName, text: 'Officer... you charged a monster with one truck and one turret, and you never backed down. Not once.' },
+    { speaker: 'player', name: heroName, text: 'Thank you, Nepal Police, for your help... and for your sacrifice. We will finish this fight for you. Salute!' },
+  ];
+}
+
 export const CHARACTER_STORIES: Record<string, CharacterStory> = {
   saroj: {
     id: 'saroj',

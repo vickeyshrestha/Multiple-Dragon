@@ -1,7 +1,7 @@
 import { SoundEngine } from './audio';
 import { warmStageTextures } from './texturePreload';
 import { getGraphicsSettings, isMaxFeatureOn, applyGraphicsPreset, updateGraphicsSettings, setMaxFeature, MAX_FEATURE_LABELS, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
-import { CHARACTER_STORIES, CRYSTALWING_FAREWELL_LINE, CRYSTALWING_TAUNTS, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue, QUESADILLA_MINI_DEFEAT_DIALOGUE } from './characterStories';
+import { CHARACTER_STORIES, CRYSTALWING_FAREWELL_LINE, getPoliceThanksDialogue, CRYSTALWING_TAUNTS, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue, QUESADILLA_MINI_DEFEAT_DIALOGUE } from './characterStories';
 import { Foliage3DEngine } from './foliage3d';
 import { chickenModelReady, drawChicken3D, ensureChickenModel, type ChickenKind } from './chicken3d';
 import { dragonModelReady, ensureDragonModel, renderDragon, unprojectDragonPoint, type DragonAnim, type DragonFrame } from './crystalDragon3d';
@@ -12,6 +12,7 @@ import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, t
 import { getNarayanhitiPalaceLayer, pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, renderPokharaBackdrop, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
 import { drawUfo3D, drawUfoGroundShadow, ensureUfoModel, ufoPortraitCanvas } from './ufo3d';
 import { acquireTankRig, charTankRig, drawTank3D, ensureTankModel, releaseTankRig, tankModelReady, type TankRig } from './tank3d';
+import { drawPoliceTruck3D, ensurePoliceTruckModel, getPoliceTruckPortrait, POLICE_DEPTH_K, POLICE_ROOF_H, POLICE_TOTAL_H, policeTruckReady, releasePoliceTruckRenderer } from './policeTruck3d';
 import { drawMachine3D, ensureMachineModel, MACHINE_DEPTH_K, machineModelReady, releaseMachineRenderer, type MachineKind } from './heavyMachine3d';
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
 import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, preloadChitwanPaddy, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
@@ -354,7 +355,7 @@ export class BeatEmUpEngine {
   private mahanayakPortrait: HTMLImageElement;
   private soccerBalls: SoccerBall[] = [];
   private bossCutscene: {
-    mode: 'intro' | 'outro' | 'apology' | 'miniOutro';
+    mode: 'intro' | 'outro' | 'apology' | 'miniOutro' | 'policeThanks';
     step: number;
     animTime: number;
     popTime: number;
@@ -1613,10 +1614,11 @@ export class BeatEmUpEngine {
     return targetBossH / Math.max(1, bVisH);
   }
 
-  private getBossDialogueLines(mode: 'intro' | 'outro' | 'apology' | 'miniOutro') {
+  private getBossDialogueLines(mode: 'intro' | 'outro' | 'apology' | 'miniOutro' | 'policeThanks') {
     if (mode === 'miniOutro') return QUESADILLA_MINI_DEFEAT_DIALOGUE;
     const story = CHARACTER_STORIES[this.selectedFighter] ?? CHARACTER_STORIES.saroj;
     const heroName = story.displayName;
+    if (mode === 'policeThanks') return getPoliceThanksDialogue(heroName);
     if (mode === 'apology') {
       return story.alienApologyDialogue;
     }
@@ -1671,6 +1673,11 @@ export class BeatEmUpEngine {
         } else {
           onDone();
         }
+      } else if (cs.mode === 'policeThanks') {
+        this.bossCutscene = null;
+        const done = this.pendingPoliceThanksDone;
+        this.pendingPoliceThanksDone = null;
+        done?.();
       } else if (cs.mode === 'outro' && this.currentStage === 5) {
         this.bossCutscene = null;
         this.bossIntroPending = false;
@@ -1906,6 +1913,7 @@ export class BeatEmUpEngine {
     this.tankShells = [];
     this.tankWrecks = [];
     this.resetMachineBoss();
+    this.resetPoliceAlly();
     this.goPrompt = null;
     this.sound.stopSpecialImpactLoop(0.05);
     this.specialGibs = [];
@@ -2005,6 +2013,7 @@ export class BeatEmUpEngine {
     if (stage === 2 || stage === 4) ensureTankModel(); // live 3D tank (Stage 2 ally / Stage 4 hazard)
     if (stage === 1) ensureMachineModel('excavator'); // Stage 1-1 mini-boss (replaces the roadblock car)
     if (stage === 2) ensureMachineModel('truck'); // Stage 2-1 mini-boss right before Boss Vickey
+    if (stage === 5) ensurePoliceTruckModel(); // Nepal Police ally in the first Quesadilla fight
     setSoftShadowsByDefault(stage === 5); // open snowfield daylight: feathered silhouette shadows
     this.sound.warmVoices(['/audio/voice/airstrike.mp3', ALIEN_EXTRACT_VOICE]);
     ensureUfoModel(); // live 3D UFO (boss abductions, epilogues, cave extraction, true ending)
@@ -4572,7 +4581,15 @@ export class BeatEmUpEngine {
               q.vx = 0;
               q.hitFlash = 0;
               this.cutsceneActor = q;
-              this.pendingMiniExitDone = unlockAndContinue;
+              // once he is gone, the heroes salute the fallen Nepal Police crew before moving on
+              this.pendingMiniExitDone = () => {
+                if (this.policeAlly && (this.policeAlly.phase === 'wreck' || this.policeAlly.phase === 'launched')) {
+                  this.pendingPoliceThanksDone = unlockAndContinue;
+                  this.bossCutscene = { mode: 'policeThanks', step: 0, animTime: 0, popTime: 0 };
+                } else {
+                  unlockAndContinue();
+                }
+              };
               this.bossCutscene = { mode: 'miniOutro', step: 0, animTime: 0, popTime: 0 };
             } else {
               unlockAndContinue();
@@ -4868,6 +4885,7 @@ export class BeatEmUpEngine {
     this.updateCiyaSystem(dt);
     if (this.currentStage === 4) this.updateTankSystem(dt);
     if (this.currentStage === 1 || this.currentStage === 2) this.updateMachineSystem(dt);
+    if (this.currentStage === 5) this.updatePoliceAlly(dt);
     this.updateCaveDuo(dt);
     this.clampStage3Enemies();
     this.updateSparksAndItems(dt);
@@ -7398,6 +7416,7 @@ export class BeatEmUpEngine {
         this.updateBhimBike(en, aliveList, dt);
         continue;
       }
+      if (this.policeStomp && this.policeStomp.en === en && this.updatePoliceStompQ(en, dt)) continue;
       if (en.type === 'tank') {
         // armored: never staggered / knocked down by the generic hit paths
         if (this.updateTankAI(en, aliveList, dt)) this.enemies.splice(i, 1);
@@ -9913,6 +9932,443 @@ export class BeatEmUpEngine {
   // ===================== Stage 1-1 / 2-1: live-3D heavy-machinery mini-boss =====================
   // The roadblock car is gone: a wheeled excavator (Stage 1-1) / big utility truck (Stage 2-1) sits parked in its
   // place, wakes up when the players reach it and fights inside a camera-locked arena. HP = Boss Vickey's pool.
+
+  // ===================== Final Stage: Nepal Police armoured truck (ally in the first Quesadilla fight) =====================
+
+  private policeAlly: {
+    phase: 'enter' | 'fight' | 'launched' | 'wreck';
+    x: number;
+    z: number;
+    heading: number;
+    aimYaw: number;
+    wheelSpin: number;
+    speed: number;
+    tx: number;
+    tz: number;
+    waitT: number;
+    fireT: number;
+    recoil: number;
+    flash: number;
+    t: number;
+    lift: number;
+    vy: number;
+    vx: number;
+    roll: number;
+    rollV: number;
+    pitch: number;
+    bounces: number;
+    fxT: number;
+    sirenT: number;
+    muzzleWX: number;
+    muzzleY: number;
+    shot: { x0: number; y0: number; x1: number; y1: number; t: number; hit: boolean } | null;
+  } | null = null;
+  private policeStomp: { en: Enemy; t: number; x0: number; z0: number; tx: number; tz: number; hit: boolean } | null = null;
+  private policeStompDone = false;
+  private pendingPoliceThanksDone: (() => void) | null = null;
+
+  private resetPoliceAlly(): void {
+    this.policeAlly = null;
+    this.policeStomp = null;
+    this.policeStompDone = false;
+    this.pendingPoliceThanksDone = null;
+    releasePoliceTruckRenderer();
+  }
+
+  private policeLenPx(z: number): number {
+    return Math.min(360, Math.max(210, this.viewW * 0.3)) * Math.sqrt(this.getDepthScale(z));
+  }
+
+  private policeMiniWave(): WaveZone | undefined {
+    return this.waves.find((w) => w.isBoss && w.bossKind === 'mini');
+  }
+
+  /** Back half of the arena lane, inside the locked camera, so the heroes keep the foreground. */
+  private pickPoliceTarget(a: NonNullable<BeatEmUpEngine['policeAlly']>): void {
+    const L = this.policeLenPx(a.z);
+    const minX = this.cameraX + L * 0.55;
+    const maxX = this.cameraX + this.viewW - L * 0.55;
+    const q = this.enemies.find((e) => e.type === 'quesadilla1');
+    // keep some distance from Quesadilla so the shots read, but roam the whole width
+    let x = minX + Math.random() * Math.max(10, maxX - minX);
+    if (q && Math.abs(x - q.x) < L * 0.6) x = q.x + (x < q.x ? -1 : 1) * L * 0.6;
+    a.tx = Math.max(minX, Math.min(maxX, x));
+    const b = this.getWalkableBounds(a.tx);
+    a.tz = b.minY + 18 + Math.random() * Math.max(10, (b.maxY - b.minY) * 0.42);
+  }
+
+  private updatePoliceAlly(dt: number): void {
+    const wave = this.policeMiniWave();
+    if (!wave) return;
+    const q = this.enemies.find((e) => e.type === 'quesadilla1');
+    let a = this.policeAlly;
+
+    // ---- arrival: once the fight is on (intro dialogue done) the truck races in from the left, siren wailing
+    if (!a) {
+      if (!wave.spawned || wave.cleared || !q || q.hp <= 0 || this.bossIntroPending || this.bossCutscene || !policeTruckReady()) return;
+      const L = this.policeLenPx(this.laneTop + 60);
+      const b = this.getWalkableBounds(this.cameraX);
+      a = this.policeAlly = {
+        phase: 'enter',
+        x: this.cameraX - L * 0.75,
+        z: b.minY + 30,
+        heading: 0,
+        aimYaw: 0,
+        wheelSpin: 0,
+        speed: 300,
+        tx: 0,
+        tz: 0,
+        waitT: 0,
+        fireT: 2.5,
+        recoil: 0,
+        flash: 0,
+        t: 0,
+        lift: 0,
+        vy: 0,
+        vx: 0,
+        roll: 0,
+        rollV: 0,
+        pitch: 0,
+        bounces: 0,
+        fxT: 0,
+        sirenT: 0,
+        muzzleWX: 0,
+        muzzleY: 0,
+        shot: null,
+      };
+      a.tx = this.cameraX + this.viewW * 0.3;
+      a.tz = a.z + 20;
+      this.sound.playSiren();
+      this.sound.playPoliceEngine(1.2);
+      this.spawnSpark(this.cameraX + this.viewW * 0.5, this.laneTop - 10, 'NEPAL POLICE TO THE RESCUE!', '#60a5fa');
+    }
+    a.t += dt;
+    a.recoil = Math.max(0, a.recoil - dt * 4);
+    a.flash = Math.max(0, a.flash - dt * 4);
+
+    // ---- the shell in flight (fast tracer, ~0.18 s)
+    if (a.shot) {
+      a.shot.t += dt;
+      if (!a.shot.hit && a.shot.t >= 0.18) {
+        a.shot.hit = true;
+        const tq = this.enemies.find((e) => e.type === 'quesadilla1');
+        this.spawnBlast(1, a.shot.x1, a.shot.y1, 0.75);
+        this.sound.playTankShellBoom();
+        if (tq && tq.hp > 0 && Math.abs(tq.x - a.shot.x1) < 140) {
+          const dmg = Math.max(1, Math.round(tq.maxHp * 0.025));
+          tq.hp = Math.max(1, tq.hp - dmg);
+          tq.hitFlash = 0.22;
+          this.screenShake = Math.max(this.screenShake, 6);
+          this.spawnSpark(tq.x, tq.z - 150, `POLICE FIRE! -${dmg}`, '#60a5fa');
+        }
+      }
+      if (a.shot.t > 0.32) a.shot = null;
+    }
+
+    if (a.phase === 'enter' || a.phase === 'fight') {
+      // Quesadilla snaps at 40% HP: he goes for the truck (once)
+      if (q && q.hp > 0 && !this.policeStompDone && !this.policeStomp && q.hp <= q.maxHp * 0.4 && a.phase === 'fight') {
+        const L = this.policeLenPx(a.z);
+        const side = q.x < a.x ? -1 : 1;
+        this.policeStomp = { en: q, t: 0, x0: q.x, z0: q.z, tx: a.x + side * L * 0.22, tz: a.z + 3, hit: false };
+        this.policeStompDone = true;
+        q.armor = 1;
+        this.sound.playBossRoar();
+        this.spawnSpark(q.x, q.z - 190, 'QUESADILLA IS FURIOUS!', '#ef4444');
+      }
+      // drive: steer toward the target, ease off near it, idle a moment, pick the next spot
+      const stomping = !!this.policeStomp;
+      const dxT = a.tx - a.x;
+      const dzT = (a.tz - a.z) * POLICE_DEPTH_K;
+      const dist = Math.hypot(dxT, dzT);
+      let want = 0;
+      if (!stomping && a.waitT <= 0 && dist > 14) {
+        want = Math.min(a.phase === 'enter' ? 300 : 175, 60 + dist * 1.4);
+        const desired = Math.atan2(dzT, dxT);
+        let dh = desired - a.heading;
+        while (dh > Math.PI) dh -= Math.PI * 2;
+        while (dh < -Math.PI) dh += Math.PI * 2;
+        a.heading += Math.max(-1.9 * dt, Math.min(1.9 * dt, dh));
+        if (Math.abs(dh) > 1.2) want *= 0.45; // tight turn: crawl round it
+      } else if (!stomping) {
+        if (a.phase === 'enter') {
+          a.phase = 'fight';
+          a.waitT = 0.8;
+        }
+        if (a.waitT <= 0) a.waitT = 1.2 + Math.random() * 1.6;
+        a.waitT -= dt;
+        if (a.waitT <= 0) this.pickPoliceTarget(a);
+      }
+      a.speed += (want - a.speed) * Math.min(1, dt * (want < a.speed ? 4 : 2));
+      a.x += Math.cos(a.heading) * a.speed * dt;
+      a.z += (Math.sin(a.heading) * a.speed * dt) / POLICE_DEPTH_K;
+      const b = this.getWalkableBounds(a.x);
+      a.z = Math.max(b.minY + 8, Math.min(b.maxY - 10, a.z));
+      a.wheelSpin += (a.speed * dt) / Math.max(1, this.policeLenPx(a.z) * 0.09);
+      // turret tracks Quesadilla
+      if (q && q.hp > 0) {
+        const want = Math.atan2((q.z - a.z) * POLICE_DEPTH_K, q.x - a.x);
+        let d = want - a.aimYaw;
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+        a.aimYaw += Math.max(-2.6 * dt, Math.min(2.6 * dt, d));
+        // fire every 5 s
+        if (a.phase === 'fight' && !stomping && !this.bossCutscene) {
+          a.fireT -= dt;
+          if (a.fireT <= 0 && Math.abs(d) < 0.25) {
+            a.fireT = 5;
+            a.recoil = 1;
+            a.shot = { x0: a.muzzleWX || a.x, y0: a.muzzleY || a.z - 120, x1: q.x, y1: q.z - 80 + q.yOffset, t: 0, hit: false };
+            this.sound.playBazookaFire();
+            const R = Math.random;
+            for (let i = 0; i < 3; i++) {
+              this.pushBlast({ k: BFX.SMOKE, x: a.shot.x0, y: a.shot.y0, vx: (R() - 0.5) * 40, vy: -30 - R() * 30, life: 0.8 + R() * 0.4, size: 12 + R() * 10, c: 1, grow: 0.8 });
+            }
+          }
+        }
+      }
+      a.sirenT -= dt;
+      if (a.sirenT <= 0) {
+        a.sirenT = 6;
+        if (a.t > 1) this.sound.playSiren();
+      }
+    } else if (a.phase === 'launched') {
+      a.vy -= 1900 * dt;
+      a.lift += a.vy * dt;
+      a.x += a.vx * dt;
+      a.roll += a.rollV * dt;
+      a.pitch += (Math.sin(a.t * 6) * 0.25 - a.pitch) * Math.min(1, dt * 3);
+      const L = this.policeLenPx(a.z);
+      const rest = -(POLICE_TOTAL_H - POLICE_ROOF_H) * L;
+      const minX = this.cameraX + L * 0.5;
+      const maxX = this.cameraX + this.viewW - L * 0.5;
+      if (a.x < minX || a.x > maxX) {
+        a.x = Math.max(minX, Math.min(maxX, a.x));
+        a.vx *= -0.3;
+      }
+      a.fxT -= dt;
+      if (a.fxT <= 0) {
+        a.fxT = 0.05;
+        const R = Math.random;
+        this.pushBlast({ k: BFX.SMOKE, x: a.x + (R() - 0.5) * L * 0.3, y: a.z - a.lift - L * 0.22, vx: (R() - 0.5) * 30, vy: -20 - R() * 30, life: 0.9 + R() * 0.5, size: 14 + R() * 12, c: 1, grow: 0.8 });
+      }
+      if (a.vy < 0 && a.lift <= (a.bounces === 0 ? 0 : rest)) {
+        if (a.bounces === 0) {
+          // crashes down on its roof: big hit, one bounce, flips the rest of the way over
+          a.bounces = 1;
+          a.lift = 0;
+          a.vy = 320;
+          a.vx *= 0.35;
+          const target = Math.PI * Math.round((a.roll - Math.PI) / (Math.PI * 2)) * 2 + Math.PI;
+          a.rollV = (target - a.roll) / 0.34;
+          this.spawnBlast(2, a.x, a.z - L * 0.1, 1.1);
+          this.sound.playCarCrash();
+          this.sound.playMetalClang(0.05, 0.2);
+          this.screenShake = Math.max(this.screenShake, 18);
+          for (const { p: pl } of this.getAllPlayerEntries()) this.vibratePlayerPad(pl, 0.8, 1, 300);
+          const R = Math.random;
+          for (let i = 0; i < 14; i++) {
+            this.pushBlast({ k: BFX.CHUNK, x: a.x + (R() - 0.5) * L * 0.4, y: a.z - L * 0.15, vx: (R() - 0.5) * 560, vy: -240 - R() * 300, life: 1 + R() * 0.5, size: 4 + R() * 5, g: 900, rot: R() * 6, vr: (R() - 0.5) * 16, c: 1 });
+          }
+        } else {
+          // settles upside-down for good
+          const target = Math.PI * Math.round((a.roll - Math.PI) / (Math.PI * 2)) * 2 + Math.PI;
+          a.roll = target;
+          a.rollV = 0;
+          a.pitch = 0;
+          a.lift = rest;
+          a.vy = 0;
+          a.vx = 0;
+          a.phase = 'wreck';
+          a.t = 0;
+          this.spawnBlast(2, a.x, a.z - L * 0.18, 1.2);
+          this.sound.playBigExplosion(0.9);
+          this.screenShake = Math.max(this.screenShake, 14);
+        }
+      }
+    } else {
+      // ---- the burning wreck stays for the rest of the scene
+      if (a.x < this.cameraX - 600 || a.x > this.cameraX + this.viewW + 600) return;
+      const L = this.policeLenPx(a.z);
+      a.fxT -= dt;
+      if (a.fxT <= 0) {
+        a.fxT = 0.15;
+        const R = Math.random;
+        this.pushBlast({ k: BFX.SMOKE, x: a.x + (R() - 0.5) * L * 0.4, y: a.z - L * 0.2, vx: -12 + (R() - 0.5) * 22, vy: -55 - R() * 35, life: 1.6 + R() * 0.8, size: 13 + R() * 13, c: R() < 0.15 ? 3 : R() < 0.6 ? 1 : 0, grow: 0.6 });
+        this.pushBlast({ k: BFX.FIREBALL, x: a.x + (R() - 0.5) * L * 0.5, y: a.z - L * 0.12 - R() * L * 0.08, vy: -45 - R() * 40, life: 0.35 + R() * 0.25, size: 10 + R() * 12, c: 0, grow: 0.45 });
+        if (R() < 0.35) this.pushBlast({ k: BFX.EMBER, x: a.x + (R() - 0.5) * L * 0.4, y: a.z - L * 0.18, vx: (R() - 0.5) * 60, vy: -90 - R() * 80, life: 0.9 + R() * 0.6, size: 2 + R() * 2, c: 0 });
+      }
+    }
+  }
+
+  /** Quesadilla's scripted rage stomp on the truck: roar, leap onto it, slam. Returns true while it owns his update. */
+  private updatePoliceStompQ(en: Enemy, dt: number): boolean {
+    const st = this.policeStomp;
+    if (!st || st.en !== en) return false;
+    const a = this.policeAlly;
+    if (en.hp <= 0 || !a) {
+      this.policeStomp = null;
+      if (a && (a.phase === 'fight' || a.phase === 'enter')) this.launchPoliceTruck(en.x < a.x ? 1 : -1);
+      return false;
+    }
+    st.t += dt;
+    en.armor = 1;
+    en.vx = 0;
+    en.vy = 0;
+    en.facing = st.tx >= st.x0 ? 1 : -1;
+    const ROAR = 0.75;
+    const LEAP = 0.8;
+    if (st.t < ROAR) {
+      if (en.state !== 'windup') {
+        en.state = 'windup';
+        en.animTime = 0;
+      }
+      en.yOffset = 0;
+    } else if (st.t < ROAR + LEAP) {
+      if (en.state !== 'flying') {
+        en.state = 'flying';
+        en.animTime = 0;
+        this.sound.playWhoosh();
+      }
+      const u = (st.t - ROAR) / LEAP;
+      const e = u * u * (3 - 2 * u);
+      en.x = st.x0 + (st.tx - st.x0) * e;
+      en.z = st.z0 + (st.tz - st.z0) * e;
+      en.yOffset = -Math.sin(Math.PI * u) * 260;
+    } else {
+      en.yOffset = 0;
+      if (!st.hit) {
+        st.hit = true;
+        en.state = 'slam';
+        en.animTime = 0;
+        en.stateTimer = 0.55;
+        en.attackHitPlayer = true; // the slam is aimed at the truck, not the heroes
+        this.sound.playSlam();
+        this.spawnSpark(en.x, en.z - 40, 'RAGE STOMP!', '#ef4444');
+        this.launchPoliceTruck(en.x < a.x ? 1 : -1);
+      }
+      if (st.t > ROAR + LEAP + 0.7) {
+        this.policeStomp = null;
+        en.state = 'idle';
+        en.animTime = 0;
+        en.armor = 0;
+        en.aiCooldown = 0.6;
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private launchPoliceTruck(dir: number): void {
+    const a = this.policeAlly;
+    if (!a || a.phase === 'launched' || a.phase === 'wreck') return;
+    const L = this.policeLenPx(a.z);
+    a.phase = 'launched';
+    a.t = 0;
+    a.shot = null;
+    a.speed = 0;
+    a.vy = 860;
+    a.vx = dir * 240;
+    a.lift = 0;
+    a.bounces = 0;
+    // roll about its long axis; it must come down past the roof (one and a half turns, toward the camera)
+    a.rollV = (Math.PI * 2.6) / 0.9;
+    this.spawnBlast(2, a.x, a.z - L * 0.2, 1.0);
+    this.sound.playBigExplosion(0.8);
+    this.sound.playMetalClang(0, 0.22);
+    this.screenShake = Math.max(this.screenShake, 20);
+    for (let si = 0; si <= this.extraPlayers.length; si++) this.rumbleSlot(si, 0.8, 1, 260);
+    // the roof turret is torn off and tumbles away
+    const R = Math.random;
+    for (let i = 0; i < 10; i++) {
+      this.pushBlast({ k: BFX.CHUNK, x: a.x, y: a.z - L * 0.4, vx: dir * (120 + R() * 380), vy: -380 - R() * 260, life: 1.2 + R() * 0.5, size: 5 + R() * 6, g: 900, rot: R() * 6, vr: (R() - 0.5) * 18, c: 1 });
+    }
+    this.spawnSpark(a.x, a.z - L * 0.6, 'OFFICER DOWN!', '#93c5fd');
+  }
+
+  private pushPoliceDrawables(drawables: Array<{ z: number; draw: () => void }>): void {
+    const a = this.policeAlly;
+    if (!a || a.x < this.cameraX - 700 || a.x > this.cameraX + this.viewW + 700) return;
+    drawables.push({ z: a.phase === 'wreck' ? a.z - 0.5 : a.z, draw: () => this.drawPoliceAlly(a) });
+  }
+
+  private drawPoliceAlly(a: NonNullable<BeatEmUpEngine['policeAlly']>): void {
+    const ctx = this.ctx;
+    const L = this.policeLenPx(a.z);
+    const alive = a.phase === 'enter' || a.phase === 'fight';
+    const sx = a.x - this.cameraX;
+    const res = drawPoliceTruck3D(ctx, {
+      screenX: sx,
+      groundY: a.z,
+      lenPx: L,
+      heading: a.heading,
+      aimYaw: a.aimYaw,
+      wheelSpin: a.wheelSpin,
+      lift: a.lift,
+      roll: a.roll,
+      pitch: a.pitch,
+      recoil: a.recoil,
+      flash: a.flash,
+      char: a.phase === 'wreck' ? Math.min(1, 0.45 + a.t / 1.5) : a.phase === 'launched' ? 0.3 : 0,
+      noTurret: !alive,
+      vibY: alive && a.speed > 20 ? Math.sin(this.realClock() * 40) * 0.6 : 0,
+    });
+    if (!res.ok) return;
+    if (alive) {
+      a.muzzleWX = res.muzzleX + this.cameraX;
+      a.muzzleY = res.muzzleY;
+      // red / blue lightbar
+      const blink = Math.floor(this.realClock() * 6) % 2 === 0;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const [bx, by, red] of [
+        [res.beaconLX, res.beaconLY, blink],
+        [res.beaconRX, res.beaconRY, !blink],
+      ] as const) {
+        const r = L * 0.16;
+        const g = ctx.createRadialGradient(bx, by, 0, bx, by, r);
+        g.addColorStop(0, red ? 'rgba(255,90,90,0.95)' : 'rgba(90,150,255,0.95)');
+        g.addColorStop(0.25, red ? 'rgba(239,68,68,0.45)' : 'rgba(59,130,246,0.45)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(bx - r, by - r, r * 2, r * 2);
+      }
+      ctx.restore();
+    }
+    const sh = a.shot;
+    if (sh) {
+      const u = Math.min(1, sh.t / 0.18);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      if (sh.t < 0.08) {
+        // muzzle flash
+        const mx = sh.x0 - this.cameraX;
+        const g = ctx.createRadialGradient(mx, sh.y0, 0, mx, sh.y0, 34);
+        g.addColorStop(0, 'rgba(255,250,220,1)');
+        g.addColorStop(0.4, 'rgba(255,190,80,0.7)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(mx - 34, sh.y0 - 34, 68, 68);
+      }
+      if (!sh.hit) {
+        const hx = sh.x0 + (sh.x1 - sh.x0) * u - this.cameraX;
+        const hy = sh.y0 + (sh.y1 - sh.y0) * u;
+        const tx = sh.x0 + (sh.x1 - sh.x0) * Math.max(0, u - 0.35) - this.cameraX;
+        const ty = sh.y0 + (sh.y1 - sh.y0) * Math.max(0, u - 0.35);
+        const g = ctx.createLinearGradient(tx, ty, hx, hy);
+        g.addColorStop(0, 'rgba(255,200,90,0)');
+        g.addColorStop(1, 'rgba(255,245,200,1)');
+        ctx.strokeStyle = g;
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(hx, hy);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
 
   private machineParked: { kind: MachineKind; x: number; z: number } | null = null;
   private machineWrecks: Array<{ kind: MachineKind; x: number; z: number; heading: number; slew: number; boom: number; stick: number; t: number; booms: number; fxT: number }> = [];
@@ -13463,6 +13919,7 @@ export class BeatEmUpEngine {
       drawables.push({ z: wk.z - 0.5, draw: () => this.drawTankWreck(wk) });
     }
     this.pushMachineDrawables(drawables);
+    if (this.currentStage === 5) this.pushPoliceDrawables(drawables);
     if (this.tankShells.length > 0) {
       const zTop = Math.max(...this.tankShells.map((s) => s.z)) + 1;
       drawables.push({ z: zTop, draw: () => this.drawTankShells() });
@@ -18262,7 +18719,9 @@ export class BeatEmUpEngine {
 
     const activeS5Boss = this.currentStage === 5 ? this.waves.find((w) => w.spawned && !w.cleared && w.isBoss) : undefined;
     const rightPortrait =
-      cs.mode === 'apology'
+      cs.mode === 'policeThanks'
+        ? (getPoliceTruckPortrait() ?? this.sprites.get('props/ufo.png'))
+        : cs.mode === 'apology'
         ? (ufoPortraitCanvas(this.realClock()) ?? this.sprites.get('props/ufo.png'))
         : this.currentStage === 5 && this.stage5CavePhase === 'cave_fight'
           ? this.sprites.get('broccoli/walk_01.png')
@@ -18273,7 +18732,9 @@ export class BeatEmUpEngine {
               ? this.mahanayakPortrait
               : this.vickeyPortrait;
     const rightTitle =
-      cs.mode === 'apology'
+      cs.mode === 'policeThanks'
+        ? 'NEPAL POLICE'
+        : cs.mode === 'apology'
         ? 'ALIEN CAPTAIN'
         : this.currentStage === 5 && this.stage5CavePhase === 'cave_fight'
           ? 'BROCCOLI'
@@ -18300,8 +18761,8 @@ export class BeatEmUpEngine {
       !isSaroj ? 1.05 * (!isSaroj ? popScale : 1) : 0.92,
       !isSaroj,
       rightTitle,
-      cs.mode === 'apology' ? '#38bdf8' : '#ef4444',
-      cs.mode === 'apology' ? '#0f172a' : '#450a0a',
+      cs.mode === 'apology' || cs.mode === 'policeThanks' ? '#38bdf8' : '#ef4444',
+      cs.mode === 'apology' || cs.mode === 'policeThanks' ? '#0f172a' : '#450a0a',
       !isSaroj ? talkFrame : 0
     );
 
