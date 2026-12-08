@@ -52,6 +52,7 @@ const uniforms = {
   uLegOff: { value: new THREE.Vector4(0, Math.PI, Math.PI, 0) },
   uLegBias: { value: new THREE.Vector4(0, 0, 0, 0) },
   uHead: { value: 0 },
+  uNeckFix: { value: 0.32 },
   uTail: { value: 0 },
   uGlow: { value: 0 },
   uAntler: { value: 0 },
@@ -80,7 +81,7 @@ export function stagReady(): boolean {
 
 const RIG_GLSL = `
 uniform float uTime; uniform float uLegPhase; uniform float uLegAmp; uniform vec4 uLegOff; uniform vec4 uLegBias;
-uniform float uHead; uniform float uTail;
+uniform float uHead; uniform float uTail; uniform float uNeckFix;
 uniform mat4 uToRig; uniform mat4 uFromRig;
 varying vec3 vRig;
 varying float vAntler;
@@ -113,6 +114,11 @@ void stagRig(inout vec3 p, inout vec3 n) {
   float ha = uHead * hm;
   p.xy = neck + rot2(p.xy - neck, ha);
   n.xy = rot2(n.xy, ha);
+  // the sculpt's head is turned ~17 deg to the stag's own left: swing it back straight along the spine
+  float hy = smoothstep(-0.3, -0.5, p.x) * smoothstep(0.82, 1.06, p.y);
+  vec2 nz = vec2(-0.36, 0.0);
+  p.xz = nz + rot2(p.xz - nz, uNeckFix * hy);
+  n.xz = rot2(n.xz, uNeckFix * hy);
   // tail: lift + sway
   float tm = smoothstep(0.6, 0.86, p.x) * smoothstep(0.3, 0.62, p.y);
   p.y += uTail * 0.16 * tm;

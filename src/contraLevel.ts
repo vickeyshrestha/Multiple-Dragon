@@ -31,7 +31,7 @@ export type ObstKind = 'crate' | 'sandbag' | 'barrel' | 'barrier';
 export interface ObstDef { kind: ObstKind; x: number; y: number }
 
 export type EType = 'raptor' | 'dilo' | 'trike' | 'ankylo' | 'ptero' | 'trooper' | 'orb' | 'pod' | 'crawler' | 'drone' | 'turret' | 'alien';
-export type CapKind = 'S' | 'L' | 'H' | 'B';
+export type CapKind = 'S' | 'L' | 'H' | 'B' | 'C';
 export interface SpawnSpec {
   t: EType;
   /** R / L = enter from that screen edge; a number = absolute world x */
@@ -121,7 +121,7 @@ export function buildLevel(): Level {
   spawn(1200, [P('trooper', 1350, 310), P('trooper', 1500, 430)]);
   cues.push({ x: 1300, k: 'drone', drop: 'S' });
   lake(1700, 2500);
-  ledge(1840, 2180, 470, 'wood');
+  ledge(1840, 2180, 470, 'grass');
   ground(2500, 3700);
   ledge(2700, 3150, 430);
   ledge(3250, 3650, 330, 'rock');
@@ -146,12 +146,12 @@ export function buildLevel(): Level {
   arena(5000, [
     [P('dilo', 5560, 430), P('dilo', 5840, 430), R('trooper', 3, 0.9)],
     [R('orb', 2, 1.6), R('raptor', 3, 0.8)],
-    [Lf('crawler', 3, 0.6), R('trooper', 2, 1), P('turret', 5320, 320)],
+    [Lf('alien', 3, 0.6), R('trooper', 2, 1), P('turret', 5320, 320)],
   ]);
   radio(4700, 'lore2');
   radio(5900, 'stealth');
   lake(6000, 6900, true);
-  ledge(6200, 6480, 450, 'wood');
+  ledge(6200, 6480, 450, 'grass');
   spawn(6000, [R('orb', 2, 2.2), R('ptero', 3, 1.4)]);
   spawn(6450, [R('ptero', 2, 1.2), R('orb', 1)]);
   ground(6900, 7800);
@@ -168,11 +168,13 @@ export function buildLevel(): Level {
   ground(7800, 9800, 'rock');
   ledge(7950, 8350, 430, 'rock');
   ledge(8450, 8850, 310, 'rock');
-  ledge(8950, 9400, 430, 'metal');
+  ledge(8950, 9400, 430, 'stone');
   o('sandbag', 8200);
   o('barrier', 8760);
   o('crate', 9120);
   o('barrel', 9320);
+  cues.push({ x: 4400, k: 'drone', drop: 'C' });
+  cues.push({ x: 6600, k: 'drone', drop: 'L' });
   cues.push({ x: 8100, k: 'drone', drop: 'H' });
   radio(8500, 'outpost');
   radio(10600, 'lore3');
@@ -183,8 +185,8 @@ export function buildLevel(): Level {
   ]);
   bridge(9800, 10360);
   ground(10360, 12600, 'rock');
-  ledge(10500, 10950, 430, 'metal');
-  ledge(11050, 11450, 320, 'metal');
+  ledge(10500, 10950, 430, 'stone');
+  ledge(11050, 11450, 320, 'stone');
   ledge(11550, 12000, 430, 'rock');
   ledge(12100, 12500, 330, 'rock');
   o('crate', 10720);
@@ -205,8 +207,8 @@ export function buildLevel(): Level {
   ]);
   // mid-boss arena
   ground(12600, 15000, 'rock');
-  ledge(13380, 13680, 430, 'metal');
-  ledge(13960, 14260, 430, 'metal');
+  ledge(13380, 13680, 430, 'stone');
+  ledge(13960, 14260, 430, 'stone');
   radio(13050, 'midIn');
   cues.push({ x: 13200, k: 'mid' });
 
@@ -214,7 +216,7 @@ export function buildLevel(): Level {
   cues.push({ x: 14700, k: 'zone', zone: 2 });
   radio(14750, 'zoneC');
   radio(16800, 'lore4');
-  cues.push({ x: 14750, k: 'trickle', mix: ['trooper', 'raptor', 'ptero', 'crawler'], every: 2.8 });
+  cues.push({ x: 14750, k: 'trickle', mix: ['trooper', 'raptor', 'ptero', 'alien'], every: 2.8 });
   lake(15000, 16200, true);
   ledge(15000, 16200, 440, 'stone');
   plat(15420, 15620, GY, 'rock', false, true, VH - GY);
@@ -225,7 +227,7 @@ export function buildLevel(): Level {
   o('crate', 16600);
   spawn(16000, [P('pod', 16700, 430), P('pod', 17100, 320)]);
   arena(16300, [
-    [R('trooper', 2, 1), Lf('crawler', 2, 0.6)],
+    [R('trooper', 2, 1), Lf('alien', 2, 0.6)],
     [P('dilo', 16500, 430), R('dilo', 1), R('raptor', 3, 0.8)],
     [R('orb', 2, 1.5), R('trooper', 2, 1)],
   ]);
@@ -235,11 +237,13 @@ export function buildLevel(): Level {
   ledge(18700, 19100, 320, 'stone');
   o('barrel', 18900);
   o('sandbag', 19200);
+  cues.push({ x: 15600, k: 'drone', drop: 'C' });
   cues.push({ x: 17800, k: 'drone', drop: 'S' });
+  cues.push({ x: 19900, k: 'drone', drop: 'L' });
   arena(18300, [
     [R('ptero', 4, 0.9), R('trooper', 2, 1)],
     [R('trike', 1), Lf('trike', 1)],
-    [R('raptor', 4, 0.6), Lf('crawler', 3, 0.5)],
+    [R('raptor', 4, 0.6), Lf('alien', 3, 0.5)],
   ]);
   radio(19300, 'river');
   radio(20700, 'lore5');
@@ -271,11 +275,11 @@ export function buildLevel(): Level {
 
   cues.push({ x: 21900, k: 'zone', zone: 3 });
   radio(21950, 'zoneD');
-  cues.push({ x: 21950, k: 'trickle', mix: ['trooper', 'raptor', 'crawler', 'ptero', 'trooper'], every: 2.6 });
+  cues.push({ x: 21950, k: 'trickle', mix: ['trooper', 'raptor', 'alien', 'ptero', 'trooper'], every: 2.6 });
   ground(22000, 24000, 'stone');
   ledge(22200, 22600, 430, 'stone');
   ledge(22700, 23100, 310, 'stone');
-  ledge(23300, 23800, 430, 'metal');
+  ledge(23300, 23800, 430, 'stone');
   o('barrier', 22500);
   o('barrel', 22650);
   o('crate', 23200);
@@ -291,13 +295,15 @@ export function buildLevel(): Level {
   ]);
   bridge(24000, 24620);
   ground(24620, 26800, 'stone');
-  ledge(24800, 25200, 430, 'metal');
-  ledge(25300, 25700, 320, 'metal');
+  ledge(24800, 25200, 430, 'stone');
+  ledge(25300, 25700, 320, 'stone');
   ledge(25900, 26400, 430, 'stone');
   o('crate', 24900);
   o('sandbag', 25750);
   o('barrel', 26000);
-  cues.push({ x: 24600, k: 'drone', drop: 'H' });
+  cues.push({ x: 23100, k: 'drone', drop: 'C' });
+  cues.push({ x: 24600, k: 'drone', drop: 'S' });
+  cues.push({ x: 26300, k: 'drone', drop: 'L' });
   arena(25000, [
     [R('ankylo', 1), Lf('ankylo', 1)],
     [R('trooper', 5, 0.6), R('orb', 1), P('turret', 25500, 320)],
@@ -305,7 +311,7 @@ export function buildLevel(): Level {
   ]);
   arena(26400, [
     [R('dilo', 2, 1), R('ptero', 3, 1)],
-    [R('trike', 2, 2.2), Lf('crawler', 4, 0.5)],
+    [R('trike', 2, 2.2), Lf('alien', 4, 0.5)],
   ]);
   radio(26900, 'finalPush');
   ground(26800, 27420, 'stone');

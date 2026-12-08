@@ -41,6 +41,8 @@ export interface ContraHost extends ShmupHost {
 }
 
 const TAU = Math.PI * 2;
+/** regular enemies never show a health bar (only the bosses do) */
+const SHOW_ENEMY_HP = false as boolean;
 const TOUCH_UI = typeof window !== 'undefined' && 'ontouchstart' in window;
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const R = Math.random;
@@ -95,10 +97,10 @@ const HP_MAX = 5;
 const SHOT_SPEED = 1180;
 /** turrets sit on a pedestal so the gun is above the crouching-shot line (no ground enemy below it but the crawler bugs) */
 const TURRET_LIFT = 66;
-type Weapon = 'N' | 'S' | 'L' | 'H';
-const FIRE_GAP: Record<Weapon, number> = { N: 0.11, S: 0.2, L: 0.075, H: 0.068 };
-const CAP_COLORS: Record<CapKind, string> = { S: '#f97316', L: '#22d3ee', H: '#facc15', B: '#c084fc' };
-const CAP_NAMES: Record<CapKind, string> = { S: 'SPREAD SHOT', L: 'RAPID LASER', H: 'HEAVY MACHINE GUN', B: 'SCREEN-CLEAR BOMB' };
+type Weapon = 'N' | 'S' | 'L' | 'H' | 'C';
+const FIRE_GAP: Record<Weapon, number> = { N: 0.11, S: 0.2, L: 0.075, H: 0.068, C: 0.14 };
+const CAP_COLORS: Record<CapKind, string> = { S: '#f97316', L: '#22d3ee', H: '#facc15', B: '#c084fc', C: '#4ade80' };
+const CAP_NAMES: Record<CapKind, string> = { S: 'SPREAD SHOT', L: 'RAPID LASER', H: 'HEAVY MACHINE GUN', B: 'SCREEN-CLEAR BOMB', C: 'ENEMY CHASER' };
 
 interface ESpec { hp: number; w: number; h: number; score: number; fly?: boolean }
 const SPEC: Record<EType, ESpec> = {
@@ -192,7 +194,7 @@ interface Enemy {
   /** soldiers: cooldown between evasive hops */
   dodgeT: number;
 }
-interface Shot { on: boolean; x: number; y: number; vx: number; vy: number; dmg: number; kind: 0 | 1 | 2 | 3; life: number; owner: number; pierce: boolean; hits: number[] }
+interface Shot { on: boolean; x: number; y: number; vx: number; vy: number; dmg: number; kind: 0 | 1 | 2 | 3 | 4; life: number; owner: number; pierce: boolean; hits: number[] }
 type BKind = 'plasma' | 'spit' | 'mortar' | 'wave' | 'rock' | 'flame' | 'acid';
 interface EBul { on: boolean; x: number; y: number; vx: number; vy: number; r: number; kind: BKind; life: number; dmg: number; tx: number; ty: number; t: number }
 interface Pick { on: boolean; kind: CapKind | 'hp' | 'rupee' | 'gold'; x: number; y: number; vx: number; vy: number; t: number; rest: boolean }
@@ -442,7 +444,7 @@ export class ContraStage {
     trailT: 0, trail: [] as Array<{ x: number; y: number; a: number; d: number }>,
   };
   private stag = {
-    on: false, mode: 'enter' as StagMode, last: '' as StagMode | '', t: 0, n: 0, hit: false, x: 0, y: GY, vx: 0, vy: 0, air: false,
+    on: false, mode: 'enter' as StagMode, last: '' as StagMode | '', pick: '' as StagMode | '', t: 0, n: 0, hit: false, x: 0, y: GY, vx: 0, vy: 0, air: false,
     face: -1 as 1 | -1, yaw: 0.35, hp: 1, max: 1, flash: 0, flashCd: 0, p2: false, halfSaid: false, cycle: 0, homeX: 0,
     gait: 0, legPhase: 0, legAmp: 0, legBias: [0, 0, 0, 0] as [number, number, number, number], head: 0, tail: 0, glow: 0.2, antler: 0,
     pitch: 0, pivotX: 0, pivotY: 0, squash: 0, dissolve: 0, deadT: 0, boomT: 0, trailT: 0, trail: [] as Array<{ x: number; y: number; a: number }>,
@@ -821,16 +823,19 @@ export class ContraStage {
             g.lineTo(x + off + w, y);
             g.stroke();
           }
-          // alien biomass creeping up the pillars
-          g.fillStyle = 'rgba(147,51,234,0.45)';
-          g.beginPath();
-          g.ellipse(x + off + w / 2, 420 - h * 0.25, w * 0.7, h * 0.3, 0, 0, TAU);
-          g.fill();
-          g.fillStyle = 'rgba(190,242,100,0.7)';
-          g.beginPath();
-          g.arc(x + off + w * 0.3, 420 - h * 0.3, 3, 0, TAU);
-          g.arc(x + off + w * 0.7, 420 - h * 0.18, 2.5, 0, TAU);
-          g.fill();
+          // dark moss and hanging vines on the old stone
+          g.strokeStyle = 'rgba(38,66,34,0.85)';
+          g.lineWidth = 3;
+          for (let v = 0; v < 3; v++) {
+            const vx = x + off + w * (0.2 + v * 0.3);
+            const len = h * (0.25 + ((i * 13 + v * 29) % 40) / 100);
+            g.beginPath();
+            g.moveTo(vx, 420 - h);
+            g.quadraticCurveTo(vx + 6, 420 - h + len * 0.5, vx - 2, 420 - h + len);
+            g.stroke();
+          }
+          g.fillStyle = 'rgba(44,74,38,0.7)';
+          g.fillRect(x + off - 8, 420 - h - 16, w + 16, 6);
         }
         if (i % 3 === 0) {
           // broken arch
@@ -1132,11 +1137,11 @@ export class ContraStage {
     }
   }
 
-  private static readonly NO_DROPS = true;
+  private static readonly NO_DROPS = false; // weapon capsules drop; health pickups (momo / chiya) stay out of Stage 2-2
   private static readonly NO_OBSTACLES = true;
 
   private spawn(s: SpawnSpec, lock: boolean): Enemy | null {
-    if (s.t === 'ptero' || s.t === 'pod' || s.t === 'turret') return null; // no flying dinos, bug pods or turrets in Stage 2-2
+    if (s.t === 'ptero' || s.t === 'pod' || s.t === 'turret' || s.t === 'crawler') return null; // no flying dinos, bug pods or turrets in Stage 2-2
     if (s.t === 'dilo') s = { ...s, t: 'trooper' }; // the frilled spitter is gone: a soldier holds its post
     const e = take(this.enemies);
     if (!e) return null;
@@ -1372,7 +1377,7 @@ export class ContraStage {
     const dx = h.aimX / len;
     const dy = h.aimY / len;
     const base = Math.atan2(dy, dx);
-    const mkShot = (ang: number, kind: 0 | 1 | 2 | 3, dmg: number, speed: number, pierce: boolean) => {
+    const mkShot = (ang: number, kind: 0 | 1 | 2 | 3 | 4, dmg: number, speed: number, pierce: boolean) => {
       const s = take(this.shots);
       if (!s) return;
       s.on = true;
@@ -1382,7 +1387,7 @@ export class ContraStage {
       s.vy = Math.sin(ang) * speed;
       s.kind = kind;
       s.dmg = dmg;
-      s.life = 0.95;
+      s.life = kind === 4 ? 1.8 : 0.95;
       s.owner = h.idx;
       s.pierce = pierce;
       s.hits.length = 0;
@@ -1396,6 +1401,11 @@ export class ContraStage {
         break;
       case 'H':
         mkShot(base + (R() - 0.5) * 0.12, 3, 1.45, SHOT_SPEED * 1.05, false);
+        break;
+      case 'C':
+        // twin homing chasers that curl onto the nearest target
+        mkShot(base - 0.22, 4, 1.25, SHOT_SPEED * 0.7, false);
+        mkShot(base + 0.22, 4, 1.25, SHOT_SPEED * 0.7, false);
         break;
       default:
         mkShot(base, 0, 1, SHOT_SPEED, false);
@@ -2151,13 +2161,13 @@ export class ContraStage {
       if (r < 0.045) this.dropPick(e.x, cy, 'hp');
       else if (r < 0.1) this.dropPick(e.x, cy, 'rupee');
       else if (r < 0.125) this.dropPick(e.x, cy, 'gold');
-      else if (big && r < 0.4) this.dropPick(e.x, cy, (['S', 'L', 'H', 'B'] as CapKind[])[Math.floor(R() * 4)]);
+      else if (r < (big ? 0.6 : 0.2)) this.dropPick(e.x, cy, (['S', 'L', 'C', 'S', 'L', 'C', 'H', 'B'] as CapKind[])[Math.floor(R() * 8)]);
     }
   }
 
   private dropPick(x: number, y: number, kind: Pick['kind']): void {
     // Stage 2-2 has no item drops (enemies, crates, gunships and bosses leave nothing behind)
-    if (ContraStage.NO_DROPS) return;
+    if (ContraStage.NO_DROPS || kind === 'hp') return;
     const p = take(this.picks);
     if (!p) return;
     p.on = true;
@@ -2200,6 +2210,7 @@ export class ContraStage {
     const camR = this.camX + this.VW + 40;
     for (const s of this.shots) {
       if (!s.on) continue;
+      if (s.kind === 4) this.steerChaser(s, dt);
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       s.life -= dt;
@@ -2249,8 +2260,42 @@ export class ContraStage {
     }
   }
 
+  /** C weapon: turn toward the nearest live enemy (or boss) in front of the shot */
+  private steerChaser(s: Shot, dt: number): void {
+    let bx = 0;
+    let by = 0;
+    let bd = 900 * 900;
+    const consider = (x: number, y: number) => {
+      const d = (x - s.x) ** 2 + (y - s.y) ** 2;
+      if (d < bd) {
+        bd = d;
+        bx = x;
+        by = y;
+      }
+    };
+    for (const e of this.enemies) {
+      if (!e.on || e.mode === 'die' || e.x < this.camX - 20 || e.x > this.camX + this.VW + 20) continue;
+      consider(e.x, SPEC[e.t].fly ? e.y : e.y - e.h * 0.5);
+    }
+    const m = this.mid;
+    if (m.on && m.mode !== 'die' && m.mode !== 'gone' && m.depth > 0.85) consider(m.x, m.y);
+    const g = this.stag;
+    if (g.on && g.mode !== 'die' && g.mode !== 'gone') consider(g.x, g.y - 200);
+    const sp = Math.hypot(s.vx, s.vy) || 1;
+    const nsp = Math.min(SHOT_SPEED * 1.1, sp + 900 * dt);
+    let a = Math.atan2(s.vy, s.vx);
+    if (bd < 900 * 900) {
+      let da = Math.atan2(by - s.y, bx - s.x) - a;
+      da = Math.atan2(Math.sin(da), Math.cos(da));
+      a += clamp(da, -8 * dt, 8 * dt);
+    }
+    s.vx = Math.cos(a) * nsp;
+    s.vy = Math.sin(a) * nsp;
+    if (R() < 0.5) this.spark(s.x, s.y, -s.vx * 0.1, -s.vy * 0.1, 0.25, '#86efac', 0, 2);
+  }
+
   private impact(s: Shot): void {
-    const c = s.kind === 2 ? '#22d3ee' : s.kind === 1 ? '#fb923c' : '#facc15';
+    const c = s.kind === 4 ? '#4ade80' : s.kind === 2 ? '#22d3ee' : s.kind === 1 ? '#fb923c' : '#facc15';
     for (let i = 0; i < 3; i++) this.spark(s.x, s.y, (R() - 0.5) * 260 - s.vx * 0.1, (R() - 0.5) * 260, 0.22, c, 0, 2.5);
   }
 
@@ -2559,7 +2604,8 @@ export class ContraStage {
       charge: m.charge,
       hurt: m.flash > 0 ? 0.28 : 0, // auto-fire keeps him flashing: keep it subtle so the hide never washes out
       dissolve: m.dissolve,
-      haze: m.haze,
+      // sky haze only while it is actually far back: a leftover haze value on the near dragon washed the hide out pale
+      haze: m.haze * clamp((1 - m.depth) / 0.3, 0, 1),
       time: this.time,
     };
   }
@@ -3003,7 +3049,7 @@ export class ContraStage {
           this.lockX = null;
           this.goArrow = 3;
           const gx = clamp(m.x, this.camX + 120, this.camX + this.VW - 120);
-          this.dropPick(gx - 60, GY - 220, (['S', 'L', 'H'] as CapKind[])[Math.floor(R() * 3)]);
+          this.dropPick(gx - 60, GY - 220, (['S', 'L', 'H', 'C'] as CapKind[])[Math.floor(R() * 4)]);
           this.dropPick(gx + 60, GY - 220, 'hp');
           this.dropPick(gx, GY - 240, 'B');
           for (const h of this.heroes) h.info.p.score += 30000;
@@ -3194,6 +3240,7 @@ export class ContraStage {
     s.halfSaid = false;
     s.cycle = 0;
     s.last = '';
+    s.pick = '';
     s.dissolve = 0;
     s.glow = 0.2;
     s.face = -1;
@@ -3767,8 +3814,13 @@ export class ContraStage {
     if (s.p2) opts.push('blinkOut', 'howl', 'dashWarn');
     if (s.cycle % 5 === 4) opts = ['howl'];
     s.cycle++;
+    // never the same move twice in a row (the list can hold duplicates, so filter rather than step to a neighbour)
+    const fresh = opts.filter((o) => o !== s.pick);
+    if (fresh.length) opts = fresh;
+    // after an antler sweep or a buck kick up close, back off with a leap or a dash instead of grinding in place
+    if (dist < 280 && (s.pick === 'sweepWarn' || s.pick === 'kickWarn' || s.pick === 'rear')) opts = ['leapWarn', 'dashWarn', 'flip'];
     let next = opts[Math.floor(R() * opts.length)];
-    if (next === s.last && opts.length > 1) next = opts[(opts.indexOf(next) + 1) % opts.length];
+    s.pick = next;
     if (next !== 'kickWarn' && next !== 'flip' && next !== 'blinkOut') s.face = dx >= 0 ? 1 : -1;
     this.stagSet(next);
     if (next === 'dashWarn' || next === 'howl') this.hostApi.sound.playLockOnBeep(2);
@@ -3903,6 +3955,13 @@ export class ContraStage {
       ctx.scale(m.s, m.s);
       this.hostApi.pokharaBackdrop(ctx, (this.camX * k) / m.s);
       ctx.restore();
+      // below Stage 2-1's lane line there is only its bare sky edge (a yellow strip over black): continue the lake instead
+      const ly = top + (GY - 8) * k + sy * 0.2;
+      const lg = ctx.createLinearGradient(0, ly, 0, top + VH * k + 40);
+      lg.addColorStop(0, '#16405a');
+      lg.addColorStop(1, '#06182a');
+      ctx.fillStyle = lg;
+      ctx.fillRect(0, ly, W, this.H * k + 200);
     }
     const L = this.layers;
     if (!L) return;
@@ -4491,7 +4550,7 @@ export class ContraStage {
       if (p.t > 18 && Math.floor(p.t * 8) % 2) continue;
       const bob = p.rest ? Math.sin(p.t * 4) * 3 : 0;
       const y = p.y - 22 + bob;
-      if (p.kind === 'S' || p.kind === 'L' || p.kind === 'H' || p.kind === 'B') {
+      if (p.kind === 'S' || p.kind === 'L' || p.kind === 'H' || p.kind === 'B' || p.kind === 'C') {
         const c = CAP_COLORS[p.kind];
         const gl = this.glow.get(c === '#f97316' ? '#f97316' : c === '#22d3ee' ? '#22d3ee' : c === '#facc15' ? '#facc15' : '#c084fc');
         if (gl) {
@@ -4692,7 +4751,7 @@ export class ContraStage {
         this.drawTurret(ctx, e);
       }
       // mini health bar on the big ones
-      if ((e.t === 'trike' || e.t === 'ankylo' || e.t === 'pod' || e.t === 'turret') && e.hp < e.max) {
+      if (SHOW_ENEMY_HP && (e.t === 'trike' || e.t === 'ankylo' || e.t === 'pod' || e.t === 'turret') && e.hp < e.max) {
         const bw = e.w * 0.6;
         ctx.fillStyle = 'rgba(0,0,0,0.6)';
         ctx.fillRect(e.x - bw / 2, e.y - e.h - 16, bw, 5);
@@ -4959,7 +5018,7 @@ export class ContraStage {
       ctx.moveTo(s.x - ux * len, s.y - uy * len);
       ctx.lineTo(s.x, s.y);
       ctx.stroke();
-      ctx.strokeStyle = s.kind === 2 ? '#0891b2' : s.kind === 1 ? '#ea580c' : '#f59e0b';
+      ctx.strokeStyle = s.kind === 4 ? '#16a34a' : s.kind === 2 ? '#0891b2' : s.kind === 1 ? '#ea580c' : '#f59e0b';
       ctx.lineWidth = wdt;
       ctx.stroke();
     }
@@ -4982,7 +5041,7 @@ export class ContraStage {
         ctx.stroke();
       } else {
         const len = s.kind === 3 ? 30 : 20;
-        ctx.strokeStyle = s.kind === 1 ? 'rgba(251,146,60,0.95)' : s.kind === 3 ? 'rgba(250,204,21,0.95)' : 'rgba(253,224,71,0.95)';
+        ctx.strokeStyle = s.kind === 4 ? 'rgba(134,239,172,0.95)' : s.kind === 1 ? 'rgba(251,146,60,0.95)' : s.kind === 3 ? 'rgba(250,204,21,0.95)' : 'rgba(253,224,71,0.95)';
         ctx.lineWidth = s.kind === 3 ? 6 : s.kind === 1 ? 5 : 4;
         ctx.beginPath();
         ctx.moveTo(s.x - ux * len, s.y - uy * len);
