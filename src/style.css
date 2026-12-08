@@ -123,12 +123,13 @@ body.desktop-app .arcade-shell {
   inset: 0;
   pointer-events: none;
   z-index: 35;
+  /* toned down 35% (easier on the eyes) */
   background:
-    radial-gradient(ellipse at center, transparent 62%, rgba(0, 0, 0, 0.42) 100%),
+    radial-gradient(ellipse at center, transparent 62%, rgba(0, 0, 0, 0.27) 100%),
     repeating-linear-gradient(
       0deg,
-      rgba(0, 0, 0, 0.26) 0px,
-      rgba(0, 0, 0, 0.26) 1px,
+      rgba(0, 0, 0, 0.17) 0px,
+      rgba(0, 0, 0, 0.17) 1px,
       transparent 1px,
       transparent 3px
     ),
@@ -136,17 +137,17 @@ body.desktop-app .arcade-shell {
        aliased into dark vertical hairlines on 125% / 150% scaled displays. */
     repeating-linear-gradient(
       90deg,
-      rgba(255, 60, 60, 0.05) 0px,
-      rgba(60, 255, 100, 0.045) 2px,
-      rgba(80, 140, 255, 0.05) 4px,
-      rgba(255, 60, 60, 0.05) 6px
+      rgba(255, 60, 60, 0.033) 0px,
+      rgba(60, 255, 100, 0.029) 2px,
+      rgba(80, 140, 255, 0.033) 4px,
+      rgba(255, 60, 60, 0.033) 6px
     );
-  box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.29);
 }
 
 .arcade-shell.filter-trinitron #game-canvas,
 .arcade-shell.force-trinitron #game-canvas {
-  filter: contrast(1.06) saturate(1.12) brightness(1.03);
+  filter: contrast(1.039) saturate(1.078) brightness(1.02);
 }
 
 .pc-fs-btn {
