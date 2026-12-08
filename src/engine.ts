@@ -9,7 +9,7 @@ import { ensureKathmanduTrees } from './kathmanduTrees';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
 import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank } from './sprites';
 import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
-import { getNarayanhitiPalaceLayer, pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
+import { getNarayanhitiPalaceLayer, pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, renderPokharaBackdrop, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
 import { drawUfo3D, drawUfoGroundShadow, ensureUfoModel, ufoPortraitCanvas } from './ufo3d';
 import { acquireTankRig, charTankRig, drawTank3D, ensureTankModel, releaseTankRig, tankModelReady, type TankRig } from './tank3d';
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
@@ -2293,6 +2293,13 @@ export class BeatEmUpEngine {
         return kb || (slotIdx === 0 && this.touchChargeHeld) || !!padOf(slotIdx)?.fireHeld;
       },
       devTools,
+      pokharaLaneTop: () => this.laneTop,
+      pokharaBackdrop: (ctx: CanvasRenderingContext2D, camX: number) => {
+        this.mountains123?.updateAndRender(camX, 0, this.elapsed, this.weather.isLightningActive() ? this.weather.getLightningIntensity() : 0);
+        renderPokharaBackdrop(ctx, camX, this.elapsed, this.viewW, this.viewH, this.laneTop, this.mountains123?.canvas);
+        this.weather.drawBackgroundWeather(ctx);
+      },
+      pokharaForeground: (ctx: CanvasRenderingContext2D) => this.weather.drawForegroundWeather(ctx),
       buttons: (slotIdx: number) => {
         const kb = usesKeyboard(slotIdx);
         const t = slotIdx === 0 ? this.touchHeld : null;
@@ -4189,6 +4196,7 @@ export class BeatEmUpEngine {
   private update(dt: number): void {
     if (this.shmup) {
       this.elapsed += dt;
+      if (this.shmup instanceof ContraStage) this.weather.update(dt * 60); // Stage 2-2 shares Stage 2-1's rain / wind / lightning
       this.shmup.update(dt / 1.3);
       return;
     }

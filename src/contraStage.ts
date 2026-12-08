@@ -15,7 +15,6 @@
  */
 import { alienSprites, blit, bossPortrait, creatureArt, HERO_H, heroRunDiag, heroSheet, heroUp, heroWalk, warmAlien, warmHeroSheets, type CreatureArt, type HeroFrame, type HeroSheet, type Spr } from './contraArt';
 import { buildLevel, GY, VH, WF, WS, ZONE_NAMES, type CapKind, type Cue, type EType, type Level, type ObstKind, type Plat, type RadioId, type SpawnSpec } from './contraLevel';
-import { drawPanorama, ensurePanorama } from './photoPanorama';
 import { RetroWaterShader } from './waterShader';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { dinoFrames, ensureDinoFrames } from './dino3d';
@@ -31,6 +30,12 @@ export interface ContraHost extends ShmupHost {
   buttons(slotIdx: number): { fire: boolean; jump: boolean; bomb: boolean; lock: boolean };
   /** launched from Dev Mode: number keys swap weapons, I = invulnerable, 8 / 9 = warp to the bosses */
   devTools: boolean;
+  /** Stage 2-1's lane top (host view px): the Pokhara backdrop's lakeshore line */
+  pokharaLaneTop(): number;
+  /** draw Stage 2-1's night Pokhara backdrop (sky traffic, moonlit 3D range, Phewa lake, rain / clouds behind) in host view px */
+  pokharaBackdrop(ctx: CanvasRenderingContext2D, cameraX: number): void;
+  /** Stage 2-1's foreground weather (rain streaks, wind-blown leaves) in host view px */
+  pokharaForeground(ctx: CanvasRenderingContext2D): void;
 }
 
 const TAU = Math.PI * 2;
@@ -71,7 +76,6 @@ export function ensureContraAssets(): void {
   warmHeroSheets();
   warmAlien();
   (Object.keys(PROPS) as PropKey[]).forEach((k) => prop(k));
-  void ensurePanorama();
   ensureDinoFrames();
   ensureSoldierFrames(); // 3D soldiers (rigged + baked once)
   ensureBridgeArt(); // stone-arch bridge (baked once)
@@ -3655,6 +3659,12 @@ export class ContraStage {
     // world space
     ctx.setTransform(this.k, 0, 0, this.k, sx - this.camX * this.k, this.offY + sy);
     this.drawWorld(ctx);
+    // Stage 2-1's rain streaks / wind over the playfield
+    {
+      const m = this.pokharaMap();
+      ctx.setTransform(m.s, 0, 0, m.s, m.ox, 0);
+      this.hostApi.pokharaForeground(ctx);
+    }
     ctx.restore();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.drawHud(ctx);
@@ -3669,54 +3679,53 @@ export class ContraStage {
     }
   }
 
-  private static SKY: Array<[string, string, string]> = [
-    ['#5f9bd6', '#bcdcf2', '#f6e9cf'],
-    ['#3878c0', '#93c3ec', '#e3eef4'],
-    ['#4673ab', '#b0c9de', '#f2d9ae'],
-    ['#2a1f4a', '#a8487a', '#f59f58'],
-  ];
+
+  /** host-view px -> screen mapping of Stage 2-1's Pokhara backdrop (its lakeshore sits on our ground line) */
+  private pokharaMap(): { s: number; ox: number } {
+    const lt = Math.max(1, this.hostApi.pokharaLaneTop());
+    const shoreY = this.offY + (GY - 4) * this.k;
+    const s = shoreY / lt;
+    return { s, ox: (this.W - this.W * s) / 2 };
+  }
+
+  /** a moonlit copy of a daytime parallax layer (tinted once, cached) */
+  private nightCache = new Map<HTMLCanvasElement, HTMLCanvasElement>();
+  private night(cv: HTMLCanvasElement): HTMLCanvasElement {
+    let n = this.nightCache.get(cv);
+    if (n) return n;
+    n = document.createElement('canvas');
+    n.width = cv.width;
+    n.height = cv.height;
+    const g = n.getContext('2d');
+    if (g) {
+      g.drawImage(cv, 0, 0);
+      g.globalCompositeOperation = 'source-atop';
+      g.fillStyle = 'rgba(12,24,58,0.58)';
+      g.fillRect(0, 0, n.width, n.height);
+      g.fillStyle = 'rgba(70,110,170,0.12)'; // cool moonlight lift so the foliage keeps its shape
+      g.fillRect(0, 0, n.width, n.height * 0.4);
+    }
+    this.nightCache.set(cv, n);
+    return n;
+  }
 
   private drawBackdrop(ctx: CanvasRenderingContext2D, sx: number, sy: number): void {
     const k = this.k;
     const W = this.W;
     const top = this.offY;
-    const bandH = VH * k;
-    // sky (cross-fades between zones over 900 units of travel)
-    const zx = this.level.zoneX;
     const z = this.zone;
+    const zx = this.level.zoneX;
     const blend = z > 0 ? clamp((this.camX - zx[z]) / 900, 0, 1) : 1;
-    const drawSky = (i: number, a: number) => {
-      const [c0, c1, c2] = ContraStage.SKY[i];
-      const g = ctx.createLinearGradient(0, top, 0, top + bandH * 0.75);
-      g.addColorStop(0, c0);
-      g.addColorStop(0.55, c1);
-      g.addColorStop(1, c2);
-      ctx.globalAlpha = a;
-      ctx.fillStyle = g;
-      ctx.fillRect(0, top, W, bandH);
-      ctx.globalAlpha = 1;
-    };
-    if (blend < 1) drawSky(z - 1, 1);
-    drawSky(z, blend);
-    // far photographic Himalaya (stage 3-1 panorama), hazed into the sky
-    ctx.save();
-    ctx.translate(sx * 0.2, top + sy * 0.2 + bandH * 0.02);
-    const panoH = bandH * 0.62;
-    if (drawPanorama(ctx, 0, W, panoH)) { // static: the mountains never drift
-      const hz = ctx.createLinearGradient(0, 0, 0, panoH);
-      const tint = z === 3 ? '245,159,88' : '220,235,245';
-      hz.addColorStop(0, `rgba(${tint},0.55)`);
-      hz.addColorStop(0.5, `rgba(${tint},0.18)`);
-      hz.addColorStop(1, `rgba(${tint},0.5)`);
-      ctx.fillStyle = hz;
-      ctx.fillRect(0, 0, W, panoH);
-      if (z === 3) {
-        ctx.fillStyle = 'rgba(120,40,90,0.25)';
-        ctx.fillRect(0, 0, W, panoH);
-      }
+    // Stage 2-1's whole night environment: moonlit 3D Machhapuchhre range, hot-air balloons, planes, helicopters,
+    // paragliders, clouds, rain and wind, Phewa lake with Tal Barahi and the boats
+    {
+      const m = this.pokharaMap();
+      ctx.save();
+      ctx.translate(m.ox + sx * 0.2, sy * 0.2);
+      ctx.scale(m.s, m.s);
+      this.hostApi.pokharaBackdrop(ctx, (this.camX * k) / m.s);
+      ctx.restore();
     }
-    ctx.restore();
-    this.drawClouds(ctx, top, bandH, W, z);
     const L = this.layers;
     if (!L) return;
     // tiled parallax layers drawn in world-scaled screen space
@@ -3729,64 +3738,7 @@ export class ContraStage {
       for (; x < W; x += tw) ctx.drawImage(cv, x + sx * par, top + yWorld * k + sy * par, tw + 1, th);
       ctx.globalAlpha = 1;
     };
-    tileLayer(L.hillsFar, 0.12, GY - 300 - 90, z === 1 ? 1 : 0.9);
-    // landmarks
-    for (const d of this.level.deco) {
-      const im = prop(d.img);
-      if (!ready(im)) continue;
-      const h = VH * d.h;
-      const w = h * (im.naturalWidth / im.naturalHeight);
-      const x = (d.x - this.camX * 0.3) * k;
-      if (x + w * k < -50 || x > W + 50) continue;
-      ctx.globalAlpha = 0.95;
-      ctx.drawImage(im, x + sx * 0.3, top + (VH * d.y - h) * k + sy * 0.3, w * k, h * k);
-      ctx.globalAlpha = 1;
-    }
-    tileLayer(L.hillsNear, 0.22, GY - 300 - 20);
-    // aerial-perspective haze settling over the valley floor
-    {
-      const y0 = top + (GY - 300) * k;
-      const y1 = top + (GY - 40) * k;
-      const hz = ctx.createLinearGradient(0, y0, 0, y1);
-      const tint = z === 3 ? '250,190,140' : '226,236,244';
-      hz.addColorStop(0, `rgba(${tint},0)`);
-      hz.addColorStop(0.6, `rgba(${tint},0.3)`);
-      hz.addColorStop(1, `rgba(${tint},0.12)`);
-      ctx.fillStyle = hz;
-      ctx.fillRect(0, y0, W, y1 - y0);
-    }
-    // lake band (zones A + C), with drifting Phewa boats
-    if (z === 0 || z === 2 || (z === 1 && blend < 1) || (z === 3 && blend < 1)) {
-      const a = z === 0 || z === 2 ? (z === 2 ? blend : 1) : 1 - blend;
-      const y0 = top + (GY - 92) * k;
-      const lg = ctx.createLinearGradient(0, y0, 0, top + GY * k);
-      lg.addColorStop(0, `rgba(94,150,180,${0.95 * a})`);
-      lg.addColorStop(1, `rgba(36,82,104,${0.95 * a})`);
-      ctx.fillStyle = lg;
-      ctx.fillRect(0, y0, W, 92 * k + 2);
-      ctx.strokeStyle = `rgba(255,255,255,${0.35 * a})`;
-      ctx.lineWidth = 1.5;
-      for (let i = 0; i < 9; i++) {
-        const yy = y0 + (8 + i * 9) * k;
-        const off = ((this.camX * 0.4 + i * 137 + this.time * 12) * k) % (W + 200);
-        ctx.beginPath();
-        ctx.moveTo(W - off, yy);
-        ctx.lineTo(W - off + 40 + (i % 3) * 20, yy);
-        ctx.stroke();
-      }
-      const boats = prop('boats');
-      if (ready(boats) && a > 0.3) {
-        const bw = boats.naturalWidth / 4;
-        const bh = boats.naturalHeight / 3;
-        for (let i = 0; i < 4; i++) {
-          const wx = i * 1700 + 300 + this.time * (10 + i * 4);
-          const x = ((wx - this.camX * 0.4) % 3400 + 3400) % 3400 - 300;
-          const sc = 0.32 * k;
-          ctx.drawImage(boats, (i % 4) * bw, (i % 3) * bh, bw, bh, x * k, y0 + (14 + (i % 2) * 18) * k, bw * sc, bh * sc);
-        }
-      }
-    }
-    if (z === 3 || (z === 2 && blend < 1)) tileLayer(L.ruins, 0.45, GY - 420 + 10, z === 3 ? blend : 0);
+    if (z === 3 || (z === 2 && blend < 1)) tileLayer(this.night(L.ruins), 0.45, GY - 420 + 10, z === 3 ? blend : 0);
     // the crystal dragon far back in the sky flies behind the jungle
     if (this.mid.on && this.midLayer() === 'far') {
       ctx.save();
@@ -3794,11 +3746,11 @@ export class ContraStage {
       this.drawMid(ctx);
       ctx.restore();
     }
-    tileLayer(L.jungle, 0.6, GY - 420 + 24, z === 3 ? 0.75 : 1);
+    tileLayer(this.night(L.jungle), 0.6, GY - 420 + 24, z === 3 ? 0.75 : 1);
     // low mist drifting through the jungle line
     const fx = this.skyFx;
     if (fx) {
-      ctx.globalAlpha = z === 3 ? 0.22 : 0.32;
+      ctx.globalAlpha = 0.14; // faint moonlit mist
       for (let i = 0; i < 4; i++) {
         const cv = fx.wisps[i % fx.wisps.length];
         const span = W + cv.width * k * 1.6;
@@ -3807,81 +3759,6 @@ export class ContraStage {
       }
       ctx.globalAlpha = 1;
     }
-  }
-
-  /** a few soft cumulus drifting on the wind in front of the static Himalaya (pre-rendered, blit only) */
-  private drawClouds(ctx: CanvasRenderingContext2D, top: number, bandH: number, W: number, z: number): void {
-    if (!this.skyFx) this.skyFx = ContraStage.makeSkyFx();
-    const k = this.k;
-    const cl = this.skyFx.clouds;
-    ctx.globalAlpha = z === 3 ? 0.55 : 0.85;
-    for (let i = 0; i < 6; i++) {
-      const cv = cl[i % cl.length];
-      const sc = (0.75 + (i % 3) * 0.3) * k;
-      const w = cv.width * sc;
-      const span = W + w + 200;
-      // drift with the wind + a whisper of parallax
-      const x = (((i * 0.41 * span + this.time * (5 + (i % 3) * 3) - this.camX * 0.03 * k) % span) + span) % span - w - 100;
-      ctx.drawImage(cv, x, top + bandH * (0.03 + (i % 3) * 0.075), w, cv.height * sc);
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  private static makeSkyFx(): { clouds: HTMLCanvasElement[]; wisps: HTMLCanvasElement[] } {
-    let seed = 7;
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    const clouds: HTMLCanvasElement[] = [];
-    for (let v = 0; v < 3; v++) {
-      const c = document.createElement('canvas');
-      c.width = 420;
-      c.height = 150;
-      const g = c.getContext('2d');
-      if (!g) continue;
-      // puffs: lit tops, slightly blue-grey bellies
-      for (let i = 0; i < 16; i++) {
-        const x = 50 + rnd() * 320;
-        const base = 110 - Math.sin(((x - 50) / 320) * Math.PI) * 50;
-        const y = base - rnd() * 22;
-        const r = 26 + rnd() * 34 * Math.sin(((x - 30) / 360) * Math.PI);
-        const rg = g.createRadialGradient(x, y - r * 0.3, r * 0.1, x, y, r);
-        rg.addColorStop(0, 'rgba(255,255,255,0.9)');
-        rg.addColorStop(0.55, 'rgba(240,244,250,0.55)');
-        rg.addColorStop(1, 'rgba(225,232,242,0)');
-        g.fillStyle = rg;
-        g.fillRect(x - r, y - r, r * 2, r * 2);
-      }
-      g.globalCompositeOperation = 'source-atop';
-      const sh = g.createLinearGradient(0, 40, 0, 140);
-      sh.addColorStop(0, 'rgba(255,255,255,0)');
-      sh.addColorStop(1, 'rgba(150,165,190,0.35)');
-      g.fillStyle = sh;
-      g.fillRect(0, 0, c.width, c.height);
-      clouds.push(c);
-    }
-    const wisps: HTMLCanvasElement[] = [];
-    for (let v = 0; v < 2; v++) {
-      const c = document.createElement('canvas');
-      c.width = 520;
-      c.height = 90;
-      const g = c.getContext('2d');
-      if (!g) continue;
-      for (let i = 0; i < 9; i++) {
-        const x = 60 + rnd() * 400;
-        const y = 45 + (rnd() - 0.5) * 24;
-        const r = 40 + rnd() * 40;
-        g.save();
-        g.translate(x, y);
-        g.scale(2.4, 0.5);
-        const rg = g.createRadialGradient(0, 0, 0, 0, 0, r);
-        rg.addColorStop(0, 'rgba(240,246,250,0.6)');
-        rg.addColorStop(1, 'rgba(240,246,250,0)');
-        g.fillStyle = rg;
-        g.fillRect(-r, -r, r * 2, r * 2);
-        g.restore();
-      }
-      wisps.push(c);
-    }
-    return { clouds, wisps };
   }
 
   private drawWorld(ctx: CanvasRenderingContext2D): void {
@@ -3908,7 +3785,7 @@ export class ContraStage {
       for (let i = first; i < first + 3 + this.VW / step; i++) {
         const x = (i * step - this.camX * 1.15) + this.camX + ((i * 389) % 500);
         if (this.inWater(x + 120)) continue;
-        ctx.drawImage(L.fern, x, VH - 120, 260, 150);
+        ctx.drawImage(this.night(L.fern), x, VH - 120, 260, 150);
       }
     }
     // GO arrow

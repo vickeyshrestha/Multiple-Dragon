@@ -1765,6 +1765,37 @@ function drawNepalFlag(
   ctx.fill();
 }
 
+/**
+ * Stage 2-1's night Pokhara backdrop without the street: sky, sky traffic (planes, helicopters, hot-air balloons,
+ * paragliders), the moonlit 3D Machhapuchhre / Annapurna range, Phewa lake with its landmarks and boats.
+ * Stage 2-2 draws this behind its run & gun playfield so both stages share one environment.
+ */
+export function renderPokharaBackdrop(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  time: number,
+  viewW: number,
+  viewH: number,
+  laneTop: number,
+  mountains3dCanvas?: HTMLCanvasElement | null
+): void {
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, laneTop);
+  skyGrad.addColorStop(0, '#0c1938');
+  skyGrad.addColorStop(0.42, '#1e4068');
+  skyGrad.addColorStop(0.76, '#e07a5f');
+  skyGrad.addColorStop(1, '#fcd34d');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, viewW, laneTop);
+  drawPokharaSky(ctx, cameraX, time, viewW, laneTop, 'back');
+  if (mountains3dCanvas && mountains3dCanvas.width > 0 && mountains3dCanvas.height > 0) {
+    ctx.drawImage(mountains3dCanvas, 0, 0, viewW, viewH);
+  } else {
+    drawPokharaHimalayas(ctx, cameraX * 0.08, viewW, laneTop);
+  }
+  drawPokharaSky(ctx, cameraX, time, viewW, laneTop, 'front');
+  drawPhewaLakeAndLandmarks(ctx, cameraX, time, viewW, laneTop);
+}
+
 function renderPokharaStage(
   ctx: CanvasRenderingContext2D,
   cameraX: number,
