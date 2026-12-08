@@ -1017,9 +1017,17 @@ export class ContraStage {
 
   private updateCamera(dt: number): void {
     let lead = -Infinity;
-    for (const h of this.heroes) if (h.state === 'play' && h.x > lead) lead = h.x;
+    let rear = Infinity;
+    for (const h of this.heroes) {
+      if (h.state !== 'play') continue;
+      if (h.x > lead) lead = h.x;
+      if (h.x < rear) rear = h.x;
+    }
     if (lead === -Infinity) return;
     let target = lead - this.VW * 0.4;
+    // old-school co-op: the screen only scrolls when EVERY living player pushes right; the rearmost player is never
+    // dragged by the left edge (the leader is held at the right edge instead until the others catch up)
+    target = Math.min(target, rear - 60);
     if (this.phase === 'outro') target = this.camX;
     // the next blocking cue (arena / boss) holds the camera at its x until it has been processed
     const nc = this.level.cues[this.cueIdx];
