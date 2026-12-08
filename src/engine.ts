@@ -12,6 +12,7 @@ import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, t
 import { getNarayanhitiPalaceLayer, pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, renderPokharaBackdrop, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
 import { drawUfo3D, drawUfoGroundShadow, ensureUfoModel, ufoPortraitCanvas } from './ufo3d';
 import { acquireTankRig, charTankRig, drawTank3D, ensureTankModel, releaseTankRig, tankModelReady, type TankRig } from './tank3d';
+import { drawMachine3D, ensureMachineModel, MACHINE_DEPTH_K, machineModelReady, releaseMachineRenderer, type MachineKind } from './heavyMachine3d';
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
 import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, preloadChitwanPaddy, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
 import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START, getQuesadillaCanvas, getStage5WalkableBounds, renderStage5EndingCutscene, renderStage5HimalayasMustang } from './stage5Assets';
@@ -20,7 +21,7 @@ import { Stage123Mountains3D } from './mountains123_3d';
 import { ChitwanWorld3D } from './chitwan3d';
 import { UrbanRoad3D } from './urbanRoad3d';
 import { GamePersistence } from './supabaseClient';
-import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoonTactic, GoreChunk, GroundItem, HitSpark, ItemType, Player, SoccerBall } from './types';
+import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoonTactic, GoreChunk, GroundItem, HitSpark, ItemType, MachineBrain, Player, SoccerBall } from './types';
 import { RetroWaterShader } from './waterShader';
 import { resetCanvasCaches } from './canvasReset';
 import { drawHeli3D, drawHeliGroundShadow, ensureHeliModel, heliModelFailed, heliModelReady, type HeliDrawResult } from './heli3d';
@@ -100,6 +101,8 @@ interface WaveZone {
   cleared: boolean;
   isBoss?: boolean;
   bossKind?: 'mini' | 'final';
+  /** Stage 1-1 / 2-1 heavy-machinery mini-boss fight (spawns the parked machine instead of goons) */
+  machine?: MachineKind;
 }
 
 export interface GameCallbacks {
@@ -1553,6 +1556,7 @@ export class BeatEmUpEngine {
     if (type === 'monkey') return 42;
     if (type === 'gunner') return 44;
     if (type === 'tank') return this.tankHullPx(this.laneTop + 80) * 0.5;
+    if (type === 'machine') return this.machineLenPx(this.currentStage === 2 ? 'truck' : 'excavator', this.laneTop + 120) * 0.45;
     if (type === 'quesadilla1' || type === 'quesadilla2') {
       const folder = type === 'quesadilla2' ? 'quesadilla2' : 'quesadilla';
       const qImg = this.sprites.get(`${folder}/q_01.png`);
@@ -1901,6 +1905,7 @@ export class BeatEmUpEngine {
     this.tankPending = false;
     this.tankShells = [];
     this.tankWrecks = [];
+    this.resetMachineBoss();
     this.goPrompt = null;
     this.sound.stopSpecialImpactLoop(0.05);
     this.specialGibs = [];
@@ -1982,18 +1987,6 @@ export class BeatEmUpEngine {
       { id: 'brk_4', type: 'crate', x: 5650, z: this.laneTop + 175, hp: 2, hitFlash: 0, dropType: 'tandoori' },
       { id: 'brk_5', type: 'crate', x: 6950, z: this.laneTop + 75, hp: 2, hitFlash: 0, dropType: 'momo_plate' },
     ];
-    if (startX <= 7850) {
-      this.breakables.push({
-        id: 'sf_bonus_car',
-        type: 'car',
-        x: 7910,
-        z: (this.laneTop + this.laneBottom) * 0.5,
-        hp: 20,
-        maxHp: 20,
-        hitFlash: 0,
-        dropType: 'tandoori',
-      });
-    }
     this.sessionId = existingSessionId;
     this.lastCheckpointSaved = -1;
     this.sound.bossMode = false;
@@ -2010,6 +2003,8 @@ export class BeatEmUpEngine {
     if (stage === 4) void ensureChickenModel(); // Final Stage Chitwan street chickens (normally already preloaded)
     if (stage === 5) ensureRhinoModel(); // True Final Stage street bystanders (live 3D; baked sprites only as fallback)
     if (stage === 2 || stage === 4) ensureTankModel(); // live 3D tank (Stage 2 ally / Stage 4 hazard)
+    if (stage === 1) ensureMachineModel('excavator'); // Stage 1-1 mini-boss (replaces the roadblock car)
+    if (stage === 2) ensureMachineModel('truck'); // Stage 2-1 mini-boss right before Boss Vickey
     setSoftShadowsByDefault(stage === 5); // open snowfield daylight: feathered silhouette shadows
     this.sound.warmVoices(['/audio/voice/airstrike.mp3', ALIEN_EXTRACT_VOICE]);
     ensureUfoModel(); // live 3D UFO (boss abductions, epilogues, cave extraction, true ending)
@@ -2213,6 +2208,8 @@ export class BeatEmUpEngine {
         { triggerX: 5350, lockX: 5250, count: 4, spawned: false, cleared: false },
         { triggerX: 6200, lockX: 6100, count: 5, spawned: false, cleared: false },
         { triggerX: 7050, lockX: 6950, count: 4, spawned: false, cleared: false },
+        // heavy-machinery mini-boss parked where the roadblock car used to be (arena keeps it on screen)
+        this.machineWaveZone(stage === 1 ? 'excavator' : 'truck'),
         { triggerX: 7920, lockX: 7820, count: 3, spawned: false, cleared: false, isBoss: true },
       ];
     }
@@ -2223,11 +2220,14 @@ export class BeatEmUpEngine {
         w.cleared = true;
       }
     }
+    const machineWave = this.waves.find((w) => w.machine);
+    this.machineParked =
+      machineWave && !machineWave.cleared ? { kind: machineWave.machine!, x: STAGE1_ROADBLOCK_X, z: (this.laneTop + this.laneBottom) * 0.5 } : null;
     // Mercenary gunner quotas: Stage 1 = 2 street waves (early-mid + mid-late, all before the roadblock car),
     // Stage 2 = 3 (early / mid / late lakeside). Spread over the waves still ahead, so checkpoint restarts keep them.
     this.gunnerQuotaWaves.clear();
     if (stage === 1 || stage === 2) {
-      const street = this.waves.filter((w) => !w.isBoss && !w.spawned && (stage !== 1 || w.lockX + this.viewW < STAGE1_ROADBLOCK_X));
+      const street = this.waves.filter((w) => !w.isBoss && !w.machine && !w.spawned && (stage !== 1 || w.lockX + this.viewW < STAGE1_ROADBLOCK_X));
       const marks = stage === 1 ? [0.25, 0.7] : [0.15, 0.5, 0.85];
       for (const m of marks) if (street.length) this.gunnerQuotaWaves.add(street[Math.min(street.length - 1, Math.floor(m * street.length))]);
     }
@@ -3076,6 +3076,18 @@ export class BeatEmUpEngine {
         en.bikeHitAnim = 0;
         this.spawnSpark(en.x, en.z - 180, 'WIPEOUT!!', '#facc15');
       }
+      return;
+    }
+    if (en.machine) {
+      // mini-boss: takes the boss police hit (scaled by tier) and is never finished off by a special
+      const dmg = Math.round(380 * tierMult);
+      en.hp = Math.max(1, en.hp - dmg);
+      en.hitFlash = 0.45;
+      en.machine.rollV += 3;
+      en.machine.lastHitter = p.id;
+      this.spawnBlast(1, en.x, en.z - 60, 0.9);
+      this.spawnSpark(en.x, en.z - 200, `${label} -${dmg}!`, '#ef4444');
+      p.score += 600;
       return;
     }
     if (en.type === 'tank') {
@@ -4855,6 +4867,7 @@ export class BeatEmUpEngine {
     this.updateGunnerSystem(dt);
     this.updateCiyaSystem(dt);
     if (this.currentStage === 4) this.updateTankSystem(dt);
+    if (this.currentStage === 1 || this.currentStage === 2) this.updateMachineSystem(dt);
     this.updateCaveDuo(dt);
     this.clampStage3Enemies();
     this.updateSparksAndItems(dt);
@@ -5499,7 +5512,12 @@ export class BeatEmUpEngine {
           // Splash shockwave hits nearby ground enemies on spike bounce
           for (const en of this.enemies) {
             if (en.hp <= 0 || en.state === 'down' || ball.hitIds.has(en.id) || this.isBhimMounted(en)) continue;
-            const reachX = en.type === 'tank' ? Math.max(0, Math.abs(en.x - ball.x) - this.tankHullPx(en.z) * 0.5) : en.x - ball.x;
+            const reachX =
+              en.type === 'tank'
+                ? Math.max(0, Math.abs(en.x - ball.x) - this.tankHullPx(en.z) * 0.5)
+                : en.machine
+                  ? this.machineEdgeDist(en, ball.x)
+                  : en.x - ball.x;
             if (Math.hypot(reachX, en.z - ball.z) <= 68 && en.yOffset > -40) {
               this.applyBallHitEnemy(ball, p, en);
             }
@@ -5524,9 +5542,9 @@ export class BeatEmUpEngine {
         let hitEnemy = false;
         for (const en of this.enemies) {
           if (en.hp <= 0 || en.state === 'down' || ball.hitIds.has(en.id) || this.isBhimMounted(en)) continue;
-          if (Math.abs(en.z - ball.z) > 40) continue;
-          if (Math.abs(en.x - ball.x) > (en.type === 'tank' ? this.tankHullPx(en.z) * 0.5 + 10 : 36)) continue;
-          if (Math.abs(en.yOffset - ball.yOffset) > (en.type === 'tank' ? 160 : 95)) continue;
+          if (Math.abs(en.z - ball.z) > (en.machine ? this.machineSpan(en).halfZ + 12 : 40)) continue;
+          if (en.machine ? this.machineEdgeDist(en, ball.x) > 10 : Math.abs(en.x - ball.x) > (en.type === 'tank' ? this.tankHullPx(en.z) * 0.5 + 10 : 36)) continue;
+          if (Math.abs(en.yOffset - ball.yOffset) > (en.type === 'tank' || en.machine ? 160 : 95)) continue;
           this.applyBallHitEnemy(ball, p, en);
           hitEnemy = true;
           break;
@@ -5622,6 +5640,15 @@ export class BeatEmUpEngine {
       p.soccerHitCombo = Math.min(3, p.soccerHitCombo + 1);
     }
 
+    if (en.machine) {
+      const dmg = this.oneHitKillMode ? en.hp : isKnockdown ? ball.power : Math.max(4, Math.round(ball.power * 0.6));
+      this.hurtMachine(en, dmg, p, isKnockdown);
+      this.sound.playSoccerHit();
+      const sp = this.machineSpan(en);
+      this.spawnMachineSparks(Math.max(sp.x0, Math.min(sp.x1, ball.x)), en.z - 70 - Math.random() * 50, isKnockdown, ball.isBicycle ? `GOAL! -${dmg}` : isKnockdown ? `KRAANG! -${dmg}` : 'CLANG!');
+      this.vibratePlayerPad(p, isKnockdown ? 0.55 : 0.2, 0.7, isKnockdown ? 120 : 60);
+      return;
+    }
     if (en.type === 'tank') {
       // armor plate: metal clang + sparks (never blood), light shots only chip it, nothing staggers it
       const dmg = this.oneHitKillMode ? en.hp : isKnockdown ? ball.power : Math.max(3, Math.round(ball.power * 0.35));
@@ -5752,7 +5779,7 @@ export class BeatEmUpEngine {
           this.sound.playSlam();
           this.spawnSpark(p.x, p.z - 25, 'SHOCKWAVE!', '#facc15');
           for (const en of this.enemies) {
-            if (en.hp <= 0 || en.state === 'down' || this.isBhimMounted(en)) continue;
+            if (en.hp <= 0 || en.state === 'down' || this.isBhimMounted(en) || en.machine) continue;
             const pushDir: 1 | -1 = en.x >= p.x ? 1 : -1;
             const dmg = 14;
             en.hp = Math.max(0, en.hp - dmg);
@@ -5888,7 +5915,12 @@ export class BeatEmUpEngine {
     }
     const blockingCar = this.breakables.find((b) => b.type === 'car' && b.hp > 0);
     const carMetrics = this.getCarRenderMetrics();
-    const carMaxX = blockingCar ? blockingCar.x - carMetrics.edgeOffset : zoneMaxX;
+    const parked = this.machineParked;
+    const carMaxX = blockingCar
+      ? blockingCar.x - carMetrics.edgeOffset
+      : parked
+        ? parked.x - this.machineBox(parked.kind, parked.z).front - 16
+        : zoneMaxX;
     const maxX = Math.min(activeWave ? activeWave.lockX + this.viewW - 35 : zoneMaxX, carMaxX);
     p.x = Math.max(minX, Math.min(maxX, p.x));
     const pBounds = this.getWalkableBounds(p.x);
@@ -6148,6 +6180,10 @@ export class BeatEmUpEngine {
     for (const en of this.enemies) {
       if (en.type === 'tank') {
         if (en.hp > 0 && !p.attackHitIds.has(en.id)) this.checkTankHit(p, en, reach, isSpecial, isFinisher, isP2, baseDmg);
+        continue;
+      }
+      if (en.machine) {
+        if (en.hp > 0 && !p.attackHitIds.has(en.id)) this.checkMachineHit(p, en, reach, isSpecial, isFinisher, baseDmg);
         continue;
       }
       if (en.state === 'down' || en.hp <= 0 || p.attackHitIds.has(en.id)) continue;
@@ -6496,7 +6532,7 @@ export class BeatEmUpEngine {
       for (const e of this.enemies) if (e.hp > 0 || e.state !== 'down') aliveCount++;
       if (aliveCount === 0) {
         activeWave.cleared = true;
-        this.saveCheckpoint(activeWave.lockX + 120);
+        this.saveCheckpoint(activeWave.lockX + (activeWave.machine ? 400 : 120));
         this.startGoPrompt();
       }
       return;
@@ -6769,6 +6805,10 @@ export class BeatEmUpEngine {
   }
 
   private spawnWaveEnemies(wave: WaveZone, afterBhim = false): void {
+    if (wave.machine) {
+      this.spawnMachineBoss(wave.machine);
+      return;
+    }
     const bhimMode = afterBhim ? null : this.getBhimModeForWave(wave);
     if (bhimMode === 'bike') {
       // Solo Bike Wave: a pure 1-on-1 motorcycle showdown; the rest of the batch waits until he is knocked off
@@ -6933,6 +6973,7 @@ export class BeatEmUpEngine {
       monkey: { name: randomMonkeyName(), hp: 150, dmg: 9, spd: 255, score: 300 }, // fast temple macaque (tough enough to need a real combo)
       gunner: { name: randomGunnerName(), hp: 85, dmg: 16, spd: 125, score: 650 }, // 3D mercenary shotgunner (ranged)
       tank: { name: 'ARMORED TANK', hp: 280, dmg: 28, spd: 45, score: 2500 }, // Stage 4 live-3D armored hazard
+      machine: { name: 'HEAVY MACHINE', hp: 1240, dmg: 44, spd: 120, score: 6000 }, // Stage 1-1 / 2-1 mini-boss (HP = Boss Vickey's pool)
     };
     const c = configs[type];
     const isAgileLady = type === 'kala' || type === 'rekha' || type === 'kalyani' || type === 'champa';
@@ -7360,6 +7401,10 @@ export class BeatEmUpEngine {
       if (en.type === 'tank') {
         // armored: never staggered / knocked down by the generic hit paths
         if (this.updateTankAI(en, aliveList, dt)) this.enemies.splice(i, 1);
+        continue;
+      }
+      if (en.machine) {
+        if (this.updateMachineAI(en, aliveList, dt)) this.enemies.splice(i, 1);
         continue;
       }
 
@@ -8432,7 +8477,7 @@ export class BeatEmUpEngine {
       }
       for (const en of this.enemies) {
         if (en.hp <= 0 || en.state === 'falling' || en.state === 'down' || hz.hitIds.has(en.id)) continue;
-        if (this.isBossType(en.type) || en.yOffset < -20 || !inBox(en.x, en.z)) continue;
+        if (this.isBossType(en.type) || en.machine || en.yOffset < -20 || !inBox(en.x, en.z)) continue;
         hz.hitIds.add(en.id);
         en.hp = Math.max(0, en.hp - 28);
         en.hitFlash = 0.25;
@@ -9863,6 +9908,1132 @@ export class BeatEmUpEngine {
       ctx.fill();
       ctx.restore();
     }
+  }
+
+  // ===================== Stage 1-1 / 2-1: live-3D heavy-machinery mini-boss =====================
+  // The roadblock car is gone: a wheeled excavator (Stage 1-1) / big utility truck (Stage 2-1) sits parked in its
+  // place, wakes up when the players reach it and fights inside a camera-locked arena. HP = Boss Vickey's pool.
+
+  private machineParked: { kind: MachineKind; x: number; z: number } | null = null;
+  private machineWrecks: Array<{ kind: MachineKind; x: number; z: number; heading: number; slew: number; boom: number; stick: number; t: number; booms: number; fxT: number }> = [];
+  private machineFires: Array<{ x: number; z: number; t: number; life: number; fxT: number; hitCd: Record<string, number> }> = [];
+  private machineCracks: Array<{ x: number; z: number; t: number; seed: number }> = [];
+  private machineBannerT = 0;
+  private machineBannerKind: MachineKind = 'excavator';
+
+  private resetMachineBoss(): void {
+    this.machineParked = null;
+    this.machineWrecks = [];
+    this.machineFires = [];
+    this.machineCracks = [];
+    this.machineBannerT = 0;
+    releaseMachineRenderer();
+  }
+
+  /** The arena wave: locked so the parked machine (where the roadblock car stood) is well inside the screen. */
+  private machineWaveZone(kind: MachineKind): WaveZone {
+    const lockX = Math.max(7000, Math.round(STAGE1_ROADBLOCK_X - this.viewW * 0.66));
+    return { triggerX: Math.max(7120, lockX + 100), lockX, count: 0, spawned: false, cleared: false, machine: kind };
+  }
+
+  /** Model length (px) at a lane depth (bumper to bucket for the excavator). */
+  private machineLenPx(kind: MachineKind, z: number): number {
+    const base = kind === 'excavator' ? Math.min(530, Math.max(280, this.viewW * 0.41)) : Math.min(470, Math.max(250, this.viewW * 0.36));
+    return base * Math.sqrt(this.getDepthScale(z));
+  }
+
+  /** Body extent behind / ahead of the chassis centre along its heading, and lane half-depth (px). */
+  private machineBox(kind: MachineKind, z: number): { back: number; front: number; halfZ: number } {
+    const L = this.machineLenPx(kind, z);
+    return kind === 'excavator'
+      ? { back: L * 0.4, front: L * 0.27, halfZ: Math.max(26, L * 0.085) }
+      : { back: L * 0.48, front: L * 0.5, halfZ: Math.max(28, L * 0.095) };
+  }
+
+  private machineSpan(en: Enemy): { x0: number; x1: number; halfZ: number } {
+    const mb = en.machine!;
+    const b = this.machineBox(mb.kind, en.z);
+    return mb.fwd > 0 ? { x0: en.x - b.back, x1: en.x + b.front, halfZ: b.halfZ } : { x0: en.x - b.front, x1: en.x + b.back, halfZ: b.halfZ };
+  }
+
+  /** Horizontal distance from x to the machine's body (0 inside). */
+  private machineEdgeDist(en: Enemy, x: number): number {
+    const sp = this.machineSpan(en);
+    return x < sp.x0 ? sp.x0 - x : x > sp.x1 ? x - sp.x1 : 0;
+  }
+
+  private machineDmgMult(en: Enemy): number {
+    return en.damage / 44; // Boss Vickey's player-count difficulty scaling
+  }
+
+  private spawnMachineBoss(kind: MachineKind): void {
+    const park = this.machineParked;
+    const x = park?.x ?? this.cameraX + this.viewW + 220;
+    const z = park?.z ?? (this.laneTop + this.laneBottom) * 0.5;
+    this.machineParked = null;
+    const en = this.createEnemy('machine', x, z);
+    // HP pool = Boss Vickey's (same player-count scaling); only her HP / difficulty numbers are referenced
+    const ref = this.createEnemy('vickey', x, z);
+    en.hp = en.maxHp = ref.maxHp;
+    en.damage = ref.damage;
+    en.name = kind === 'excavator' ? 'RAMPAGE EXCAVATOR' : 'RUNAWAY UTILITY TRUCK';
+    en.facing = -1;
+    const brain: MachineBrain = {
+      kind,
+      mode: 'wake',
+      t: 0,
+      heading: Math.PI,
+      fwd: -1,
+      steer: 0,
+      vx: 0,
+      vz: 0,
+      wheelSpin: 0,
+      slew: 0,
+      boom: kind === 'excavator' ? -0.32 : 0,
+      stick: kind === 'excavator' ? 0.5 : 0,
+      pitch: 0,
+      roll: 0,
+      rollV: 0,
+      cd: 1.4,
+      last: [],
+      lockX: 0,
+      lockZ: z,
+      side: 1,
+      a0: 0,
+      a1: 0,
+      hitCd: {},
+      struck: false,
+      fx: { exX: 0, exY: 0, bX: 0, bY: 0, lX: 0, lY: 0, rX: 0, rY: 0, ok: false },
+      smokeT: 0,
+      rumbleT: 0,
+      beepAt: 0,
+      drops: 0,
+      hpLag: en.hp,
+    };
+    en.machine = brain;
+    this.enemies.push(en);
+    this.machineBannerT = 2.8;
+    this.machineBannerKind = kind;
+    this.sound.playSiren();
+    this.sound.playCarHorn();
+    this.screenShake = Math.max(this.screenShake, 6);
+  }
+
+  private setMachineMode(mb: MachineBrain, mode: MachineBrain['mode']): void {
+    mb.mode = mode;
+    mb.t = 0;
+    mb.struck = false;
+    mb.beepAt = 0;
+    mb.hitCd = {};
+  }
+
+  private easeTo(cur: number, target: number, rate: number, dt: number): number {
+    const d = target - cur;
+    const step = rate * dt;
+    return Math.abs(d) <= step ? target : cur + Math.sign(d) * step;
+  }
+
+  private updateMachineAI(en: Enemy, players: Player[], dt: number): boolean {
+    const mb = en.machine;
+    if (!mb) return true;
+    en.yOffset = 0;
+    en.vy = 0;
+    en.vx = 0;
+    if (en.state !== 'idle') {
+      en.state = 'idle';
+      en.stateTimer = 0;
+    }
+    if (en.hp <= 0) {
+      this.destroyMachine(en);
+      return true;
+    }
+    const exc = mb.kind === 'excavator';
+    const K = MACHINE_DEPTH_K;
+    mb.t += dt;
+    mb.cd -= dt;
+    for (const k of Object.keys(mb.hitCd)) {
+      mb.hitCd[k] -= dt;
+      if (mb.hitCd[k] <= 0) delete mb.hitCd[k];
+    }
+    mb.hpLag = en.hp >= mb.hpLag ? en.hp : Math.max(en.hp, mb.hpLag - en.maxHp * 0.3 * dt);
+    // sprung body wobble (hits, braking)
+    mb.rollV += (-mb.roll * 70 - mb.rollV * 7) * dt;
+    mb.roll += mb.rollV * dt;
+    mb.roll = Math.max(-0.08, Math.min(0.08, mb.roll));
+
+    const L = this.machineLenPx(mb.kind, en.z);
+    const box = this.machineBox(mb.kind, en.z);
+    const rage = en.hp < en.maxHp * 0.5;
+    const tempo = rage ? 1.3 : 1;
+    const dmgK = this.machineDmgMult(en);
+    const viewL = this.cameraX;
+    const viewR = this.cameraX + this.viewW;
+
+    let p: Player | null = null;
+    let bd = Infinity;
+    for (const pl of players) {
+      const d = Math.abs(pl.x - en.x) + Math.abs(pl.z - en.z) * 2 + (pl.state === 'down' ? 500 : 0);
+      if (d < bd) {
+        bd = d;
+        p = pl;
+      }
+    }
+    const dx = p ? p.x - en.x : 0;
+    const dzl = p ? p.z - en.z : 0;
+    let vx = 0;
+    let vz = 0;
+    const baseHeading = mb.fwd > 0 ? 0 : Math.PI;
+    const turned = Math.abs(mb.heading - baseHeading) < 0.5;
+    const reach = L * 0.56; // bucket reach (3D px) from the chassis centre
+    const laneToward = (z: number, speed: number) => Math.max(-speed, Math.min(speed, (z - en.z) * 3));
+    const slewToward = (wx: number, wz: number) => {
+      let a = Math.atan2((wz - en.z) * K, wx - en.x) - mb.heading;
+      a = Math.atan2(Math.sin(a), Math.cos(a));
+      return Math.max(-1.15, Math.min(1.15, a));
+    };
+    const pick = (choice: MachineBrain['mode'], alt: MachineBrain['mode']): MachineBrain['mode'] =>
+      mb.last.length >= 2 && mb.last[0] === choice && mb.last[1] === choice ? alt : choice;
+    const startAttack = (mode: MachineBrain['mode']) => {
+      this.setMachineMode(mb, mode);
+      mb.last.unshift(mode);
+      mb.last.length = Math.min(mb.last.length, 2);
+    };
+
+    switch (mb.mode) {
+      case 'wake': {
+        const dur = exc ? 1.9 : 1.6;
+        // hold the wake-up until the 3D model is in (normally loaded long before; capped so a failed load still fights)
+        if (!machineModelReady(mb.kind) && mb.lockX < 6) {
+          mb.lockX += dt; // lockX doubles as the load-wait timer until the first attack sets it
+          mb.t = 0;
+          break;
+        }
+        if (mb.t > 0.15 && mb.beepAt === 0) {
+          mb.beepAt = 1;
+          this.sound.playHarleyRev(1.2);
+        }
+        if (exc) {
+          mb.boom = this.easeTo(mb.boom, mb.t > 0.6 ? 0.18 : -0.32, 0.9, dt);
+          mb.stick = this.easeTo(mb.stick, mb.t > 0.6 ? -0.1 : 0.5, 1.1, dt);
+        }
+        mb.smokeT -= dt * 3;
+        if (mb.t >= dur) {
+          this.setMachineMode(mb, 'roam');
+          mb.cd = 0.8;
+        }
+        break;
+      }
+      case 'roam': {
+        if (!p) break;
+        if (Math.abs(dx) > L * 0.22) {
+          const want: 1 | -1 = dx >= 0 ? 1 : -1;
+          if (want !== mb.fwd) mb.fwd = want;
+        }
+        if (exc) {
+          const wantX = p.x - mb.fwd * reach * 0.92;
+          vx = Math.max(-120 * tempo, Math.min(120 * tempo, (wantX - en.x) * 1.6));
+          vz = laneToward(p.z, 68 * tempo);
+          mb.slew = this.easeTo(mb.slew, slewToward(p.x, p.z), 1.6, dt);
+          const d3 = Math.hypot(dx, dzl * K) / L;
+          mb.boom = this.easeTo(mb.boom, Math.max(-0.2, Math.min(0.42, 0.16 - (d3 - 0.55) * 0.7)) + Math.sin(this.elapsed * 1.7) * 0.03, 0.8, dt);
+          mb.stick = this.easeTo(mb.stick, -0.05 + Math.sin(this.elapsed * 1.3) * 0.05, 0.8, dt);
+          if (mb.cd <= 0 && turned) {
+            const ahead = dx * mb.fwd;
+            const adz = Math.abs(dzl);
+            if (adz < 55 && ahead > L * 0.18 && ahead < L * 0.82) startAttack(pick('teleSlam', 'teleSweep'));
+            else if (adz < 50 && ahead >= L * 0.82) startAttack(pick('teleCharge', 'teleSlam'));
+            else if (adz >= 55 && adz < 200 && Math.abs(dx) < L * 0.8) startAttack(pick('teleSweep', 'teleSlam'));
+            else if (mb.cd < -2.2) startAttack(adz < 90 ? 'teleCharge' : 'teleSlam');
+          }
+        } else {
+          const D = Math.max(L * 0.95, Math.min(L * 1.6, this.viewW * 0.45));
+          let wantX = p.x - mb.fwd * D;
+          const lo = viewL + box.back + 12;
+          const hi = viewR - box.back - 12;
+          wantX = Math.max(lo, Math.min(hi, wantX));
+          vx = Math.max(-170 * tempo, Math.min(170 * tempo, (wantX - en.x) * 1.4));
+          vz = laneToward(p.z, 80 * tempo);
+          if (mb.cd <= 0 && turned) {
+            const ahead = dx * mb.fwd;
+            if (ahead < L * 0.55 || (rage && Math.random() < 0.35 && mb.last[0] !== 'teleHazard')) startAttack('teleHazard');
+            else startAttack(pick('teleRam', 'teleHazard'));
+          }
+        }
+        break;
+      }
+      // ---------------- excavator: telegraphed bucket slam ----------------
+      case 'teleSlam': {
+        const dur = 0.95 / tempo;
+        if (mb.t <= dt * 1.5 && p) {
+          // lock the landing point (planted: the machine does not move while it aims)
+          let lx = p.x - en.x;
+          let lz = (p.z - en.z) * K;
+          const d = Math.hypot(lx, lz);
+          const r = Math.max(reach * 0.45, Math.min(reach * 1.15, d));
+          if (d > 1) {
+            lx = (lx / d) * r;
+            lz = (lz / d) * r;
+          } else {
+            lx = mb.fwd * reach;
+            lz = 0;
+          }
+          const b = this.getWalkableBounds(en.x + lx);
+          mb.lockX = en.x + lx;
+          mb.lockZ = Math.max(b.minY + 10, Math.min(b.maxY - 8, en.z + lz / K));
+        }
+        mb.slew = this.easeTo(mb.slew, slewToward(mb.lockX, mb.lockZ), 3.2, dt);
+        mb.boom = this.easeTo(mb.boom, 0.62, 1.6, dt);
+        mb.stick = this.easeTo(mb.stick, -0.72, 2.0, dt);
+        this.machineBeep(mb, dur);
+        if (mb.t >= dur) this.setMachineMode(mb, 'slam');
+        break;
+      }
+      case 'slam': {
+        mb.boom = this.easeTo(mb.boom, -0.3, 8.5, dt);
+        mb.stick = this.easeTo(mb.stick, 0.45, 9, dt);
+        if (mb.t >= 0.15 && !mb.struck) {
+          mb.struck = true;
+          this.machineSlamImpact(mb.lockX, mb.lockZ, Math.round(34 * dmgK));
+        }
+        if (mb.t >= 0.5) {
+          this.setMachineMode(mb, 'recover');
+          mb.cd = rage ? 1.1 : 1.8;
+        }
+        break;
+      }
+      // ---------------- excavator: telegraphed rush ----------------
+      case 'teleCharge': {
+        const dur = 1.0 / tempo;
+        if (mb.t <= dt * 1.5 && p) {
+          mb.fwd = p.x >= en.x ? 1 : -1;
+          mb.lockZ = p.z;
+        }
+        vx = -mb.fwd * 55; // backs up, revving
+        vz = laneToward(mb.lockZ, 150);
+        mb.slew = this.easeTo(mb.slew, 0, 2.5, dt);
+        mb.boom = this.easeTo(mb.boom, 0.02, 1.5, dt);
+        mb.stick = this.easeTo(mb.stick, 0.75, 2, dt);
+        mb.smokeT -= dt * 4;
+        this.machineBeep(mb, dur);
+        if (mb.t >= dur) {
+          this.setMachineMode(mb, 'charge');
+          this.sound.playHarleyRev(0.9);
+        }
+        break;
+      }
+      case 'charge': {
+        vx = mb.fwd * 600 * Math.sqrt(tempo);
+        const front = mb.fwd > 0 ? en.x + box.front : en.x - box.front;
+        if ((mb.fwd > 0 ? front >= viewR - 14 : front <= viewL + 14) || mb.t > 2.4) {
+          this.machineBrake(en);
+          this.setMachineMode(mb, 'recover');
+          mb.cd = rage ? 1.0 : 1.6;
+        }
+        break;
+      }
+      // ---------------- excavator: telegraphed boom swing across the lanes ----------------
+      case 'teleSweep': {
+        const dur = 0.8 / tempo;
+        if (mb.t <= dt * 1.5 && p) {
+          const a = slewToward(p.x, p.z);
+          const sg: 1 | -1 = a >= 0 ? 1 : -1;
+          mb.side = sg;
+          mb.a0 = Math.max(-1.2, Math.min(1.2, a - sg * 1.15));
+          mb.a1 = Math.max(-1.25, Math.min(1.25, a + sg * 0.6));
+        }
+        mb.slew = this.easeTo(mb.slew, mb.a0, 2.6, dt);
+        mb.boom = this.easeTo(mb.boom, -0.12, 1.4, dt);
+        mb.stick = this.easeTo(mb.stick, 0.32, 1.6, dt);
+        this.machineBeep(mb, dur);
+        if (mb.t >= dur) {
+          this.setMachineMode(mb, 'sweep');
+          this.sound.playWhoosh();
+        }
+        break;
+      }
+      case 'sweep': {
+        const dur = 0.42;
+        const k = Math.min(1, mb.t / dur);
+        const prev = mb.slew;
+        mb.slew = mb.a0 + (mb.a1 - mb.a0) * (k * k * (3 - 2 * k));
+        this.machineSweepHits(en, prev, mb.slew, L, Math.round(24 * dmgK));
+        if (mb.t >= dur + 0.05) {
+          this.setMachineMode(mb, 'recover');
+          mb.cd = rage ? 1.0 : 1.6;
+        }
+        break;
+      }
+      // ---------------- truck: telegraphed lane ram ----------------
+      case 'teleRam': {
+        const dur = 1.1 / tempo;
+        if (mb.t <= dt * 1.5 && p) {
+          mb.fwd = p.x >= en.x ? 1 : -1;
+          mb.lockZ = p.z;
+          this.sound.playCarHorn();
+        }
+        vx = -mb.fwd * 40;
+        vz = laneToward(mb.lockZ, 150);
+        mb.smokeT -= dt * 4;
+        this.machineBeep(mb, dur);
+        if (mb.t >= dur) {
+          this.setMachineMode(mb, 'ram');
+          this.sound.playHarleyRev(1.0);
+        }
+        break;
+      }
+      case 'ram': {
+        vx = mb.fwd * 720 * (rage ? 1.12 : 1);
+        if (rage && p) vz = laneToward(p.z, 75); // phase 2: homes in on the target's lane
+        const backEdge = mb.fwd > 0 ? en.x - box.back : en.x + box.back;
+        if ((mb.fwd > 0 ? backEdge > viewR - L * 0.38 : backEdge < viewL + L * 0.38) || mb.t > 3) {
+          this.machineBrake(en);
+          this.setMachineMode(mb, 'turn');
+          mb.lockX = mb.fwd * 520; // skid speed
+          mb.fwd = mb.fwd > 0 ? -1 : 1;
+        }
+        break;
+      }
+      case 'turn': {
+        // skid to a stop, then swing the nose round through the camera side
+        mb.lockX = this.easeTo(mb.lockX, 0, 1100, dt);
+        vx = mb.lockX;
+        vz = laneToward((this.laneTop + this.laneBottom) * 0.5, 40);
+        if (mb.t >= 1.15) {
+          this.setMachineMode(mb, 'roam');
+          mb.cd = rage ? 0.6 : 1.0;
+        }
+        break;
+      }
+      // ---------------- truck: burning-oil hazard ----------------
+      case 'teleHazard': {
+        const dur = 0.85 / tempo;
+        if (mb.t <= dt * 1.5 && p) mb.fwd = p.x >= en.x ? 1 : -1;
+        this.machineBeep(mb, dur);
+        if (mb.t >= dur) {
+          this.setMachineMode(mb, 'hazard');
+          mb.drops = 0;
+          mb.lockX = 0;
+        }
+        break;
+      }
+      case 'hazard': {
+        vx = -mb.fwd * 240; // reverses, spilling burning oil from the rear
+        const maxDrops = rage ? 4 : 3;
+        mb.lockX -= dt;
+        if (mb.lockX <= 0 && mb.drops < maxDrops) {
+          mb.lockX = 0.38;
+          mb.drops++;
+          const rx = mb.fwd > 0 ? en.x - box.back * 0.95 : en.x + box.back * 0.95;
+          this.machineFires.push({ x: rx, z: en.z + (Math.random() - 0.5) * 14, t: 0, life: 4.6, fxT: 0, hitCd: {} });
+          this.sound.playBodyThud();
+        }
+        const rear = mb.fwd > 0 ? en.x - box.back : en.x + box.back;
+        if (mb.t >= 1.7 || (mb.fwd > 0 ? rear <= viewL + 10 : rear >= viewR - 10)) {
+          this.setMachineMode(mb, 'recover');
+          mb.cd = rage ? 1.0 : 1.5;
+        }
+        break;
+      }
+      case 'recover': {
+        if (exc) {
+          mb.boom = this.easeTo(mb.boom, 0.12, 0.9, dt);
+          mb.stick = this.easeTo(mb.stick, -0.05, 1, dt);
+        }
+        if (mb.t >= (rage ? 0.55 : 0.85)) this.setMachineMode(mb, 'roam');
+        break;
+      }
+    }
+
+    // heading: base direction + steering while shifting lanes (wheeled: no sideways crab)
+    mb.steer = this.easeTo(mb.steer, Math.max(-0.42, Math.min(0.42, (vz * K) / (Math.abs(vx) + 110))), 1.6, dt);
+    const headingTarget = (mb.fwd > 0 ? 0 : Math.PI) + mb.fwd * mb.steer;
+    const turnRate = mb.mode === 'turn' ? 3.2 : exc ? 2.1 : 2.4;
+    mb.heading = this.easeTo(mb.heading, headingTarget, turnRate, dt);
+    en.facing = mb.fwd;
+
+    // integrate + keep inside the arena (the truck's ram may run partly off-screen before it turns)
+    const prevVx = mb.vx;
+    mb.vx = vx;
+    mb.vz = vz;
+    en.x += vx * dt;
+    en.z += vz * dt;
+    const offOk = mb.mode === 'ram' || mb.mode === 'turn';
+    const sp = this.machineSpan(en);
+    const minX = offOk ? viewL - L * 0.2 : viewL + 6 + (en.x - sp.x0);
+    const maxX = offOk ? viewR + L * 0.2 : viewR - 6 - (sp.x1 - en.x);
+    en.x = Math.max(minX, Math.min(maxX, en.x));
+    const b = this.getWalkableBounds(en.x);
+    en.z = Math.max(b.minY + box.halfZ * 0.6, Math.min(b.maxY - box.halfZ * 0.4, en.z));
+    const along = vx * Math.cos(mb.heading) + vz * K * Math.sin(mb.heading);
+    mb.wheelSpin += (along / (L * (exc ? 0.104 : 0.2))) * dt;
+    mb.pitch = this.easeTo(mb.pitch, Math.max(-0.05, Math.min(0.05, ((vx - prevVx) / Math.max(dt, 1e-3)) * mb.fwd * 0.00006)), 0.4, dt);
+
+    // engine: rumble, exhaust smoke
+    const onScreen = en.x + L * 0.5 > viewL && en.x - L * 0.5 < viewR;
+    mb.rumbleT -= dt;
+    if (mb.rumbleT <= 0 && onScreen) {
+      mb.rumbleT = 0.24;
+      this.sound.playTankRumble(Math.abs(vx) > 20 ? 0.9 : 0.4);
+    }
+    mb.smokeT -= dt;
+    if (mb.smokeT <= 0 && mb.fx.ok) {
+      const revving = mb.mode === 'teleCharge' || mb.mode === 'teleRam' || mb.mode === 'wake' || mb.mode === 'charge' || mb.mode === 'ram';
+      mb.smokeT = revving ? 0.05 : 0.16;
+      const R = Math.random;
+      this.pushBlast({
+        k: BFX.SMOKE,
+        x: mb.fx.exX + this.cameraX + (R() - 0.5) * 6,
+        y: mb.fx.exY - 4,
+        vx: -mb.fwd * (20 + R() * 30) + (R() - 0.5) * 16,
+        vy: -60 - R() * 50,
+        life: 0.9 + R() * 0.6,
+        size: (revving ? 9 : 6) + R() * 6,
+        c: revving && R() < 0.5 ? 3 : 1,
+        grow: 0.6,
+      });
+    }
+    this.machineCrushAndBlock(en, dmgK);
+    return false;
+  }
+
+  /** Lock-on beeps speeding up through a telegraph. */
+  private machineBeep(mb: MachineBrain, dur: number): void {
+    if (mb.t >= mb.beepAt) {
+      const u = Math.min(1, mb.t / dur);
+      this.sound.playLockOnBeep(u);
+      mb.beepAt = mb.t + Math.max(0.09, 0.36 - u * 0.26);
+    }
+  }
+
+  private machineBrake(en: Enemy): void {
+    const mb = en.machine!;
+    this.sound.playTireScreech();
+    mb.rollV += 1.6;
+    this.screenShake = Math.max(this.screenShake, 5);
+    const R = Math.random;
+    for (let i = 0; i < 8; i++) {
+      this.pushBlast({ k: BFX.DUST, x: en.x + (R() - 0.5) * 160, y: en.z - 4, vx: mb.fwd * (40 + R() * 80), vy: -20 - R() * 30, life: 0.7 + R() * 0.5, size: 14 + R() * 12, c: 0, grow: 0.8 });
+    }
+  }
+
+  private machineSlamImpact(x: number, z: number, dmg: number): void {
+    this.sound.playSlam();
+    this.sound.playBigExplosion(0.45);
+    this.screenShake = Math.max(this.screenShake, 13);
+    this.groundShakeTimer = Math.max(this.groundShakeTimer, 0.5);
+    this.spawnBlast(1, x, z - 8, 0.75);
+    const R = Math.random;
+    for (let i = 0; i < 14; i++) {
+      const a = R() * Math.PI * 2;
+      this.pushBlast({ k: BFX.DUST, x: x + Math.cos(a) * 30, y: z - 4 + Math.sin(a) * 10, vx: Math.cos(a) * (90 + R() * 120), vy: -30 - R() * 60, life: 0.8 + R() * 0.5, size: 14 + R() * 14, c: 0, grow: 0.9 });
+    }
+    for (let i = 0; i < 10; i++) {
+      this.pushBlast({ k: BFX.CHUNK, x, y: z - 10, vx: (R() - 0.5) * 380, vy: -200 - R() * 220, life: 0.9 + R() * 0.4, size: 3 + R() * 4, g: 900, rot: R() * 6, vr: (R() - 0.5) * 14, c: 1 });
+    }
+    this.machineCracks.push({ x, z, t: 0, seed: R() * 1000 });
+    if (this.machineCracks.length > 6) this.machineCracks.shift();
+    for (const { p: pl } of this.getAllPlayerEntries()) {
+      if (pl.lives <= 0 || pl.state === 'down' || pl.invulnTimer > 0) continue;
+      const nx = (pl.x - x) / 100;
+      const nz = (pl.z - z) / 44;
+      const d = nx * nx + nz * nz;
+      if (d <= 1 && pl.yOffset >= -70) {
+        // under the bucket
+        this.damagePlayer(dmg, pl.x >= x ? 1 : -1, true, pl);
+        this.vibratePlayerPad(pl, 1, 1, 260);
+        this.spawnSpark(pl.x, pl.z - 130, 'CRUSHED!', '#f97316');
+      } else if (pl.yOffset >= -30) {
+        // shockwave ring: lighter hit, no knockdown
+        const sx = (pl.x - x) / 190;
+        const sz = (pl.z - z) / 70;
+        if (sx * sx + sz * sz <= 1) {
+          this.damagePlayer(Math.round(dmg * 0.3), pl.x >= x ? 1 : -1, false, pl);
+          this.vibratePlayerPad(pl, 0.5, 0.6, 140);
+        }
+      }
+    }
+  }
+
+  /** Boom swing: hits anyone the bucket passes over between the previous and current slew angles. */
+  private machineSweepHits(en: Enemy, prevSlew: number, slew: number, L: number, dmg: number): void {
+    const mb = en.machine!;
+    const K = MACHINE_DEPTH_K;
+    const lo = Math.min(prevSlew, slew) - 0.18;
+    const hi = Math.max(prevSlew, slew) + 0.18;
+    for (const { p: pl } of this.getAllPlayerEntries()) {
+      if (pl.lives <= 0 || pl.state === 'down' || pl.invulnTimer > 0 || pl.yOffset < -80 || mb.hitCd[pl.id]) continue;
+      const lx = pl.x - en.x;
+      const lz = (pl.z - en.z) * K;
+      const r = Math.hypot(lx, lz);
+      if (r < L * 0.2 || r > L * 0.72) continue;
+      let a = Math.atan2(lz, lx) - mb.heading;
+      a = Math.atan2(Math.sin(a), Math.cos(a));
+      if (a < lo || a > hi) continue;
+      mb.hitCd[pl.id] = 1;
+      // knocked along the swing direction
+      const swingDir = Math.sign(mb.a1 - mb.a0) || 1;
+      const tang = Math.cos(mb.heading + a + (swingDir * Math.PI) / 2);
+      this.damagePlayer(dmg, tang >= 0 ? 1 : -1, true, pl);
+      this.vibratePlayerPad(pl, 0.85, 0.9, 200);
+      this.sound.playMetalClang();
+      this.spawnSpark(pl.x, pl.z - 130, 'BUCKET SWING!', '#f97316');
+    }
+  }
+
+  /** Solid body for players; a charging / ramming machine runs them over. */
+  private machineCrushAndBlock(en: Enemy, dmgK: number): void {
+    const mb = en.machine!;
+    const sp = this.machineSpan(en);
+    const charging = mb.mode === 'charge' || mb.mode === 'ram';
+    for (const { p: pl } of this.getAllPlayerEntries()) {
+      if (pl.lives <= 0 || pl.yOffset < -80) continue;
+      const pz = Math.abs(pl.z - en.z);
+      if (pz > sp.halfZ || pl.x < sp.x0 - 12 || pl.x > sp.x1 + 12) continue;
+      if (charging && !mb.hitCd[pl.id] && pl.invulnTimer <= 0 && pl.state !== 'down' && pl.state !== 'falling') {
+        mb.hitCd[pl.id] = 1.1;
+        this.damagePlayer(Math.round((mb.kind === 'truck' ? 30 : 28) * dmgK), mb.fwd, true, pl);
+        this.vibratePlayerPad(pl, 1, 1, 280);
+        pl.x = mb.fwd > 0 ? sp.x1 + 34 : sp.x0 - 34;
+        this.sound.playCarCrash();
+        this.screenShake = Math.max(this.screenShake, 10);
+        this.spawnSpark(pl.x, pl.z - 130, mb.kind === 'truck' ? 'RAMMED!' : 'RUN OVER!', '#ef4444');
+        continue;
+      }
+      // push out along the shallowest side
+      const penL = pl.x - (sp.x0 - 12);
+      const penR = sp.x1 + 12 - pl.x;
+      const penZ = sp.halfZ - pz;
+      const b = this.getWalkableBounds(pl.x);
+      const nz = pl.z >= en.z ? en.z + sp.halfZ + 1 : en.z - sp.halfZ - 1;
+      const zOk = nz <= b.maxY - 10 && nz >= b.minY + 12;
+      if (zOk && penZ < Math.min(penL, penR)) pl.z = nz;
+      else if (penL < penR) pl.x = sp.x0 - 12;
+      else pl.x = sp.x1 + 12;
+    }
+  }
+
+  private hurtMachine(en: Enemy, dmg: number, p: Player, heavy: boolean): void {
+    const mb = en.machine!;
+    en.hp = Math.max(0, en.hp - dmg);
+    en.hitFlash = heavy ? 0.16 : 0.08;
+    mb.lastHitter = p.id;
+    mb.rollV += (heavy ? 1.6 : 0.6) * (p.x < en.x ? 1 : -1);
+    this.sound.playMetalClang();
+    if (heavy) this.sound.playPunch(true);
+    this.screenShake = Math.max(this.screenShake, heavy ? 6 : 3);
+    if (en.hp <= 0) {
+      p.koCount++;
+      p.score += en.scoreValue;
+      this.sound.playKO();
+    }
+  }
+
+  private spawnMachineSparks(x: number, y: number, heavy: boolean, text: string): void {
+    this.spawnSpark(x, y - 20, text, heavy ? '#facc15' : '#cbd5e1');
+    for (let k = 0; k < (heavy ? 12 : 6); k++) {
+      this.hazardParticles.push({ x, y, vx: (Math.random() - 0.5) * 320, vy: -120 - Math.random() * 200, life: 0.35, max: 0.35, size: 2, kind: 2 });
+    }
+  }
+
+  /** Player melee on the machine: wide body hitbox, light jabs chip it, nothing staggers it. */
+  private checkMachineHit(p: Player, en: Enemy, reach: number, isSpecial: boolean, isFinisher: boolean, baseDmg: number): void {
+    const sp = this.machineSpan(en);
+    if (Math.abs(en.z - p.z) > sp.halfZ + 22 + (isSpecial ? 24 : 0)) return;
+    let hit: boolean;
+    if (p.x >= sp.x0 && p.x <= sp.x1) hit = true;
+    else if (isSpecial) hit = Math.min(Math.abs(p.x - sp.x0), Math.abs(p.x - sp.x1)) <= reach;
+    else {
+      const edge = p.facing > 0 ? sp.x0 - p.x : p.x - sp.x1;
+      hit = edge >= -42 && edge <= reach;
+    }
+    if (!hit) return;
+    p.attackHitIds.add(en.id);
+    const light = p.state === 'punch1' || p.state === 'punch2';
+    const heavy = isFinisher || isSpecial || p.state === 'punch3';
+    const dmg = this.oneHitKillMode ? en.hp : light ? Math.max(4, Math.round(baseDmg * 0.6)) : baseDmg;
+    this.hurtMachine(en, dmg, p, heavy);
+    p.score += light ? 10 : 40;
+    p.specialCharge = Math.min(100, p.specialCharge + (light ? 3 : 8));
+    this.vibratePlayerPad(p, heavy ? 0.55 : 0.2, heavy ? 0.75 : 0.35, heavy ? 120 : 60);
+    const ix = Math.max(sp.x0, Math.min(sp.x1, p.x + p.facing * 40));
+    this.spawnMachineSparks(ix, en.z - 80 - Math.random() * 60, heavy, light ? 'CLANG!' : heavy ? `KRAANG! -${dmg}` : `DENT! -${dmg}`);
+  }
+
+  private destroyMachine(en: Enemy): void {
+    const mb = en.machine!;
+    this.machineWrecks.push({ kind: mb.kind, x: en.x, z: en.z, heading: mb.heading, slew: mb.slew, boom: mb.boom, stick: mb.stick, t: 0, booms: 0, fxT: 0.3 });
+    this.spawnSpark(en.x, en.z - 240, mb.kind === 'excavator' ? 'EXCAVATOR WRECKED!' : 'UTILITY TRUCK WRECKED!', '#facc15');
+    // the old roadblock-car reward: 1UP + full HP for whoever landed the final blow, plus a tandoori drop
+    const killer = this.getAllPlayerEntries().find(({ p }) => p.id === mb.lastHitter)?.p ?? this.player;
+    if (killer.lives > 0) {
+      killer.lives += 1;
+      killer.hp = killer.maxHp;
+      this.spawnSpark(killer.x, killer.z - 150, '1UP + FULL HP!', '#22c55e');
+      this.sound.playPickup();
+    }
+    const b = this.getWalkableBounds(en.x);
+    this.items.push({
+      id: `machine_drop_${Date.now()}`,
+      type: 'tandoori',
+      x: en.x,
+      z: Math.max(b.minY + 20, Math.min(b.maxY - 10, en.z + 50)),
+      bobPhase: 0,
+      ttl: 40,
+      startX: en.x,
+      startZ: en.z,
+      jumpTimer: 0,
+      jumpDur: 0.6,
+    });
+    // spilled oil burns out quickly once the truck is gone
+    for (const f of this.machineFires) f.life = Math.min(f.life, f.t + 0.8);
+  }
+
+  /** Wreck explosion chain + smoke, burning oil, slam cracks, banner timer. */
+  private updateMachineSystem(dt: number): void {
+    if (this.machineBannerT > 0) this.machineBannerT = Math.max(0, this.machineBannerT - dt);
+    for (const wk of this.machineWrecks) {
+      wk.t += dt;
+      const L = this.machineLenPx(wk.kind, wk.z);
+      const seq = [0, 0.32, 0.66, 1.0, 1.45];
+      while (wk.booms < seq.length && wk.t >= seq[wk.booms]) {
+        const last = wk.booms === seq.length - 1;
+        const bx = wk.x + (Math.random() - 0.5) * L * (last ? 0.2 : 0.7);
+        const by = wk.z - L * (last ? 0.16 : 0.08 + Math.random() * 0.22);
+        this.spawnBlast(last ? 2 : 1, bx, by, last ? 1.25 : 0.9);
+        if (last) this.sound.playBigExplosion(1);
+        else this.sound.playTankShellBoom();
+        this.screenShake = Math.max(this.screenShake, last ? 16 : 8);
+        if (last) {
+          for (const { p: pl } of this.getAllPlayerEntries()) this.vibratePlayerPad(pl, 0.9, 1, 320);
+          const R = Math.random;
+          for (let i = 0; i < 16; i++) {
+            this.pushBlast({ k: BFX.CHUNK, x: wk.x + (R() - 0.5) * L * 0.3, y: wk.z - L * 0.2, vx: (R() - 0.5) * 620, vy: -260 - R() * 320, life: 1.1 + R() * 0.5, size: 4 + R() * 5, g: 900, rot: R() * 6, vr: (R() - 0.5) * 16, c: 1 });
+          }
+        }
+        wk.booms++;
+      }
+      if (wk.x < this.cameraX - 500 || wk.x > this.cameraX + this.viewW + 500) continue;
+      wk.fxT -= dt;
+      if (wk.fxT <= 0) {
+        wk.fxT = wk.t < 6 ? 0.15 : 0.3;
+        const R = Math.random;
+        this.pushBlast({ k: BFX.SMOKE, x: wk.x + (R() - 0.4) * L * 0.35, y: wk.z - L * 0.32, vx: -14 + (R() - 0.5) * 24, vy: -60 - R() * 45, life: 1.8 + R() * 0.9, size: 20 + R() * 20, c: R() < 0.25 ? 3 : R() < 0.7 ? 1 : 0, grow: 0.7 });
+        if (wk.t < 10 && R() < 0.8) {
+          this.pushBlast({ k: BFX.FIREBALL, x: wk.x + (R() - 0.5) * L * 0.3, y: wk.z - L * 0.26 - R() * 8, vy: -50 - R() * 40, life: 0.35 + R() * 0.2, size: 11 + R() * 10, c: 0, grow: 0.4 });
+        }
+      }
+    }
+    for (let i = this.machineFires.length - 1; i >= 0; i--) {
+      const f = this.machineFires[i];
+      f.t += dt;
+      if (f.t >= f.life) {
+        this.machineFires.splice(i, 1);
+        continue;
+      }
+      for (const k of Object.keys(f.hitCd)) {
+        f.hitCd[k] -= dt;
+        if (f.hitCd[k] <= 0) delete f.hitCd[k];
+      }
+      const lit = f.t > 0.3 && f.t < f.life - 0.3;
+      if (lit) {
+        const mEn = this.enemies.find((e) => e.machine);
+        const dmg = Math.round(10 * (mEn ? this.machineDmgMult(mEn) : 1));
+        for (const { p: pl } of this.getAllPlayerEntries()) {
+          if (pl.lives <= 0 || pl.state === 'down' || pl.invulnTimer > 0 || pl.yOffset < -24 || f.hitCd[pl.id]) continue;
+          const nx = (pl.x - f.x) / 62;
+          const nz = (pl.z - f.z) / 24;
+          if (nx * nx + nz * nz > 1) continue;
+          f.hitCd[pl.id] = 0.8;
+          this.damagePlayer(dmg, pl.x >= f.x ? 1 : -1, false, pl);
+          this.spawnSpark(pl.x, pl.z - 120, 'BURNING OIL!', '#fb923c');
+        }
+      }
+      f.fxT -= dt;
+      if (lit && f.fxT <= 0 && f.x > this.cameraX - 80 && f.x < this.cameraX + this.viewW + 80) {
+        f.fxT = 0.09;
+        const R = Math.random;
+        this.pushBlast({ k: BFX.FIREBALL, x: f.x + (R() - 0.5) * 90, y: f.z - 4 - R() * 6, vx: (R() - 0.5) * 20, vy: -60 - R() * 60, life: 0.32 + R() * 0.25, size: 9 + R() * 9, c: 0, grow: 0.5 });
+        if (R() < 0.3) this.pushBlast({ k: BFX.SMOKE, x: f.x + (R() - 0.5) * 70, y: f.z - 30, vx: (R() - 0.5) * 20, vy: -50 - R() * 30, life: 1.2 + R() * 0.5, size: 12 + R() * 10, c: 3, grow: 0.7 });
+      }
+    }
+    for (let i = this.machineCracks.length - 1; i >= 0; i--) {
+      this.machineCracks[i].t += dt;
+      if (this.machineCracks[i].t > 4) this.machineCracks.splice(i, 1);
+    }
+  }
+
+  // ---------------- drawing ----------------
+
+  private pushMachineDrawables(drawables: Array<{ z: number; draw: () => void }>): void {
+    if (this.currentStage !== 1 && this.currentStage !== 2) return;
+    const machine = this.enemies.find((e) => e.machine);
+    if (this.machineFires.length || this.machineCracks.length || machine) {
+      drawables.push({ z: -1e6, draw: () => this.drawMachineGround(machine) }); // painted on the road, under everyone
+    }
+    const park = this.machineParked;
+    if (park && park.x > this.cameraX - 700 && park.x < this.cameraX + this.viewW + 700) {
+      drawables.push({
+        z: park.z,
+        draw: () => {
+          const exc = park.kind === 'excavator';
+          const L = this.machineLenPx(park.kind, park.z);
+          const res = drawMachine3D(this.ctx, park.kind, {
+            screenX: park.x - this.cameraX,
+            groundY: park.z,
+            lenPx: L,
+            heading: Math.PI,
+            wheelSpin: 0,
+            boom: exc ? -0.32 : 0,
+            stick: exc ? 0.5 : 0,
+          });
+          if (!res.ok) this.drawMachineFallback(park.x - this.cameraX, park.z, L);
+        },
+      });
+    }
+    for (const wk of this.machineWrecks) {
+      if (wk.x < this.cameraX - 700 || wk.x > this.cameraX + this.viewW + 700) continue;
+      drawables.push({
+        z: wk.z - 0.5,
+        draw: () => {
+          const sink = Math.min(1, wk.t / 0.9);
+          drawMachine3D(this.ctx, wk.kind, {
+            screenX: wk.x - this.cameraX,
+            groundY: wk.z + sink * 4,
+            lenPx: this.machineLenPx(wk.kind, wk.z),
+            heading: wk.heading,
+            wheelSpin: 0,
+            slew: wk.slew + 0.25 * sink,
+            boom: wk.boom + (-0.36 - wk.boom) * sink, // boom slumps onto the road
+            stick: wk.stick + (0.7 - wk.stick) * sink,
+            bodyRoll: 0.05 * sink,
+            bodyPitch: -0.03 * sink,
+            char: Math.min(1, wk.t / 1.4),
+            flash: wk.t < 1.5 ? Math.max(0, Math.sin(wk.t * 22)) * 0.5 : 0,
+          });
+        },
+      });
+    }
+  }
+
+  private drawMachineFallback(sx: number, gy: number, L: number): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(sx, gy, L * 0.42, L * 0.06, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#a16207';
+    ctx.fillRect(sx - L * 0.36, gy - L * 0.42, L * 0.72, L * 0.3);
+    ctx.fillStyle = '#1f2937';
+    for (const wx of [-0.22, 0.22]) {
+      ctx.beginPath();
+      ctx.arc(sx + wx * L, gy - L * 0.08, L * 0.08, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawMachineEnemy(en: Enemy): void {
+    const mb = en.machine;
+    if (!mb) return;
+    const L = this.machineLenPx(mb.kind, en.z);
+    const moving = Math.abs(mb.vx) + Math.abs(mb.vz) > 5;
+    const revving = mb.mode === 'wake' || mb.mode === 'teleCharge' || mb.mode === 'teleRam';
+    const vib = Math.sin(this.elapsed * 34) * (revving ? 1.8 : moving ? 1.3 : 0.5);
+    const tele = mb.mode.startsWith('tele');
+    const rage = en.hp < en.maxHp * 0.5;
+    const glow = tele ? 0.3 + 0.3 * Math.sin(this.elapsed * 20) : rage ? 0.1 + 0.07 * Math.sin(this.elapsed * 5) : 0;
+    const sx = en.x - this.cameraX;
+    const res = drawMachine3D(this.ctx, mb.kind, {
+      screenX: sx,
+      groundY: en.z,
+      lenPx: L,
+      heading: mb.heading,
+      wheelSpin: mb.wheelSpin,
+      slew: mb.slew,
+      boom: mb.boom,
+      stick: mb.stick,
+      bodyPitch: mb.pitch,
+      bodyRoll: mb.roll,
+      vibY: vib,
+      flash: en.hitFlash > 0 ? 1 : 0,
+      glow,
+    });
+    if (!res.ok) {
+      this.drawMachineFallback(sx, en.z, L);
+      mb.fx.ok = false;
+      return;
+    }
+    mb.fx = { exX: res.exhaustX, exY: res.exhaustY, bX: res.beaconX, bY: res.beaconY, lX: res.lightX, lY: res.lightY, rX: res.rearX, rY: res.rearY, ok: true };
+    // amber beacon (always), headlight flashes while lining up a ram / charge, hazard strobe
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const beaconOn = Math.sin(this.elapsed * (mb.mode === 'teleHazard' || mb.mode === 'hazard' ? 26 : 9)) > 0;
+    if (beaconOn) {
+      const g = ctx.createRadialGradient(res.beaconX, res.beaconY, 0, res.beaconX, res.beaconY, 26);
+      g.addColorStop(0, 'rgba(255, 200, 60, 0.95)');
+      g.addColorStop(1, 'rgba(255, 140, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(res.beaconX - 26, res.beaconY - 26, 52, 52);
+    }
+    if ((mb.mode === 'teleRam' || mb.mode === 'teleCharge' || mb.mode === 'ram' || mb.mode === 'charge') && Math.sin(this.elapsed * 30) > -0.2) {
+      const r = mb.mode === 'ram' || mb.mode === 'charge' ? 60 : 44;
+      const g = ctx.createRadialGradient(res.lightX, res.lightY, 0, res.lightX, res.lightY, r);
+      g.addColorStop(0, 'rgba(255, 255, 230, 0.95)');
+      g.addColorStop(0.35, 'rgba(255, 240, 180, 0.45)');
+      g.addColorStop(1, 'rgba(255, 220, 120, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(res.lightX - r, res.lightY - r, r * 2, r * 2);
+    }
+    ctx.restore();
+  }
+
+  /** Telegraphs, burning oil and slam cracks painted on the road surface. */
+  private drawMachineGround(en: Enemy | undefined): void {
+    const ctx = this.ctx;
+    const cam = this.cameraX;
+    // slam cracks
+    for (const c of this.machineCracks) {
+      const a = Math.max(0, 1 - c.t / 4);
+      ctx.save();
+      ctx.globalAlpha = a * 0.8;
+      ctx.fillStyle = 'rgba(20, 16, 12, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(c.x - cam, c.z, 70, 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#1c1917';
+      ctx.lineWidth = 2.5;
+      for (let i = 0; i < 7; i++) {
+        const ang = ((c.seed + i * 53) % 360) * (Math.PI / 180);
+        let px = c.x - cam;
+        let py = c.z;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        for (let s = 1; s <= 3; s++) {
+          px += Math.cos(ang + Math.sin(c.seed + i * 3 + s) * 0.5) * 30;
+          py += Math.sin(ang + Math.sin(c.seed + i * 7 + s) * 0.5) * 10;
+          ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // burning oil
+    for (const f of this.machineFires) {
+      const fade = Math.min(1, f.t / 0.3) * Math.min(1, (f.life - f.t) / 0.5);
+      const x = f.x - cam;
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = 'rgba(12, 10, 8, 0.78)';
+      ctx.beginPath();
+      ctx.ellipse(x, f.z, 64, 24, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (f.t > 0.3) {
+        ctx.globalCompositeOperation = 'lighter';
+        const flick = 0.75 + 0.25 * Math.sin(this.elapsed * 23 + f.x);
+        const g = ctx.createRadialGradient(x, f.z - 6, 0, x, f.z - 6, 72);
+        g.addColorStop(0, `rgba(255, 170, 60, ${(0.55 * flick).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(255, 80, 0, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(x, f.z - 6, 72, 30, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    if (!en?.machine || en.hp <= 0) return;
+    const mb = en.machine;
+    const pulse = 0.55 + 0.45 * Math.sin(this.elapsed * 22);
+    const L = this.machineLenPx(mb.kind, en.z);
+    ctx.save();
+    if (mb.mode === 'teleSlam') {
+      const x = mb.lockX - cam;
+      const u = Math.min(1, mb.t / (0.95 / (en.hp < en.maxHp * 0.5 ? 1.3 : 1)));
+      ctx.fillStyle = `rgba(239, 68, 68, ${(0.16 + 0.14 * pulse).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(x, mb.lockZ, 100, 44, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(255, 90, 90, ${(0.6 + 0.4 * pulse).toFixed(3)})`;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(x, mb.lockZ, 100 * (1 - u) + 8, 44 * (1 - u) + 4, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x - 118, mb.lockZ);
+      ctx.lineTo(x + 118, mb.lockZ);
+      ctx.moveTo(x, mb.lockZ - 52);
+      ctx.lineTo(x, mb.lockZ + 52);
+      ctx.stroke();
+    } else if (mb.mode === 'teleCharge' || mb.mode === 'teleRam') {
+      const sp = this.machineSpan(en);
+      const z = mb.mode === 'teleRam' ? mb.lockZ : en.z;
+      const x0 = mb.fwd > 0 ? sp.x1 - cam : 0;
+      const x1 = mb.fwd > 0 ? this.viewW : sp.x0 - cam;
+      ctx.fillStyle = `rgba(239, 68, 68, ${(0.12 + 0.12 * pulse).toFixed(3)})`;
+      ctx.fillRect(x0, z - sp.halfZ, x1 - x0, sp.halfZ * 2);
+      ctx.strokeStyle = `rgba(255, 110, 110, ${(0.5 + 0.4 * pulse).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x0, z - sp.halfZ, x1 - x0, sp.halfZ * 2);
+      // marching chevrons
+      ctx.fillStyle = `rgba(255, 200, 200, ${(0.55 + 0.35 * pulse).toFixed(3)})`;
+      const step = 60;
+      const off = (this.elapsed * 240) % step;
+      for (let cx = mb.fwd > 0 ? x0 + off : x1 - off; mb.fwd > 0 ? cx < x1 : cx > x0; cx += mb.fwd * step) {
+        ctx.beginPath();
+        ctx.moveTo(cx, z - 12);
+        ctx.lineTo(cx + mb.fwd * 14, z);
+        ctx.lineTo(cx, z + 12);
+        ctx.lineTo(cx + mb.fwd * 6, z);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (mb.mode === 'teleSweep' || mb.mode === 'sweep') {
+      const K = MACHINE_DEPTH_K;
+      const r0 = L * 0.2;
+      const r1 = L * 0.72;
+      const lo = Math.min(mb.a0, mb.a1);
+      const hi = Math.max(mb.a0, mb.a1);
+      const N = 18;
+      ctx.beginPath();
+      for (let i = 0; i <= N; i++) {
+        const a = mb.heading + lo + ((hi - lo) * i) / N;
+        const px = en.x - cam + Math.cos(a) * r1;
+        const pz = en.z + (Math.sin(a) * r1) / K;
+        if (i === 0) ctx.moveTo(px, pz);
+        else ctx.lineTo(px, pz);
+      }
+      for (let i = N; i >= 0; i--) {
+        const a = mb.heading + lo + ((hi - lo) * i) / N;
+        ctx.lineTo(en.x - cam + Math.cos(a) * r0, en.z + (Math.sin(a) * r0) / K);
+      }
+      ctx.closePath();
+      ctx.fillStyle = `rgba(239, 68, 68, ${(mb.mode === 'sweep' ? 0.08 : 0.12 + 0.12 * pulse).toFixed(3)})`;
+      ctx.fill();
+      ctx.strokeStyle = `rgba(255, 110, 110, ${(0.45 + 0.4 * pulse).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    } else if (mb.mode === 'teleHazard') {
+      const sp = this.machineSpan(en);
+      const rx = (mb.fwd > 0 ? sp.x0 : sp.x1) - cam;
+      ctx.fillStyle = `rgba(251, 146, 60, ${(0.14 + 0.14 * pulse).toFixed(3)})`;
+      const w = L * 0.9;
+      ctx.fillRect(mb.fwd > 0 ? rx - w : rx, en.z - sp.halfZ, w, sp.halfZ * 2);
+      ctx.font = '14px "Press Start 2P", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = `rgba(253, 186, 116, ${(0.6 + 0.4 * pulse).toFixed(3)})`;
+      ctx.fillText('! OIL !', mb.fwd > 0 ? rx - w / 2 : rx + w / 2, en.z + 5);
+    }
+    ctx.restore();
+  }
+
+  /** Mini-boss HP bar: hazard-striped frame, amber bar with a trailing damage chunk. */
+  private drawMachineHud(ctx: CanvasRenderingContext2D, en: Enemy, compact: boolean, isMulti3Plus: boolean): void {
+    const mb = en.machine!;
+    const w = this.viewW;
+    const bHudW = compact ? w - 24 : 430;
+    const bHudX = compact ? 12 : this.extraPlayers.length > 0 ? (w - bHudW) / 2 : w - 446;
+    const bHudY = compact ? 116 : isMulti3Plus ? 106 : this.extraPlayers.length > 0 ? 48 : 14;
+    const H = 64;
+    ctx.save();
+    ctx.fillStyle = 'rgba(12, 9, 20, 0.86)';
+    ctx.fillRect(bHudX, bHudY, bHudW, H);
+    // yellow / black hazard stripes along the top edge
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(bHudX, bHudY, bHudW, 6);
+    ctx.clip();
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(bHudX, bHudY, bHudW, 6);
+    ctx.fillStyle = '#111827';
+    for (let x = bHudX - 12; x < bHudX + bHudW; x += 16) {
+      ctx.beginPath();
+      ctx.moveTo(x, bHudY + 6);
+      ctx.lineTo(x + 6, bHudY);
+      ctx.lineTo(x + 12, bHudY);
+      ctx.lineTo(x + 6, bHudY + 6);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(bHudX, bHudY, bHudW, H);
+    ctx.font = compact ? '8px "Press Start 2P", monospace' : '9px "Press Start 2P", monospace';
+    ctx.fillStyle = '#fbbf24';
+    ctx.textAlign = 'left';
+    ctx.fillText('MINI-BOSS', bHudX + 14, bHudY + 23);
+    ctx.font = compact ? '9px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
+    ctx.fillStyle = '#fde68a';
+    ctx.textAlign = 'right';
+    ctx.fillText(en.name, bHudX + bHudW - 14, bHudY + 23);
+    const bw = bHudW - 28;
+    const bx = bHudX + 14;
+    const by = bHudY + 32;
+    const ratio = Math.max(0, en.hp / en.maxHp);
+    const lag = Math.max(ratio, Math.min(1, mb.hpLag / en.maxHp));
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(bx, by, bw, 18);
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillRect(bx, by, bw * lag, 18);
+    const g = ctx.createLinearGradient(0, by, 0, by + 18);
+    const rage = ratio < 0.5;
+    g.addColorStop(0, rage ? '#fb923c' : '#fcd34d');
+    g.addColorStop(1, rage ? '#c2410c' : '#d97706');
+    ctx.fillStyle = g;
+    ctx.fillRect(bx, by, bw * ratio, 18);
+    // quarter ticks
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.7)';
+    for (let q = 1; q < 4; q++) ctx.fillRect(bx + (bw * q) / 4 - 1, by, 2, 18);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(bx, by, bw, 18);
+    ctx.restore();
+  }
+
+  /** "WARNING" banner as the machine wakes up. */
+  private drawMachineBanner(ctx: CanvasRenderingContext2D, w: number, h: number, compact: boolean): void {
+    const t = this.machineBannerT;
+    const a = Math.min(1, t / 0.4) * Math.min(1, (2.8 - t) / 0.25);
+    if (a <= 0) return;
+    const cy = h * 0.34;
+    const bandH = compact ? 64 : 84;
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.fillStyle = 'rgba(10, 8, 6, 0.72)';
+    ctx.fillRect(0, cy - bandH / 2, w, bandH);
+    const stripe = (y: number) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, y, w, 8);
+      ctx.clip();
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(0, y, w, 8);
+      ctx.fillStyle = '#111827';
+      const off = (this.elapsed * 80) % 20;
+      for (let x = -20 + off; x < w + 20; x += 20) {
+        ctx.beginPath();
+        ctx.moveTo(x, y + 8);
+        ctx.lineTo(x + 8, y);
+        ctx.lineTo(x + 15, y);
+        ctx.lineTo(x + 7, y + 8);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+    stripe(cy - bandH / 2);
+    stripe(cy + bandH / 2 - 8);
+    ctx.textAlign = 'center';
+    ctx.font = compact ? '12px "Press Start 2P", monospace' : '18px "Press Start 2P", monospace';
+    ctx.fillStyle = Math.floor(this.elapsed * 6) % 2 === 0 ? '#ef4444' : '#fbbf24';
+    ctx.fillText('WARNING: MINI-BOSS', w / 2, cy - (compact ? 4 : 6));
+    ctx.font = compact ? '9px "Press Start 2P", monospace' : '12px "Press Start 2P", monospace';
+    ctx.fillStyle = '#fde68a';
+    ctx.fillText(this.machineBannerKind === 'excavator' ? 'RAMPAGE EXCAVATOR' : 'RUNAWAY UTILITY TRUCK', w / 2, cy + (compact ? 16 : 22));
+    ctx.restore();
   }
 
   private drawTankWreck(wk: { x: number; z: number; rig: TankRig | null; heading: number; aimYaw: number; pitch: number; t: number }): void {
@@ -12291,6 +13462,7 @@ export class BeatEmUpEngine {
       if (wk.x < this.cameraX - 500 || wk.x > this.cameraX + this.viewW + 500) continue;
       drawables.push({ z: wk.z - 0.5, draw: () => this.drawTankWreck(wk) });
     }
+    this.pushMachineDrawables(drawables);
     if (this.tankShells.length > 0) {
       const zTop = Math.max(...this.tankShells.map((s) => s.z)) + 1;
       drawables.push({ z: zTop, draw: () => this.drawTankShells() });
@@ -14418,6 +15590,10 @@ export class BeatEmUpEngine {
       this.drawTankEnemy(en);
       return;
     }
+    if (en.machine) {
+      this.drawMachineEnemy(en);
+      return;
+    }
     if (en.type === 'quesadilla1' || en.type === 'quesadilla2') {
       // Second encounter is the SAME Quesadilla (single-head sprites) wearing a taped-on fake second head
       const folder = 'quesadilla';
@@ -15015,6 +16191,7 @@ export class BeatEmUpEngine {
     const extraCount = this.extraPlayers.length;
     const isMulti3Plus = !compact && extraCount >= 2;
     const boss = this.enemies.find((e) => e.type === 'broccoli') ?? this.enemies.find((e) => this.isBossType(e.type));
+    const machineBoss = boss ? undefined : this.enemies.find((e) => e.machine && e.hp > 0);
 
     if (isMulti3Plus) {
       const allEntries = this.getAllPlayerEntries();
@@ -15320,7 +16497,10 @@ export class BeatEmUpEngine {
       ctx.strokeStyle = '#facc15';
       ctx.strokeRect(bx, bHudY + 32, bw, 18);
       this.drawCaveDuoBars(ctx, bHudX, bHudY + 70, bHudW, compact);
+    } else if (machineBoss) {
+      this.drawMachineHud(ctx, machineBoss, compact, isMulti3Plus);
     }
+    if (this.machineBannerT > 0) this.drawMachineBanner(ctx, w, h, compact);
 
     // Top-of-screen P2 / P3 / P4 Press Start prompts & Hero Select cards on PC (or "INSERT COIN" on Mobile)
     if (compact) {
@@ -15336,7 +16516,7 @@ export class BeatEmUpEngine {
         ctx.restore();
       }
     } else {
-      this.drawJoinSlots(ctx, w, 44, !boss);
+      this.drawJoinSlots(ctx, w, 44, !boss && !machineBoss);
     }
 
     // Flashing GO -> Arrow:

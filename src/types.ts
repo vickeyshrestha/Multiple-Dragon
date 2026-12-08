@@ -38,7 +38,8 @@ export type EnemyType =
   | 'bhim'
   | 'monkey'
   | 'gunner'
-  | 'tank';
+  | 'tank'
+  | 'machine';
 
 /** Stage 4 armored tank hazard (live 3D turret / barrel state). */
 export interface TankBrain {
@@ -59,6 +60,67 @@ export interface TankBrain {
   cruise: number;
   /** muzzle from the last 3D draw: world x + height above the tank's ground line */
   muzzle?: { x: number; h: number };
+}
+
+/** Stage 1-1 / 2-1 live-3D heavy-machinery mini-boss (wheeled excavator / big utility truck). */
+export interface MachineBrain {
+  kind: 'excavator' | 'truck';
+  mode:
+    | 'wake'
+    | 'roam'
+    | 'teleSlam'
+    | 'slam'
+    | 'teleCharge'
+    | 'charge'
+    | 'teleSweep'
+    | 'sweep'
+    | 'teleRam'
+    | 'ram'
+    | 'turn'
+    | 'teleHazard'
+    | 'hazard'
+    | 'recover';
+  /** seconds in the current mode */
+  t: number;
+  /** chassis heading (0 = facing screen-right, PI = left, +PI/2 = toward the camera) and its base direction */
+  heading: number;
+  fwd: 1 | -1;
+  /** steering offset from the base direction while shifting lanes */
+  steer: number;
+  vx: number;
+  vz: number;
+  wheelSpin: number;
+  /** excavator upper-body yaw (relative to the chassis), boom and stick pitch */
+  slew: number;
+  boom: number;
+  stick: number;
+  /** sprung-body pitch / roll (braking dive, hit wobble) */
+  pitch: number;
+  roll: number;
+  rollV: number;
+  /** attack cooldown and the last two attacks (never three in a row) */
+  cd: number;
+  last: string[];
+  /** telegraphed target point (world x, lane z) and the swept side for the excavator swing */
+  lockX: number;
+  lockZ: number;
+  side: 1 | -1;
+  /** excavator swing: slew from a0 to a1 (radians relative to the chassis) */
+  a0: number;
+  a1: number;
+  /** per-player hit cooldowns for the current attack */
+  hitCd: Record<string, number>;
+  /** attack already connected this swing */
+  struck: boolean;
+  /** screen-space markers from the last 3D draw */
+  fx: { exX: number; exY: number; bX: number; bY: number; lX: number; lY: number; rX: number; rY: number; ok: boolean };
+  smokeT: number;
+  rumbleT: number;
+  beepAt: number;
+  drops: number;
+  /** HP shown by the HUD's trailing damage bar */
+  hpLag: number;
+  lastHitter?: string;
 }
 
 /** Bhatbhate Bhim (Stage 2 / 3 biker): Harley harassment -> wipeout -> on-foot brawler. */
@@ -162,6 +224,7 @@ export interface Enemy extends Fighter {
   ciyaHit?: boolean;
   ciyaStride?: number;
   tank?: TankBrain;
+  machine?: MachineBrain;
   attackHitPlayer: boolean;
   scoreValue: number;
   damage: number;
