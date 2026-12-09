@@ -285,8 +285,14 @@ body.desktop-app .arcade-shell {
 .tap-sound-hint {
   position: absolute;
   bottom: 14px;
-  left: 50%;
-  transform: translateX(-50%);
+  /* centred without transform: the pulseBlink animation owns transform (it used to cancel translateX(-50%), so the
+     pill started at mid-screen and ran off the right edge on phones) */
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  white-space: nowrap;
   z-index: 10;
   font-family: 'Press Start 2P', monospace;
   font-size: 9px;

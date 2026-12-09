@@ -2289,7 +2289,9 @@ export class BeatEmUpEngine {
     }
 
     for (const w of this.waves) {
-      if (w.lockX + 350 < startX) {
+      // a direct icy-cave start (Dev Mode) has the whole outdoor Stage 5 behind it: the cave branch above ran before
+      // this list was built, so its waves must be marked done here or wave 1 locks the hero back at the stage start
+      if (w.lockX + 350 < startX || options?.startInIcyCave) {
         w.spawned = true;
         w.cleared = true;
       }
