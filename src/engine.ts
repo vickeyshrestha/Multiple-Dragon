@@ -7243,25 +7243,28 @@ export class BeatEmUpEngine {
 
   /** Throw away every cached canvas and WebGL layer; all of them rebuild on their next draw. */
   private gpuRecoveries = 0;
-  /** ?diag=1: a small readout of GPU / audio health, for phones without a console */
+  /** ?diag=1: a small readout of GPU / audio health, for phones without a console. A fixed HTML strip at the very
+   *  top of the screen, above everything (the comms box / touch dock covered the old canvas text). */
+  private diagEl: HTMLDivElement | null = null;
+  private diagAt = 0;
   private drawDiag(): void {
-    const ctx = this.ctx;
-    const lines = [
+    const now = performance.now();
+    if (now < this.diagAt) return;
+    this.diagAt = now + 250;
+    if (!this.diagEl) {
+      const el = document.createElement('div');
+      el.style.cssText =
+        'position:fixed;left:0;right:0;top:env(safe-area-inset-top,0);z-index:2147483646;pointer-events:none;' +
+        'background:rgba(0,0,0,.78);color:#4ade80;font:10px/1.35 monospace;padding:3px 6px;white-space:pre-wrap;word-break:break-all';
+      document.body.appendChild(el);
+      this.diagEl = el;
+    }
+    this.diagEl.textContent = [
       `gl lost ${gpuStats.glLost} restored ${gpuStats.glRestored} wipes ${gpuStats.wipes} recoveries ${this.gpuRecoveries}`,
       this.sound.diagnostics(),
       `2d lost:${this.ctx.isContextLost?.() ?? '?'} stage:${this.currentStage}${this.shmup ? ' shmup' : ''} fps:${Math.round(1000 / Math.max(1, this.frameTimeAvg))}`,
-    ];
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.font = '11px monospace';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 10;
-    ctx.fillStyle = 'rgba(0,0,0,0.72)';
-    ctx.fillRect(4, this.viewH - lines.length * 14 - 10, w, lines.length * 14 + 6);
-    ctx.fillStyle = '#4ade80';
-    lines.forEach((l, i) => ctx.fillText(l, 9, this.viewH - lines.length * 14 - 6 + i * 14));
-    ctx.restore();
+    ].join('
+');
   }
 
   private recoverFromGpuReset(): void {
