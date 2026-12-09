@@ -2305,9 +2305,14 @@ export class BeatEmUpEngine {
       this.tankWave = w && !w.spawned ? w : null;
     }
 
-    this.stageLoad = new ShmupLoader(this.stageLoadSteps(stage), STAGE_LOAD_TITLE[stage], () => {
-      this.stageLoad = null;
-    });
+    // TEST: phones play Stage 2-1 (Pokhara) without the loading screen, as before it existed
+    const phone = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    this.stageLoad =
+      phone && stage === 2
+        ? null
+        : new ShmupLoader(this.stageLoadSteps(stage), STAGE_LOAD_TITLE[stage], () => {
+            this.stageLoad = null;
+          });
 
     this.running = true;
     this.paused = false;
