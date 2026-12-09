@@ -89,6 +89,21 @@ Play directly online at: **https://clash-in-kathmandu.vercel.app**
    ```
 4. Launch **Injured Dragons** from Applications or Spotlight.
 
+### System Requirements
+
+The game renders live 3D (WebGL 2 / three.js) on top of 2D sprites, so the **GPU matters more than the CPU**. Every platform needs WebGL 2 with hardware acceleration on.
+
+| | Minimum | Recommended |
+|---|---|---|
+| **Windows** | Windows 10 64-bit, dual-core CPU, 4 GB RAM, Intel HD 620 / Vega 8 class GPU, ~600 MB disk | Windows 10/11 64-bit, quad-core CPU, 8 GB RAM, GTX 1050 / RX 560 / Iris Xe or better |
+| **macOS** | macOS 12 Monterey, Intel or Apple Silicon, 4 GB RAM, ~600 MB disk | Apple Silicon (M1 or newer), 8 GB RAM |
+| **Android (APK)** | Android 7.0 (API 24), 3 GB RAM, Adreno 610 / Mali-G52 class GPU, up-to-date Android System WebView, ~400 MB storage | Android 10+, 6 GB RAM, Snapdragon 7-series / Dimensity 900 or better |
+| **Browser** | Latest Chrome, Edge, Firefox or Safari 16+ with hardware acceleration on; same hardware as the platform rows above | Chrome or Edge on desktop |
+
+- **Browser (Vercel):** nothing is installed, but the first load downloads ~200 MB of art and audio (cached after that), so a steady connection helps. Vercel only hosts the files; your own device does all the work.
+- **Local multiplayer (2–4 players):** PC only; one keyboard plus Xbox / PlayStation / generic USB or Bluetooth pads.
+- Stuttering or a blank stage usually means hardware acceleration is off (browser) or the GPU driver / Android System WebView is out of date.
+
 ---
 
 ## Local Development
