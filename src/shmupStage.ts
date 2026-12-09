@@ -332,12 +332,16 @@ export class ShmupStage {
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('pointercancel', this.onPointerUp);
     this.cine.reset();
-    this.loader = new ShmupLoader(this.warmSteps(), 'STAGE 1-2', () => {
+    const begin = () => {
       this.loader = null;
       hostApi.sound.playShmupMusic(false);
       hostApi.sound.playJetRoar(2.4);
       this.show.start();
-    });
+    };
+    // TEST: phones fly Stage 1-2 without the loading screen, as before it existed
+    const phone = TOUCH_UI || navigator.maxTouchPoints > 0;
+    if (phone) begin();
+    else this.loader = new ShmupLoader(this.warmSteps(), 'STAGE 1-2', begin);
   }
 
   /** LOADING phase: every image / model of the stage, each 3D renderer drawn once offscreen to compile its shaders */
