@@ -87,6 +87,7 @@ export class SoundEngine {
       // music watchdog: a streamed track can stall or error out on a flaky mobile connection, or get paused by the
       // OS (audio focus, a call, a notification) and then never come back. Re-check the wanted track every 1.5 s.
       window.setInterval(() => this.musicWatchdog(), 1500);
+      window.setInterval(() => this.sampleGoodPos(), 500);
     }
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
@@ -109,6 +110,21 @@ export class SoundEngine {
     this.wanted = el;
     this.wdTime = -1;
     this.wdStall = 0;
+    this.goodPos = -1;
+  }
+
+  /** Last position the wanted track was seen playing at (and when): a crashed media element reports ~0 */
+  private goodPos = -1;
+  private goodAt = 0;
+  private sampleGoodPos(): void {
+    const el = this.wanted;
+    if (!el || el.paused || el.readyState < 2 || el.error) return;
+    const t = el.currentTime;
+    // only a moving clock (or a loop wrap near the end) counts: a crashed element sits frozen / reset near 0
+    const wrap = Number.isFinite(el.duration) && this.goodPos > el.duration - 3;
+    if (this.goodPos >= 0 && t <= this.goodPos && !wrap) return;
+    this.goodPos = t;
+    this.goodAt = performance.now();
   }
 
   /** After a GPU / media reset (phones under memory pressure): wake the audio context and bring the wanted music
@@ -135,6 +151,13 @@ export class SoundEngine {
       if (el === old) {
         wantedKey = k;
         at = el.currentTime;
+        // the crashed element's clock is reset or frozen: carry on from the last good sample plus the time since
+        if (this.goodPos >= 0) {
+          const est = this.goodPos + (this.intentionallyPaused ? 0 : (performance.now() - this.goodAt) / 1000);
+          if (est > at + 1) at = est;
+          const dur = el.duration;
+          if (Number.isFinite(dur) && dur > 1) at %= dur;
+        }
       }
       try {
         el.pause();

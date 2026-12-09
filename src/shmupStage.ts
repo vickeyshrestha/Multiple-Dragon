@@ -363,10 +363,13 @@ export class ShmupStage {
           this.show.warm(c, w, h, this.u);
         },
       },
-      { ready: ufoModelSettled, warm: (c: CanvasRenderingContext2D, w: number, h: number) => drawUfo3D(c, { key: 'warm', x: w / 2, y: h / 2, width: w * 0.5, time: 0, viewH: h, beam: 1 }) },
+      // Phones: the boss-only models (Alienship, Chovar) are loaded but not drawn here. Their extra GPU contexts at
+      // load time, closed again a few seconds into the mission, crashed Safari's GPU process on iPhones.
+      { ready: ufoModelSettled, warm: (c: CanvasRenderingContext2D, w: number, h: number) => { if (!TOUCH_UI) drawUfo3D(c, { key: 'warm', x: w / 2, y: h / 2, width: w * 0.5, time: 0, viewH: h, beam: 1 }); } },
       {
         ready: chovarSettled,
         warm: (_c: CanvasRenderingContext2D, w: number, h: number) => {
+          if (TOUCH_UI) return;
           const d = planeDepth(w, h);
           const pt = chovarUnproject(w / 2, h / 2, d, w, h);
           renderChovar(w, h, 0, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0, flapRate: 1, flapAmp: 0.48, glide: 0, hurt: 1 });
