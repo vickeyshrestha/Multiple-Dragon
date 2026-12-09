@@ -6,7 +6,7 @@
  */
 
 import { drawTalkingPortrait, mouthFor, talkOpen, type MouthLine } from './talkingPortrait';
-import { offCanvasCacheReset, onCanvasCacheReset, PHONE_NO_RECOVERY } from './canvasReset';
+import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 
 export interface RadioLine {
   /** tag in the signal box: P1..P4, or e.g. "ALIEN" */
@@ -108,7 +108,7 @@ export class ShmupRadio {
     this.body = this.box.querySelector('.sr-body') as HTMLSpanElement;
     (this.box.querySelector('.sr-static') as HTMLDivElement).style.backgroundImage = `url(${noiseDataUrl()})`;
     host.appendChild(this.box);
-    if (!PHONE_NO_RECOVERY) onCanvasCacheReset(this.onGpuReset);
+    onCanvasCacheReset(this.onGpuReset);
   }
 
   /** GPU process crash (iOS): decoded photos and the portrait canvas are wiped; reload and redraw them */

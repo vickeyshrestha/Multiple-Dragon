@@ -1,6 +1,6 @@
 import { SoundEngine } from './audio';
 import { preloadStageTextures, warmStageTextures } from './texturePreload';
-import { PHONE, promiseStep, ShmupLoader, type WarmStep } from './shmupLoader';
+import { promiseStep, ShmupLoader, type WarmStep } from './shmupLoader';
 import { chickenModelSettled } from './chicken3d';
 import { dragonModelSettled } from './crystalDragon3d';
 import { ufoModelSettled } from './ufo3d';
@@ -33,7 +33,7 @@ import { UrbanRoad3D } from './urbanRoad3d';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoonTactic, GoreChunk, GroundItem, HitSpark, ItemType, MachineBrain, Player, SoccerBall } from './types';
 import { RetroWaterShader } from './waterShader';
-import { consumeGpuReset, gpuStats, PHONE_NO_RECOVERY, resetCanvasCaches } from './canvasReset';
+import { consumeGpuReset, gpuStats, resetCanvasCaches } from './canvasReset';
 import { drawHeli3D, drawHeliGroundShadow, ensureHeliModel, heliModelFailed, heliModelReady, type HeliDrawResult } from './heli3d';
 import { drawRhino3D, ensureRhinoModel, rhinoFootprint, rhinoModelFailed, rhinoModelReady } from './rhino3d';
 import { ensureRhinoSprites, getRhinoStandFrame, getRhinoWalkFrame, RHINO_DRAW_SCALE, rhinoSpritesReady, type StreetRhino } from './rhinoBystander';
@@ -2305,12 +2305,9 @@ export class BeatEmUpEngine {
       this.tankWave = w && !w.spawned ? w : null;
     }
 
-    // phones: no LOADING screen (as before it existed); PC keeps it
-    this.stageLoad = PHONE
-      ? null
-      : new ShmupLoader(this.stageLoadSteps(stage), STAGE_LOAD_TITLE[stage], () => {
-          this.stageLoad = null;
-        });
+    this.stageLoad = new ShmupLoader(this.stageLoadSteps(stage), STAGE_LOAD_TITLE[stage], () => {
+      this.stageLoad = null;
+    });
 
     this.running = true;
     this.paused = false;
@@ -2424,7 +2421,7 @@ export class BeatEmUpEngine {
     // The jet / run & gun stage brings its own 3D renderers: free the street stage's 3D scenery meanwhile (each one
     // is rebuilt at the next stage start). Holding both sets crashed Safari's GPU process on iPhones.
     const free = (l: { dispose(): void } | null) => {
-      if (!l || PHONE_NO_RECOVERY) return; // phones keep them, as before
+      if (!l) return;
       try {
         (l as unknown as { renderer?: { forceContextLoss(): void } | null }).renderer?.forceContextLoss();
       } catch {
@@ -2434,14 +2431,14 @@ export class BeatEmUpEngine {
     };
     if (kind !== '2-2') {
       free(this.mountains123); // Stage 2-2 draws the Pokhara mountains behind the run & gun
-      if (!PHONE_NO_RECOVERY) this.mountains123 = null;
+      this.mountains123 = null;
     }
     free(this.urbanRoad);
-    if (!PHONE_NO_RECOVERY) this.urbanRoad = null;
+    this.urbanRoad = null;
     free(this.chitwan3d);
-    if (!PHONE_NO_RECOVERY) this.chitwan3d = null;
+    this.chitwan3d = null;
     free(this.stage5World3d);
-    if (!PHONE_NO_RECOVERY) this.stage5World3d = null;
+    this.stage5World3d = null;
     const kbMove = () => {
       let mx = 0;
       let my = 0;
@@ -7290,9 +7287,14 @@ export class BeatEmUpEngine {
     ].join('\n');
   }
 
-  /** after a GPU crash: rebuild the audio, and make Safari repaint page elements that only move (joystick knob) */
-  private repaintAfterReset(): void {
+  private recoverFromGpuReset(): void {
+    this.gpuRecoveries++;
+    this.lastGpuRecovery = performance.now();
+    this.gpuLostSeen = false;
+    console.warn('[engine] GPU context reset detected: rebuilding cached canvases and 3D layers');
+    resetCanvasCaches();
     this.sound.recoverMusic();
+    // Safari never repaints page elements that only move (the joystick knob lost its gradient): rebuild their layers
     for (const id of ['touch-controls', 'ui-overlay']) {
       const el = document.getElementById(id);
       if (!el) continue;
@@ -7301,15 +7303,6 @@ export class BeatEmUpEngine {
       void el.offsetHeight;
       el.style.display = d;
     }
-  }
-
-  private recoverFromGpuReset(): void {
-    this.gpuRecoveries++;
-    this.lastGpuRecovery = performance.now();
-    this.gpuLostSeen = false;
-    console.warn('[engine] GPU context reset detected: rebuilding cached canvases and 3D layers');
-    resetCanvasCaches();
-    if (!PHONE_NO_RECOVERY) this.repaintAfterReset();
     this.filteredImageCache.clear();
     this.vehRimCache.clear();
     this.craterBlendCache.clear();
