@@ -771,6 +771,15 @@ export class BeatEmUpEngine {
     return out;
   }
 
+  /** A dark strip behind a centred HUD label (current font) so it stays readable over sun glare / bright sky. */
+  private drawHudLabelBacking(ctx: CanvasRenderingContext2D, text: string, cx: number, baseY: number, fontPx: number): void {
+    const tw = ctx.measureText(text).width + 16;
+    const prev = ctx.fillStyle;
+    ctx.fillStyle = 'rgba(8, 6, 16, 0.62)';
+    ctx.fillRect(cx - tw / 2, baseY - fontPx - 5, tw, fontPx + 10);
+    ctx.fillStyle = prev;
+  }
+
   private getStageHudLabel(): string {
     if (this.currentStage === 5) {
       return this.stage5CavePhase === 'outdoor' ? 'FINAL STAGE: HIMALAYAS' : 'FINAL STAGE PART 2: HIDDEN CAVE';
@@ -2517,10 +2526,27 @@ export class BeatEmUpEngine {
         this.shmup = null;
         sh?.destroy();
         this.touchHeld.clear();
+        this.setTouchLabels(null);
         this.startNewGame(140, PLAYER_MAX_HP, this.player.lives, this.player.score, this.sessionId, kind === '3-1' ? 4 : kind === '2-2' ? 3 : 2, this.selectedFighter);
       },
     };
     this.shmup = kind === '3-1' ? new SideShmupStage(api) : kind === '2-2' ? new ContraStage(api) : new ShmupStage(api);
+    this.setTouchLabels(kind);
+  }
+
+  /** Touch buttons say what they do in each mode (the jets / run & gun reuse the brawler's four buttons). */
+  private setTouchLabels(kind: '1-2' | '3-1' | '2-2' | null): void {
+    const labels: Record<string, [string, string, string, string]> = {
+      // auto-fire jets: PUNCH skips the radio, the others drop a bomb / charge the plasma beam
+      '1-2': ['SKIP', 'BOMB', 'BOMB', 'BOMB'],
+      '3-1': ['SKIP', 'BEAM', 'BEAM', 'BEAM'],
+      '2-2': ['FIRE', 'FIRE', 'JUMP', 'BOMB'],
+    };
+    const l = (kind && labels[kind]) || ['PUNCH', 'KICK', 'JUMP', 'SPECIAL'];
+    ['btn-atk', 'btn-kick', 'btn-jmp', 'btn-spc'].forEach((id, i) => {
+      const el = document.getElementById(id);
+      if (el && el.textContent !== l[i]) el.textContent = l[i];
+    });
   }
 
   public stop(): void {
@@ -2530,6 +2556,7 @@ export class BeatEmUpEngine {
     if (this.shmup) {
       this.shmup.destroy();
       this.shmup = null;
+      this.setTouchLabels(null);
     }
     cancelAnimationFrame(this.rafId);
     this.sound.stopMusic();
@@ -16961,6 +16988,7 @@ export class BeatEmUpEngine {
       ctx.font = '10px "Press Start 2P", monospace';
       ctx.fillStyle = '#fde68a';
       const stageLabel = this.getStageHudLabel();
+      this.drawHudLabelBacking(ctx, `${stageLabel}  ${mins}:${secs}`, w / 2, 98, 10);
       ctx.fillText(`${stageLabel}  ${mins}:${secs}`, w / 2, 98);
       ctx.textAlign = 'left';
     } else {
@@ -17040,6 +17068,7 @@ export class BeatEmUpEngine {
       ctx.font = compact ? '10px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
       ctx.fillStyle = '#fde68a';
       const stageLabel = this.getStageHudLabel();
+      this.drawHudLabelBacking(ctx, `${stageLabel}  ${mins}:${secs}`, w / 2, compact ? 106 : 32, compact ? 10 : 11);
       ctx.fillText(`${stageLabel}  ${mins}:${secs}`, w / 2, compact ? 106 : 32);
       ctx.textAlign = 'left';
 
@@ -17325,7 +17354,8 @@ export class BeatEmUpEngine {
       const bw = compact ? Math.min(w - 24, 340) : 470;
       const bh = compact ? 44 : 52;
       const bx = (w - bw) / 2;
-      const by = compact ? 116 : 98;
+      // phones: below the boss bars (the icy cave stacks Broccoli's bar and the duo's two bars under the HUD)
+      const by = compact ? Math.max(116, Math.round(h * 0.29)) : 98;
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';

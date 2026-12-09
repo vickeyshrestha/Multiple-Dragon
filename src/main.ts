@@ -715,7 +715,7 @@ function renderMainMenuScreen(): void {
           }
           <button id="menu-credits" class="arcade-btn secondary">CREDITS</button>
           <button id="menu-scores" class="arcade-btn secondary">HIGH SCORES</button>
-          <button id="menu-admin" class="arcade-btn secondary">ADMIN</button>
+          ${devModeUnlocked ? '<button id="menu-admin" class="arcade-btn secondary">ADMIN</button>' : ''}
           <button id="menu-exit" class="arcade-btn secondary" style="border-color:#ef4444;color:#fca5a5;">EXIT GAME</button>
         </div>
       </div>
@@ -1430,9 +1430,29 @@ function renderCreditsScreen(onDone: () => void, skipLabel = 'SKIP ▶'): void {
   document.getElementById('btn-skip-credits')?.addEventListener('click', finish);
 }
 
+let highScoresVisit = 0;
 async function renderHighScoresScreen(): Promise<void> {
   clearPressEnterListener();
+  // show the screen right away: on a slow network the fetch can take seconds (it used to look like a dead button)
+  const visit = ++highScoresVisit;
+  overlay.innerHTML = `
+    <div class="panel">
+      <div class="arcade-title">HIGH SCORES</div>
+      <div class="subtitle">TOP PALACE &amp; LAKESIDE BRAWLERS</div>
+      <div class="leaderboard" style="margin-top:8px;">
+        <div class="lb-row" style="justify-content:center;"><span style="animation:pulseBlink 1.1s ease-in-out infinite;">LOADING SCORES...</span></div>
+      </div>
+      <div class="btn-row">
+        <button id="btn-scores-back" class="arcade-btn secondary">BACK TO MENU</button>
+      </div>
+    </div>
+  `;
+  document.getElementById('btn-scores-back')?.addEventListener('click', () => {
+    highScoresVisit++; // a late answer must not replace the menu
+    renderMainMenuScreen();
+  });
   topScores = await persistence.fetchTopScores(10);
+  if (visit !== highScoresVisit) return;
   const rowsHtml =
     topScores.length === 0
       ? `<div class="lb-row"><span>-</span><span>NO SCORES YET</span><span>0</span><span>0 KO</span><span>--</span></div>`

@@ -226,18 +226,25 @@ export class GamePersistence {
 
   async fetchTopScores(limit = 8): Promise<HighScoreRow[]> {
     if (client) {
+      // give up after 8 s (slow / blocked network) and fall back to this device's own scores
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 8000);
       try {
         const { data, error } = await client
           .from('cik_high_scores')
           .select('id, player_name, score, ko_count, time_seconds, boss_defeated, created_at')
           .order('score', { ascending: false })
-          .limit(limit);
+          .limit(limit)
+          .abortSignal(ac.signal);
+        clearTimeout(timer);
         if (!error && data) {
           this.online = true;
           return data as HighScoreRow[];
         }
       } catch {
         this.online = false;
+      } finally {
+        clearTimeout(timer);
       }
     }
     try {

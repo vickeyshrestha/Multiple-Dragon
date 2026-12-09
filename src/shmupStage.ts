@@ -471,7 +471,8 @@ export class ShmupStage {
     const portrait = v.h > v.w * 1.1;
     // touch devices: the bottom strip of the canvas is a dedicated radio (comms) panel; the play area is the rest
     this.fullH = v.h;
-    this.dockH = TOUCH_UI ? Math.round(v.h * (portrait ? 0.17 : 0.2)) : 0;
+    // portrait: a slimmer dock (the radio box still fits) leaves more sky for enemies climbing in from below
+    this.dockH = TOUCH_UI ? Math.round(v.h * (portrait ? 0.145 : 0.2)) : 0;
     this.H = v.h - this.dockH;
     // portrait phones (540x960 canvas shown ~390 css px wide): slightly bigger sprites, much bigger HUD text
     this.u = portrait ? 0.88 : Math.max(0.62, Math.min(v.w, v.h) / 720);
@@ -521,11 +522,14 @@ export class ShmupStage {
     ctx.fillRect(0, y + 3, W, 1);
     if (!this.radio.busy) {
       ctx.save();
-      ctx.font = `${Math.round(9 * this.u * this.hk * 0.8)}px "Press Start 2P", monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      // the stage title lives here on touch screens (up in the sky it covered enemies flying in from the top)
+      ctx.font = `${Math.round(9 * this.u * this.hk * 0.8)}px "Press Start 2P", monospace`;
+      ctx.fillStyle = '#facc15';
+      ctx.fillText('STAGE 1-2 · PURSUIT OF ANSWER', W / 2, y + h * 0.36, W - 16);
       ctx.fillStyle = Math.floor(this.time * 1.5) % 2 === 0 ? 'rgba(56,189,248,0.55)' : 'rgba(56,189,248,0.3)';
-      ctx.fillText('- SQUAD COMMS -', W / 2, y + h / 2);
+      ctx.fillText('- SQUAD COMMS -', W / 2, y + h * 0.66);
       ctx.restore();
     }
   }
@@ -2997,7 +3001,8 @@ export class ShmupStage {
       ctx.fillText(`JET x${p.info.p.lives}`, x + colW - 6, y + 31 * u);
     });
     // boss / mid-boss bars, else flight progress
-    const barW = Math.min(W * 0.5, 560 * u);
+    // portrait: a wider bar so long boss names (CHOVAR KO PUTALI  (OUT OF REACH)) fit over it
+    const barW = this.skyTop > 0 ? Math.min(W * 0.84, 560 * u) : Math.min(W * 0.5, 560 * u);
     const bx = (W - barW) / 2;
     // portrait: below the HUD boxes (and below the radio box when it has no dock and sits up top)
     const by = this.skyTop > 0 ? (this.dockH > 0 ? 58 * u : this.H * 0.235) : 62 * u;
@@ -3010,7 +3015,10 @@ export class ShmupStage {
       ctx.fillRect(bx, by + 8 * u, barW * clamp(ratio, 0, 1), 9 * u);
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
-      ctx.font = `${Math.round(7 * u)}px "Press Start 2P", monospace`;
+      let fs = Math.round(7 * u);
+      ctx.font = `${fs}px "Press Start 2P", monospace`;
+      // shrink the label until it fits over the bar
+      while (fs > 5 && ctx.measureText(label).width > barW) ctx.font = `${--fs}px "Press Start 2P", monospace`;
       ctx.fillText(label, W / 2, by - 1);
     };
     const b = this.boss;
@@ -3026,10 +3034,12 @@ export class ShmupStage {
       ctx.fillRect(bx, by + 8 * u, barW, 5 * u);
       ctx.fillStyle = '#38bdf8';
       ctx.fillRect(bx, by + 8 * u, barW * clamp(this.waveClock / 172, 0, 1), 5 * u);
-      ctx.fillStyle = '#cbd5e1';
-      ctx.textAlign = 'center';
-      ctx.font = `${Math.round(7 * u)}px "Press Start 2P", monospace`;
-      ctx.fillText('STAGE 1-2  PURSUIT OF ANSWER', W / 2, this.skyTop > 0 ? by + 23 * u : by - 1);
+      if (this.dockH <= 0) {
+        ctx.fillStyle = '#cbd5e1';
+        ctx.textAlign = 'center';
+        ctx.font = `${Math.round(7 * u)}px "Press Start 2P", monospace`;
+        ctx.fillText('STAGE 1-2  PURSUIT OF ANSWER', W / 2, this.skyTop > 0 ? by + 23 * u : by - 1);
+      }
     }
     ctx.restore();
   }

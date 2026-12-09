@@ -584,14 +584,23 @@ export class ContraStage {
     this.k = this.H / VH;
     this.VW = this.W / this.k;
     this.offY = 0;
+    this.viewL = 0;
+    this.u = portrait ? Math.max(0.8, this.W / 380) : Math.max(0.62, Math.min(v.w, v.h) / 720);
     if (this.VW < 760) {
-      // narrow / portrait: fit 760 world units across and centre the band (HUD sits in the space above)
-      this.k = this.W / 760;
+      // narrow / portrait: the game still thinks in a 760-unit-wide view (spawns, bosses, camera lead), but portrait
+      // phones only show its middle 640 units, so the playfield is drawn ~19% bigger and the black bands shrink
+      const fit = portrait ? clamp((this.W * VH) / Math.max(1, this.H), 640, 760) : 760;
+      this.k = this.W / fit;
       this.VW = 760;
-      this.offY = Math.max(0, (this.H - VH * this.k) * 0.42);
+      this.viewL = (760 - fit) / 2;
+      // the band sits right under the HUD (hero panels + stage title) when there is room, else centred as before
+      const hudBottom = portrait ? 8 * this.u + 82 * this.u : 0;
+      const slack = Math.max(0, this.H - VH * this.k);
+      this.offY = portrait ? Math.min(slack, Math.max(hudBottom, slack * 0.42)) : slack * 0.42;
     }
-    this.u = portrait ? Math.max(0.8, this.W / 520) : Math.max(0.62, Math.min(v.w, v.h) / 720);
   }
+  /** world units cropped off each side of the logical 760-unit view when drawing (portrait phones) */
+  private viewL = 0;
 
   private syncDock(dt: number): void {
     this.dockT -= dt;
@@ -3928,6 +3937,17 @@ export class ContraStage {
       this.loader.draw(ctx, this.W, this.fullH);
       return;
     }
+    // portrait: draw only the middle of the logical view (camX is restored right after, so the game never sees it)
+    const camLogical = this.camX;
+    this.camX += this.viewL;
+    try {
+      this.renderFrame(ctx);
+    } finally {
+      this.camX = camLogical;
+    }
+  }
+
+  private renderFrame(ctx: CanvasRenderingContext2D): void {
     const W = this.W;
     const H = this.fullH;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
