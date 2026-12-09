@@ -955,6 +955,7 @@ export class Stage5World3D {
         transparent: true,
         alphaTest: 0.5,
         side: THREE.DoubleSide,
+        forceSinglePass: true, // flat billboard: one pass looks identical
         roughness: 0.85,
         metalness: 0.0,
       });

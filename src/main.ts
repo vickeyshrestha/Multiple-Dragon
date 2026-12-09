@@ -719,7 +719,7 @@ function renderMainMenuScreen(): void {
           <button id="menu-exit" class="arcade-btn secondary" style="border-color:#ef4444;color:#fca5a5;">EXIT GAME</button>
         </div>
       </div>
-      <div id="menu-version-badge" style="position:fixed;left:12px;bottom:10px;z-index:20;font-family:'Press Start 2P',monospace;font-size:10px;color:#cbd5e1;background:rgba(10,6,16,0.72);padding:5px 9px;border-radius:6px;border:1px solid rgba(148,163,184,0.35);pointer-events:none;letter-spacing:0.5px;">v${escapeHtml(appVer)}</div>
+      <div id="menu-version-badge" style="position:fixed;${'ontouchstart' in window ? 'right:12px;top:calc(env(safe-area-inset-top, 0px) + 10px);' : 'left:12px;bottom:10px;'}z-index:20;font-family:'Press Start 2P',monospace;font-size:10px;color:#cbd5e1;background:rgba(10,6,16,0.72);padding:5px 9px;border-radius:6px;border:1px solid rgba(148,163,184,0.35);pointer-events:none;letter-spacing:0.5px;">v${escapeHtml(appVer)}</div>
     </div>
   `;
 
@@ -1029,7 +1029,7 @@ function renderOptionsScreen(_from2PMenu = false): void {
     const cat = (id: string, label: string, desc: string, col: string) => `
       <button id="${id}" class="arcade-btn secondary" style="display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;padding:14px 16px;margin-bottom:10px;border-color:${col};text-align:left;">
         <span style="color:${col};font-size:13px;">${label} ▶</span>
-        <span style="color:#94a3b8;font-size:9px;">${desc}</span>
+        <span style="color:#94a3b8;font-size:9px;line-height:1.7;">${desc}</span>
       </button>`;
     body =
       cat('opt-cat-audio', 'AUDIO', 'MUSIC &amp; SFX ON / OFF', '#facc15') +

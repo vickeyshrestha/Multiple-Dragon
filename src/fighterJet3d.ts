@@ -211,6 +211,7 @@ function plumeMat(core: number, tail: number, gain: number, seed: number): THREE
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
+    forceSinglePass: true, // additive: draw order of the two faces cannot change the result
     fog: false,
     toneMapped: false,
   });

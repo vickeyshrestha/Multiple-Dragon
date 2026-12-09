@@ -3726,11 +3726,13 @@ export class BeatEmUpEngine {
       let r = 0;
       let g = 0;
       let b = 0;
+      // one read-back of the whole top row (8 separate reads can make Chrome drop GPU acceleration for the canvas)
+      const row = this.ctx.getImageData(0, 1, c.width, 1).data;
       for (let i = 0; i < 8; i++) {
-        const d = this.ctx.getImageData(Math.floor(((i + 0.5) / 8) * c.width), 1, 1, 1).data;
-        r += d[0];
-        g += d[1];
-        b += d[2];
+        const o = Math.floor(((i + 0.5) / 8) * c.width) * 4;
+        r += row[o];
+        g += row[o + 1];
+        b += row[o + 2];
       }
       return `rgb(${Math.round(r / 8)}, ${Math.round(g / 8)}, ${Math.round(b / 8)})`;
     } catch {

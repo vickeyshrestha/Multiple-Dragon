@@ -587,6 +587,13 @@ body.desktop-app .arcade-shell {
   cursor: pointer;
 }
 
+/* portrait phones: menu buttons at least the 44 px touch-target minimum */
+@media (pointer: coarse) and (orientation: portrait) {
+  .arcade-btn {
+    min-height: 44px;
+  }
+}
+
 .arcade-btn.secondary {
   background: linear-gradient(180deg, #334155 0%, #1e293b 100%);
   border-color: #94a3b8;

@@ -499,6 +499,7 @@ export class Stage123Mountains3D {
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide,
+          forceSinglePass: true, // flat additive plane: one pass looks identical and skips three's per-draw program re-check
         });
         const ray = new THREE.Mesh(geo, mat);
         ray.rotation.z = rayAngles[i];
@@ -694,6 +695,7 @@ export class Stage123Mountains3D {
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide,
+          forceSinglePass: true, // flat additive plane: one pass looks identical and skips three's per-draw program re-check
         });
         const ray = new THREE.Mesh(geo, mat);
         ray.rotation.z = ang;

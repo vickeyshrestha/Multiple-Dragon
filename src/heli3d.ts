@@ -281,7 +281,7 @@ async function loadModel(): Promise<void> {
     const rc = rb.getCenter(new THREE.Vector3());
     rotorDisc = new THREE.Mesh(
       new THREE.CircleGeometry(rr, 40),
-      new THREE.MeshBasicMaterial({ color: 0x1f2937, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({ color: 0x1f2937, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })
     );
     rotorDisc.rotation.x = -Math.PI / 2;
     rotorDisc.position.copy(rc);

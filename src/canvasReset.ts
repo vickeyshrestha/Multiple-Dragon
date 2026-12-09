@@ -90,11 +90,14 @@ function probeWiped(): boolean {
 
 /** Polled ~1x/s by the engine: true once if a GPU reset happened since the last call. */
 let probeAt = 0;
+/** Chrome / Android report a lost 2D canvas themselves (ctx.isContextLost(), which the engine checks): only browsers
+ *  without it (Safari) need the read-back probe, whose GPU stall showed up in every profile of the game loop */
+const NEED_WIPE_PROBE = typeof CanvasRenderingContext2D !== 'undefined' && !('isContextLost' in CanvasRenderingContext2D.prototype);
 export function consumeGpuReset(): boolean {
   // the wipe probe reads a pixel back from the GPU: every 3 s is plenty, and keeps the stall off most frames
   const now = performance.now();
   let wiped = false;
-  if (now >= probeAt) {
+  if (NEED_WIPE_PROBE && now >= probeAt) {
     probeAt = now + 3000;
     wiped = probeWiped();
   }
