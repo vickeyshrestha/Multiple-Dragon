@@ -21,8 +21,22 @@ export type CutsceneStep =
       fancy?: { at: number; kicker?: string; title: string; lines: string[] };
       /** keep the last frame (and its text) on screen this long after the clip ends (s) */
       holdEnd?: number;
+      /** timed text synced to the clip's own clock (`until` may run into the holdEnd) */
+      beats?: CutsceneBeat[];
     }
   | { kind: 'card'; text: string; sub?: string; seconds: number };
+
+/** 'story': epilogue caption band; 'mystery': dark, glitching, typed-out whisper (a blinking cursor, dots that
+ *  keep coming) */
+export interface CutsceneBeat {
+  at: number;
+  until: number;
+  kind: 'story' | 'mystery';
+  text: string;
+  sub?: string;
+  /** mystery typing speed (characters / s, default 9) */
+  cps?: number;
+}
 
 export interface CutsceneOptions {
   /**
@@ -80,6 +94,29 @@ const CSS = `
 .vcs-fancy .l em{font-style:normal;color:#facc15}
 @keyframes vcsPop{0%{opacity:0;transform:scale(.4) rotate(-4deg)}70%{opacity:1;transform:scale(1.08) rotate(1deg)}100%{opacity:1;transform:scale(1) rotate(0)}}
 @keyframes vcsBlink{to{visibility:hidden}}
+.vcs-beat{position:absolute;left:50%;transform:translateX(-50%);width:min(900px,94vw);box-sizing:border-box;text-align:center;
+  pointer-events:none;opacity:0;transition:opacity .8s ease}
+.vcs-beat.on{opacity:1}
+.vcs-beat.story{top:max(4vh,calc((100vh - 56.25vw)/2 + 3vh));background:linear-gradient(180deg,rgba(2,6,23,.78),rgba(2,6,23,.5));
+  border-top:2px solid rgba(250,204,21,.55);border-bottom:2px solid rgba(250,204,21,.55);padding:12px 16px}
+.vcs-beat.story b{display:block;font-family:'Press Start 2P',monospace;color:#f8fafc;font-size:clamp(10px,2.3vw,17px);line-height:1.75;
+  text-shadow:0 2px 0 #000,0 0 12px rgba(250,204,21,.3)}
+.vcs-beat.story span{display:block;font-family:'Press Start 2P',monospace;color:#fde047;font-size:clamp(8px,1.7vw,12px);line-height:1.7;margin-top:8px}
+@media (max-aspect-ratio:1/1){.vcs-beat.story{top:calc(50% + 28.6vw + 10px)}}
+.vcs-veil{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 1.2s ease;
+  background:radial-gradient(ellipse at center,rgba(0,0,0,0) 30%,rgba(3,0,12,.82) 100%)}
+.vcs-veil.on{opacity:1}
+.vcs-beat.mystery{bottom:max(7vh,calc((100vh - 56.25vw)/2 + 5vh));padding:10px 14px;transition:opacity 1.1s ease}
+@media (max-aspect-ratio:1/1){.vcs-beat.mystery{bottom:auto;top:calc(50% + 28.6vw + 12px)}}
+.vcs-beat.mystery b{display:block;white-space:pre-line;font-family:'Press Start 2P',monospace;color:#c4b5fd;font-size:clamp(11px,2.6vw,20px);line-height:1.8;
+  letter-spacing:2px;text-shadow:0 0 10px rgba(167,139,250,.9),0 0 28px rgba(124,58,237,.6),2px 0 rgba(34,211,238,.45),-2px 0 rgba(244,63,94,.35);
+  animation:vcsFlicker 3.2s infinite}
+.vcs-beat.mystery span{display:block;font-family:'Rajdhani',sans-serif;font-weight:600;font-style:italic;color:#e9d5ff;
+  font-size:clamp(14px,2.8vw,22px);line-height:1.4;margin-top:8px;letter-spacing:1px;text-shadow:0 2px 8px #000,0 0 14px rgba(167,139,250,.55)}
+.vcs-beat.mystery i{display:inline-block;width:.6em;height:1em;margin-left:4px;vertical-align:-0.12em;background:#c4b5fd;
+  box-shadow:0 0 10px #a78bfa;animation:vcsBlink 0.8s steps(2,start) infinite}
+@keyframes vcsFlicker{0%,100%{opacity:1;transform:none}46%{opacity:1}47%{opacity:.35;transform:translateX(2px) skewX(-6deg)}48%{opacity:1;transform:none}
+  83%{opacity:.85}84%{opacity:.2;transform:translateX(-3px)}85%{opacity:1;transform:none}}
 .vcs-load span{font-family:'Rajdhani',sans-serif;font-weight:600;color:#94a3b8;font-size:clamp(12px,3vw,16px)}
 `;
 
@@ -99,6 +136,8 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
     <div class="vcs-cap"><b></b><span></span></div>
     <div class="vcs-card"><b></b><span></span></div>
     <div class="vcs-fancy"></div>
+    <div class="vcs-veil"></div>
+    <div class="vcs-beat"><b></b><span></span></div>
     <div class="vcs-skip">SKIP ▶ ENTER / A / TAP</div>
     <div class="vcs-load"><b>LOADING</b><div class="vcs-bar"><i></i></div><span>Getting Kathmandu ready...</span></div>`;
   document.body.appendChild(root);
@@ -107,6 +146,8 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
   const card = root.querySelector('.vcs-card') as HTMLElement;
   const load = root.querySelector('.vcs-load') as HTMLElement;
   const fancy = root.querySelector('.vcs-fancy') as HTMLElement;
+  const beatEl = root.querySelector('.vcs-beat') as HTMLElement;
+  const veil = root.querySelector('.vcs-veil') as HTMLElement;
   const bar = root.querySelector('.vcs-bar i') as HTMLElement;
 
   // background work, kicked off once the first clip is safely buffered: asset loading + buffering the later clips
@@ -188,13 +229,63 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
         video.classList.remove('on');
         cap.classList.remove('on');
         fancy.classList.remove('on');
+        beatEl.classList.remove('on');
+        veil.classList.remove('on');
+        cancelAnimationFrame(beatRaf);
         video.pause();
         resolve();
       };
       endStep = finish;
+      // timed beats follow the clip's own clock (a slow start never desyncs them), then run on into the hold
+      let beatRaf = 0;
+      let endedAt = 0;
+      let shown: CutsceneBeat | null = null;
+      let typed = -1;
+      const beatB = beatEl.querySelector('b') as HTMLElement;
+      const beatS = beatEl.querySelector('span') as HTMLElement;
+      const tickBeats = () => {
+        if (done) return;
+        const t = video.ended || endedAt ? (video.duration || 0) + (performance.now() - (endedAt || performance.now())) / 1000 : video.currentTime;
+        const b = (s.beats ?? []).find((x) => t >= x.at && t < x.until) ?? null;
+        if (b !== shown) {
+          shown = b;
+          typed = -1;
+          beatEl.classList.remove('on');
+          if (b) {
+            beatEl.className = `vcs-beat ${b.kind}`;
+            beatB.textContent = b.kind === 'mystery' ? '' : b.text;
+            beatS.textContent = b.sub ?? '';
+            // snap (no fade) to the new beat's state: a mystery whisper only fades up once its line is typed out
+            beatS.style.transition = 'none';
+            beatS.style.opacity = b.kind === 'mystery' ? '0' : '1';
+            void beatEl.offsetWidth;
+            beatS.style.transition = 'opacity 1.4s ease';
+            beatEl.classList.add('on');
+          }
+          veil.classList.toggle('on', !!b && b.kind === 'mystery');
+        }
+        if (b && b.kind === 'mystery') {
+          // typed out slowly; the trailing dots keep crawling in, then the whisper underneath fades up
+          const n = Math.min(b.text.length, Math.floor((t - b.at) * (b.cps ?? 9)));
+          if (n !== typed) {
+            typed = n;
+            beatB.innerHTML = '';
+            beatB.textContent = b.text.slice(0, n);
+            beatB.appendChild(document.createElement('i'));
+            if (n >= b.text.length) beatS.style.opacity = '1';
+          }
+        }
+        beatRaf = requestAnimationFrame(tickBeats);
+      };
+      if (s.beats?.length) beatRaf = requestAnimationFrame(tickBeats);
       (cap.querySelector('b') as HTMLElement).textContent = s.caption ?? '';
       (cap.querySelector('span') as HTMLElement).textContent = s.sub ?? '';
-      video.onended = s.holdEnd ? () => timers.push(window.setTimeout(finish, (s.holdEnd ?? 0) * 1000)) : finish;
+      video.onended = s.holdEnd
+        ? () => {
+            endedAt = performance.now();
+            timers.push(window.setTimeout(finish, (s.holdEnd ?? 0) * 1000));
+          }
+        : finish;
       video.onerror = finish;
       video.oncanplaythrough = startBackground;
       const start = () => {

@@ -113,6 +113,13 @@ export class SoundEngine {
 
   /** After a GPU / media reset (phones under memory pressure): wake the audio context and bring the wanted music
    *  track back, re-fetching it if the reset broke the stream. */
+  /** ?diag=1 overlay: audio context + wanted music track state */
+  public diagnostics(): string {
+    const el = this.wanted;
+    const tr = el ? `${el.paused ? 'PAUSED' : 'play'} rs${el.readyState} t${el.currentTime.toFixed(1)}${el.error ? ' ERR' + el.error.code : ''}` : 'none';
+    return `audio ctx:${this.ctx?.state ?? 'none'} muted:${this.muted} music:${tr}`;
+  }
+
   public recoverMusic(): void {
     this.ensureCtx();
     const el = this.wanted;

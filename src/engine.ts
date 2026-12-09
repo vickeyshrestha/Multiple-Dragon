@@ -33,7 +33,7 @@ import { UrbanRoad3D } from './urbanRoad3d';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoonTactic, GoreChunk, GroundItem, HitSpark, ItemType, MachineBrain, Player, SoccerBall } from './types';
 import { RetroWaterShader } from './waterShader';
-import { consumeGpuReset, resetCanvasCaches } from './canvasReset';
+import { consumeGpuReset, gpuStats, resetCanvasCaches } from './canvasReset';
 import { drawHeli3D, drawHeliGroundShadow, ensureHeliModel, heliModelFailed, heliModelReady, type HeliDrawResult } from './heli3d';
 import { drawRhino3D, ensureRhinoModel, rhinoFootprint, rhinoModelFailed, rhinoModelReady } from './rhino3d';
 import { ensureRhinoSprites, getRhinoStandFrame, getRhinoWalkFrame, RHINO_DRAW_SCALE, rhinoSpritesReady, type StreetRhino } from './rhinoBystander';
@@ -41,6 +41,8 @@ import { ensureGunnerSprites, getGunnerCombatFrame, getGunnerWalkFrame, GUNNER_P
 /** Which side the head is on in each lying K.O. frame as drawn unflipped: 1 = right, -1 = left. */
 /** Final Stage: plays (from the top) for each Quesadilla dialogue line, cut the moment another line shows */
 const QUESADILLA_VOICE = '/audio/voice/quesadilla_voice.mp3';
+/** ?diag=1 in the URL: on-screen GPU / audio health readout (phones have no console) */
+const DIAG = typeof location !== 'undefined' && /[?&]diag=1/.test(location.search);
 const STAGE_LOAD_TITLE: Record<number, string> = { 1: 'STAGE 1-1', 2: 'STAGE 2-1', 3: 'STAGE 3-1', 4: 'STAGE 4', 5: 'FINAL STAGE' };
 const KO_HEAD_SIDE: Record<string, 1 | -1> = {
   'enemy_91_dead.png': 1,
@@ -2956,6 +2958,7 @@ export class BeatEmUpEngine {
       }
       this.syncQuesadillaVoice();
       this.render();
+      if (DIAG) this.drawDiag();
     } catch (err) {
       console.error('Game loop error:', err);
     }
@@ -4891,8 +4894,7 @@ export class BeatEmUpEngine {
           this.ufoAbduction = null;
           this.heroSurprisedTimer = 0;
           this.fightBannerTimer = 0;
-          this.broccoliEpilogueTimer = 0.001;
-          this.sound.playEndingMusic();
+          this.playFarewellVideo();
         }
       } else {
         if (prevT < 5.0 && ua.timer >= 5.0) {
@@ -7240,7 +7242,30 @@ export class BeatEmUpEngine {
   }
 
   /** Throw away every cached canvas and WebGL layer; all of them rebuild on their next draw. */
+  private gpuRecoveries = 0;
+  /** ?diag=1: a small readout of GPU / audio health, for phones without a console */
+  private drawDiag(): void {
+    const ctx = this.ctx;
+    const lines = [
+      `gl lost ${gpuStats.glLost} restored ${gpuStats.glRestored} wipes ${gpuStats.wipes} recoveries ${this.gpuRecoveries}`,
+      this.sound.diagnostics(),
+      `2d lost:${this.ctx.isContextLost?.() ?? '?'} stage:${this.currentStage}${this.shmup ? ' shmup' : ''} fps:${Math.round(1000 / Math.max(1, this.frameTimeAvg))}`,
+    ];
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.font = '11px monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 10;
+    ctx.fillStyle = 'rgba(0,0,0,0.72)';
+    ctx.fillRect(4, this.viewH - lines.length * 14 - 10, w, lines.length * 14 + 6);
+    ctx.fillStyle = '#4ade80';
+    lines.forEach((l, i) => ctx.fillText(l, 9, this.viewH - lines.length * 14 - 6 + i * 14));
+    ctx.restore();
+  }
+
   private recoverFromGpuReset(): void {
+    this.gpuRecoveries++;
     this.lastGpuRecovery = performance.now();
     this.gpuLostSeen = false;
     console.warn('[engine] GPU context reset detected: rebuilding cached canvases and 3D layers');
@@ -18563,7 +18588,7 @@ export class BeatEmUpEngine {
     if (this.caveFinalTimer >= doneAt + 3.5) {
       this.caveFinalTimer = 0;
       this.caveFinalChars = 0;
-      this.broccoliEpilogueTimer = 0.001; // existing victory epilogue -> credits -> high scores
+      this.playFarewellVideo(); // the farewell video (Nepal waves the Alienship off to the moon) -> credits -> high scores
     }
   }
 
@@ -19144,6 +19169,45 @@ export class BeatEmUpEngine {
    * True Final ending: Quesadilla, beaten, runs off and swims away (video cutscene, replacing the canvas ocean leap),
    * then the story carries on exactly as before: ending music + the chasm drop into the ice cave.
    */
+  private playFarewellVideo(): void {
+    this.stage5EndingVideo = true;
+    this.sound.stopMusic(); // the clip has its own soundtrack
+    void playVideoCutscene(
+      [
+        {
+          kind: 'video',
+          src: '/video/vickey_farewell.mp4',
+          holdEnd: 6.5,
+          beats: [
+            { at: 0.4, until: 3.95, kind: 'story', text: 'BROCCOLI, WAKANDA & BEAR BAHADUR WERE KIDNAPPED BY THE ALIENS', sub: 'BOUND FOR THE MOON!' },
+            {
+              at: 4.2,
+              until: 8.4,
+              kind: 'mystery',
+              cps: 18,
+              text: 'WHO IS THIS STRANGER......',
+              sub: 'Some say Vickey has quietly guarded Earth from the shadows all along...',
+            },
+            { at: 8.6, until: 11.8, kind: 'story', text: 'NEPAL WAVES GOODBYE TO THE SPACE BROS!', sub: 'FROM MUSTANG TO PHEWA, THE HIMALAYAS ARE FREE AGAIN' },
+            { at: 12.1, until: 14.85, kind: 'story', text: 'THE DURBAR SQUARES CELEBRATE', sub: 'PEACE RETURNS TO THE VALLEY' },
+            { at: 15.05, until: 17.85, kind: 'story', text: 'BANISHED TO THE MOON FOR GOOD!', sub: 'NEPAL & THE HIMALAYAS ARE SAFE!' },
+            {
+              at: 18.1,
+              until: 99,
+              kind: 'mystery',
+              text: '????????\nTO BE CONTINUED..................',
+              sub: "...for Earth's silent savior, the real mission has only just begun.",
+            },
+          ],
+        },
+      ],
+      { loadingScreen: false }
+    ).then(() => {
+      this.stage5EndingVideo = false;
+      this.winStage(); // same hand-off the canvas farewell made when it finished: credits -> high scores
+    });
+  }
+
   private playQuesadillaSwimAwayVideo(): void {
     this.stage5EndingVideo = true;
     this.sound.stopMusic();

@@ -31,6 +31,8 @@ export function offCanvasCacheReset(fn: () => void): void {
 // ------------------------------------------------------------------ GPU reset detection
 /** set by any watched WebGL canvas losing / getting back its context (even when both happen between two frames) */
 let glResetSeen = false;
+/** ?diag=1 overlay counters */
+export const gpuStats = { glLost: 0, glRestored: 0, wipes: 0 };
 const watchedGl = new WeakSet<HTMLCanvasElement>();
 /** canvases whose context the game itself is throwing away (forceContextLoss): their events are not a reset */
 const releasedGl = new WeakSet<HTMLCanvasElement>();
@@ -46,11 +48,16 @@ export function releaseGlCanvas(c: HTMLCanvasElement): void {
 export function watchGlCanvas(c: HTMLCanvasElement): void {
   if (watchedGl.has(c)) return;
   watchedGl.add(c);
-  const flag = () => {
-    if (!releasedGl.has(c)) glResetSeen = true;
-  };
-  c.addEventListener('webglcontextlost', flag);
-  c.addEventListener('webglcontextrestored', flag);
+  c.addEventListener('webglcontextlost', () => {
+    if (releasedGl.has(c)) return;
+    glResetSeen = true;
+    gpuStats.glLost++;
+  });
+  c.addEventListener('webglcontextrestored', () => {
+    if (releasedGl.has(c)) return;
+    glResetSeen = true;
+    gpuStats.glRestored++;
+  });
 }
 
 /** 2D canvas wipe probe: a fresh GPU-sized canvas is filled, then read back exactly once on the next check (read
@@ -84,6 +91,7 @@ function probeWiped(): boolean {
 /** Polled ~1x/s by the engine: true once if a GPU reset happened since the last call. */
 export function consumeGpuReset(): boolean {
   const wiped = probeWiped();
+  if (wiped) gpuStats.wipes++;
   const hit = glResetSeen || wiped;
   glResetSeen = false;
   return hit;

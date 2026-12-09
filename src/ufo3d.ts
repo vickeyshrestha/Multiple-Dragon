@@ -243,6 +243,14 @@ export interface UfoDrawOpts {
 }
 
 /** Render + composite one saucer. Returns false when the model / WebGL isn't available (caller may skip or fall back). */
+/** consecutive renders that came back with a lost context: after a few the GPU is refusing the saucer for now */
+let lostRenders = 0;
+let brokenUntil = 0;
+/** true while the 3D saucer is being refused by the GPU (callers draw a 2D stand-in); retried every few seconds */
+export function ufo3dBroken(): boolean {
+  return performance.now() < brokenUntil;
+}
+
 export function drawUfo3D(ctx: CanvasRenderingContext2D, o: UfoDrawOpts): boolean {
   ensureUfoModel();
   if (loadState !== 'ready') return false;
@@ -313,6 +321,13 @@ export function drawUfo3D(ctx: CanvasRenderingContext2D, o: UfoDrawOpts): boolea
   if (inst.rig.parent !== scene) scene.add(inst.rig);
   r.render(scene, camera);
   scene.remove(inst.rig);
+  if (r.getContext().isContextLost()) {
+    // nothing was drawn (a black / empty frame): let the caller fall back, rebuild next time
+    lostRenders++;
+    if (lostRenders >= 3) brokenUntil = performance.now() + 5000;
+    return false;
+  }
+  lostRenders = 0;
 
   ctx.save();
   if (o.alpha !== undefined && o.alpha < 1) ctx.globalAlpha *= Math.max(0, o.alpha);

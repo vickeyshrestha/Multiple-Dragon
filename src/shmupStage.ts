@@ -13,7 +13,7 @@
 import { drawJet3D, ensureJetModel, JET_PAINT, jetModelSettled } from './fighterJet3d';
 import { ShmupLoader } from './shmupLoader';
 import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
-import { drawUfo3D, ensureUfoModel, ufoModelSettled, ufoPortraitCanvas } from './ufo3d';
+import { drawUfo3D, ensureUfoModel, ufo3dBroken, ufoModelSettled, ufoPortraitCanvas } from './ufo3d';
 import { chovarPortrait, chovarProject, chovarSettled, chovarUnproject, ensureChovarModel, planeDepth, renderChovar, type ChovarFrame } from './chovarDragon3d';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { CineCam, JetOutro, JetShowcase, MOOD_JUNGLE, type CineTarget } from './shmupCinematic';
@@ -2011,7 +2011,9 @@ export class ShmupStage {
     const midR = mid.frame ? mid.frame.spanPx * 0.22 : 0;
     const b = this.boss;
     const bossHit = b.on && b.mode === 'fight';
-    const bossR = b.w * 0.36;
+    // the hull as drawn: seen from ~62 deg above the disc is nearly round (0.88 as tall as wide); the old flat
+    // 0.36 x 0.2 ellipse let shots pass straight through the visible rim
+    const bossR = b.w * 0.46;
     for (const s of this.shots) {
       if (!s.on) continue;
       s.x += s.vx * dt;
@@ -2036,7 +2038,7 @@ export class ShmupStage {
         this.sparkBurst(s.x, s.y, 2, '#fdba74', 140);
         continue;
       }
-      if (bossHit && (s.x - b.x) ** 2 + ((s.y - b.y) * 1.8) ** 2 < bossR * bossR) {
+      if (bossHit && (s.x - b.x) ** 2 + ((s.y - b.y) * 1.15) ** 2 < bossR * bossR) {
         this.damageBoss(s.dmg, s.owner);
         s.on = false;
         this.sparkBurst(s.x, s.y, 2, '#67e8f9', 140);
@@ -2104,7 +2106,7 @@ export class ShmupStage {
         m.on = false;
         continue;
       }
-      if (bossHit && (m.x - b.x) ** 2 + ((m.y - b.y) * 1.8) ** 2 < bossR * bossR) {
+      if (bossHit && (m.x - b.x) ** 2 + ((m.y - b.y) * 1.15) ** 2 < bossR * bossR) {
         this.damageBoss(4, m.owner);
         this.boom(m.x, m.y, 40 * u, 0, 0.35);
         m.on = false;
@@ -2578,6 +2580,49 @@ export class ShmupStage {
     }
   }
 
+  /** 2D Alienship for when the phone's GPU dropped the 3D one (never a black disc / an invisible target) */
+  private drawBossFallback(ctx: CanvasRenderingContext2D, x: number, y: number, w: number): void {
+    const r = w * 0.5;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, 0.88);
+    const hull = ctx.createRadialGradient(-r * 0.25, -r * 0.3, r * 0.1, 0, 0, r);
+    hull.addColorStop(0, '#e2e8f0');
+    hull.addColorStop(0.45, '#94a3b8');
+    hull.addColorStop(0.85, '#475569');
+    hull.addColorStop(1, '#1e293b');
+    ctx.fillStyle = hull;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(15,23,42,0.6)';
+    ctx.lineWidth = Math.max(1, r * 0.02);
+    for (const k of [0.62, 0.8]) {
+      ctx.beginPath();
+      ctx.arc(0, 0, r * k, 0, TAU);
+      ctx.stroke();
+    }
+    // rim lights, spinning
+    const n = 14;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU + this.time * 0.9;
+      const on = (i + Math.floor(this.time * 6)) % 3 === 0;
+      ctx.fillStyle = on ? (this.boss.flash > 0 ? '#ffffff' : '#67e8f9') : 'rgba(103,232,249,0.35)';
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * r * 0.9, Math.sin(a) * r * 0.9, r * 0.045, 0, TAU);
+      ctx.fill();
+    }
+    const dome = ctx.createRadialGradient(-r * 0.08, -r * 0.1, 0, 0, 0, r * 0.34);
+    dome.addColorStop(0, '#cffafe');
+    dome.addColorStop(0.6, '#22d3ee');
+    dome.addColorStop(1, '#0e7490');
+    ctx.fillStyle = dome;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.32, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
   private drawBoss(ctx: CanvasRenderingContext2D): void {
     const b = this.boss;
     if (!b.on) return;
@@ -2594,7 +2639,8 @@ export class ShmupStage {
       ctx.fillRect(b.x - b.w, b.y - b.w, b.w * 2, b.w * 2);
       ctx.restore();
       // hits read through the sparks and the beam flaring (no flat overlay: the hull is seen from steeply above)
-      this.bossShadowOn = drawUfo3D(ctx, { key: 'shmupBoss', x: b.x, y: b.y, width: b.w, time: this.time, elevDeg: b.elev, viewH: H, beam: 0.4 + (b.flash > 0 ? 0.6 : 0), shadowOut: this.bossShadow });
+      this.bossShadowOn = !ufo3dBroken() && drawUfo3D(ctx, { key: 'shmupBoss', x: b.x, y: b.y, width: b.w, time: this.time, elevDeg: b.elev, viewH: H, beam: 0.4 + (b.flash > 0 ? 0.6 : 0), shadowOut: this.bossShadow });
+      if (!this.bossShadowOn) this.drawBossFallback(ctx, b.x, b.y, b.w);
       return;
     }
     // retreat rush: render at a capped size into a buffer, then blit scaled with a radial zoom blur
