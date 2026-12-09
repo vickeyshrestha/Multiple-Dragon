@@ -33,7 +33,7 @@ import { UrbanRoad3D } from './urbanRoad3d';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoonTactic, GoreChunk, GroundItem, HitSpark, ItemType, MachineBrain, Player, SoccerBall } from './types';
 import { RetroWaterShader } from './waterShader';
-import { consumeGpuReset, gpuStats, resetCanvasCaches } from './canvasReset';
+import { consumeGpuReset, gpuStats, PHONE_NO_RECOVERY, resetCanvasCaches } from './canvasReset';
 import { drawHeli3D, drawHeliGroundShadow, ensureHeliModel, heliModelFailed, heliModelReady, type HeliDrawResult } from './heli3d';
 import { drawRhino3D, ensureRhinoModel, rhinoFootprint, rhinoModelFailed, rhinoModelReady } from './rhino3d';
 import { ensureRhinoSprites, getRhinoStandFrame, getRhinoWalkFrame, RHINO_DRAW_SCALE, rhinoSpritesReady, type StreetRhino } from './rhinoBystander';
@@ -2424,7 +2424,7 @@ export class BeatEmUpEngine {
     // The jet / run & gun stage brings its own 3D renderers: free the street stage's 3D scenery meanwhile (each one
     // is rebuilt at the next stage start). Holding both sets crashed Safari's GPU process on iPhones.
     const free = (l: { dispose(): void } | null) => {
-      if (!l) return;
+      if (!l || PHONE_NO_RECOVERY) return; // phones keep them, as before
       try {
         (l as unknown as { renderer?: { forceContextLoss(): void } | null }).renderer?.forceContextLoss();
       } catch {
@@ -2434,14 +2434,14 @@ export class BeatEmUpEngine {
     };
     if (kind !== '2-2') {
       free(this.mountains123); // Stage 2-2 draws the Pokhara mountains behind the run & gun
-      this.mountains123 = null;
+      if (!PHONE_NO_RECOVERY) this.mountains123 = null;
     }
     free(this.urbanRoad);
-    this.urbanRoad = null;
+    if (!PHONE_NO_RECOVERY) this.urbanRoad = null;
     free(this.chitwan3d);
-    this.chitwan3d = null;
+    if (!PHONE_NO_RECOVERY) this.chitwan3d = null;
     free(this.stage5World3d);
-    this.stage5World3d = null;
+    if (!PHONE_NO_RECOVERY) this.stage5World3d = null;
     const kbMove = () => {
       let mx = 0;
       let my = 0;
@@ -7290,14 +7290,9 @@ export class BeatEmUpEngine {
     ].join('\n');
   }
 
-  private recoverFromGpuReset(): void {
-    this.gpuRecoveries++;
-    this.lastGpuRecovery = performance.now();
-    this.gpuLostSeen = false;
-    console.warn('[engine] GPU context reset detected: rebuilding cached canvases and 3D layers');
-    resetCanvasCaches();
+  /** after a GPU crash: rebuild the audio, and make Safari repaint page elements that only move (joystick knob) */
+  private repaintAfterReset(): void {
     this.sound.recoverMusic();
-    // Safari never repaints page elements that only move (the joystick knob lost its gradient): rebuild their layers
     for (const id of ['touch-controls', 'ui-overlay']) {
       const el = document.getElementById(id);
       if (!el) continue;
@@ -7306,6 +7301,15 @@ export class BeatEmUpEngine {
       void el.offsetHeight;
       el.style.display = d;
     }
+  }
+
+  private recoverFromGpuReset(): void {
+    this.gpuRecoveries++;
+    this.lastGpuRecovery = performance.now();
+    this.gpuLostSeen = false;
+    console.warn('[engine] GPU context reset detected: rebuilding cached canvases and 3D layers');
+    resetCanvasCaches();
+    if (!PHONE_NO_RECOVERY) this.repaintAfterReset();
     this.filteredImageCache.clear();
     this.vehRimCache.clear();
     this.craterBlendCache.clear();

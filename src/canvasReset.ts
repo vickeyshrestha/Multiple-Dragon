@@ -8,6 +8,8 @@
  * every cache rebuilds lazily on its next use.
  */
 const handlers: Array<() => void> = [];
+/** Phones / tablets run without today's GPU-crash detection (probe + WebGL watch) and recovery extras */
+export const PHONE_NO_RECOVERY = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
 
 export function onCanvasCacheReset(fn: () => void): void {
   handlers.push(fn);
@@ -91,6 +93,7 @@ function probeWiped(): boolean {
 /** Polled ~1x/s by the engine: true once if a GPU reset happened since the last call. */
 let probeAt = 0;
 export function consumeGpuReset(): boolean {
+  if (PHONE_NO_RECOVERY) return false;
   // the wipe probe reads a pixel back from the GPU: every 3 s is plenty, and keeps the stall off most frames
   const now = performance.now();
   let wiped = false;

@@ -1,3 +1,4 @@
+import { PHONE_NO_RECOVERY } from './canvasReset';
 // Audio Engine: Uploaded MP3 background music + Web Audio API combat SFX
 
 /** Every background-music slot (stages, boss fights, intro, credit roll), mapped to the original soundtrack files. */
@@ -233,7 +234,7 @@ export class SoundEngine {
     // playing but the clock isn't moving: stalled stream
     if (el.currentTime === this.wdTime) {
       this.wdStall += 1.5;
-      if (this.wdStall >= 3) {
+      if (this.wdStall >= (PHONE_NO_RECOVERY ? 6 : 3)) {
         this.wdStall = 0;
         reload();
       }
