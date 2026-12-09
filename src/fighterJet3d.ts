@@ -16,6 +16,15 @@ const MODEL_URL = '/assets/models/player1_fighter_jet.glb';
 const FOV = 30;
 
 let loadState: 'idle' | 'loading' | 'ready' | 'failed' = 'idle';
+// a failed (or stalled) download used to stick for the whole browser session (the jet stayed a yellow triangle until
+// a restart, mostly on iPhones): retry a few times, and ignore a late answer from an abandoned attempt
+let loadGen = 0;
+let loadAttempts = 0;
+let loadStartedAt = 0;
+let loadFailedAt = 0;
+const LOAD_STALL_MS = 25000;
+const LOAD_RETRY_MS = 2500;
+const LOAD_MAX_ATTEMPTS = 6;
 let renderer: THREE.WebGLRenderer | null = null;
 let rendererW = 0;
 let rendererH = 0;
@@ -252,7 +261,18 @@ export function jetModelReady(): boolean {
 }
 
 export function ensureJetModel(): void {
-  if (loadState !== 'idle') return;
+  if (loadState === 'ready') return;
+  const now = performance.now();
+  if (loadState === 'loading' && now - loadStartedAt < LOAD_STALL_MS) return;
+  if (loadState === 'failed' && now - loadFailedAt < LOAD_RETRY_MS) return;
+  if (loadState !== 'idle' && loadAttempts >= LOAD_MAX_ATTEMPTS) {
+    loadState = 'failed'; // give up for this session (the 2D fallback keeps the stage playable)
+    return;
+  }
+  if (loadState === 'loading') console.warn('[jet3d] model load stalled: retrying');
+  const gen = ++loadGen;
+  loadAttempts++;
+  loadStartedAt = now;
   loadState = 'loading';
   void (async () => {
     const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
@@ -262,6 +282,7 @@ export function ensureJetModel(): void {
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
     const gltf = await loader.loadAsync(MODEL_URL);
+    if (gen !== loadGen) return; // an abandoned (stalled) attempt: a newer one owns the model
     const model = gltf.scene;
     model.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(model, true);
@@ -315,11 +336,13 @@ export function ensureJetModel(): void {
     holder.add(model);
   })().then(
     () => {
-      loadState = 'ready';
+      if (gen === loadGen) loadState = 'ready';
     },
     (err) => {
+      if (gen !== loadGen) return;
       console.warn('[jet3d] model load failed', err);
       loadState = 'failed';
+      loadFailedAt = performance.now();
     }
   );
 }
