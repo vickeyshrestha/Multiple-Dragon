@@ -429,6 +429,9 @@ export class BeatEmUpEngine {
   private flyCameraMode = false;
   private oneHitKillMode = false;
   private oneHitMinionsMode = false;
+  /** Dev Mode: bombs never run out in the jet stages / the run & gun */
+  private infBombsJet = false;
+  private infBombsRun = false;
   private snowFootprints: Array<{ x: number; z: number; facing: 1 | -1; life: number; maxLife: number }> = [];
   private rhinos: ChitwanRhino[] = [];
   private ktmHazard = {
@@ -1811,6 +1814,8 @@ export class BeatEmUpEngine {
       flyCamera?: boolean;
       oneHitKill?: boolean;
       oneHitMinions?: boolean;
+      infBombsJet?: boolean;
+      infBombsRun?: boolean;
       startInIcyCave?: boolean;
     }
   ): void {
@@ -1823,6 +1828,8 @@ export class BeatEmUpEngine {
     if (options !== undefined) {
       this.oneHitKillMode = Boolean(options.oneHitKill);
       this.oneHitMinionsMode = !this.oneHitKillMode && Boolean(options.oneHitMinions);
+      this.infBombsJet = Boolean(options.infBombsJet);
+      this.infBombsRun = Boolean(options.infBombsRun);
     }
     const prevP1GameOver = stage >= 2 && !options && this.player.lives <= 0;
     const prevExtras = stage >= 2 && !options ? [...this.extraPlayers] : [];
@@ -2483,6 +2490,7 @@ export class BeatEmUpEngine {
         return kb || (slotIdx === 0 && this.touchChargeHeld) || !!padOf(slotIdx)?.fireHeld;
       },
       devTools,
+      infiniteBombs: kind === '2-2' ? this.infBombsRun : this.infBombsJet,
       pokharaLaneTop: () => this.laneTop,
       pokharaBackdrop: (ctx: CanvasRenderingContext2D, camX: number) => {
         this.mountains123?.updateAndRender(camX, 0, this.elapsed, this.weather.isLightningActive() ? this.weather.getLightningIntensity() : 0);

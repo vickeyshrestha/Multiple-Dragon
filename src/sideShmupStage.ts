@@ -1598,7 +1598,7 @@ export class SideShmupStage {
         const held = this.hostApi.chargeHeld(p.info.slotIdx);
         if (this.combatOn()) {
           this.firePilot(p, dt);
-          if (held) p.charge = Math.min(1, p.charge + dt / 1.1);
+          if (held) p.charge = this.hostApi.infiniteBombs ? 1 : Math.min(1, p.charge + dt / 1.1);
           else if (p.wasHeld) this.releaseCharge(p);
         } else p.charge = 0;
         p.wasHeld = held;

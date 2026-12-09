@@ -1469,7 +1469,7 @@ export class ContraStage {
   }
 
   private bomb(h: Hero): void {
-    h.bombs--;
+    if (!this.hostApi.infiniteBombs) h.bombs--;
     this.hostApi.rumble?.(h.info.slotIdx, 0.75, 0.9, 240);
     this.flash = 1;
     this.shake = 22;

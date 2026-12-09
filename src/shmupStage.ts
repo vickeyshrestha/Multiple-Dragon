@@ -48,6 +48,8 @@ export interface ShmupHost {
   padEdges(slotIdx: number): { bomb: boolean; skip: boolean };
   /** slot uses the keyboard (bomb on A / Space) */
   usesKeyboard(slotIdx: number): boolean;
+  /** Dev Mode: bombs never run out (Stage 3-2, which has none: the plasma beam charges instantly) */
+  infiniteBombs?: boolean;
   /** controller rumble for a slot's own pad (no-op on the keyboard) */
   rumble?(slotIdx: number, strong: number, weak: number, ms: number): void;
   finish(): void;
@@ -1033,7 +1035,7 @@ export class ShmupStage {
 
   private bomb(p: Pilot): void {
     if (p.state !== 'fly' || p.bombs <= 0 || !this.combatOn()) return;
-    p.bombs--;
+    if (!this.hostApi.infiniteBombs) p.bombs--;
     this.hostApi.rumble?.(p.info.slotIdx, 0.7, 0.9, 220);
     p.invuln = Math.max(p.invuln, 2);
     p.shield = Math.max(p.shield, 1.2);

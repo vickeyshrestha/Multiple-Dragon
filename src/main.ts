@@ -393,6 +393,9 @@ let devModeUnlocked = false;
 let devFlyCameraEnabled = false;
 /** dev: 0 = off, 1 = one-hit kills everyone, 2 = one-hit kills regular enemies only (bosses / mini-bosses normal) */
 let devOneHitMode: 0 | 1 | 2 = 0;
+/** Dev Mode: bombs never run out in the jet stages (1-2; 3-2 has no bombs, its plasma beam charges instantly) / the run & gun (2-2) */
+let devInfBombsJet = false;
+let devInfBombsRun = false;
 
 const STAGE_SAVE_KEY = 'cik_stage_save_v1';
 interface LocalStageSave {
@@ -889,6 +892,8 @@ function renderDevModeScreen(): void {
           </select>
           <button id="btn-dev-flycam" class="arcade-btn secondary" style="padding:6px 12px;font-size:10px;border-color:${devFlyCameraEnabled ? '#38bdf8' : '#64748b'};color:${devFlyCameraEnabled ? '#38bdf8' : '#cbd5e1'};">FLY CAMERA: ${devFlyCameraEnabled ? 'ON' : 'OFF'}</button>
           <button id="btn-dev-onehit" class="arcade-btn secondary" style="padding:6px 12px;font-size:10px;border-color:${devOneHitMode ? '#facc15' : '#64748b'};color:${devOneHitMode ? '#facc15' : '#cbd5e1'};">1 HIT KILL: ${devOneHitMode === 1 ? 'ALL' : devOneHitMode === 2 ? 'NON-BOSS ONLY' : 'OFF'}</button>
+          <button id="btn-dev-infbomb-jet" class="arcade-btn secondary" style="padding:6px 12px;font-size:10px;border-color:${devInfBombsJet ? '#f472b6' : '#64748b'};color:${devInfBombsJet ? '#f472b6' : '#cbd5e1'};">INFINITE BOMBS JET (1-2 / 3-2): ${devInfBombsJet ? 'ON' : 'OFF'}</button>
+          <button id="btn-dev-infbomb-run" class="arcade-btn secondary" style="padding:6px 12px;font-size:10px;border-color:${devInfBombsRun ? '#4ade80' : '#64748b'};color:${devInfBombsRun ? '#4ade80' : '#cbd5e1'};">INFINITE BOMBS RUN &amp; GUN (2-2): ${devInfBombsRun ? 'ON' : 'OFF'}</button>
         </div>
         <div class="menu-stack">
           <button id="dev-stage-1" class="arcade-btn">STAGE 1-1: KATHMANDU</button>
@@ -918,6 +923,14 @@ function renderDevModeScreen(): void {
     devOneHitMode = ((devOneHitMode + 1) % 3) as 0 | 1 | 2;
     renderDevModeScreen();
   });
+  document.getElementById('btn-dev-infbomb-jet')?.addEventListener('click', () => {
+    devInfBombsJet = !devInfBombsJet;
+    renderDevModeScreen();
+  });
+  document.getElementById('btn-dev-infbomb-run')?.addEventListener('click', () => {
+    devInfBombsRun = !devInfBombsRun;
+    renderDevModeScreen();
+  });
 
   const launchStage = async (stage: 1 | 2 | 3 | 4 | 5, startInIcyCave = false, shmup: false | '1-2' | '3-1' | '2-2' = false) => {
     overlay.innerHTML = '';
@@ -940,6 +953,8 @@ function renderDevModeScreen(): void {
       flyCamera: devFlyCameraEnabled,
       oneHitKill: devOneHitMode === 1,
       oneHitMinions: devOneHitMode === 2,
+      infBombsJet: devInfBombsJet,
+      infBombsRun: devInfBombsRun,
       startInIcyCave,
     });
     // Stage 1-2 / 3-1 are the jet shmups flown after Stage 1 / Stage 3: start from that stage's state and jump straight in
