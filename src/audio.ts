@@ -343,7 +343,9 @@ export class SoundEngine {
     }
   }
 
-  startMusic(stage: 1 | 2 | 3 | 4 | 5 = this.currentStage): void {
+  /** `fromStart`: a fresh stage start (New Game / stage select / Main Menu -> stage) rewinds the stage BGM too;
+   *  mid-stage returns to it (after a mini-boss, a revive) keep its position. */
+  startMusic(stage: 1 | 2 | 3 | 4 | 5 = this.currentStage, fromStart = false): void {
     this.stopIntroMusic();
     this.stopEndingMusic();
     this.currentStage = stage;
@@ -360,6 +362,10 @@ export class SoundEngine {
     }
     const active = this.ensureStageBgm();
     this.pauseAllBgmTracks(active);
+    if (fromStart) {
+      active.pause();
+      active.currentTime = 0;
+    }
     this.want(active);
     active.muted = this.muted;
     if (!this.muted && active.paused) {

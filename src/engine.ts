@@ -2035,7 +2035,7 @@ export class BeatEmUpEngine {
     this.sessionId = existingSessionId;
     this.lastCheckpointSaved = -1;
     this.sound.bossMode = false;
-    this.sound.startMusic(stage);
+    this.sound.startMusic(stage, true); // every stage start plays its BGM from the top
     this.weather.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     this.foliage3d.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     this.stage5World3d?.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
