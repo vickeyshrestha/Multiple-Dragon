@@ -39,6 +39,8 @@ import { drawRhino3D, ensureRhinoModel, rhinoFootprint, rhinoModelFailed, rhinoM
 import { ensureRhinoSprites, getRhinoStandFrame, getRhinoWalkFrame, RHINO_DRAW_SCALE, rhinoSpritesReady, type StreetRhino } from './rhinoBystander';
 import { ensureGunnerSprites, getGunnerCombatFrame, getGunnerWalkFrame, GUNNER_POSE, GUNNER_SCALE, GUNNER_STRIDE_PX, gunnerSpritesReady, type GunnerFrame } from './mercenaryGunner';
 /** Which side the head is on in each lying K.O. frame as drawn unflipped: 1 = right, -1 = left. */
+/** Final Stage: plays (from the top) for each Quesadilla dialogue line, cut the moment another line shows */
+const QUESADILLA_VOICE = '/audio/voice/quesadilla_voice.mp3';
 const STAGE_LOAD_TITLE: Record<number, string> = { 1: 'STAGE 1-1', 2: 'STAGE 2-1', 3: 'STAGE 3-1', 4: 'STAGE 4', 5: 'FINAL STAGE' };
 const KO_HEAD_SIDE: Record<string, 1 | -1> = {
   'enemy_91_dead.png': 1,
@@ -1679,6 +1681,22 @@ export class BeatEmUpEngine {
     return mode === 'intro' ? story.bossIntroDialogue : story.bossOutroDialogue;
   }
 
+  /** which Quesadilla line the voice is playing for (mode:step), or null */
+  private quesVoiceKey: string | null = null;
+  /** Every frame: a NEW Quesadilla line restarts his voice from the top; any other speaker / no dialogue stops it. */
+  private syncQuesadillaVoice(): void {
+    const cs = this.bossCutscene;
+    let key: string | null = null;
+    if (cs && this.currentStage === 5 && this.running) {
+      const ln = this.getBossDialogueLines(cs.mode)[cs.step];
+      if (ln && ln.speaker === 'boss' && /QUESADILLA/i.test(ln.name)) key = `${cs.mode}:${cs.step}`;
+    }
+    if (key === this.quesVoiceKey) return;
+    if (this.quesVoiceKey) this.sound.stopVoiceClip(QUESADILLA_VOICE);
+    this.quesVoiceKey = key;
+    if (key) this.sound.playRawClip(QUESADILLA_VOICE, 1);
+  }
+
   private advanceBossCutscene(): void {
     const cs = this.bossCutscene;
     if (!cs) return;
@@ -2051,6 +2069,7 @@ export class BeatEmUpEngine {
     if (stage === 1) ensureMachineModel('excavator'); // Stage 1-1 mini-boss (replaces the roadblock car)
     if (stage === 2) ensureMachineModel('truck'); // Stage 2-1 mini-boss right before Boss Vickey
     if (stage === 5) ensurePoliceTruckModel(); // Nepal Police ally in the first Quesadilla fight
+    if (stage === 5) this.sound.warmVoices([QUESADILLA_VOICE]);
     setSoftShadowsByDefault(stage === 5); // open snowfield daylight: feathered silhouette shadows
     this.sound.warmVoices(['/audio/voice/airstrike.mp3', ALIEN_EXTRACT_VOICE]);
     ensureUfoModel(); // live 3D UFO (boss abductions, epilogues, cave extraction, true ending)
@@ -2473,6 +2492,8 @@ export class BeatEmUpEngine {
 
   public stop(): void {
     this.running = false;
+    this.quesVoiceKey = null;
+    this.sound.stopVoiceClip(QUESADILLA_VOICE);
     if (this.shmup) {
       this.shmup.destroy();
       this.shmup = null;
@@ -2933,6 +2954,7 @@ export class BeatEmUpEngine {
         }
         this.update(simDt);
       }
+      this.syncQuesadillaVoice();
       this.render();
     } catch (err) {
       console.error('Game loop error:', err);
@@ -5374,8 +5396,8 @@ export class BeatEmUpEngine {
       this.cameraX = ps.savedCamX;
       ps.skyLift = 0;
       this.policeSpecial = null;
-      this.heroThankTimer = 2.6;
-      this.sound.speakCopLine(variant === 3 ? 'Air support complete. Good hunting' : 'Thank you, I owe you a big one', 1.05);
+      // (the hero no longer thanks the police after the special)
+      if (variant === 3) this.sound.speakCopLine('Air support complete. Good hunting', 1.05);
     }
   }
 
@@ -5537,8 +5559,7 @@ export class BeatEmUpEngine {
       this.cameraX = ps.savedCamX;
       this.cameraY = 0;
       this.policeSpecial = null;
-      this.heroThankTimer = 2.6;
-      this.sound.speakCopLine('Thank you, I owe you a big one', 1.05);
+      // (the hero no longer thanks the police after the special)
     }
   }
 

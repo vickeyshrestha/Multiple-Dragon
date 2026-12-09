@@ -1178,6 +1178,34 @@ export class SoundEngine {
     set.clear();
   }
 
+  /** A clip played as-is (no voice EQ: creature roars keep their low end); stopped with stopVoiceClip(url). */
+  public playRawClip(url: string, gain = 1): void {
+    if (this.muted) return;
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    this.cancelledVoices.delete(url);
+    void this.getVoiceBuffer(url).then((buf) => {
+      if (!buf || this.muted || this.cancelledVoices.has(url)) return;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const g = ctx.createGain();
+      g.gain.value = gain;
+      src.connect(g);
+      g.connect(ctx.destination);
+      let set = this.activeVoices.get(url);
+      if (!set) {
+        set = new Set();
+        this.activeVoices.set(url, set);
+      }
+      set.add(src);
+      src.onended = () => {
+        this.activeVoices.get(url)?.delete(src);
+        g.disconnect();
+      };
+      src.start();
+    });
+  }
+
   /** Fetch + decode voice lines ahead of time so the first play has no delay. */
   public warmVoices(urls: string[]): void {
     for (const u of urls) void this.getVoiceBuffer(u);
