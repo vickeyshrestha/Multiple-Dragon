@@ -11,7 +11,7 @@
  * Everything is pooled (bullets, shots, stars, particles) so a dense screen costs no allocations per frame.
  */
 import { drawJet3D, ensureJetModel, JET_PAINT, jetModelSettled } from './fighterJet3d';
-import { ShmupLoader } from './shmupLoader';
+import { PHONE, ShmupLoader } from './shmupLoader';
 import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 import { drawUfo3D, ensureUfoModel, ufo3dBroken, ufoModelSettled, ufoPortraitCanvas } from './ufo3d';
 import { chovarPortrait, chovarProject, chovarSettled, chovarUnproject, ensureChovarModel, planeDepth, renderChovar, type ChovarFrame } from './chovarDragon3d';
@@ -338,9 +338,7 @@ export class ShmupStage {
       hostApi.sound.playJetRoar(2.4);
       this.show.start();
     };
-    // TEST: phones fly Stage 1-2 without the loading screen, as before it existed
-    const phone = TOUCH_UI || navigator.maxTouchPoints > 0;
-    if (phone) begin();
+    if (PHONE) begin(); // phones: no LOADING screen
     else this.loader = new ShmupLoader(this.warmSteps(), 'STAGE 1-2', begin);
   }
 

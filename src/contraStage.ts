@@ -18,7 +18,7 @@ import { buildLevel, GY, VH, WF, WS, ZONE_NAMES, type CapKind, type Cue, type ET
 import { RetroWaterShader } from './waterShader';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { dinoFrames, dinoFramesSettled, ensureDinoFrames } from './dino3d';
-import { promiseStep, ShmupLoader, type WarmStep } from './shmupLoader';
+import { PHONE, promiseStep, ShmupLoader, type WarmStep } from './shmupLoader';
 import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 import { ensureSoldierFrames, soldierFrames, soldierFramesSettled } from './soldier3d';
 import { bridgeArt, bridgeArtSettled, ensureBridgeArt } from './bridge3d';
@@ -479,12 +479,14 @@ export class ContraStage {
     this.view();
     infos.forEach((info) => this.addHero(info, 120 + this.heroes.length * 60));
     hostApi.canvas.addEventListener('pointerdown', this.onPointerDown);
-    this.loader = new ShmupLoader(this.warmSteps(infos.map((i) => i.fighter)), 'STAGE 2-2', () => {
+    const begin = () => {
       this.loader = null;
       hostApi.sound.playContraMusic(false);
       this.titleT = 4.2;
       if (hostApi.devTools) this.devHint = 9;
-    });
+    };
+    if (PHONE) begin(); // phones: no LOADING screen
+    else this.loader = new ShmupLoader(this.warmSteps(infos.map((i) => i.fighter)), 'STAGE 2-2', begin);
   }
 
   /** LOADING phase: hero sheets keyed, 3D creatures / soldiers / bridge baked, both boss models loaded and drawn once

@@ -1,6 +1,6 @@
 import { SoundEngine } from './audio';
 import { preloadStageTextures, warmStageTextures } from './texturePreload';
-import { promiseStep, ShmupLoader, type WarmStep } from './shmupLoader';
+import { PHONE, promiseStep, ShmupLoader, type WarmStep } from './shmupLoader';
 import { chickenModelSettled } from './chicken3d';
 import { dragonModelSettled } from './crystalDragon3d';
 import { ufoModelSettled } from './ufo3d';
@@ -2305,9 +2305,12 @@ export class BeatEmUpEngine {
       this.tankWave = w && !w.spawned ? w : null;
     }
 
-    this.stageLoad = new ShmupLoader(this.stageLoadSteps(stage), STAGE_LOAD_TITLE[stage], () => {
-      this.stageLoad = null;
-    });
+    // phones: no LOADING screen (as before it existed); PC keeps it
+    this.stageLoad = PHONE
+      ? null
+      : new ShmupLoader(this.stageLoadSteps(stage), STAGE_LOAD_TITLE[stage], () => {
+          this.stageLoad = null;
+        });
 
     this.running = true;
     this.paused = false;

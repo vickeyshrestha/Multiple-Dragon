@@ -14,7 +14,9 @@ export interface WarmStep {
   model?: boolean;
 }
 
-const PHONE = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+/** Phones / tablets play every stage without the LOADING screen (as before it existed): its burst of GPU work
+ *  crashed Safari's GPU process on iPhones and cut the music. PC keeps it. */
+export const PHONE = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
 
 /** a slow link never hangs the stage: after this the stage starts anyway (the modules fall back as before) */
 const MAX_WAIT = 20;
