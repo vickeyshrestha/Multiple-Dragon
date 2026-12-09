@@ -8,7 +8,13 @@ export interface WarmStep {
   ready: () => boolean;
   /** draw it once offscreen (compiles its shader programs); optional */
   warm?: (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
+  /** a 3D model the stage only needs later (a boss, an enemy vehicle): phones load it but skip the warm draw.
+   *  Each warm draw opens a GPU context that closes again seconds into play; on iPhones that burst crashed
+   *  Safari's GPU process (music cut out, the Alienship went black) and cut the music at stage start. */
+  model?: boolean;
 }
+
+const PHONE = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
 
 /** a slow link never hangs the stage: after this the stage starts anyway (the modules fall back as before) */
 const MAX_WAIT = 20;
@@ -43,7 +49,7 @@ export class ShmupLoader {
       if (!this.allReady() && !timedOut) return;
       // one warm draw per frame
       const s = this.steps[this.warmIdx++];
-      if (s.warm && s.ready()) {
+      if (s.warm && s.ready() && !(s.model && PHONE)) {
         try {
           if (!this.scratch) this.scratch = document.createElement('canvas');
           const c = this.scratch;

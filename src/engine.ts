@@ -2323,15 +2323,15 @@ export class BeatEmUpEngine {
     const steps: WarmStep[] = [
       promiseStep(preloadStageTextures(stage, 20000)),
       { ready: () => this.sprites.loaded, warm: (c) => this.sprites.warmGpu(c) },
-      { ready: ufoModelSettled, warm: (c, w, h) => void drawUfo3D(c, { key: 'warm', x: w / 2, y: h / 2, width: 300, time: 0, viewH: h }) },
+      { ready: ufoModelSettled, model: true, warm: (c, w, h) => void drawUfo3D(c, { key: 'warm', x: w / 2, y: h / 2, width: 300, time: 0, viewH: h }) },
     ];
     const machine = (kind: MachineKind): WarmStep => ({
-      ready: () => machineModelSettled(kind),
+      ready: () => machineModelSettled(kind), model: true,
       warm: (c, w, h) => void drawMachine3D(c, kind, { screenX: w / 2, groundY: h * 0.75, lenPx: 320, heading: 0, wheelSpin: 0 }),
     });
     if (stage === 1) {
       steps.push(
-        { ready: heliModelSettled, warm: (c, w, h) => void drawHeli3D(c, { x: w / 2, y: h * 0.35, lengthPx: 320, viewW: w, viewH: h, yaw: 0, pitch: 0, roll: 0, time: 0 }) },
+        { ready: heliModelSettled, model: true, warm: (c, w, h) => void drawHeli3D(c, { x: w / 2, y: h * 0.35, lengthPx: 320, viewW: w, viewH: h, yaw: 0, pitch: 0, roll: 0, time: 0 }) },
         machine('excavator'),
         promiseStep(ensureMonkeySprites())
       );
@@ -2339,7 +2339,7 @@ export class BeatEmUpEngine {
     if (stage === 2) steps.push(machine('truck'));
     if (stage === 2 || stage === 4) {
       steps.push({
-        ready: tankModelSettled,
+        ready: tankModelSettled, model: true,
         warm: (c, w, h) => {
           const rig = acquireTankRig();
           if (!rig) return;
@@ -2354,7 +2354,7 @@ export class BeatEmUpEngine {
     if (stage === 1 || stage === 2 || stage === 3 || stage === 5) steps.push(promiseStep(ensureGunnerSprites()));
     if (stage === 4) {
       steps.push({
-        ready: chickenModelSettled,
+        ready: chickenModelSettled, model: true,
         warm: (c, w, h) => {
           for (const kind of ['rooster', 'hen'] as ChickenKind[]) {
             drawChicken3D(c, { kind, screenX: w / 2, groundY: h * 0.75, heightPx: 54, yaw: 0, pitch: 0, roll: 0, hopPx: 0, azimuth: 0, elevation: 0.3 });
@@ -2365,19 +2365,19 @@ export class BeatEmUpEngine {
     if (stage === 5) {
       steps.push(
         {
-          ready: dragonModelSettled,
+          ready: dragonModelSettled, model: true,
           warm: (_c, w, h) => {
             const pt = unprojectDragonPoint(w / 2, h * 0.4, -10, w, h);
             renderDragon(w, h, 0, { x: pt.x, y: pt.y, z: pt.z, yaw: 0, pitch: 0, roll: 0, anim: 'fly' });
           },
         },
         {
-          ready: rhinoModelSettled,
+          ready: rhinoModelSettled, model: true,
           warm: (c, w, h) =>
             void drawRhino3D(c, { id: 'warm', screenX: w / 2, groundY: h * 0.75, heightPx: 200, phase: 0, standing: true, yaw: 0, pitch: 0, roll: 0, azimuth: 0, elevation: 0.25 }),
         },
         {
-          ready: policeTruckSettled,
+          ready: policeTruckSettled, model: true,
           warm: (c, w, h) => void drawPoliceTruck3D(c, { screenX: w / 2, groundY: h * 0.75, lenPx: 320, heading: 0, aimYaw: 0, wheelSpin: 0 }),
         },
         { ready: () => true, warm: () => this.stage5World3d?.warmIcyCave(this.cameraX, this.cameraY) }

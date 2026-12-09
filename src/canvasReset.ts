@@ -89,8 +89,15 @@ function probeWiped(): boolean {
 }
 
 /** Polled ~1x/s by the engine: true once if a GPU reset happened since the last call. */
+let probeAt = 0;
 export function consumeGpuReset(): boolean {
-  const wiped = probeWiped();
+  // the wipe probe reads a pixel back from the GPU: every 3 s is plenty, and keeps the stall off most frames
+  const now = performance.now();
+  let wiped = false;
+  if (now >= probeAt) {
+    probeAt = now + 3000;
+    wiped = probeWiped();
+  }
   if (wiped) gpuStats.wipes++;
   const hit = glResetSeen || wiped;
   glResetSeen = false;

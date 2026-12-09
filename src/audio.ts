@@ -79,7 +79,7 @@ export class SoundEngine {
     if (typeof window !== 'undefined') {
       // Mobile browsers only allow audio playback started inside a user gesture.
       // Keep listening on every gesture so any blocked track is (re)started immediately.
-      const unlock = () => this.unlockAllAudio();
+      const unlock = (e: Event) => this.unlockAllAudio(e);
       // touch: Chrome / Safari only count pointerup / touchend as the audio-unlocking gesture, not a touch pointerdown
       for (const evt of ['pointerdown', 'pointerup', 'touchend', 'keydown']) {
         window.addEventListener(evt, unlock, { capture: true, passive: true });
@@ -144,6 +144,15 @@ export class SoundEngine {
    * outside a gesture, and the player is always tapping in a fight).
    */
   public recoverMusic(): void {
+    // rebuild now (works when iOS still allows it) and again on the next tap: a new AudioContext / <audio> started
+    // outside a tap stays suspended / silent on iOS ("ctx:suspended" after a crash), one made inside a tap plays
+    this.rebuildAudio();
+    this.rebuildOnTap = true;
+  }
+
+  private rebuildOnTap = false;
+
+  private rebuildAudio(): void {
     const old = this.wanted;
     let wantedKey: MusicKey | null = null;
     let at = 0;
@@ -188,6 +197,9 @@ export class SoundEngine {
     }
     if (at > 0) el.addEventListener('loadedmetadata', () => { try { if (el.currentTime < 0.5) el.currentTime = at; } catch { /* ignore */ } }, { once: true });
     this.want(el);
+    // a synthetic good sample: the second rebuild (on the next tap) carries on from here, not from the new element's 0
+    this.goodPos = at;
+    this.goodAt = performance.now();
     if (this.muted || this.intentionallyPaused) return;
     el.muted = false;
     void el.play().catch(() => {}); // blocked: the next tap (unlockAllAudio, primed reset above) starts it
@@ -221,7 +233,7 @@ export class SoundEngine {
     // playing but the clock isn't moving: stalled stream
     if (el.currentTime === this.wdTime) {
       this.wdStall += 1.5;
-      if (this.wdStall >= 6) {
+      if (this.wdStall >= 3) {
         this.wdStall = 0;
         reload();
       }
@@ -313,8 +325,13 @@ export class SoundEngine {
    * elements once so later programmatic play() calls are allowed on iOS/Android,
    * and restarts the active track if the browser blocked it earlier.
    */
-  public unlockAllAudio(): void {
+  public unlockAllAudio(e?: Event): void {
     if (this.muted) return;
+    // after a GPU process crash: rebuild inside a real tap (touchend / pointerup / key), never a touch-down
+    if (this.rebuildOnTap && e && e.type !== 'pointerdown') {
+      this.rebuildOnTap = false;
+      this.rebuildAudio();
+    }
     const active = this.getActiveTrack();
     if (this.primed && this.ctx?.state === 'running' && (!active || !active.paused)) {
       return;

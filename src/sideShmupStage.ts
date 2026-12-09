@@ -315,6 +315,7 @@ export class SideShmupStage {
       },
       {
         ready: sanctumSettled,
+        model: true,
         warm: (_c: CanvasRenderingContext2D, w: number, h: number) => {
           const d = sanctumPlaneDepth(w, h);
           const pt = sanctumUnproject(w / 2, h / 2, d, w, h);
