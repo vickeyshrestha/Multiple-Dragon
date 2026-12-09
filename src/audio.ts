@@ -133,7 +133,7 @@ export class SoundEngine {
   public diagnostics(): string {
     const el = this.wanted;
     const tr = el ? `${el.paused ? 'PAUSED' : 'play'} rs${el.readyState} t${el.currentTime.toFixed(1)}${el.error ? ' ERR' + el.error.code : ''}` : 'none';
-    return `audio ctx:${this.ctx?.state ?? 'none'} muted:${this.muted} music:${tr}`;
+    return `audio ctx:${this.ctx?.state ?? 'none'} muted:${this.muted} music:${tr} reloads:${this.wdReloads} replays:${this.wdReplays}`;
   }
 
   /**
@@ -210,14 +210,20 @@ export class SoundEngine {
     if (!el || this.muted || this.intentionallyPaused || (typeof document !== 'undefined' && document.hidden)) return;
     if (el !== this.getActiveTrack()) return;
     const reload = () => {
-      const t = el.currentTime;
+      this.wdReloads++;
+      // carry on from the last position it was heard playing (a re-fetched element starts at 0 until it can seek)
+      const t = this.goodPos >= 0 ? this.goodPos : el.currentTime;
       const src = el.currentSrc || el.src;
       el.src = src;
       el.load();
-      try {
-        el.currentTime = t;
-      } catch {
-        /* not seekable yet */
+      if (t > 0.5) {
+        el.addEventListener('loadedmetadata', () => {
+          try {
+            el.currentTime = t;
+          } catch {
+            /* not seekable */
+          }
+        }, { once: true });
       }
       void el.play().catch(() => {});
     };
@@ -226,20 +232,33 @@ export class SoundEngine {
       return;
     }
     if (el.paused) {
+      this.wdReplays++;
       el.muted = false;
       void el.play().catch(() => {}); // blocked: unlockAllAudio retries on the next tap
       return;
     }
-    // playing but the clock isn't moving: stalled stream
-    if (el.currentTime === this.wdTime) {
-      this.wdStall += 1.5;
-      if (this.wdStall >= 3) {
-        this.wdStall = 0;
-        reload();
-      }
-    } else this.wdStall = 0;
-    this.wdTime = el.currentTime;
+    // Playing but the clock isn't moving. While the element still has data to play (readyState >= 3) that is just a
+    // busy page (a phone setting up a stage reads a stale clock), not a stall. A stream that is really out of data is
+    // only re-fetched after a long wait: re-fetching restarts its download, and a short timer kept restarting the
+    // stage BGM over and over on phones.
+    const now = performance.now();
+    const real = this.wdLast > 0 ? Math.min(3, (now - this.wdLast) / 1000) : 0;
+    this.wdLast = now;
+    if (el.readyState >= 3 || el.currentTime !== this.wdTime) {
+      this.wdStall = 0;
+      this.wdTime = el.currentTime;
+      return;
+    }
+    this.wdStall += real;
+    if (this.wdStall >= 12) {
+      this.wdStall = 0;
+      reload();
+    }
   }
+
+  private wdLast = 0;
+  private wdReloads = 0;
+  private wdReplays = 0;
 
   private ensureCtx(): AudioContext | null {
     if (this.muted) return null;
