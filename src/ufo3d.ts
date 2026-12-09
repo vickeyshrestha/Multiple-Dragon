@@ -43,7 +43,10 @@ const under = new THREE.PointLight(0x67e8f9, 3, 2.2, 1.6);
 /** Phones: no PMREM reflection environment, no shadow pass, no MSAA, and a less metallic hull lit by the lights
  *  alone. The PMREM build was the heaviest GPU job of Stage 1-2 on iPhones (Safari's GPU process crashed at the
  *  boss), and a metal hull whose environment is lost renders black. This hull never depends on it. */
-const LITE = isTouchDevice();
+// The Android APK (Capacitor) keeps the full look: it never showed the crash. Only phone browsers (Vercel) go lite.
+const capacitor = (typeof window !== 'undefined' ? (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean; platform?: string } }).Capacitor : undefined);
+const IN_APK = !!capacitor && (typeof capacitor.isNativePlatform === 'function' ? capacitor.isNativePlatform() : !!capacitor.platform && capacitor.platform !== 'web');
+const LITE = isTouchDevice() && !IN_APK;
 
 {
   scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e1b4b, LITE ? 1.05 : 0.55));
