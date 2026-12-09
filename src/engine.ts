@@ -7263,8 +7263,7 @@ export class BeatEmUpEngine {
       `gl lost ${gpuStats.glLost} restored ${gpuStats.glRestored} wipes ${gpuStats.wipes} recoveries ${this.gpuRecoveries}`,
       this.sound.diagnostics(),
       `2d lost:${this.ctx.isContextLost?.() ?? '?'} stage:${this.currentStage}${this.shmup ? ' shmup' : ''} fps:${Math.round(1000 / Math.max(1, this.frameTimeAvg))}`,
-    ].join('
-');
+    ].join('\n');
   }
 
   private recoverFromGpuReset(): void {
