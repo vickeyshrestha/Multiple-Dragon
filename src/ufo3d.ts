@@ -40,11 +40,15 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 50);
 const key = new THREE.DirectionalLight(0xffd9a0, 2.6);
 const under = new THREE.PointLight(0x67e8f9, 3, 2.2, 1.6);
+/** Phones: no PMREM reflection environment, no shadow pass, no MSAA, and a less metallic hull lit by the lights
+ *  alone. The PMREM build was the heaviest GPU job of Stage 1-2 on iPhones (Safari's GPU process crashed at the
+ *  boss), and a metal hull whose environment is lost renders black. This hull never depends on it. */
+const LITE = isTouchDevice();
 
 {
-  scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e1b4b, 0.55));
+  scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e1b4b, LITE ? 1.05 : 0.55));
   key.position.set(-1.4, 2.4, 1.6);
-  key.castShadow = true;
+  key.castShadow = !LITE;
   key.shadow.bias = -0.0008;
   key.shadow.normalBias = 0.01;
   const sc = key.shadow.camera;
@@ -125,16 +129,16 @@ async function loadTemplate(): Promise<void> {
   rig.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
-    m.castShadow = true; // self-shadowing across the tiered hull rings
-    m.receiveShadow = true;
+    m.castShadow = !LITE; // self-shadowing across the tiered hull rings
+    m.receiveShadow = !LITE;
     m.frustumCulled = false;
     for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
       if (seen.has(mat)) continue;
       seen.add(mat);
       const s = mat as THREE.MeshStandardMaterial;
       if (!s.isMeshStandardMaterial) continue;
-      s.metalness = 0.78;
-      s.roughness = 0.26;
+      s.metalness = LITE ? 0.3 : 0.78;
+      s.roughness = LITE ? 0.42 : 0.26;
       s.emissiveIntensity = 1.35;
       s.envMapIntensity = 1.0;
       s.needsUpdate = true;
@@ -175,13 +179,13 @@ function getRenderer(): THREE.WebGLRenderer | null {
   if (!renderer) {
     try {
       const canvas = document.createElement('canvas');
-      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !LITE, powerPreference: 'high-performance' });
       watchGlCanvas(renderer.domElement);
       renderer.setClearColor(0x000000, 0);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.15;
-      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.enabled = !LITE;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       const ms = isTouchDevice() ? 256 : 512;
       key.shadow.mapSize.set(ms, ms);
@@ -192,7 +196,7 @@ function getRenderer(): THREE.WebGLRenderer | null {
       return null;
     }
     // procedural studio environment for the specular hull (generated once per context)
-    void import('three/examples/jsm/environments/RoomEnvironment.js').then(({ RoomEnvironment }) => {
+    if (!LITE) void import('three/examples/jsm/environments/RoomEnvironment.js').then(({ RoomEnvironment }) => {
       if (!renderer || envTex) return;
       const pm = new THREE.PMREMGenerator(renderer);
       const room = new RoomEnvironment();
