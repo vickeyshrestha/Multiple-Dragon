@@ -17,11 +17,12 @@ import { alienSprites, blit, bossPortrait, creatureArt, HERO_H, heroRunDiag, her
 import { buildLevel, GY, VH, WF, WS, ZONE_NAMES, type CapKind, type Cue, type EType, type Level, type ObstKind, type Plat, type RadioId, type SpawnSpec } from './contraLevel';
 import { RetroWaterShader } from './waterShader';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
-import { dinoFrames, ensureDinoFrames } from './dino3d';
-import { ensureSoldierFrames, soldierFrames } from './soldier3d';
-import { bridgeArt, ensureBridgeArt } from './bridge3d';
-import { dragonMouth, dragonPoint, DRAGON_BOX, ensureDragonModel, renderDragon, type DragonPose } from './stormDragon3d';
-import { ensureStagModel, renderStag, STAG_BOX, STAG_CY, STAG_SCALE, stagPoint, type StagPose } from './spiritStag3d';
+import { dinoFrames, dinoFramesSettled, ensureDinoFrames } from './dino3d';
+import { promiseStep, ShmupLoader, type WarmStep } from './shmupLoader';
+import { ensureSoldierFrames, soldierFrames, soldierFramesSettled } from './soldier3d';
+import { bridgeArt, bridgeArtSettled, ensureBridgeArt } from './bridge3d';
+import { dragonMouth, dragonPoint, DRAGON_BOX, dragonSettled, ensureDragonModel, renderDragon, type DragonPose } from './stormDragon3d';
+import { ensureStagModel, renderStag, STAG_BOX, STAG_CY, STAG_SCALE, stagPoint, stagSettled, type StagPose } from './spiritStag3d';
 import type { ShmupHost, ShmupPilotInfo } from './shmupStage';
 import type { FighterId } from './types';
 
@@ -476,9 +477,32 @@ export class ContraStage {
     this.view();
     infos.forEach((info) => this.addHero(info, 120 + this.heroes.length * 60));
     hostApi.canvas.addEventListener('pointerdown', this.onPointerDown);
-    hostApi.sound.playContraMusic(false);
-    this.titleT = 4.2;
-    if (hostApi.devTools) this.devHint = 9;
+    this.loader = new ShmupLoader(this.warmSteps(infos.map((i) => i.fighter)), 'STAGE 2-2', () => {
+      this.loader = null;
+      hostApi.sound.playContraMusic(false);
+      this.titleT = 4.2;
+      if (hostApi.devTools) this.devHint = 9;
+    });
+  }
+
+  /** LOADING phase: hero sheets keyed, 3D creatures / soldiers / bridge baked, both boss models loaded and drawn once
+   *  (they used to stream in mid-stage), then one full frame offscreen, so the stage never hitches while playing */
+  private loader: ShmupLoader | null = null;
+  private warmSteps(fighters: FighterId[]): WarmStep[] {
+    ensureDragonModel();
+    ensureStagModel();
+    const fs = [...new Set(fighters)];
+    return [
+      ...fs.map((f) => ({ ready: () => !!(heroSheet(f) && heroWalk(f) && heroRunDiag(f) && heroUp(f)) })),
+      { ready: () => !!alienSprites() },
+      { ready: () => !!terrainArt() },
+      { ready: dinoFramesSettled },
+      { ready: soldierFramesSettled },
+      { ready: bridgeArtSettled },
+      { ready: dragonSettled, warm: () => void renderDragon(this.midPose(), Math.round(DRAGON_BOX * this.k)) },
+      { ready: stagSettled, warm: () => void renderStag(this.stagPose(), Math.round(STAG_BOX * this.k)) },
+      promiseStep(Promise.resolve(), (c) => this.render(c)),
+    ];
   }
 
   get docked(): boolean {
@@ -496,6 +520,7 @@ export class ContraStage {
 
   // ------------------------------------------------------------ input
   onKey(code: string): void {
+    if (this.loader) return; // LOADING screen: no input yet
     if (code === 'KeyZ' || code === 'Enter') this.radio.skip();
     if (!this.hostApi.devTools) return;
     const wp: Record<string, Weapon> = { Digit1: 'N', Digit2: 'S', Digit3: 'L', Digit4: 'H' };
@@ -963,6 +988,11 @@ export class ContraStage {
 
   // ------------------------------------------------------------ update
   update(rawDt: number): void {
+    if (this.loader) {
+      this.view();
+      this.loader.update(Math.min(rawDt, 0.1), this.W, this.fullH);
+      return;
+    }
     const dt = Math.min(1 / 30, rawDt * 1.3);
     this.time += dt;
     this.view();
@@ -3883,6 +3913,11 @@ export class ContraStage {
 
   // ================================================================ RENDER
   render(ctx: CanvasRenderingContext2D): void {
+    if (this.loader && ctx === this.ctx) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      this.loader.draw(ctx, this.W, this.fullH);
+      return;
+    }
     const W = this.W;
     const H = this.fullH;
     ctx.setTransform(1, 0, 0, 1, 0, 0);

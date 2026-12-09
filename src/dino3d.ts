@@ -176,6 +176,11 @@ export interface DinoFrames {
 
 const frames: Partial<Record<Species, DinoFrames>> = {};
 let started = false;
+let bakeSettled = false;
+/** baked OR failed (the stage loader stops waiting) */
+export function dinoFramesSettled(): boolean {
+  return bakeSettled;
+}
 
 export function dinoFrames(s: Species): DinoFrames | null {
   return frames[s] ?? null;
@@ -225,7 +230,11 @@ export function ensureDinoFrames(): void {
         renderer.forceContextLoss();
       }
     }
-  })();
+  })()
+    .catch(() => undefined)
+    .finally(() => {
+      bakeSettled = true;
+    });
 }
 
 function bake(renderer: THREE.WebGLRenderer, sp: Species, root: THREE.Object3D): DinoFrames {

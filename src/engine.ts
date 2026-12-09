@@ -1,5 +1,14 @@
 import { SoundEngine } from './audio';
-import { warmStageTextures } from './texturePreload';
+import { preloadStageTextures, warmStageTextures } from './texturePreload';
+import { promiseStep, ShmupLoader, type WarmStep } from './shmupLoader';
+import { chickenModelSettled } from './chicken3d';
+import { dragonModelSettled } from './crystalDragon3d';
+import { ufoModelSettled } from './ufo3d';
+import { tankModelSettled } from './tank3d';
+import { policeTruckSettled } from './policeTruck3d';
+import { machineModelSettled } from './heavyMachine3d';
+import { heliModelSettled } from './heli3d';
+import { rhinoModelSettled } from './rhino3d';
 import { getGraphicsSettings, isMaxFeatureOn, applyGraphicsPreset, updateGraphicsSettings, setMaxFeature, MAX_FEATURE_LABELS, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
 import { CHARACTER_STORIES, CRYSTALWING_FAREWELL_LINE, getPoliceThanksDialogue, CRYSTALWING_TAUNTS, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue, QUESADILLA_MINI_DEFEAT_DIALOGUE } from './characterStories';
 import { Foliage3DEngine } from './foliage3d';
@@ -30,6 +39,7 @@ import { drawRhino3D, ensureRhinoModel, rhinoFootprint, rhinoModelFailed, rhinoM
 import { ensureRhinoSprites, getRhinoStandFrame, getRhinoWalkFrame, RHINO_DRAW_SCALE, rhinoSpritesReady, type StreetRhino } from './rhinoBystander';
 import { ensureGunnerSprites, getGunnerCombatFrame, getGunnerWalkFrame, GUNNER_POSE, GUNNER_SCALE, GUNNER_STRIDE_PX, gunnerSpritesReady, type GunnerFrame } from './mercenaryGunner';
 /** Which side the head is on in each lying K.O. frame as drawn unflipped: 1 = right, -1 = left. */
+const STAGE_LOAD_TITLE: Record<number, string> = { 1: 'STAGE 1-1', 2: 'STAGE 2-1', 3: 'STAGE 3-1', 4: 'STAGE 4', 5: 'FINAL STAGE' };
 const KO_HEAD_SIDE: Record<string, 1 | -1> = {
   'enemy_91_dead.png': 1,
   'enemy_91_dead_sm.png': 1,
@@ -2274,16 +2284,107 @@ export class BeatEmUpEngine {
       this.tankWave = w && !w.spawned ? w : null;
     }
 
+    this.stageLoad = new ShmupLoader(this.stageLoadSteps(stage), STAGE_LOAD_TITLE[stage], () => {
+      this.stageLoad = null;
+    });
+
     this.running = true;
     this.paused = false;
     this.lastTs = performance.now();
     this.rafId = requestAnimationFrame((ts) => this.loop(ts));
   }
 
+  /** LOADING screen held at every stage start until the stage's real assets are in: stage textures, every sprite
+   *  uploaded to the GPU, each 3D model the stage uses loaded and drawn once offscreen (shader programs compiled),
+   *  the Final Stage's icy cave pre-built, then two full frames rendered behind the loading screen. */
+  private stageLoad: ShmupLoader | null = null;
+  private stageLoadSteps(stage: 1 | 2 | 3 | 4 | 5): WarmStep[] {
+    const steps: WarmStep[] = [
+      promiseStep(preloadStageTextures(stage, 20000)),
+      { ready: () => this.sprites.loaded, warm: (c) => this.sprites.warmGpu(c) },
+      { ready: ufoModelSettled, warm: (c, w, h) => void drawUfo3D(c, { key: 'warm', x: w / 2, y: h / 2, width: 300, time: 0, viewH: h }) },
+    ];
+    const machine = (kind: MachineKind): WarmStep => ({
+      ready: () => machineModelSettled(kind),
+      warm: (c, w, h) => void drawMachine3D(c, kind, { screenX: w / 2, groundY: h * 0.75, lenPx: 320, heading: 0, wheelSpin: 0 }),
+    });
+    if (stage === 1) {
+      steps.push(
+        { ready: heliModelSettled, warm: (c, w, h) => void drawHeli3D(c, { x: w / 2, y: h * 0.35, lengthPx: 320, viewW: w, viewH: h, yaw: 0, pitch: 0, roll: 0, time: 0 }) },
+        machine('excavator'),
+        promiseStep(ensureMonkeySprites())
+      );
+    }
+    if (stage === 2) steps.push(machine('truck'));
+    if (stage === 2 || stage === 4) {
+      steps.push({
+        ready: tankModelSettled,
+        warm: (c, w, h) => {
+          const rig = acquireTankRig();
+          if (!rig) return;
+          try {
+            drawTank3D(c, rig, { screenX: w / 2, groundY: h * 0.75, hullPx: 300, heading: 0, aimYaw: 0, pitch: 0 });
+          } finally {
+            releaseTankRig(rig);
+          }
+        },
+      });
+    }
+    if (stage === 1 || stage === 2 || stage === 3 || stage === 5) steps.push(promiseStep(ensureGunnerSprites()));
+    if (stage === 4) {
+      steps.push({
+        ready: chickenModelSettled,
+        warm: (c, w, h) => {
+          for (const kind of ['rooster', 'hen'] as ChickenKind[]) {
+            drawChicken3D(c, { kind, screenX: w / 2, groundY: h * 0.75, heightPx: 54, yaw: 0, pitch: 0, roll: 0, hopPx: 0, azimuth: 0, elevation: 0.3 });
+          }
+        },
+      });
+    }
+    if (stage === 5) {
+      steps.push(
+        {
+          ready: dragonModelSettled,
+          warm: (_c, w, h) => {
+            const pt = unprojectDragonPoint(w / 2, h * 0.4, -10, w, h);
+            renderDragon(w, h, 0, { x: pt.x, y: pt.y, z: pt.z, yaw: 0, pitch: 0, roll: 0, anim: 'fly' });
+          },
+        },
+        {
+          ready: rhinoModelSettled,
+          warm: (c, w, h) =>
+            void drawRhino3D(c, { id: 'warm', screenX: w / 2, groundY: h * 0.75, heightPx: 200, phase: 0, standing: true, yaw: 0, pitch: 0, roll: 0, azimuth: 0, elevation: 0.25 }),
+        },
+        {
+          ready: policeTruckSettled,
+          warm: (c, w, h) => void drawPoliceTruck3D(c, { screenX: w / 2, groundY: h * 0.75, lenPx: 320, heading: 0, aimYaw: 0, wheelSpin: 0 }),
+        },
+        { ready: () => true, warm: () => this.stage5World3d?.warmIcyCave(this.cameraX, this.cameraY) }
+      );
+    }
+    // the stage itself: two real frames behind the loading screen (3D worlds, weather, foliage, the first screen's sprites)
+    // (the airport-arrival intro is hidden for these frames: it covers the world, which would then compile mid-play)
+    const frame: WarmStep = {
+      ready: () => true,
+      warm: () => {
+        const intro = this.stageIntroCutscene;
+        this.stageIntroCutscene = null;
+        try {
+          this.render();
+        } finally {
+          this.stageIntroCutscene = intro;
+        }
+      },
+    };
+    steps.push(frame, frame);
+    return steps;
+  }
+
   /** Stage 1 (or 3) is cleared: fly the Stage 1-2 (or 3-1) aerial pursuit, then land in Stage 2 (or 4).
    *  Stage 2 cleared: the Stage 2-2 run & gun on foot, then on to Stage 3. */
   public startShmupStage(kind: '1-2' | '3-1' | '2-2' = '1-2', devTools = false): void {
     if (this.shmup) return;
+    this.stageLoad = null; // the shmup / run & gun stages hold their own LOADING screen
     this.sound.stopVoiceClip(ALIEN_EXTRACT_VOICE);
     this.touchChargeHeld = false;
     this.touchHeld.clear();
@@ -2768,6 +2869,23 @@ export class BeatEmUpEngine {
       this.weather.setParticleBudget(this.particleBudget);
     }
 
+    if (this.stageLoad && !this.shmup) {
+      try {
+        this.stageLoad.update(dt, this.viewW, this.viewH);
+        if (this.stageLoad) {
+          this.ctx.save();
+          this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+          this.stageLoad.draw(this.ctx, this.viewW, this.viewH);
+          this.ctx.restore();
+        }
+      } catch (err) {
+        console.error('Stage loading error:', err);
+        this.stageLoad = null;
+      }
+      this.lastTs = performance.now();
+      this.rafId = requestAnimationFrame((nextTs) => this.loop(nextTs));
+      return;
+    }
     try {
       this.pollControllers();
       if (this.paused || !this.running) this.sound.stopSpecialImpactLoop(0.15); // restarts on resume while bombarding

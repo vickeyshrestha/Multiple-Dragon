@@ -83,6 +83,11 @@ const uniforms = {
 
 onCanvasCacheReset(() => dropRenderer());
 
+/** loaded OR failed: nothing more is coming (the stage loader stops waiting) */
+export function dragonSettled(): boolean {
+  return loadState === 'ready' || loadState === 'failed';
+}
+
 export function dragonReady(): boolean {
   return loadState === 'ready';
 }

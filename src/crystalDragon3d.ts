@@ -117,6 +117,11 @@ const shadowGround = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), shadowMat
 
 onCanvasCacheReset(() => dropRenderer());
 
+/** loaded OR failed: nothing more is coming (the stage loader stops waiting) */
+export function dragonModelSettled(): boolean {
+  return loadState === 'ready' || loadState === 'failed';
+}
+
 export function dragonModelReady(): boolean {
   return loadState === 'ready';
 }

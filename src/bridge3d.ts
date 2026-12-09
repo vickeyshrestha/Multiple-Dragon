@@ -24,6 +24,11 @@ export interface BridgeArt {
 }
 let art: BridgeArt | null = null;
 let started = false;
+let bakeSettled = false;
+/** baked OR failed (the stage loader stops waiting) */
+export function bridgeArtSettled(): boolean {
+  return bakeSettled;
+}
 
 export function bridgeArt(): BridgeArt | null {
   return art;
@@ -69,7 +74,11 @@ export function ensureBridgeArt(): void {
         renderer.forceContextLoss();
       }
     }
-  })();
+  })()
+    .catch(() => undefined)
+    .finally(() => {
+      bakeSettled = true;
+    });
 }
 
 const STONE_FRAG = /* glsl */ `

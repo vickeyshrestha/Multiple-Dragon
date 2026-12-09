@@ -698,6 +698,18 @@ export class SpriteBank {
     return this.images.get(fname);
   }
 
+  /** Stage loading screen: draw every sprite once (tiny) so the browser uploads them to the GPU before play. */
+  warmGpu(ctx: CanvasRenderingContext2D): void {
+    for (const [fname, img] of this.images) {
+      const src = this.cleanedCanvases.get(fname) ?? img;
+      try {
+        ctx.drawImage(src, 0, 0, 2, 2);
+      } catch {
+        /* a broken image just stays cold */
+      }
+    }
+  }
+
   getClean(fname: string): HTMLImageElement | HTMLCanvasElement | undefined {
     return this.cleanedCanvases.get(fname) ?? this.images.get(fname);
   }

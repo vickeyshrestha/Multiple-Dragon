@@ -110,6 +110,11 @@ const shadowGround = new THREE.Mesh(
 
 onCanvasCacheReset(() => dropRenderer());
 
+/** loaded OR failed: nothing more is coming (the stage loader stops waiting) */
+export function tankModelSettled(): boolean {
+  return loadState === 'ready' || loadState === 'failed';
+}
+
 export function tankModelReady(): boolean {
   return loadState === 'ready';
 }

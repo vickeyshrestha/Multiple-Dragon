@@ -131,6 +131,11 @@ const shadowGround = new THREE.Mesh(
 
 onCanvasCacheReset(() => dropRenderer());
 
+/** loaded OR failed: nothing more is coming (the stage loader stops waiting) */
+export function policeTruckSettled(): boolean {
+  return loadState === 'ready' || loadState === 'failed';
+}
+
 export function policeTruckReady(): boolean {
   return loadState === 'ready';
 }

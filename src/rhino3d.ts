@@ -85,6 +85,11 @@ const AXIS_Z = new THREE.Vector3(0, 0, 1);
 
 onCanvasCacheReset(() => dropRenderer());
 
+/** loaded OR failed: nothing more is coming (the stage loader stops waiting) */
+export function rhinoModelSettled(): boolean {
+  return loadState === 'ready' || loadState === 'failed';
+}
+
 export function rhinoModelReady(): boolean {
   return loadState === 'ready';
 }

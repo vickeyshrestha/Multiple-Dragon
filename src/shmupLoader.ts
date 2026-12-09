@@ -97,3 +97,13 @@ export class ShmupLoader {
     ctx.restore();
   }
 }
+
+/** A step that is ready once `p` settles (resolved or rejected). */
+export function promiseStep(p: Promise<unknown>, warm?: WarmStep['warm']): WarmStep {
+  let settled = false;
+  p.then(
+    () => (settled = true),
+    () => (settled = true)
+  );
+  return { ready: () => settled, warm };
+}

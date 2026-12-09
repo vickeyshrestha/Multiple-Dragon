@@ -1137,9 +1137,45 @@ export class Stage5World3D {
 
     if (!this.caveGroup) {
       this.buildIcyCave(arenaCenterX);
+      this.caveBuiltAt = arenaCenterX;
+    } else if (arenaCenterX !== this.caveBuiltAt) {
+      // pre-built on the loading screen: every piece is placed in world X, so the whole group just slides over
+      this.caveGroup.position.x += arenaCenterX - this.caveBuiltAt;
+      this.caveBuiltAt = arenaCenterX;
     }
     if (this.caveGroup) {
       this.caveGroup.visible = true;
+    }
+  }
+
+  private caveBuiltAt = 0;
+
+  /** Stage loading screen: build the icy cave and render it once (shaders compiled, textures uploaded), then
+   *  restore the outdoor scene exactly as it was; the cave is reused (slid into place) when the chasm opens. */
+  public warmIcyCave(cameraX: number, cameraY: number): void {
+    if (this.disposed || this.caveMode || this.caveGroup) return;
+    const vis = this.scene.children.map((ch) => [ch, ch.visible] as const);
+    const fog = this.fog;
+    const sceneFog = this.scene.fog;
+    const bg = this.scene.background;
+    const hemi = [this.hemiLight.color.clone(), this.hemiLight.groundColor.clone(), this.hemiLight.intensity] as const;
+    const dir = [this.dirLight.color.clone(), this.dirLight.intensity] as const;
+    this.enterIcyCave(cameraX + this.viewW * 0.5);
+    try {
+      this.updateAndRender(0, cameraX, cameraY, 0);
+    } finally {
+      this.caveMode = false;
+      const g = this.caveGroup as THREE.Group | null; // (built by enterIcyCave above)
+      if (g) g.visible = false;
+      for (const [ch, v] of vis) ch.visible = v;
+      this.fog = fog;
+      this.scene.fog = sceneFog;
+      this.scene.background = bg;
+      this.hemiLight.color.copy(hemi[0]);
+      this.hemiLight.groundColor.copy(hemi[1]);
+      this.hemiLight.intensity = hemi[2];
+      this.dirLight.color.copy(dir[0]);
+      this.dirLight.intensity = dir[1];
     }
   }
 

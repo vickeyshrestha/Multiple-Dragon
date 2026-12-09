@@ -212,6 +212,11 @@ const shadowGround = new THREE.Mesh(
 
 onCanvasCacheReset(() => dropRenderer());
 
+/** loaded OR failed for this kind (the stage loader stops waiting) */
+export function machineModelSettled(kind: MachineKind): boolean {
+  return state[kind] === 'ready' || state[kind] === 'failed';
+}
+
 export function machineModelReady(kind: MachineKind): boolean {
   return state[kind] === 'ready';
 }

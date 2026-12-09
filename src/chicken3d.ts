@@ -66,6 +66,11 @@ const tmpV = new THREE.Vector3();
 
 onCanvasCacheReset(() => dropRenderer());
 
+/** loaded OR failed: nothing more is coming (the stage loader stops waiting) */
+export function chickenModelSettled(): boolean {
+  return loadState === 'ready' || loadState === 'failed';
+}
+
 export function chickenModelReady(): boolean {
   return loadState === 'ready';
 }

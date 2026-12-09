@@ -87,6 +87,11 @@ export interface SoldierFrames {
 
 const frames: Array<SoldierFrames | null> = [null, null, null];
 let started = false;
+let bakeSettled = false;
+/** baked OR failed (the stage loader stops waiting) */
+export function soldierFramesSettled(): boolean {
+  return bakeSettled;
+}
 
 export function soldierFrames(i: number): SoldierFrames | null {
   return frames[i % frames.length] ?? null;
@@ -137,7 +142,11 @@ export function ensureSoldierFrames(): void {
         renderer.forceContextLoss();
       }
     }
-  })();
+  })()
+    .catch(() => undefined)
+    .finally(() => {
+      bakeSettled = true;
+    });
 }
 
 // ------------------------------------------------------------------ skinning

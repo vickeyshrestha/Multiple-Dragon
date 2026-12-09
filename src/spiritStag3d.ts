@@ -75,6 +75,11 @@ const uniforms = {
 
 onCanvasCacheReset(() => dropRenderer());
 
+/** loaded OR failed: nothing more is coming (the stage loader stops waiting) */
+export function stagSettled(): boolean {
+  return loadState === 'ready' || loadState === 'failed';
+}
+
 export function stagReady(): boolean {
   return loadState === 'ready';
 }

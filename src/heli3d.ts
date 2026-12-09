@@ -80,6 +80,11 @@ let shadowCanvas: HTMLCanvasElement | null = null;
 
 onCanvasCacheReset(() => dropRenderer());
 
+/** loaded OR failed: nothing more is coming (the stage loader stops waiting) */
+export function heliModelSettled(): boolean {
+  return loadState === 'ready' || loadState === 'failed';
+}
+
 export function heliModelReady(): boolean {
   return loadState === 'ready';
 }
