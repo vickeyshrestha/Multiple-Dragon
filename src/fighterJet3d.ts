@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import type { Silhouette } from './shadowCaster';
 import { isTouchDevice } from './graphicsSettings';
-import { onCanvasCacheReset } from './canvasReset';
+import { onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 const MODEL_URL = '/assets/models/player1_fighter_jet.glb';
 const FOV = 30;
@@ -328,6 +328,7 @@ function getRenderer(): THREE.WebGLRenderer | null {
   if (!renderer) {
     try {
       renderer = new THREE.WebGLRenderer({ alpha: true, antialias: !isTouchDevice(), premultipliedAlpha: true, powerPreference: 'high-performance' });
+      watchGlCanvas(renderer.domElement);
     } catch {
       return null;
     }
@@ -363,6 +364,7 @@ function dropRenderer(): void {
   }
   if (renderer) {
     renderer.dispose();
+    releaseGlCanvas(renderer.domElement);
     renderer.forceContextLoss();
     renderer = null;
   }

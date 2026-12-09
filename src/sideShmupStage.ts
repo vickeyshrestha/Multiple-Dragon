@@ -14,6 +14,7 @@
  */
 import { drawJetSide3D, ensureJetModel, JET_PAINT, jetModelSettled } from './fighterJet3d';
 import { ShmupLoader } from './shmupLoader';
+import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 import { ensureSanctumModel, renderSanctum, sanctumPlaneDepth, sanctumSettled, sanctumPortrait, sanctumUnproject, type SanctumFrame } from './sanctumDragon3d';
 import { drawPanorama, ensurePanorama, panoramaSettled, wispLayer } from './photoPanorama';
 import { BOSS_VOICE, ShmupBossVoice } from './shmupBossVoice';
@@ -264,6 +265,7 @@ export class SideShmupStage {
     const c = hostApi.canvas.getContext('2d');
     if (c) this.ctx = c;
     this.buildSprites();
+    onCanvasCacheReset(this.onGpuReset);
     const infos = hostApi.pilots();
     const used = new Set<FighterId>(infos.map((i) => i.fighter));
     const spare = ALL_FIGHTERS.filter((f) => !used.has(f));
@@ -357,7 +359,14 @@ export class SideShmupStage {
     }
   }
 
+  /** GPU reset (phones under memory pressure wipe every cached canvas): re-draw the stage's own sprite caches */
+  private onGpuReset = () => {
+    this.buildSprites();
+    this.enemyFrames = [];
+  };
+
   destroy(): void {
+    offCanvasCacheReset(this.onGpuReset);
     this.show.reset();
     this.outro.reset();
     this.cine.reset(); // the jets' showcase emphasis never outlives the stage

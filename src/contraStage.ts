@@ -19,6 +19,7 @@ import { RetroWaterShader } from './waterShader';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { dinoFrames, dinoFramesSettled, ensureDinoFrames } from './dino3d';
 import { promiseStep, ShmupLoader, type WarmStep } from './shmupLoader';
+import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 import { ensureSoldierFrames, soldierFrames, soldierFramesSettled } from './soldier3d';
 import { bridgeArt, bridgeArtSettled, ensureBridgeArt } from './bridge3d';
 import { dragonMouth, dragonPoint, DRAGON_BOX, dragonSettled, ensureDragonModel, renderDragon, type DragonPose } from './stormDragon3d';
@@ -463,6 +464,7 @@ export class ContraStage {
     this.art = creatureArt();
     this.midPic = bossPortrait();
     this.buildStatics();
+    onCanvasCacheReset(this.onGpuReset);
     // no sandbag (egg / stone stacks) or energy-barrier roadblocks in Stage 2-2: the path stays open
     // Stage 2-2 is clear of blockers: no sandbags, barriers, crates or explosive barrels
     if (!ContraStage.NO_OBSTACLES) for (const od of this.level.obst) this.addObst(od.kind, od.x, od.y);
@@ -509,7 +511,15 @@ export class ContraStage {
     return this.dockH > 0;
   }
 
+  /** GPU reset (phones under memory pressure wipe every cached canvas): re-draw the stage's own caches */
+  private onGpuReset = () => {
+    this.buildStatics();
+    this.pul = [];
+    this.nightCache.clear();
+  };
+
   destroy(): void {
+    offCanvasCacheReset(this.onGpuReset);
     this.radio.destroy();
     // free the water shader's WebGL context
     const gl = this.water3d?.canvas.getContext('webgl');

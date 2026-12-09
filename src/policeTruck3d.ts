@@ -11,7 +11,7 @@
  */
 import * as THREE from 'three';
 import { isTouchDevice } from './graphicsSettings';
-import { onCanvasCacheReset } from './canvasReset';
+import { onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 const MODEL_URL = '/assets/models/stage5_police_truck.glb';
 /** lane px -> 3D depth units (same perspective squash as the tank and the heavy machines) */
@@ -339,6 +339,7 @@ function dropRenderer(): void {
   if (!renderer) return;
   try {
     renderer.dispose();
+    releaseGlCanvas(renderer.domElement);
     renderer.forceContextLoss();
   } catch {
     /* already lost */
@@ -360,6 +361,7 @@ function getRenderer(): THREE.WebGLRenderer | null {
     try {
       const canvas = document.createElement('canvas');
       renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !isTouchDevice(), powerPreference: 'high-performance', preserveDrawingBuffer: true });
+      watchGlCanvas(renderer.domElement);
       renderer.setClearColor(0x000000, 0);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;

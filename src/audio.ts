@@ -111,6 +111,28 @@ export class SoundEngine {
     this.wdStall = 0;
   }
 
+  /** After a GPU / media reset (phones under memory pressure): wake the audio context and bring the wanted music
+   *  track back, re-fetching it if the reset broke the stream. */
+  public recoverMusic(): void {
+    this.ensureCtx();
+    const el = this.wanted;
+    if (!el || this.muted || this.intentionallyPaused) return;
+    if (el.error || el.readyState === 0) {
+      const t = el.currentTime;
+      el.src = el.currentSrc || el.src;
+      el.load();
+      try {
+        el.currentTime = t;
+      } catch {
+        /* not seekable yet */
+      }
+    }
+    if (el.paused || el.error) {
+      el.muted = false;
+      void el.play().catch(() => {}); // blocked: the next tap (unlockAllAudio) restarts it
+    }
+  }
+
   private musicWatchdog(): void {
     const el = this.wanted;
     if (!el || this.muted || this.intentionallyPaused || (typeof document !== 'undefined' && document.hidden)) return;

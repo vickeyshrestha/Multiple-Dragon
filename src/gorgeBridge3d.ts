@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import { isTouchDevice } from './graphicsSettings';
-import { onCanvasCacheReset } from './canvasReset';
+import { onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 const MODEL_URL = '/assets/models/stage3_1_mountain.glb';
 const FOV = 28;
@@ -84,6 +84,7 @@ function getRenderer(): THREE.WebGLRenderer | null {
   if (!renderer) {
     try {
       renderer = new THREE.WebGLRenderer({ alpha: true, antialias: !isTouchDevice(), premultipliedAlpha: true, powerPreference: 'low-power' });
+      watchGlCanvas(renderer.domElement);
     } catch {
       return null;
     }
@@ -105,6 +106,7 @@ function dropRenderer(): void {
   }
   if (renderer) {
     renderer.dispose();
+    releaseGlCanvas(renderer.domElement);
     renderer.forceContextLoss();
     renderer = null;
   }

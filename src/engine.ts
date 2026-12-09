@@ -33,7 +33,7 @@ import { UrbanRoad3D } from './urbanRoad3d';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoonTactic, GoreChunk, GroundItem, HitSpark, ItemType, MachineBrain, Player, SoccerBall } from './types';
 import { RetroWaterShader } from './waterShader';
-import { resetCanvasCaches } from './canvasReset';
+import { consumeGpuReset, resetCanvasCaches } from './canvasReset';
 import { drawHeli3D, drawHeliGroundShadow, ensureHeliModel, heliModelFailed, heliModelReady, type HeliDrawResult } from './heli3d';
 import { drawRhino3D, ensureRhinoModel, rhinoFootprint, rhinoModelFailed, rhinoModelReady } from './rhino3d';
 import { ensureRhinoSprites, getRhinoStandFrame, getRhinoWalkFrame, RHINO_DRAW_SCALE, rhinoSpritesReady, type StreetRhino } from './rhinoBystander';
@@ -7216,6 +7216,8 @@ export class BeatEmUpEngine {
     const now = performance.now();
     if (now < this.gpuCheckAt) return;
     this.gpuCheckAt = now + 1000;
+    // a 3D renderer's context lost / restored, or every 2D canvas wiped: also covers the jet / run & gun stages
+    if (consumeGpuReset()) this.gpuLostSeen = true;
     const glLayers = [this.foliage3d, this.mountains123, this.urbanRoad, this.chitwan3d, this.stage5World3d];
     for (const l of glLayers) {
       if (l && !this.gpuWatched.has(l.canvas)) {
@@ -7243,6 +7245,7 @@ export class BeatEmUpEngine {
     this.gpuLostSeen = false;
     console.warn('[engine] GPU context reset detected: rebuilding cached canvases and 3D layers');
     resetCanvasCaches();
+    this.sound.recoverMusic();
     this.filteredImageCache.clear();
     this.vehRimCache.clear();
     this.craterBlendCache.clear();

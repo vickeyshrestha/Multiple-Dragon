@@ -20,6 +20,7 @@
  */
 import { drawJetShowcase, JET_PAINT, setJetResolutionScale, setJetShowcaseBoost, type ShowcaseCam, type ShowcaseJet } from './fighterJet3d';
 import { isTouchDevice } from './graphicsSettings';
+import { onCanvasCacheReset } from './canvasReset';
 
 type V3 = [number, number, number];
 interface Key {
@@ -93,6 +94,10 @@ export const MOOD_STRATO: ShowcaseMood = { css: '#b8cbe4', hex: 0xc6d6ea, near: 
 
 let puffLit: HTMLCanvasElement | null = null;
 let puffShade: HTMLCanvasElement | null = null;
+onCanvasCacheReset(() => {
+  puffLit = null;
+  puffShade = null;
+});
 function puffSprites(): [HTMLCanvasElement, HTMLCanvasElement] {
   if (puffLit && puffShade) return [puffLit, puffShade];
   const mk = (stops: Array<[number, string]>) => {

@@ -12,6 +12,7 @@
  */
 import { drawJet3D, ensureJetModel, JET_PAINT, jetModelSettled } from './fighterJet3d';
 import { ShmupLoader } from './shmupLoader';
+import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 import { drawUfo3D, ensureUfoModel, ufoModelSettled, ufoPortraitCanvas } from './ufo3d';
 import { chovarPortrait, chovarProject, chovarSettled, chovarUnproject, ensureChovarModel, planeDepth, renderChovar, type ChovarFrame } from './chovarDragon3d';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
@@ -313,6 +314,7 @@ export class ShmupStage {
     const c = hostApi.canvas.getContext('2d');
     if (c) this.ctx = c;
     this.buildSprites();
+    onCanvasCacheReset(this.onGpuReset);
     const infos = hostApi.pilots();
     const used = new Set<FighterId>(infos.map((i) => i.fighter));
     const spare = ALL_FIGHTERS.filter((f) => !used.has(f));
@@ -401,7 +403,15 @@ export class ShmupStage {
     }
   }
 
+  /** GPU reset (phones under memory pressure wipe every cached canvas): re-draw the stage's own sprite caches */
+  private onGpuReset = () => {
+    this.buildSprites();
+    this.enemyFrames = [];
+    this.fogTex = null;
+  };
+
   destroy(): void {
+    offCanvasCacheReset(this.onGpuReset);
     this.show.reset();
     this.outro.reset();
     this.cine.reset(); // the jets' showcase emphasis never outlives the stage

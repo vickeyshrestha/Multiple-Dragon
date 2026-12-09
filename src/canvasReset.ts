@@ -22,3 +22,69 @@ export function resetCanvasCaches(): void {
     }
   }
 }
+
+export function offCanvasCacheReset(fn: () => void): void {
+  const i = handlers.indexOf(fn);
+  if (i >= 0) handlers.splice(i, 1);
+}
+
+// ------------------------------------------------------------------ GPU reset detection
+/** set by any watched WebGL canvas losing / getting back its context (even when both happen between two frames) */
+let glResetSeen = false;
+const watchedGl = new WeakSet<HTMLCanvasElement>();
+/** canvases whose context the game itself is throwing away (forceContextLoss): their events are not a reset */
+const releasedGl = new WeakSet<HTMLCanvasElement>();
+
+/** Call right before a deliberate renderer.forceContextLoss() so it isn't mistaken for a GPU reset. */
+export function releaseGlCanvas(c: HTMLCanvasElement): void {
+  releasedGl.add(c);
+}
+
+/** Call once per renderer canvas: a lost or restored context flags a reset for the engine's next health check.
+ *  (A restored context keeps its programs but not its render targets, e.g. the PMREM environment: metal hulls go
+ *  black. Only a full rebuild of the renderer brings them back.) */
+export function watchGlCanvas(c: HTMLCanvasElement): void {
+  if (watchedGl.has(c)) return;
+  watchedGl.add(c);
+  const flag = () => {
+    if (!releasedGl.has(c)) glResetSeen = true;
+  };
+  c.addEventListener('webglcontextlost', flag);
+  c.addEventListener('webglcontextrestored', flag);
+}
+
+/** 2D canvas wipe probe: a fresh GPU-sized canvas is filled, then read back exactly once on the next check (read
+ *  once, so the browser never demotes it to a CPU canvas). Transparent on readback = the GPU wiped every canvas. */
+let probe: HTMLCanvasElement | null = null;
+function probeWiped(): boolean {
+  let wiped = false;
+  if (probe) {
+    try {
+      const g = probe.getContext('2d');
+      const a = g ? g.getImageData(128, 128, 1, 1).data[3] : 255;
+      wiped = a === 0;
+    } catch {
+      /* unreadable: say nothing */
+    }
+  }
+  try {
+    probe = document.createElement('canvas');
+    probe.width = probe.height = 256; // big enough to be GPU-backed
+    const g = probe.getContext('2d');
+    if (g) {
+      g.fillStyle = '#ff00ff';
+      g.fillRect(0, 0, 256, 256);
+    } else probe = null;
+  } catch {
+    probe = null;
+  }
+  return wiped;
+}
+
+/** Polled ~1x/s by the engine: true once if a GPU reset happened since the last call. */
+export function consumeGpuReset(): boolean {
+  const wiped = probeWiped();
+  const hit = glResetSeen || wiped;
+  glResetSeen = false;
+  return hit;
+}

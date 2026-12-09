@@ -227,6 +227,23 @@ export class SpriteBank {
   private padCanvas: HTMLCanvasElement | null = null;
   public loaded = false;
 
+  constructor() {
+    // GPU reset: the de-fringed hero frames are cached canvases and come back blank (heroes vanished whenever an
+    // idle / cleaned frame showed): re-clean them from the decoded images, and drop canvas-keyed caches
+    onCanvasCacheReset(() => {
+      this.padCanvas = null;
+      this.canvasBoundsCache = new WeakMap();
+      for (const [fname, img] of this.images) {
+        if (!this.needsWhiteHaloCleanup(fname)) continue;
+        try {
+          this.cleanedCanvases.set(fname, this.defringeOuterWhiteHalo(img));
+        } catch {
+          this.cleanedCanvases.delete(fname); // falls back to the raw image
+        }
+      }
+    });
+  }
+
   private needsWhiteHaloCleanup(fname: string): boolean {
     return (
       /^saroj_(\d+|air_punch)\.png$/.test(fname) ||
