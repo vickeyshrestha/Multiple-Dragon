@@ -2418,6 +2418,27 @@ export class BeatEmUpEngine {
     this.stageIntroCutscene = null;
     this.stageTransitionTimer = 0;
     this.keys.clear();
+    // The jet / run & gun stage brings its own 3D renderers: free the street stage's 3D scenery meanwhile (each one
+    // is rebuilt at the next stage start). Holding both sets crashed Safari's GPU process on iPhones.
+    const free = (l: { dispose(): void } | null) => {
+      if (!l) return;
+      try {
+        (l as unknown as { renderer?: { forceContextLoss(): void } | null }).renderer?.forceContextLoss();
+      } catch {
+        /* already lost */
+      }
+      l.dispose();
+    };
+    if (kind !== '2-2') {
+      free(this.mountains123); // Stage 2-2 draws the Pokhara mountains behind the run & gun
+      this.mountains123 = null;
+    }
+    free(this.urbanRoad);
+    this.urbanRoad = null;
+    free(this.chitwan3d);
+    this.chitwan3d = null;
+    free(this.stage5World3d);
+    this.stage5World3d = null;
     const kbMove = () => {
       let mx = 0;
       let my = 0;
@@ -7273,6 +7294,15 @@ export class BeatEmUpEngine {
     console.warn('[engine] GPU context reset detected: rebuilding cached canvases and 3D layers');
     resetCanvasCaches();
     this.sound.recoverMusic();
+    // Safari never repaints page elements that only move (the joystick knob lost its gradient): rebuild their layers
+    for (const id of ['touch-controls', 'ui-overlay']) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      const d = el.style.display;
+      el.style.display = 'none';
+      void el.offsetHeight;
+      el.style.display = d;
+    }
     this.filteredImageCache.clear();
     this.vehRimCache.clear();
     this.craterBlendCache.clear();
