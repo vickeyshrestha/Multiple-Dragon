@@ -120,24 +120,54 @@ export class SoundEngine {
     return `audio ctx:${this.ctx?.state ?? 'none'} muted:${this.muted} music:${tr}`;
   }
 
+  /**
+   * After a GPU process crash (iOS Safari: the "glitch" that wipes every canvas) WebKit's media playback dies with it:
+   * the <audio> elements keep saying "playing" with a frozen clock and the AudioContext goes silent while still
+   * reporting "running". Patching them is not enough, so throw them all away: fresh music elements (the wanted one
+   * picks up where it was), a fresh AudioContext, and re-prime everything on the next tap (iOS blocks play()
+   * outside a gesture, and the player is always tapping in a fight).
+   */
   public recoverMusic(): void {
-    this.ensureCtx();
-    const el = this.wanted;
-    if (!el || this.muted || this.intentionallyPaused) return;
-    if (el.error || el.readyState === 0) {
-      const t = el.currentTime;
-      el.src = el.currentSrc || el.src;
-      el.load();
+    const old = this.wanted;
+    let wantedKey: MusicKey | null = null;
+    let at = 0;
+    for (const [k, el] of this.tracks) {
+      if (el === old) {
+        wantedKey = k;
+        at = el.currentTime;
+      }
       try {
-        el.currentTime = t;
+        el.pause();
+        el.removeAttribute('src');
+        el.load();
       } catch {
-        /* not seekable yet */
+        /* already gone */
       }
     }
-    if (el.paused || el.error) {
-      el.muted = false;
-      void el.play().catch(() => {}); // blocked: the next tap (unlockAllAudio) restarts it
+    this.tracks.clear();
+    this.specialImpactLoop = null;
+    this.blastBarrageVoices = [];
+    const oldCtx = this.ctx;
+    this.ctx = null;
+    if (oldCtx && oldCtx.state !== 'closed') void oldCtx.close().catch(() => {});
+    this.primed = false;
+    this.ensureCtx();
+    if (!wantedKey) {
+      this.want(null);
+      return;
     }
+    const el = this.track(wantedKey);
+    el.preload = 'auto';
+    try {
+      el.currentTime = at;
+    } catch {
+      /* not seekable yet */
+    }
+    if (at > 0) el.addEventListener('loadedmetadata', () => { try { if (el.currentTime < 0.5) el.currentTime = at; } catch { /* ignore */ } }, { once: true });
+    this.want(el);
+    if (this.muted || this.intentionallyPaused) return;
+    el.muted = false;
+    void el.play().catch(() => {}); // blocked: the next tap (unlockAllAudio, primed reset above) starts it
   }
 
   private musicWatchdog(): void {

@@ -6,6 +6,7 @@
  */
 
 import { drawTalkingPortrait, mouthFor, talkOpen, type MouthLine } from './talkingPortrait';
+import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 
 export interface RadioLine {
   /** tag in the signal box: P1..P4, or e.g. "ALIEN" */
@@ -107,7 +108,16 @@ export class ShmupRadio {
     this.body = this.box.querySelector('.sr-body') as HTMLSpanElement;
     (this.box.querySelector('.sr-static') as HTMLDivElement).style.backgroundImage = `url(${noiseDataUrl()})`;
     host.appendChild(this.box);
+    onCanvasCacheReset(this.onGpuReset);
   }
+
+  /** GPU process crash (iOS): decoded photos and the portrait canvas are wiped; reload and redraw them */
+  private onGpuReset = (): void => {
+    this.imgCache.clear();
+    this.img = null;
+    this.cv.width = this.cv.height = 0;
+    if (this.cur) this.setPortrait(this.cur.portrait);
+  };
 
   /** Queue a block of lines (they play back to back). */
   play(lines: RadioLine[]): void {
@@ -250,6 +260,7 @@ export class ShmupRadio {
   }
 
   destroy(): void {
+    offCanvasCacheReset(this.onGpuReset);
     this.box.remove();
   }
 }
