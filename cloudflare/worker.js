@@ -18,6 +18,8 @@ export default {
     const head = req.method === 'HEAD';
     const out = new Headers(res.headers);
     out.set('Accept-Ranges', 'bytes');
+    // same browser caching as the other files (see _headers in deploy-pages.mjs)
+    if (res.ok) out.set('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
     const size = Number(res.headers.get('Content-Length')) || SIZES[decodeURIComponent(new URL(req.url).pathname)] || 0;
     const m = range && res.status === 200 && size ? /^bytes=(\d*)-(\d*)$/.exec(range.trim()) : null;
     if (!m || (m[1] === '' && m[2] === '')) {

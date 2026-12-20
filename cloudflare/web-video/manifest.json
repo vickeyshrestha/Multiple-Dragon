@@ -1,0 +1,37 @@
+{
+  "land_kathmandu.mp4": {
+    "source_sha1": "7248e8a72bc795020a85f8e2c2da035ab92cd497",
+    "source_bytes": 8143952,
+    "web_bytes": 2544786
+  },
+  "manoj_cutscene.mp4": {
+    "source_sha1": "2a718d8fe74c1ec097f024171633f2ca5b9f6a46",
+    "source_bytes": 2495752,
+    "web_bytes": 1000873
+  },
+  "quesadilla_swim_away.mp4": {
+    "source_sha1": "2dbe9fbe5fc6ab52d8870678fa872443b6495518",
+    "source_bytes": 10092829,
+    "web_bytes": 2319483
+  },
+  "saroj_cutscene.mp4": {
+    "source_sha1": "f7914da861199f6b6f690b3ff3ed02077489e140",
+    "source_bytes": 5190575,
+    "web_bytes": 1828993
+  },
+  "takeoff_lax.mp4": {
+    "source_sha1": "46de3d68e5c9d5c9d18649732b6f6d7712f314c0",
+    "source_bytes": 2746337,
+    "web_bytes": 1097541
+  },
+  "takeoff_toronto.mp4": {
+    "source_sha1": "34464442de273e6ca557259c3409cba96957cca3",
+    "source_bytes": 5307086,
+    "web_bytes": 1740674
+  },
+  "vickey_farewell.mp4": {
+    "source_sha1": "7311282da67a2310657252ac79be32582703441d",
+    "source_bytes": 13601227,
+    "web_bytes": 4436246
+  }
+}
