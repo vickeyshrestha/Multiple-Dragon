@@ -149,15 +149,18 @@ async function fetchLatestReleaseInfo(timeoutMs = 8000): Promise<{ version: stri
     }
   };
   const apkFor = (v: string) => `https://github.com/${RELEASE_REPO}/releases/download/v${v}/Injured-Dragons-${v}.apk`;
-  try {
-    const res = await withTimeout(`https://clash-in-kathmandu.vercel.app/version.json?t=${Date.now()}`);
-    if (res.ok) {
-      const data = (await res.json()) as { version?: string };
-      const v = String(data.version || '').replace(/^v/i, '').trim();
-      if (/^\d+\.\d+\.\d+/.test(v)) return { version: v, apkUrl: apkFor(v) };
+  // Cloudflare Pages first, then the Vercel site (both serve the same build), then GitHub
+  for (const site of ['https://injured-dragons.pages.dev', 'https://clash-in-kathmandu.vercel.app']) {
+    try {
+      const res = await withTimeout(`${site}/version.json?t=${Date.now()}`);
+      if (res.ok) {
+        const data = (await res.json()) as { version?: string };
+        const v = String(data.version || '').replace(/^v/i, '').trim();
+        if (/^\d+\.\d+\.\d+/.test(v)) return { version: v, apkUrl: apkFor(v) };
+      }
+    } catch {
+      // try the next source
     }
-  } catch {
-    // fall through to the GitHub API
   }
   const res = await withTimeout(`https://api.github.com/repos/${RELEASE_REPO}/releases/latest`, {
     headers: { Accept: 'application/vnd.github+json' },

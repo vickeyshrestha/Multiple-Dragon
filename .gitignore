@@ -4,3 +4,5 @@ release/
 .env.local
 .vercel/
 *.log
+.cfpages/
+.wrangler/
