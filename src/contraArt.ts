@@ -36,7 +36,10 @@ const TOON: Template = {
   ax: [333, 1008, 1680, 2339, 310, 993, 1670, 2344],
   muzzle: [[591, 334], [1288, 407], [1962, 373], [2603, 330], [579, 885], [1264, 1019], [1941, 1181], null],
 };
-const TEMPLATE: Record<FighterId, Template> = { saroj: PHOTO, kiran: PHOTO, striker: PHOTO, khukuri: TOON };
+/** the heroes with painted gun sheets (the Original fights bare-fisted: his frames come from his own sprites) */
+type GunHero = Exclude<FighterId, 'original'>;
+const GUN_HEROES: GunHero[] = ['saroj', 'kiran', 'striker', 'khukuri'];
+const TEMPLATE: Record<GunHero, Template> = { saroj: PHOTO, kiran: PHOTO, striker: PHOTO, khukuri: TOON };
 export const HERO_SHEET_URL = (f: FighterId) => `/sprites/contra/${f}_contra.webp`;
 /** standing hero height in world units */
 export const HERO_H = 178;
@@ -46,14 +49,15 @@ const sheetImgs = new Map<FighterId, HTMLImageElement>();
 const sheets = new Map<FighterId, HeroSheet>();
 
 export function warmHeroSheets(): void {
-  (['saroj', 'kiran', 'striker', 'khukuri'] as FighterId[]).forEach((f) => {
+  GUN_HEROES.forEach((f) => {
     sheetImg(f);
     walkImg(f);
     diagImg(f);
   });
   upImage();
+  warmOriginal();
 }
-function sheetImg(f: FighterId): HTMLImageElement {
+function sheetImg(f: GunHero): HTMLImageElement {
   let i = sheetImgs.get(f);
   if (!i) {
     i = new Image();
@@ -66,6 +70,7 @@ function sheetImg(f: FighterId): HTMLImageElement {
 
 /** The keyed sheet for a hero (null until its image has loaded; keys it on first call after that). */
 export function heroSheet(f: FighterId): HeroSheet | null {
+  if (f === 'original') return originalSheets()?.main ?? null;
   const done = sheets.get(f);
   if (done) return done;
   const im = sheetImg(f);
@@ -109,7 +114,7 @@ export function heroSheet(f: FighterId): HeroSheet | null {
 // Measured on the originals: figure bounding box (bottom = lowest foot pixel), head-centre x (a stable horizontal
 // anchor through the stride), barrel tip.
 interface WalkTemplate { rects: Rect[]; ax: number[]; muzzle: Array<[number, number]> }
-const WALK: Record<FighterId, WalkTemplate> = {
+const WALK: Record<GunHero, WalkTemplate> = {
   saroj: {
     rects: [[211, 72, 609, 739], [863, 74, 1290, 744], [1494, 74, 1972, 742], [2213, 75, 2646, 734], [156, 834, 612, 1497], [843, 831, 1284, 1503], [1501, 835, 1976, 1503], [2171, 836, 2652, 1501]],
     ax: [334, 1011, 1696, 2372, 331, 1010, 1694, 2372],
@@ -134,7 +139,7 @@ const WALK: Record<FighterId, WalkTemplate> = {
 export const HERO_WALK_URL = (f: FighterId) => `/sprites/contra/${f}_contra_walk.webp`;
 const walkImgs = new Map<FighterId, HTMLImageElement>();
 const walks = new Map<FighterId, HeroSheet>();
-function walkImg(f: FighterId): HTMLImageElement {
+function walkImg(f: GunHero): HTMLImageElement {
   let i = walkImgs.get(f);
   if (!i) {
     i = new Image();
@@ -152,6 +157,7 @@ function walkImg(f: FighterId): HTMLImageElement {
  * scale matches the hero's idle frame so switching between walk and the other poses keeps the same size.
  */
 export function heroWalk(f: FighterId): HeroSheet | null {
+  if (f === 'original') return originalSheets()?.walk ?? null;
   const done = walks.get(f);
   if (done) return done;
   const im = walkImg(f);
@@ -191,7 +197,7 @@ export function heroWalk(f: FighterId): HeroSheet | null {
 // Abhas' sheet is a mixed pose sheet (stand, 4 run, jump, kneel, hurt): only its run frames 1-4 cycle.
 interface DiagTemplate { rects: Rect[]; ax: number[]; muzzle: Array<[number, number]>; cycle: number[] }
 const ALL8 = [0, 1, 2, 3, 4, 5, 6, 7];
-const DIAG: Record<FighterId, DiagTemplate> = {
+const DIAG: Record<GunHero, DiagTemplate> = {
   khukuri: {
     rects: [[158, 75, 574, 735], [757, 78, 1261, 732], [1406, 85, 1944, 734], [2111, 86, 2606, 734], [94, 851, 567, 1502], [835, 808, 1238, 1377], [1483, 1020, 1967, 1502], [2186, 874, 2576, 1502]],
     ax: [323, 1018, 1697, 2362, 296, 988, 1661, 2228],
@@ -219,7 +225,7 @@ const DIAG: Record<FighterId, DiagTemplate> = {
 };
 const diagImgs = new Map<FighterId, HTMLImageElement>();
 const diags = new Map<FighterId, HeroSheet>();
-function diagImg(f: FighterId): HTMLImageElement {
+function diagImg(f: GunHero): HTMLImageElement {
   let i = diagImgs.get(f);
   if (!i) {
     i = new Image();
@@ -232,6 +238,7 @@ function diagImg(f: FighterId): HTMLImageElement {
 }
 /** The keyed diagonal-up run cycle (bottom-centre anchored, idle-pose scale, facing right); null until loaded. */
 export function heroRunDiag(f: FighterId): HeroSheet | null {
+  if (f === 'original') return originalSheets()?.diag ?? null;
   const done = diags.get(f);
   if (done) return done;
   const im = diagImg(f);
@@ -269,7 +276,7 @@ export function heroRunDiag(f: FighterId): HeroSheet | null {
 // contra_shootup.webp: one row of 4 heroes (Abhas, Manoj, Saroj, Kiran) firing straight up, same 2720x1530 at 60%.
 // Measured: body bounds with the baked muzzle flame cut off (top = barrel tip), head top, belt centre x.
 interface UpTemplate { rect: Rect; head: number; ax: number; muzzleX: number }
-const UP: Record<FighterId, UpTemplate> = {
+const UP: Record<GunHero, UpTemplate> = {
   khukuri: { rect: [138, 254, 635, 1482], head: 482, ax: 386, muzzleX: 497 },
   striker: { rect: [798, 261, 1287, 1482], head: 481, ax: 1043, muzzleX: 1154 },
   saroj: { rect: [1458, 255, 1941, 1482], head: 486, ax: 1701, muzzleX: 1814 },
@@ -282,7 +289,7 @@ function upImage(): HTMLImageElement {
   if (!upImg) {
     upImg = new Image();
     upImg.decoding = 'async';
-    upImg.onload = () => (['saroj', 'kiran', 'striker', 'khukuri'] as FighterId[]).forEach((f) => heroUp(f));
+    upImg.onload = () => GUN_HEROES.forEach((f) => heroUp(f));
     upImg.src = UP_URL;
   }
   return upImg;
@@ -290,6 +297,7 @@ function upImage(): HTMLImageElement {
 
 /** The keyed straight-up firing frame (feet anchored bottom-centre, same body height as the idle pose); null until loaded. */
 export function heroUp(f: FighterId): HeroFrame | null {
+  if (f === 'original') return originalSheets()?.up ?? null;
   const done = ups.get(f);
   if (done) return done;
   const im = upImage();
@@ -315,6 +323,80 @@ export function heroUp(f: FighterId): HeroFrame | null {
   const fr: HeroFrame = { c, ax: (t.ax - sx) * outK, ay: (y1 + 1 - sy) * outK, mx: (t.muzzleX - sx) * outK, my: 0 };
   ups.set(f, fr);
   return fr;
+}
+
+// ------------------------------------------------------------------ the Original (Vickey Shrestha)
+// No gun: he throws energy blasts from his fists. His frames are his own transparent fight poses
+// (/sprites/original/<pose>.webp: bottom-centre anchored on the torso, one pixel scale, facing right), so nothing is
+// keyed. Measured per pose: image size, lowest foot pixel row, and the lead glove (where a blast leaves the fist).
+interface OriginalPose { w: number; h: number; bottom: number; fist: [number, number] | null }
+const ORIGINAL_POSE: Record<string, OriginalPose> = {
+  idle: { w: 228, h: 461, bottom: 457, fist: [201, 79] },
+  walk: { w: 268, h: 463, bottom: 459, fist: [243, 101] },
+  walk_back: { w: 238, h: 462, bottom: 458, fist: [168, 118] },
+  punch: { w: 434, h: 465, bottom: 461, fist: [428, 85] },
+  low_punch: { w: 406, h: 322, bottom: 318, fist: [401, 101] },
+  jump: { w: 224, h: 413, bottom: 409, fist: [219, 81] },
+  shoryu2: { w: 270, h: 507, bottom: 504, fist: [212, 4] },
+  hit: { w: 318, h: 453, bottom: 449, fist: null },
+};
+/** idle head-to-heel height in image px: the cached standing height (OUT_STAND_PX), like the painted sheets */
+const ORIGINAL_STAND = 458;
+interface OriginalSheets { main: HeroSheet; walk: HeroSheet; diag: HeroSheet; up: HeroFrame }
+const originalImgs = new Map<string, HTMLImageElement>();
+let originalBuilt: OriginalSheets | null = null;
+function warmOriginal(): void {
+  for (const n of Object.keys(ORIGINAL_POSE)) {
+    if (originalImgs.has(n)) continue;
+    const i = new Image();
+    i.decoding = 'async';
+    i.onload = () => originalSheets();
+    i.src = `/sprites/original/${n}.webp`;
+    originalImgs.set(n, i);
+  }
+}
+function originalFrame(n: string, outK: number): HeroFrame | null {
+  const im = originalImgs.get(n);
+  const p = ORIGINAL_POSE[n];
+  if (!im || !p || !im.complete || !im.naturalWidth) return null;
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(p.w * outK);
+  c.height = Math.ceil((p.bottom + 1) * outK);
+  const g = c.getContext('2d');
+  if (!g) return null;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(im, 0, 0, p.w, p.bottom + 1, 0, 0, c.width, c.height);
+  return {
+    c,
+    ax: (p.w / 2) * outK,
+    ay: (p.bottom + 1) * outK,
+    mx: p.fist ? p.fist[0] * outK : null,
+    my: p.fist ? p.fist[1] * outK : null,
+  };
+}
+/**
+ * The Original's run & gun frames (null until every pose has loaded). main follows the sheet order (0 stand-fire
+ * punch, 1 / 2 stride, 3 run-fire punch, 4 aim up, 5 jump, 6 crouch: low punch, 7 hurt) plus 8: guard (standing,
+ * not firing); walk: guard stride cycle; diag / up: the Rising Dragon fist.
+ */
+function originalSheets(): OriginalSheets | null {
+  if (originalBuilt) return originalBuilt;
+  warmOriginal();
+  const outK = OUT_STAND_PX / ORIGINAL_STAND;
+  const fr: Record<string, HeroFrame> = {};
+  for (const n of Object.keys(ORIGINAL_POSE)) {
+    const f = originalFrame(n, outK);
+    if (!f) return null;
+    fr[n] = f;
+  }
+  const k = HERO_H / OUT_STAND_PX;
+  originalBuilt = {
+    main: { k, frames: [fr.punch, fr.walk, fr.walk_back, fr.punch, fr.shoryu2, fr.jump, fr.low_punch, fr.hit, fr.idle] },
+    walk: { k, frames: [fr.walk, fr.walk, fr.idle, fr.idle, fr.walk_back, fr.walk_back, fr.idle, fr.idle] },
+    diag: { k, frames: [fr.shoryu2] },
+    up: fr.shoryu2,
+  };
+  return originalBuilt;
 }
 
 // ------------------------------------------------------------------ Stage 2-2 biomech alien runner

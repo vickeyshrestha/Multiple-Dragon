@@ -9,7 +9,7 @@
  * - multi-tier drop-through ledges, exploding bridges, crates / sandbags / barrels / alien barriers
  * - raptors, dilophosaurs, armored triceratops & ankylosaurs, pterosaurs, alien troopers, recon orbs, pods, crawlers,
  *   supply gunships and cliff turrets; 13 locked arenas, VAJRA-NAG the live 3D crystal storm dragon mid-boss and
- *   MAHA-MRIGA, THE ANTLERED SPIRIT: a live 3D spirit stag (spiritStag3d) that fights with agile melee
+ *   DHUNGE DAITYA, THE STONE GOLEM: the rigged 3D golem from Sudeshans Roar (stoneGolem3d), every clip he has
  * - Star Fox-style radio banter (ShmupRadio HTML overlay)
  * Everything is pooled; creatures, bosses, scenery tiles and patterns are pre-rendered once.
  */
@@ -23,7 +23,7 @@ import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 import { ensureSoldierFrames, soldierFrames, soldierFramesSettled } from './soldier3d';
 import { bridgeArt, bridgeArtSettled, ensureBridgeArt } from './bridge3d';
 import { dragonMouth, dragonPoint, DRAGON_BOX, dragonSettled, ensureDragonModel, renderDragon, type DragonPose } from './stormDragon3d';
-import { ensureStagModel, renderStag, STAG_BOX, STAG_CY, STAG_SCALE, stagPoint, stagSettled, type StagPose } from './spiritStag3d';
+import { ensureGolemModel, GOLEM_BOX, GOLEM_CLIP_LEN, GOLEM_CY, GOLEM_H, golemSettled, renderGolem, type GolemClip, type GolemPose } from './stoneGolem3d';
 import type { ShmupHost, ShmupPilotInfo } from './shmupStage';
 import type { FighterId } from './types';
 
@@ -215,16 +215,16 @@ function take<T extends { on: boolean }>(arr: T[]): T | null {
   return null;
 }
 
-const FIGHTER_NAMES: Record<FighterId, string> = { saroj: 'SAROJ', kiran: 'KIRAN', striker: 'MANOJ', khukuri: 'ABHAS' };
-const ALL_FIGHTERS: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
+const FIGHTER_NAMES: Record<FighterId, string> = { saroj: 'SAROJ', kiran: 'KIRAN', striker: 'MANOJ', khukuri: 'ABHAS', original: 'VICKEY' };
+const ALL_FIGHTERS: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri', 'original'];
 const SLOT_COLORS = ['#facc15', '#38bdf8', '#f472b6', '#4ade80'];
 
 // ------------------------------------------------------------------ radio script
-type Who = 1 | 2 | 3 | 4 | 'DRAGON' | 'STAG';
+type Who = 1 | 2 | 3 | 4 | 'DRAGON' | 'GOLEM';
 /** radio portrait of the crystal dragon, cropped from a live 3D frame */
 let dragonPortraitUrl = '';
-/** radio portrait of the stag, cropped from its first live 3D frame */
-let stagPortraitUrl = '';
+/** radio portrait of the golem, cropped from a live 3D frame */
+let golemPortraitUrl = '';
 const SCRIPT: Record<RadioId, Array<[Who, string]>> = {
   kickoff: [
     [1, "Pokhara's boss is down, but that Alienship slipped away toward Ciya Cafe! On foot this time, squad. Lock and load!"],
@@ -350,22 +350,22 @@ const SCRIPT: Record<RadioId, Array<[Who, string]>> = {
     [4, "It's almost free! Finish it, gently as a hail of bullets can be!"],
   ],
   finalPush: [
-    [2, 'Hoofbeats... something HUGE is galloping this way!'],
+    [2, 'The ground is shaking... something HUGE is stomping this way!'],
     [4, "Ciya Cafe is right past these ruins. Whatever this is, it's the last thing between us and chiya!"],
   ],
   bossIn: [
-    ['STAG', 'WHO TREADS ON THE BONES OF BEGNAS? I AM MAHA-MRIGA, THE ANTLERED SPIRIT. THE STARS HAVE GIVEN ME A NEW HUNGER.'],
-    [1, 'A giant glowing deer?! The alien goo turned the old forest spirit evil!'],
-    [3, "He's FAST! When his antlers drop low he charges. Jump it, or get up on the ledges!"],
-    [2, "Antlers lighting up means lightning! Keep moving, or dive into the pool! And never stand behind him, he kicks!"],
+    ['GOLEM', 'WHO WAKES THE STONES OF BEGNAS? I AM DHUNGE DAITYA. I CROSSED THE SEA FROM THE SWAN LAKE CITADEL TO CRUSH YOU.'],
+    [1, "A walking MOUNTAIN?! He's made of solid rock, and the moss is still growing on him!"],
+    [3, "When he waves you in, he's about to charge. Jump it, or get up on the ledges!"],
+    [2, "Fists overhead means a ground pound, so get off the ground! And if he roars, lightning's coming. Keep moving!"],
   ],
   bossHalf: [
-    ['STAG', 'ENOUGH! FEEL THE FURY OF THE WILD!'],
-    [4, "His fur is burning magenta and he's blinking around! Watch your backs! Aim for the head!"],
+    ['GOLEM', 'ENOUGH! THE MOUNTAIN ITSELF WILL BURY YOU!'],
+    [4, "His cracks are glowing like lava and he's burrowing! Watch your backs! Aim for the head!"],
   ],
   bossDown: [
-    [1, 'Maha-Mriga is down! The alien glow is leaving him...'],
-    [2, 'Rest easy, old spirit. Begnas is free again.'],
+    [1, 'Dhunge Daitya is down! He is crumbling back into the hillside...'],
+    [2, 'Rest easy, old stone. Begnas is free again.'],
     [3, 'Sweatiest leg day of my life. Ciya Cafe, here we come!'],
     [4, 'Last one to Ciya Cafe pays for the chiya. And the momos!'],
   ],
@@ -373,7 +373,7 @@ const SCRIPT: Record<RadioId, Array<[Who, string]>> = {
 
 // ------------------------------------------------------------------ bosses
 type MidMode = 'enter' | 'hover' | 'breathWarn' | 'breath' | 'orbs' | 'stormUp' | 'storm' | 'stormDown' | 'swoopUp' | 'swoopWarn' | 'swoop' | 'slamUp' | 'slamAim' | 'slamFall' | 'slamLand' | 'takeoff' | 'die' | 'gone';
-type StagMode = 'enter' | 'howlIntro' | 'stalk' | 'dashWarn' | 'dash' | 'skid' | 'leapWarn' | 'leap' | 'land' | 'rear' | 'kickWarn' | 'kick' | 'sweepWarn' | 'sweep' | 'flip' | 'bounce' | 'howl' | 'blinkOut' | 'blinkIn' | 'die' | 'gone';
+type GolemMode = 'enter' | 'intro' | 'stalk' | 'taunt' | 'dashWarn' | 'dash' | 'skid' | 'leapWarn' | 'leap' | 'land' | 'slam' | 'punch' | 'hop' | 'howl' | 'burrow' | 'rise' | 'die' | 'gone';
 
 // ------------------------------------------------------------------ the stage
 export class ContraStage {
@@ -445,11 +445,11 @@ export class ContraStage {
     homeX: 0, beamA: 0, beamA0: 0, beamA1: 0, beamLen: 0, beamX: 0, beamY: 0, sfxT: 0, swoopDir: 1 as 1 | -1, slamX: 0,
     trailT: 0, trail: [] as Array<{ x: number; y: number; a: number; d: number }>,
   };
-  private stag = {
-    on: false, mode: 'enter' as StagMode, last: '' as StagMode | '', pick: '' as StagMode | '', t: 0, n: 0, hit: false, x: 0, y: GY, vx: 0, vy: 0, air: false,
-    face: -1 as 1 | -1, yaw: 0.35, hp: 1, max: 1, flash: 0, flashCd: 0, p2: false, halfSaid: false, cycle: 0, homeX: 0,
-    gait: 0, legPhase: 0, legAmp: 0, legBias: [0, 0, 0, 0] as [number, number, number, number], head: 0, tail: 0, glow: 0.2, antler: 0,
-    pitch: 0, pivotX: 0, pivotY: 0, squash: 0, dissolve: 0, deadT: 0, boomT: 0, trailT: 0, trail: [] as Array<{ x: number; y: number; a: number }>,
+  private golem = {
+    on: false, mode: 'enter' as GolemMode, last: '' as GolemMode | '', pick: '' as GolemMode | '', t: 0, n: 0, hit: false, x: 0, y: GY, vx: 0, vy: 0, air: false,
+    face: -1 as 1 | -1, yaw: -Math.PI / 2 + 0.35, hp: 1, max: 1, flash: 0, flashCd: 0, p2: false, halfSaid: false, cycle: 0, homeX: 0,
+    clip: 'km_warrior_idle_b_inplace' as GolemClip, clipT: 0, clipSpeed: 1, prev: null as GolemClip | null, prevT: 0, blend: 1,
+    squash: 0, lean: 0, glow: 0, fade: 0, sink: 0, deadT: 0, boomT: 0, trailT: 0, trail: [] as Array<{ x: number; y: number; a: number }>,
   };
   private onPointerDown = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse') this.radio.skip();
@@ -492,7 +492,7 @@ export class ContraStage {
   private loader: ShmupLoader | null = null;
   private warmSteps(fighters: FighterId[]): WarmStep[] {
     ensureDragonModel();
-    ensureStagModel();
+    ensureGolemModel();
     const fs = [...new Set(fighters)];
     return [
       ...fs.map((f) => ({ ready: () => !!(heroSheet(f) && heroWalk(f) && heroRunDiag(f) && heroUp(f)) })),
@@ -502,7 +502,14 @@ export class ContraStage {
       { ready: soldierFramesSettled },
       { ready: bridgeArtSettled },
       { ready: dragonSettled, warm: () => void renderDragon(this.midPose(), Math.round(DRAGON_BOX * this.k)) },
-      { ready: stagSettled, warm: () => void renderStag(this.stagPose(), Math.round(STAG_BOX * this.k)) },
+      {
+        ready: golemSettled,
+        warm: () => {
+          // also crops his radio portrait now: his first line plays as he leaps in, before he is ever drawn
+          const cv = renderGolem(this.golemPose(), Math.round(GOLEM_BOX * this.k));
+          if (cv && golemPortraitUrl === '') golemPortraitUrl = this.makeGolemPortrait(cv);
+        },
+      },
       promiseStep(Promise.resolve(), (c) => this.render(c)),
     ];
   }
@@ -546,7 +553,7 @@ export class ContraStage {
 
   /** Dev Mode: jump the camera ahead (skipping every cue before it) */
   private warp(x: number): void {
-    if (this.mid.on || this.stag.on || x <= this.camX) return;
+    if (this.mid.on || this.golem.on || x <= this.camX) return;
     for (const e of this.enemies) e.on = false;
     for (const b of this.ebul) b.on = false;
     this.arena = null;
@@ -1042,13 +1049,13 @@ export class ContraStage {
     this.updateCamera(dt);
     // stream the boss models in ahead of their arenas (not all at once at stage start)
     if (this.camX > this.level.midX - 5000) ensureDragonModel();
-    if (this.camX > this.level.finalX - 7000) ensureStagModel();
+    if (this.camX > this.level.finalX - 7000) ensureGolemModel();
     this.updateCues(dt);
     for (const h of this.heroes) this.updateHero(h, dt);
     this.updateQueue(dt);
     this.updateEnemies(dt);
     if (this.mid.on) this.updateMid(dt);
-    if (this.stag.on) this.updateStag(dt);
+    if (this.golem.on) this.updateGolem(dt);
     this.updateBolts(dt);
     this.updateShots(dt);
     this.updateEBullets(dt);
@@ -1101,7 +1108,7 @@ export class ContraStage {
       this.runCue(c);
     }
     if (this.arena) this.updateArena(dt);
-    else if (this.trickle && this.lockX === null && !this.mid.on && !this.stag.on && this.phase === 'play') {
+    else if (this.trickle && this.lockX === null && !this.mid.on && !this.golem.on && this.phase === 'play') {
       const tr = this.trickle;
       tr.t -= dt;
       if (tr.t <= 0) {
@@ -1149,7 +1156,7 @@ export class ContraStage {
         break;
       case 'final':
         this.lockX = c.x;
-        this.startStag();
+        this.startGolem();
         break;
     }
   }
@@ -1490,7 +1497,7 @@ export class ContraStage {
       this.hurtEnemy(e, 25, h.idx);
     }
     if (this.mid.on && this.mid.mode !== 'die') this.hurtMid(40, h.idx, true);
-    if (this.stag.on && this.stag.mode !== 'die') this.hurtStag(40, h.idx);
+    if (this.golem.on && this.golem.mode !== 'die') this.hurtGolem(40, h.idx);
     for (let i = 0; i < 14; i++) this.boom(this.camX + R() * this.VW, 120 + R() * 420, 50 + R() * 60);
   }
 
@@ -2315,7 +2322,7 @@ export class ContraStage {
       }
       if (!s.on) continue;
       if (this.mid.on && this.mid.mode !== 'die' && this.mid.mode !== 'gone') this.shotVsMid(s);
-      if (s.on && this.stag.on && this.stag.mode !== 'die' && this.stag.mode !== 'gone') this.shotVsStag(s);
+      if (s.on && this.golem.on && this.golem.mode !== 'die' && this.golem.mode !== 'gone') this.shotVsGolem(s);
     }
   }
 
@@ -2338,8 +2345,8 @@ export class ContraStage {
     }
     const m = this.mid;
     if (m.on && m.mode !== 'die' && m.mode !== 'gone' && m.depth > 0.85) consider(m.x, m.y);
-    const g = this.stag;
-    if (g.on && g.mode !== 'die' && g.mode !== 'gone') consider(g.x, g.y - 200);
+    const g = this.golem;
+    if (g.on && g.mode !== 'die' && g.mode !== 'gone') consider(g.x, g.y - 230);
     const sp = Math.hypot(s.vx, s.vy) || 1;
     const nsp = Math.min(SHOT_SPEED * 1.1, sp + 900 * dt);
     let a = Math.atan2(s.vy, s.vx);
@@ -2583,7 +2590,7 @@ export class ContraStage {
     if (!lines || !lines.length) return;
     const out: RadioLine[] = lines.map(([who, text]) => {
       if (who === 'DRAGON') return { tag: 'DRAGON', name: 'VAJRA-NAG, THE CRYSTAL STORM DRAGON', portrait: dragonPortraitUrl || this.midPic, color: '#7dd3fc', text, hostile: true };
-      if (who === 'STAG') return { tag: 'SPIRIT', name: 'MAHA-MRIGA, THE ANTLERED SPIRIT', portrait: stagPortraitUrl || this.midPic, color: '#f0abfc', text, hostile: true };
+      if (who === 'GOLEM') return { tag: 'GOLEM', name: 'DHUNGE DAITYA, THE STONE GOLEM', portrait: golemPortraitUrl || this.midPic, color: '#fdba74', text, hostile: true };
       const sp = this.speakers.get(who) ?? { name: `P${who}`, portrait: '/portraits/saroj.jpg', color: '#e2e8f0' };
       return { tag: `P${who}`, name: sp.name, portrait: sp.portrait, color: sp.color, text };
     });
@@ -3289,38 +3296,47 @@ export class ContraStage {
     }
   }
 
-  // ------------------------------------------------------------ FINAL BOSS: MAHA-MRIGA, THE ANTLERED SPIRIT (live 3D)
-  private startStag(): void {
-    const s = this.stag;
+  // ------------------------------------------------------------ FINAL BOSS: DHUNGE DAITYA, THE STONE GOLEM (live 3D)
+  // The rigged golem from Sudeshans Roar's Swan Lake Citadel, playing every clip he has: he leaps in, looks the heroes
+  // over (km_idle_relaxed) and roars (km_battle_cry); stalks (walk / km_warrior_idle_b_inplace), beckons (km_taunt)
+  // then charges (run), leaps, ground-pounds (angry_01: both fists overhead and down), punches into a victory pose
+  // (km_victory), roars down lightning (km_battle_cry), hops back, and, enraged, burrows to come up behind you.
+  private startGolem(): void {
+    const s = this.golem;
     s.on = true;
     s.t = 0;
-    s.max = s.hp = Math.round(456 * this.playerScale()); // 760 - 40%
+    s.max = s.hp = Math.round(456 * this.playerScale()); // same health as the old final boss
     s.p2 = false;
     s.halfSaid = false;
     s.cycle = 0;
     s.last = '';
     s.pick = '';
-    s.dissolve = 0;
-    s.glow = 0.2;
+    s.fade = 0;
+    s.sink = 0;
+    s.glow = 0;
     s.face = -1;
-    s.yaw = 0.35;
+    s.yaw = -Math.PI / 2 + 0.35;
     s.trail.length = 0;
+    s.clip = 'run';
+    s.clipT = 0.27;
+    s.prev = null;
+    s.blend = 1;
     this.bolts.length = 0;
-    // bounds a full leap in from off the right edge
+    // a full leap in from off the right edge
     s.x = this.level.finalX + this.VW + 420;
     s.y = GY - 520;
     s.homeX = this.level.finalX + this.VW - 300;
     s.vx = (s.homeX - s.x) / 1.15;
     s.vy = -600;
     s.air = true;
-    this.stagSet('enter');
+    this.golemSet('enter');
     this.trickle = null;
     this.hostApi.sound.playContraMusic(true);
     this.hostApi.sound.playDragonFlyby();
   }
 
-  private stagSet(mode: StagMode): void {
-    const s = this.stag;
+  private golemSet(mode: GolemMode): void {
+    const s = this.golem;
     if (mode !== s.mode) s.last = s.mode;
     s.mode = mode;
     s.t = 0;
@@ -3328,39 +3344,44 @@ export class ContraStage {
     s.hit = false;
   }
 
-  /** current 3D pose snapshot (also used for hit boxes) */
-  private stagPose(): StagPose {
-    const s = this.stag;
-    const gallop = s.gait > 0.5;
+  /** switch the animation clip (cross-fades from the current one); same clip = keep playing unless restart */
+  private golemClip(clip: GolemClip, from = 0, restart = false): void {
+    const s = this.golem;
+    if (clip === s.clip && !restart) return;
+    s.prev = s.clip;
+    s.prevT = s.clipT;
+    s.blend = 0;
+    s.clip = clip;
+    s.clipT = from;
+  }
+
+  private golemPose(): GolemPose {
+    const s = this.golem;
     return {
       yaw: s.yaw,
-      pitch: s.pitch,
-      pivotX: s.pivotX,
-      pivotY: s.pivotY,
-      legPhase: s.legPhase,
-      legAmp: s.legAmp,
-      legOff: gallop ? [0, 0.7, Math.PI, Math.PI + 0.7] : [0, Math.PI, Math.PI, 0],
-      legBias: s.legBias,
-      head: clamp(s.head, -0.5, 0.6),
-      tail: s.tail,
-      glow: s.glow,
-      antler: s.antler,
-      hurt: s.flash > 0 ? 0.55 : 0,
-      dissolve: s.dissolve,
+      clip: s.clip,
+      t: s.clipT,
+      prev: s.prev,
+      prevT: s.prevT,
+      blend: s.blend,
       squash: s.squash,
+      lean: s.lean,
+      hurt: s.flash > 0 ? 0.28 : 0, // auto-fire keeps him flashing: subtle, so the stone never washes out white
+      glow: s.glow,
+      fade: s.fade,
       time: this.time,
     };
   }
 
-  /** world position of a rig point on the stag */
-  private stagAt(rx: number, ry: number): { x: number; y: number } {
-    const p = stagPoint(this.stagPose(), rx, ry);
-    return { x: this.stag.x + p.x, y: this.stag.y + p.y };
+  /** a point on the golem: fwd world units ahead of him (along his facing), up above his feet */
+  private golemAt(fwd: number, up: number): { x: number; y: number } {
+    const s = this.golem;
+    return { x: s.x + s.face * fwd, y: s.y + s.sink * GOLEM_H - up };
   }
 
   /** a melee strike: hits every hero overlapping the box once per swing */
-  private stagStrike(x0: number, y0: number, x1: number, y1: number, dmg: number): void {
-    const s = this.stag;
+  private golemStrike(x0: number, y0: number, x1: number, y1: number, dmg: number): void {
+    const s = this.golem;
     if (s.hit) return;
     for (const h of this.heroes) {
       if (h.state !== 'play' || h.invuln > 0) continue;
@@ -3378,10 +3399,12 @@ export class ContraStage {
     }
   }
 
-  private stagShock(x: number, y: number, power: number): void {
+  /** ground quake: dust, rock shrapnel, shockwaves rolling out both ways, and a stagger for anyone close */
+  private golemShock(x: number, y: number, power: number): void {
     this.shake = Math.max(this.shake, 10 + power * 8);
     this.hostApi.sound.playSlam();
     for (let i = 0; i < 12; i++) this.spark(x + (R() - 0.5) * 120, y - 4, (R() - 0.5) * 520, -R() * 420, 0.6, 'rgba(180,150,110,0.9)', 1100, 4 + R() * 3);
+    for (let i = 0; i < 8; i++) this.spark(x + (R() - 0.5) * 80, y - 10, (R() - 0.5) * 380, -200 - R() * 420, 0.9, 'rgba(120,116,104,0.95)', 1400, 5 + R() * 4);
     if (Math.abs(this.groundAt(x) - y) < 4) {
       this.bullet(x - 90, y - 14, -520 - power * 120, 0, 'wave', 24, 1);
       this.bullet(x + 90, y - 14, 520 + power * 120, 0, 'wave', 24, 1);
@@ -3391,13 +3414,13 @@ export class ContraStage {
     }
   }
 
-  private stagFloor(x: number): number {
+  private golemFloor(x: number): number {
     const gy = this.groundAt(x);
     return gy >= WF - 1 ? WF : gy;
   }
 
-  private updateStag(dt: number): void {
-    const s = this.stag;
+  private updateGolem(dt: number): void {
+    const s = this.golem;
     s.t += dt;
     s.flash = Math.max(0, s.flash - dt);
     s.flashCd -= dt;
@@ -3407,27 +3430,27 @@ export class ContraStage {
     const dx = tgt ? tgt.x - s.x : -300;
     const toward: 1 | -1 = dx >= 0 ? 1 : -1;
     const ease = (v: number, to: number, k: number) => v + (to - v) * Math.min(1, dt * k);
-    // agile 3D turn: spins through a 3/4 front view toward the new facing
-    // attacks swing him further round to the lens so both antlers read
-    const showAntlers = s.mode === 'sweepWarn' || s.mode === 'sweep' || s.mode === 'dashWarn' || s.mode === 'howl' || s.mode === 'howlIntro' || s.mode === 'rear';
-    const yawOff = 0.35 + (showAntlers ? 0.3 : 0);
-    const yawTo = s.face < 0 ? yawOff : Math.PI - yawOff;
-    s.yaw = ease(s.yaw, yawTo, s.mode === 'dash' ? 4 : 9);
-    s.glow = ease(s.glow, s.p2 ? 1 : 0.25, 2);
-    // relax the pose toward neutral unless an attack drives it
+    // turns through a 3/4 front view toward the new facing (a little more to the lens on the big moves)
+    const show = s.mode === 'howl' || s.mode === 'intro' || s.mode === 'slam' || s.mode === 'taunt';
+    const yawOff = 0.35 + (show ? 0.25 : 0);
+    const yawTo = s.face < 0 ? -Math.PI / 2 + yawOff : Math.PI / 2 - yawOff;
+    s.yaw = ease(s.yaw, yawTo, s.mode === 'dash' ? 4 : 7);
+    s.glow = ease(s.glow, s.p2 ? 1 : 0, 2);
+    // clip clock + cross-fade
+    s.clipT += dt * s.clipSpeed;
+    s.prevT += dt;
+    s.blend = Math.min(1, s.blend + dt / 0.2);
+    s.clipSpeed = 1;
     const relax = (k: number) => {
-      s.pitch = ease(s.pitch, 0, k);
-      s.head = ease(s.head, 0, k);
       s.squash = ease(s.squash, 0, k);
-      s.antler = ease(s.antler, 0, k * 0.6);
-      for (let i = 0; i < 4; i++) s.legBias[i] = ease(s.legBias[i], 0, k);
+      s.lean = ease(s.lean, 0, k);
     };
     // gravity while airborne; true on touchdown
     const fly = () => {
       s.vy += 2600 * dt;
       s.x += s.vx * dt;
       s.y += s.vy * dt;
-      const floor = this.stagFloor(s.x);
+      const floor = this.golemFloor(s.x);
       if (s.vy > 0 && s.y >= floor) {
         s.y = floor;
         s.air = false;
@@ -3436,338 +3459,244 @@ export class ContraStage {
       return false;
     };
     // afterimages for the fast moves
-    const fast = s.mode === 'dash' || s.mode === 'leap' || s.mode === 'bounce' || s.mode === 'flip' || s.mode === 'enter' || s.mode === 'blinkOut';
+    const fast = s.mode === 'dash' || s.mode === 'leap' || s.mode === 'hop' || s.mode === 'enter';
     s.trailT -= dt;
     if (fast && s.trailT <= 0) {
-      s.trailT = 0.045;
+      s.trailT = 0.05;
       s.trail.push({ x: s.x, y: s.y, a: 1 });
-      if (s.trail.length > 7) s.trail.shift();
+      if (s.trail.length > 6) s.trail.shift();
     }
     for (const t of s.trail) t.a -= dt * 3.2;
     while (s.trail.length && s.trail[0].a <= 0) s.trail.shift();
 
     switch (s.mode) {
       case 'enter':
-        s.gait = 1;
-        s.legAmp = 0.2;
-        s.legBias = [0.7, 0.5, -0.6, -0.5];
-        s.pitch = clamp(-s.vy / 2600, -0.4, 0.4);
-        s.pivotX = 0;
-        s.pivotY = 0.85;
+        // mid-stride (run clip held) through the air
+        this.golemClip('run', 0.27);
+        s.clipSpeed = 0;
+        s.lean = clamp(s.vy / 3000, -0.15, 0.25);
         if (fly()) {
           s.vx = 0;
-          s.pitch = 0;
-          this.stagShock(s.x, s.y, 1.4);
+          s.lean = 0;
+          s.squash = 0.18;
+          this.golemShock(s.x, s.y, 1.4);
           this.say('bossIn');
-          this.stagSet('howlIntro');
+          this.golemSet('intro');
+          this.golemClip('km_idle_relaxed', 0, true);
         }
         break;
-      case 'howlIntro':
+      case 'intro':
+        // sizes the heroes up, then the battle cry
         relax(6);
-        s.head = ease(s.head, -0.45, 6);
-        s.antler = Math.min(1.5, s.antler + dt * 3);
-        s.pitch = ease(s.pitch, 0.35, 5);
-        s.pivotX = 0.47;
-        s.pivotY = 0;
-        s.legBias[0] = Math.sin(this.time * 16) * 0.7;
-        s.legBias[1] = Math.cos(this.time * 16) * 0.7;
-        if (s.t > 0.25 && s.n === 0) {
+        s.face = toward;
+        if (s.t > 1.3 && s.n === 0) {
           s.n = 1;
+          this.golemClip('km_battle_cry', 0, true);
+        }
+        if (s.n === 1 && s.clipT > 0.75) {
+          s.n = 2;
           this.hostApi.sound.playBossRoar();
           this.shake = 16;
+          for (let i = 0; i < 16; i++) this.spark(s.x + (R() - 0.5) * 300, s.y - 4, (R() - 0.5) * 600, -R() * 300, 0.7, 'rgba(180,150,110,0.9)', 900, 4);
         }
-        if (s.t > 1.8) this.stagSet('stalk');
+        if (s.n >= 1 && s.clipT > GOLEM_CLIP_LEN.km_battle_cry - 0.1) this.golemSet('stalk');
         break;
       case 'stalk': {
         relax(8);
         s.face = toward;
-        s.gait = 0;
-        const want = tgt ? tgt.x - s.face * 380 : s.x;
-        let v = clamp((want - s.x) * 2.4, -340, 340);
-        if (v * s.face < 0) v = clamp(v, -140, 140); // backing off: short wary back-steps, not a glide
+        const want = tgt ? tgt.x - s.face * 360 : s.x;
+        let v = clamp((want - s.x) * 2.4, -300, 300);
+        if (v * s.face < 0) v = clamp(v, -130, 130); // backing off: slow wary back-steps
         if (Math.abs(v) < 24) v = 0;
         s.vx = ease(s.vx, v, 6);
         s.x = clamp(s.x + s.vx * dt, L, Rr);
         const spd = Math.abs(s.vx);
-        s.legAmp = ease(s.legAmp, spd < 12 ? 0 : Math.min(0.4, 0.16 + spd / 1000), 8);
-        // planted hooves: stride rate follows ground speed (leg ~130 units), reversed when stepping back
-        s.legPhase += dt * Math.sign(s.vx * s.face) * (spd / (Math.max(0.14, s.legAmp) * 130));
-        s.tail = ease(s.tail, 0.2, 3);
-        if (s.t > (s.p2 ? 0.45 : 0.8) + R() * 0.3) {
+        if (spd < 14) {
+          this.golemClip('km_warrior_idle_b_inplace');
+        } else {
+          this.golemClip('walk');
+          // planted feet: one walk cycle covers ~330 world units; walking backwards plays it in reverse
+          s.clipSpeed = (Math.sign(s.vx * s.face) * spd) / 330;
+        }
+        if (s.t > (s.p2 ? 0.5 : 0.9) + R() * 0.3) {
           s.vx = 0;
-          this.stagPick(tgt, dx);
+          this.golemPick(tgt, dx);
         }
         break;
       }
-      case 'dashWarn':
+      case 'taunt':
+        // the full beckon: "come here" (an opening to punish), then he comes himself
+        relax(8);
         s.face = toward;
-        s.head = ease(s.head, 0.6, 10);
-        s.antler = Math.min(1.2, s.antler + dt * 4);
-        s.squash = ease(s.squash, 0.06, 8);
-        s.legAmp = 0;
-        s.legBias[1] = Math.sin(s.t * 26) * 0.5; // pawing the ground
+        this.golemClip('km_taunt', 0);
+        s.clipSpeed = s.p2 ? 1.25 : 1;
+        if (s.clipT >= GOLEM_CLIP_LEN.km_taunt - 0.15) {
+          this.golemSet('dashWarn');
+          this.hostApi.sound.playLockOnBeep(2);
+        }
+        break;
+      case 'dashWarn':
+        // a short beckon, lean back, then the charge
+        s.face = toward;
+        this.golemClip('km_taunt', 0.3);
+        s.lean = ease(s.lean, -0.1, 8);
+        s.squash = ease(s.squash, 0.05, 8);
         if (R() < 0.5) this.spark(s.x + s.face * 70, s.y - 4, -s.face * (60 + R() * 120), -R() * 160, 0.5, 'rgba(160,140,110,0.85)', 600, 4);
-        if (s.t > (s.p2 ? 0.32 : 0.48)) {
-          this.stagSet('dash');
+        if (s.t > (s.p2 ? 0.4 : 0.6)) {
+          this.golemSet('dash');
           this.hostApi.sound.playHarleyRev(0.8);
         }
         break;
       case 'dash': {
-        s.gait = 1;
-        s.legAmp = 0.7;
-        s.legPhase += dt * 24;
-        s.head = ease(s.head, 0.55, 10);
+        // shoulder-first stampede
+        this.golemClip('run');
+        const sp = s.p2 ? 1250 : 1050;
+        s.clipSpeed = sp / 600;
+        s.lean = ease(s.lean, 0.22, 8);
         s.squash = ease(s.squash, 0, 8);
-        s.legBias[1] = ease(s.legBias[1], 0, 10);
-        s.x += s.face * (s.p2 ? 1350 : 1150) * dt;
-        if (R() < 0.8) this.spark(s.x - s.face * 120, s.y - 4, -s.face * 200, -R() * 200, 0.5, 'rgba(160,140,110,0.85)', 600, 5);
-        const tip = this.stagAt(-0.86, 1.3);
-        this.stagStrike(tip.x - 60, s.y - 380, tip.x + 60, s.y, 2);
-        this.stagStrike(s.x - 150, s.y - 250, s.x + 150, s.y, 2);
+        s.x += s.face * sp * dt;
+        if (R() < 0.8) this.spark(s.x - s.face * 100, s.y - 4, -s.face * 200, -R() * 200, 0.5, 'rgba(160,140,110,0.85)', 600, 5);
+        if (Math.floor(s.clipT / (GOLEM_CLIP_LEN.run / 2)) !== s.n) {
+          s.n = Math.floor(s.clipT / (GOLEM_CLIP_LEN.run / 2));
+          this.shake = Math.max(this.shake, 4); // heavy footfalls
+        }
+        this.golemStrike(s.x - 150, s.y - 360, s.x + 150, s.y, 2);
         if ((s.face < 0 && s.x <= L) || (s.face > 0 && s.x >= Rr) || s.t > 2.5) {
           s.x = clamp(s.x, L, Rr);
-          this.stagSet('skid');
+          this.golemSet('skid');
           this.hostApi.sound.playTireScreech();
         }
         break;
       }
       case 'skid':
-        s.legAmp = ease(s.legAmp, 0, 6);
-        s.pitch = ease(s.pitch, 0.18, 10);
-        s.pivotX = 0.47;
-        s.pivotY = 0;
-        s.legBias = [-0.5, -0.4, 0.3, 0.2];
+        this.golemClip('km_warrior_idle_b_inplace');
+        s.lean = ease(s.lean, -0.14, 10);
         if (R() < 0.7) this.spark(s.x + s.face * 100, s.y - 4, s.face * 160, -R() * 220, 0.5, 'rgba(160,140,110,0.85)', 600, 5);
-        if (s.t > 0.4) {
+        if (s.t > 0.45) {
           s.face = toward;
-          // enraged: doubles back at once
-          if (s.p2 && s.last === 'dash' && R() < 0.45) this.stagSet('dashWarn');
-          else this.stagSet('stalk');
+          // enraged: turns straight round into another charge
+          if (s.p2 && s.last === 'dash' && R() < 0.45) this.golemSet('dashWarn');
+          else this.golemSet('stalk');
         }
         break;
       case 'leapWarn':
         s.face = toward;
+        this.golemClip('km_warrior_idle_b_inplace');
         s.squash = ease(s.squash, 0.2, 12);
-        s.head = ease(s.head, 0.3, 10);
-        s.legAmp = ease(s.legAmp, 0, 10);
-        if (s.t > (s.p2 ? 0.24 : 0.36)) {
+        if (s.t > (s.p2 ? 0.28 : 0.42)) {
           const tx = clamp(tgt ? tgt.x + tgt.vx * 0.3 : s.x, L - 60, Rr + 60);
           const T = 0.95;
           s.vx = (tx - s.x) / T;
           s.vy = -0.5 * 2600 * T;
           s.air = true;
-          s.pivotX = 0;
-          s.pivotY = 0.85;
-          this.stagSet('leap');
+          this.golemSet('leap');
+          this.golemClip('run', 0.27, true);
           this.hostApi.sound.playWhoosh();
         }
         break;
       case 'leap': {
+        s.clipSpeed = 0;
         s.squash = ease(s.squash, -0.06, 12);
-        s.pitch = clamp(-s.vy / 2600, -0.45, 0.45);
-        s.legAmp = 0;
-        s.legBias = [0.8, 0.6, -0.7, -0.6];
-        s.head = ease(s.head, 0.35, 6);
-        const lead = this.stagAt(-0.45, 0.2);
-        this.stagStrike(lead.x - 90, s.y - 300, lead.x + 90, s.y + 10, 2);
+        s.lean = clamp(s.vy / 3000, -0.2, 0.3);
+        const lead = this.golemAt(60, 120);
+        this.golemStrike(lead.x - 110, s.y - 340, lead.x + 110, s.y + 10, 2);
         if (fly()) {
           s.vx = 0;
-          this.stagShock(s.x + s.face * 80, s.y, 1);
-          this.stagSet('land');
+          s.lean = 0;
+          this.golemShock(s.x + s.face * 80, s.y, 1.1);
+          this.golemSet('land');
         }
         break;
       }
       case 'land':
-        s.squash = ease(s.squash, 0.14, 20);
-        s.pitch = ease(s.pitch, 0, 10);
-        s.legBias = [0, 0, 0, 0];
-        if (s.t > 0.3) {
-          if (s.p2 && s.last === 'leap' && R() < 0.5) this.stagSet('sweepWarn');
-          else this.stagSet('stalk');
+        this.golemClip('km_warrior_idle_b_inplace');
+        s.squash = ease(s.squash, s.t < 0.15 ? 0.16 : 0, 16);
+        if (s.t > 0.35) {
+          if (s.p2 && s.last === 'leap' && R() < 0.5) this.golemSet('slam');
+          else this.golemSet('stalk');
         }
         break;
-      case 'rear': {
-        // up on the hind legs, flailing, then a hoof slam - three (four when enraged) times, walking forward
-        s.face = toward;
-        s.pivotX = 0.47;
-        s.pivotY = 0;
-        const cyc = 0.46;
-        const k = (s.t % cyc) / cyc;
-        const up = k < 0.72;
-        s.pitch = up ? ease(s.pitch, 0.9, 9) : ease(s.pitch, 0, 30);
-        s.head = ease(s.head, up ? -0.3 : 0.2, 9);
-        s.legBias[0] = up ? Math.sin(this.time * 30) * 0.9 + 0.5 : -0.2;
-        s.legBias[1] = up ? Math.cos(this.time * 30) * 0.9 + 0.5 : -0.2;
-        s.legAmp = 0;
-        const idx = Math.floor(s.t / cyc);
-        if (!up && s.n <= idx) {
-          s.n = idx + 1;
-          s.hit = false;
-          s.x = clamp(s.x + s.face * 70, L, Rr);
-          const hoof = this.stagAt(-0.4, 0);
-          this.stagShock(hoof.x, s.y, 0.4);
-          this.stagStrike(hoof.x - 120, s.y - 220, hoof.x + 120, s.y + 10, 2);
-          if (idx === 0) this.hostApi.sound.playBossRoar();
+      case 'slam': {
+        // angry_01's second half: both fists overhead, then down into the ground (impact ~2.62 s into the clip);
+        // enraged: a second pound right after the first
+        s.face = s.n === 0 ? toward : s.face;
+        if (s.t === dt || s.clip !== 'angry_01') this.golemClip('angry_01', 1.6, true);
+        s.clipSpeed = s.p2 ? 1.45 : 1.2;
+        relax(6);
+        if (s.clipT >= 2.62 && !s.hit) {
+          const fist = this.golemAt(150, 0);
+          this.golemShock(fist.x, this.golemFloor(fist.x), 1.3);
+          this.golemStrike(fist.x - 140, s.y - 260, fist.x + 140, s.y + 10, 2);
+          s.hit = true;
+          if (s.n === 0) this.hostApi.sound.playBossRoar();
         }
-        if (s.t > cyc * (s.p2 ? 4 : 3)) this.stagSet('stalk');
-        break;
-      }
-      case 'kickWarn':
-        // the target is behind him: a hind-leg buck kick without turning
-        s.pivotX = -0.33;
-        s.pivotY = 0;
-        s.head = ease(s.head, 0.5, 10);
-        s.legBias[2] = ease(s.legBias[2], 0.45, 12);
-        s.legBias[3] = ease(s.legBias[3], 0.45, 12);
-        s.pitch = ease(s.pitch, -0.12, 10);
-        if (s.t > 0.26) {
-          this.stagSet('kick');
-          this.hostApi.sound.playWhoosh();
-        }
-        break;
-      case 'kick': {
-        s.pitch = ease(s.pitch, -0.42, 18);
-        s.legBias[2] = ease(s.legBias[2], -1.3, 22);
-        s.legBias[3] = ease(s.legBias[3], -1.3, 22);
-        const hoof = this.stagAt(0.75, 0.2);
-        this.stagStrike(hoof.x - 140, s.y - 260, hoof.x + 140, s.y + 10, 2);
-        if (s.t > 0.12 && s.n === 0) {
-          s.n = 1;
-          this.shake = Math.max(this.shake, 8);
-          for (let i = 0; i < 10; i++) this.spark(hoof.x, s.y - 120, -s.face * (200 + R() * 300), (R() - 0.5) * 300, 0.4, '#f0abfc', 0, 3);
-        }
-        if (s.t > 0.45) this.stagSet('stalk');
-        break;
-      }
-      case 'sweepWarn':
-        s.face = toward;
-        s.head = ease(s.head, -0.5, 12);
-        s.antler = Math.min(1.4, s.antler + dt * 5);
-        s.legAmp = 0;
-        if (s.t > (s.p2 ? 0.22 : 0.34)) {
-          this.stagSet('sweep');
-          this.hostApi.sound.playKhukuriSlash();
-        }
-        break;
-      case 'sweep': {
-        // antlers scoop forward through the ground and up
-        // a lunging gallop: the whole body dips onto the front legs while the head drives the antlers through
-        const k = clamp(s.t / 0.3, 0, 1);
-        const scoop = Math.sin(k * Math.PI * 0.85);
-        s.head = ease(s.head, -0.35 + scoop * 0.85, 18);
-        s.pivotX = -0.4;
-        s.pivotY = 0;
-        s.pitch = ease(s.pitch, -0.2 * scoop, 14);
-        s.gait = 1;
-        s.legAmp = ease(s.legAmp, s.t < 0.36 ? 0.45 : 0, 10);
-        s.legPhase += dt * (s.t < 0.36 ? 15 : 0);
-        if (s.t < 0.36) s.x = clamp(s.x + s.face * 300 * dt, L, Rr);
-        const tip = this.stagAt(-0.86, 1.25);
-        this.stagStrike(Math.min(s.x, tip.x) - 40, s.y - 400, Math.max(s.x, tip.x) + s.face * 70 + 40, s.y, 2);
-        if (s.t > 0.18 && s.n === 0) {
-          s.n = 1;
-          const wx = s.x + s.face * 200;
-          this.bullet(wx, this.stagFloor(wx) - 14, s.face * 640, 0, 'wave', 26, 1);
-          for (let i = 0; i < 14; i++) this.spark(tip.x, tip.y, s.face * (200 + R() * 400), (R() - 0.5) * 400, 0.45, '#67e8f9', 0, 3);
-        }
-        if (s.t > 0.5) {
-          // enraged: a second scoop straight away (once)
-          if (s.p2 && s.last !== 'sweep') this.stagSet('sweepWarn');
-          else this.stagSet('stalk');
+        if (s.clipT >= 3.15) {
+          if (s.p2 && s.n === 0) {
+            s.n = 1;
+            s.hit = false;
+            this.golemClip('angry_01', 1.9, true);
+          } else this.golemSet('stalk');
         }
         break;
       }
-      case 'flip': {
-        // evasive backflip away from the target, bursting spirit orbs as it lands
+      case 'punch': {
+        // km_victory: a step-in straight punch (arm fully out ~0.7 s), then both fists raised in triumph
+        if (s.t === dt || s.clip !== 'km_victory') this.golemClip('km_victory', 0.1, true);
+        s.clipSpeed = s.p2 ? 1.35 : 1.15;
+        relax(6);
+        if (s.clipT < 0.68) s.x = clamp(s.x + s.face * 260 * dt, L, Rr);
+        if (s.clipT > 0.5 && s.clipT < 0.85) {
+          const fist = this.golemAt(230, 250);
+          this.golemStrike(s.x, fist.y - 120, fist.x + s.face * 70, fist.y + 120, 2);
+          if (s.n === 0 && s.clipT > 0.66) {
+            s.n = 1;
+            this.shake = Math.max(this.shake, 8);
+            // the punch's air blast rolls on along the ground
+            const wx = s.x + s.face * 240;
+            this.bullet(wx, this.golemFloor(wx) - 14, s.face * 640, 0, 'wave', 26, 1);
+            for (let i = 0; i < 12; i++) this.spark(fist.x, fist.y, s.face * (200 + R() * 400), (R() - 0.5) * 300, 0.45, 'rgba(190,180,160,0.95)', 300, 3);
+          }
+        }
+        if (s.clipT >= (s.p2 ? 1.2 : 1.6)) this.golemSet('stalk');
+        break;
+      }
+      case 'hop': {
+        // a heavy hop backwards away from the target, rock shards bursting out as he lands
         if (s.n === 0) {
           s.n = 1;
           s.face = toward;
-          const tx = clamp(s.x - toward * 520, L, Rr);
-          s.vx = (tx - s.x) / 0.9;
-          s.vy = -1170;
+          const tx = clamp(s.x - toward * 480, L, Rr);
+          s.vx = (tx - s.x) / 0.8;
+          s.vy = -1040;
           s.air = true;
-          s.pivotX = 0;
-          s.pivotY = 0.85;
+          this.golemClip('run', 0.5, true);
           this.hostApi.sound.playWhoosh();
         }
-        s.pitch = Math.min(TAU, (s.t / 0.88) * TAU);
-        s.legBias = [0.9, 0.9, -0.8, -0.8];
-        s.legAmp = 0;
+        s.clipSpeed = 0;
+        s.lean = ease(s.lean, -0.18, 8);
         if (fly()) {
-          s.pitch = 0;
           s.vx = 0;
-          this.stagShock(s.x, s.y, 0.5);
-          const head = this.stagAt(-0.6, 1.2);
+          s.lean = 0;
+          this.golemShock(s.x, s.y, 0.6);
+          const hand = this.golemAt(40, 260);
           for (let i = 0; i < 9; i++) {
             const a = (s.face > 0 ? 0 : Math.PI) + (i - 4) * 0.2;
-            this.plasma(head.x, head.y, a, 360);
+            this.plasma(hand.x, hand.y, a, 360);
           }
-          this.stagSet('stalk');
-        }
-        break;
-      }
-      case 'bounce': {
-        // pinball: leap to the screen edge, kick off it and dive-kick the target; 2 (3 enraged) times
-        if (!s.air) {
-          if (s.n >= (s.p2 ? 3 : 2) * 2) {
-            s.vx = 0;
-            this.stagSet('stalk');
-            break;
-          }
-          const edgeX = (tgt ? tgt.x : s.x) < (L + Rr) / 2 ? Rr + 120 : L - 120;
-          s.vx = (edgeX - s.x) / 0.55;
-          s.vy = -1500;
-          s.air = true;
-          s.pivotX = 0;
-          s.pivotY = 0.85;
-          s.n++;
-          this.hostApi.sound.playWhoosh();
-        }
-        s.legAmp = 0;
-        if (s.vx !== 0) s.face = s.vx > 0 ? 1 : -1;
-        s.pitch = ease(s.pitch, s.vy < 0 ? 0.4 : -0.55, 8);
-        s.legBias = s.vy < 0 ? [0.8, 0.7, -0.7, -0.6] : [-0.6, -0.5, 0.4, 0.4];
-        // wall kick at the edge (once per jump: n is odd while heading out)
-        if (s.n % 2 === 1 && (s.x >= Rr + 100 || s.x <= L - 100)) {
-          s.x = clamp(s.x, L - 100, Rr + 100);
-          const tx = tgt ? tgt.x : (L + Rr) / 2;
-          const ty = tgt ? tgt.y : GY;
-          for (let i = 0; i < 16; i++) this.spark(s.x + (s.x > tx ? 80 : -80), s.y - 200, (R() - 0.5) * 300, (R() - 0.5) * 500, 0.5, '#f0abfc', 300, 3);
-          this.shake = Math.max(this.shake, 8);
-          this.hostApi.sound.playMetalClang();
-          const T = 0.5;
-          s.vx = (tx - s.x) / T;
-          s.vy = (ty - s.y - 0.5 * 2600 * T * T) / T;
-          s.face = s.vx > 0 ? 1 : -1;
-          s.hit = false;
-          s.n++;
-        }
-        const body = this.stagAt(-0.2, 0.4);
-        this.stagStrike(body.x - 150, s.y - 330, body.x + 150, s.y + 10, 2);
-        if (fly()) {
-          s.vx = 0;
-          s.hit = false;
-          if (s.n % 2 === 1) s.n++; // landed without reaching a wall
-          this.stagShock(s.x, s.y, 0.8);
-          s.pitch = 0;
-          s.x = clamp(s.x, L, Rr);
+          this.golemSet('stalk');
         }
         break;
       }
       case 'howl': {
-        // antlers charge with spirit lightning, then bolts strike where the heroes stand
+        // the battle cry calls lightning down where the heroes stand
         s.face = toward;
-        s.pivotX = 0.47;
-        s.pivotY = 0;
-        s.pitch = ease(s.pitch, 0.3, 6);
-        s.head = ease(s.head, -0.5, 6);
-        s.antler = Math.min(1.8, s.antler + dt * 2.2);
-        s.legAmp = 0;
+        relax(6);
+        if (s.t === dt || s.clip !== 'km_battle_cry') this.golemClip('km_battle_cry', 0, true);
         if (R() < 0.9) {
-          const a = this.stagAt(-0.5 + (R() - 0.5) * 0.7, 1.55 + R() * 0.3);
-          this.spark(a.x, a.y, (R() - 0.5) * 80, -60 - R() * 120, 0.4, R() < 0.5 ? '#67e8f9' : '#f0abfc', -50, 3);
+          const a = this.golemAt((R() - 0.5) * 200, 330 + R() * 120);
+          this.spark(a.x, a.y, (R() - 0.5) * 80, -60 - R() * 120, 0.4, R() < 0.5 ? '#67e8f9' : '#fde68a', -50, 3);
         }
-        if (s.t > 0.5 && s.n === 0) {
+        if (s.clipT > 0.75 && s.n === 0) {
           s.n = 1;
           this.hostApi.sound.playBossRoar();
           const n = s.p2 ? 6 : 4;
@@ -3779,50 +3708,54 @@ export class ContraStage {
             this.bolts.push({ x, t: -0.75 - i * 0.22 });
           }
         }
-        if (s.t > 1.9) this.stagSet('stalk');
+        if (s.clipT >= GOLEM_CLIP_LEN.km_battle_cry - 0.15) this.golemSet('stalk');
         break;
       }
-      case 'blinkOut':
-        s.dissolve = Math.min(1, s.dissolve + dt * 3);
-        s.legAmp = 0;
-        if (s.dissolve >= 1) {
-          // reappear behind the target, facing its back
+      case 'burrow':
+        // enraged: sinks into the ground...
+        this.golemClip('km_warrior_idle_b_inplace');
+        s.sink = Math.min(1, s.sink + dt * 1.6);
+        s.fade = s.sink;
+        if (R() < 0.9) this.spark(s.x + (R() - 0.5) * 260, s.y - 4, (R() - 0.5) * 300, -R() * 300, 0.6, 'rgba(160,140,110,0.9)', 900, 5);
+        this.shake = Math.max(this.shake, 4);
+        if (s.sink >= 1) {
+          // ...and comes up behind the target, facing its back
           if (tgt) {
             const side: 1 | -1 = tgt.face > 0 ? -1 : 1;
             s.x = clamp(tgt.x + side * 300, L, Rr);
             s.face = side > 0 ? -1 : 1;
-            s.yaw = s.face < 0 ? 0.35 : Math.PI - 0.35;
+            s.yaw = s.face < 0 ? -Math.PI / 2 + 0.35 : Math.PI / 2 - 0.35;
           }
-          s.y = this.stagFloor(s.x);
-          this.stagSet('blinkIn');
-          this.hostApi.sound.playCaptureZap();
-          for (let i = 0; i < 20; i++) this.spark(s.x + (R() - 0.5) * 260, s.y - R() * 360, (R() - 0.5) * 200, -R() * 200, 0.6, '#f0abfc', -100, 3);
+          s.y = this.golemFloor(s.x);
+          this.golemSet('rise');
+          this.hostApi.sound.playSlam();
+          this.shake = 14;
         }
         break;
-      case 'blinkIn':
-        s.dissolve = Math.max(0, s.dissolve - dt * 4);
-        if (s.dissolve <= 0) this.stagSet('sweepWarn');
+      case 'rise':
+        s.sink = Math.max(0, s.sink - dt * 2.6);
+        s.fade = s.sink;
+        if (R() < 0.9) this.spark(s.x + (R() - 0.5) * 260, s.y - 4, (R() - 0.5) * 400, -R() * 500, 0.7, 'rgba(160,140,110,0.9)', 1100, 5);
+        if (s.sink <= 0) this.golemSet('slam');
         break;
       case 'die':
+        // a last roar, then he crumbles into the ground
         s.deadT += dt;
         s.boomT -= dt;
-        s.legAmp = 0;
-        s.legBias = [0.9, 0.9, 0.5, 0.5];
-        s.squash = ease(s.squash, 0.18, 1.5);
-        s.pivotX = 0;
-        s.pivotY = 0;
-        s.pitch = ease(s.pitch, -0.25, 1.2);
-        s.head = ease(s.head, 0.7, 1.5);
+        if (s.clip !== 'km_battle_cry') this.golemClip('km_battle_cry', 0, true);
+        s.clipSpeed = 0.55;
         s.glow = 1.5;
-        s.dissolve = clamp((s.deadT - 1.6) / 3.2, 0, 1);
+        s.lean = ease(s.lean, 0.18, 1.2);
+        s.fade = clamp((s.deadT - 1.8) / 3, 0, 1);
+        s.sink = clamp((s.deadT - 2.4) / 2.6, 0, 1) * 0.35;
         if (s.air) fly();
         if (s.boomT <= 0 && s.deadT < 4.4) {
           s.boomT = 0.12;
-          this.boom(s.x + (R() - 0.5) * 340, s.y - 40 - R() * 340, 70 + R() * 80);
+          this.boom(s.x + (R() - 0.5) * 340, s.y - 40 - R() * 360, 70 + R() * 80);
           this.hostApi.sound.playShmupBoom(R() < 0.4);
           this.shake = Math.max(this.shake, 8);
         }
-        if (R() < 0.8) this.spark(s.x + (R() - 0.5) * 300, s.y - R() * 380, (R() - 0.5) * 60, -80 - R() * 160, 1.2, R() < 0.6 ? '#f0abfc' : '#67e8f9', -60, 3 + R() * 2);
+        if (R() < 0.8) this.spark(s.x + (R() - 0.5) * 300, s.y - R() * 400, (R() - 0.5) * 200, -R() * 160, 1.2, R() < 0.6 ? 'rgba(170,160,140,0.95)' : '#fdba74', 900, 4 + R() * 3);
         if (s.deadT > 4.9) {
           this.flash = 1.2;
           this.shake = 26;
@@ -3841,14 +3774,14 @@ export class ContraStage {
       case 'gone':
         return;
     }
-    // ground the stag between moves
-    if (!s.air && s.mode !== 'blinkOut' && s.mode !== 'blinkIn') s.y = this.stagFloor(s.x);
+    // ground him between moves
+    if (!s.air && s.mode !== 'burrow' && s.mode !== 'rise') s.y = this.golemFloor(s.x);
     // body contact
-    if (s.dissolve < 0.5) {
+    if (s.fade < 0.5) {
       for (const h of this.heroes) {
         if (h.state !== 'play') continue;
         const [x0, y0, x1, y1] = this.heroBox(h);
-        if (x1 > s.x - 120 && x0 < s.x + 120 && y1 > s.y - 230 && y0 < s.y) this.hurtHero(h, 1, s.x);
+        if (x1 > s.x - 110 && x0 < s.x + 110 && y1 > s.y - 330 && y0 < s.y) this.hurtHero(h, 1, s.x);
       }
     }
     if (!s.halfSaid && s.hp < s.max * 0.5) {
@@ -3857,58 +3790,57 @@ export class ContraStage {
       this.say('bossHalf');
       this.flash = 0.6;
       this.hostApi.sound.playBossRoar();
-      for (let i = 0; i < 30; i++) this.spark(s.x + (R() - 0.5) * 300, s.y - R() * 380, (R() - 0.5) * 500, -R() * 500, 0.9, '#f0abfc', 300, 4);
+      for (let i = 0; i < 30; i++) this.spark(s.x + (R() - 0.5) * 300, s.y - R() * 400, (R() - 0.5) * 500, -R() * 500, 0.9, '#fdba74', 300, 4);
     }
   }
 
   /** pick the next attack from range + position, never the same one twice in a row */
-  private stagPick(tgt: Hero | null, dx: number): void {
-    const s = this.stag;
+  private golemPick(_tgt: Hero | null, dx: number): void {
+    const s = this.golem;
     const dist = Math.abs(dx);
-    const behind = tgt ? dx * s.face < 0 : false;
-    let opts: StagMode[];
-    if (dist < 280) opts = behind ? ['kickWarn', 'kickWarn', 'flip'] : ['sweepWarn', 'rear', 'flip', 'sweepWarn'];
-    else if (dist < 650) opts = ['dashWarn', 'leapWarn', 'rear', 'bounce'];
-    else opts = ['leapWarn', 'dashWarn', 'howl', 'bounce'];
-    if (s.p2) opts.push('blinkOut', 'howl', 'dashWarn');
+    let opts: GolemMode[];
+    if (dist < 300) opts = ['punch', 'slam', 'hop', 'punch'];
+    else if (dist < 650) opts = ['dashWarn', 'leapWarn', 'slam', 'punch'];
+    else opts = ['leapWarn', 'dashWarn', 'howl', 'taunt'];
+    if (s.p2) opts.push('burrow', 'howl', 'dashWarn');
     if (s.cycle % 5 === 4) opts = ['howl'];
     s.cycle++;
-    // never the same move twice in a row (the list can hold duplicates, so filter rather than step to a neighbour)
     const fresh = opts.filter((o) => o !== s.pick);
     if (fresh.length) opts = fresh;
-    // after an antler sweep or a buck kick up close, back off with a leap or a dash instead of grinding in place
-    if (dist < 280 && (s.pick === 'sweepWarn' || s.pick === 'kickWarn' || s.pick === 'rear')) opts = ['leapWarn', 'dashWarn', 'flip'];
-    let next = opts[Math.floor(R() * opts.length)];
+    // after a slam or a punch up close, back off instead of grinding in place
+    if (dist < 300 && (s.pick === 'slam' || s.pick === 'punch')) opts = ['leapWarn', 'dashWarn', 'hop'];
+    const next = opts[Math.floor(R() * opts.length)];
     s.pick = next;
-    if (next !== 'kickWarn' && next !== 'flip' && next !== 'blinkOut') s.face = dx >= 0 ? 1 : -1;
-    this.stagSet(next);
+    if (next !== 'hop' && next !== 'burrow') s.face = dx >= 0 ? 1 : -1;
+    this.golemSet(next);
     if (next === 'dashWarn' || next === 'howl') this.hostApi.sound.playLockOnBeep(2);
   }
 
-  private shotVsStag(sh: Shot): void {
-    const s = this.stag;
-    if (s.dissolve > 0.5 || s.mode === 'enter') return;
-    const head = this.stagAt(-0.6, 1.2);
-    const inHead = Math.abs(sh.x - head.x) < 70 && Math.abs(sh.y - head.y) < 70;
-    const body = this.stagAt(0.05, 0.75);
-    const inBody = Math.abs(sh.x - body.x) < 170 && Math.abs(sh.y - body.y) < 110;
-    const legs = Math.abs(sh.x - s.x) < 150 && sh.y > s.y - 160 && sh.y < s.y;
+  private shotVsGolem(sh: Shot): void {
+    const s = this.golem;
+    if (s.fade > 0.5 || s.mode === 'enter') return;
+    const head = this.golemAt(25, 375);
+    const inHead = Math.abs(sh.x - head.x) < 65 && Math.abs(sh.y - head.y) < 60;
+    const body = this.golemAt(0, 235);
+    const inBody = Math.abs(sh.x - body.x) < 130 && Math.abs(sh.y - body.y) < 120;
+    const legs = Math.abs(sh.x - s.x) < 110 && sh.y > s.y - 120 && sh.y < s.y;
     if (!inHead && !inBody && !legs) return;
     if (sh.pierce) {
       if (sh.hits.includes(-2)) return;
       sh.hits.push(-2);
     }
-    this.hurtStag(sh.dmg * (inHead ? 1.4 : 0.75), sh.owner);
+    this.hurtGolem(sh.dmg * (inHead ? 1.4 : 0.75), sh.owner);
     this.impact(sh);
-    if (inHead) this.spark(sh.x, sh.y, (R() - 0.5) * 200, -R() * 200, 0.35, '#f0abfc', 300, 3);
+    if (inHead) this.spark(sh.x, sh.y, (R() - 0.5) * 200, -R() * 200, 0.35, '#fdba74', 300, 3);
+    else if (R() < 0.4) this.spark(sh.x, sh.y, (R() - 0.5) * 240, -R() * 240, 0.4, 'rgba(180,170,150,0.95)', 900, 3);
     if (!sh.pierce) sh.on = false;
   }
 
-  private hurtStag(dmg: number, owner: number): void {
-    const s = this.stag;
-    if (s.mode === 'enter' || s.mode === 'die' || s.mode === 'gone' || s.dissolve > 0.5) return;
+  private hurtGolem(dmg: number, owner: number): void {
+    const s = this.golem;
+    if (s.mode === 'enter' || s.mode === 'die' || s.mode === 'gone' || s.fade > 0.5) return;
     s.hp -= dmg;
-    // rate-limited flicker so constant fire doesn't bleach the fur
+    // rate-limited flicker so constant fire doesn't bleach the stone
     if (s.flashCd <= 0) {
       s.flash = 0.05;
       s.flashCd = 0.2;
@@ -3917,10 +3849,11 @@ export class ContraStage {
     if (h) h.info.p.score += Math.round(dmg * 10);
     if (s.hp <= 0) {
       s.hp = 0;
-      this.stagSet('die');
+      this.golemSet('die');
       s.deadT = 0;
       s.boomT = 0;
-      s.dissolve = 0;
+      s.fade = 0;
+      s.sink = 0;
       s.vx = 0;
       s.trail.length = 0;
       this.bolts.length = 0;
@@ -4111,7 +4044,7 @@ export class ContraStage {
     this.drawEnemies(ctx, camL, camR);
     if (this.mid.on && this.midLayer() === 'mid') this.drawMid(ctx);
     this.drawBolts(ctx);
-    if (this.stag.on) this.drawStag(ctx);
+    if (this.golem.on) this.drawGolem(ctx);
     for (const h of this.heroes) this.drawHero(ctx, h);
     this.drawWater(ctx, camL, camR);
     this.drawShoreFoam(ctx, camL, camR);
@@ -4914,7 +4847,8 @@ export class ContraStage {
       const a = Math.floor(h.animT * 9) % 2;
       return h.firing ? (a ? 3 : 1) : a ? 2 : 1;
     }
-    return 0;
+    // the Original stands in his guard and only throws the punch while firing (his frame 8)
+    return h.fighter === 'original' && !h.firing ? 8 : 0;
   }
 
   /** Walking on the ground or wading: the dedicated 8-frame walk sheet. Every other pose stays on the _contra sheet. */
@@ -5537,83 +5471,77 @@ export class ContraStage {
     }
   }
 
-  private drawStag(ctx: CanvasRenderingContext2D): void {
-    const s = this.stag;
-    const pose = this.stagPose();
-    const cv = renderStag(pose, Math.round(STAG_BOX * this.k));
-    const bx = (x: number) => x - STAG_BOX / 2;
-    const by = (y: number) => y - STAG_CY * STAG_SCALE - STAG_BOX / 2;
+  private drawGolem(ctx: CanvasRenderingContext2D): void {
+    const s = this.golem;
+    const cv = renderGolem(this.golemPose(), Math.round(GOLEM_BOX * this.k));
+    const bx = (x: number) => x - GOLEM_BOX / 2;
+    const by = (y: number) => y + s.sink * GOLEM_H - GOLEM_CY - GOLEM_BOX / 2;
     // ground shadow (shrinks while airborne)
     const gy = this.groundAt(s.x);
     const floor = gy >= WF - 1 ? WS : gy;
     const alt = clamp((floor - s.y) / 400, 0, 1);
-    if (s.dissolve < 0.9) {
-      ctx.fillStyle = `rgba(0,0,0,${0.38 * (1 - alt * 0.7) * (1 - s.dissolve)})`;
+    if (s.fade < 0.9) {
+      ctx.fillStyle = `rgba(0,0,0,${0.4 * (1 - alt * 0.7) * (1 - s.fade)})`;
       ctx.beginPath();
-      ctx.ellipse(s.x, floor, 200 * (1 - alt * 0.5), 18, 0, 0, TAU);
+      ctx.ellipse(s.x, floor, 170 * (1 - alt * 0.5), 18, 0, 0, TAU);
       ctx.fill();
     }
     if (cv) {
-      // magenta afterimages on the fast moves
+      // dusty afterimages on the fast moves
       if (s.trail.length) {
         ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
         for (const t of s.trail) {
           if (t.a <= 0) continue;
-          ctx.globalAlpha = t.a * 0.22;
-          ctx.drawImage(cv, bx(t.x), by(t.y), STAG_BOX, STAG_BOX);
+          ctx.globalAlpha = t.a * 0.18;
+          ctx.drawImage(cv, bx(t.x), by(t.y), GOLEM_BOX, GOLEM_BOX);
         }
         ctx.restore();
       }
-      ctx.drawImage(cv, bx(s.x), by(s.y), STAG_BOX, STAG_BOX);
-      if (stagPortraitUrl === '' && s.mode !== 'die') stagPortraitUrl = this.makeStagPortrait(cv);
+      if (s.sink > 0) {
+        // sinking into / rising out of the ground: nothing below the floor line
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(s.x - GOLEM_BOX, s.y - GOLEM_BOX * 1.5, GOLEM_BOX * 2, GOLEM_BOX * 1.5 + 2);
+        ctx.clip();
+        ctx.drawImage(cv, bx(s.x), by(s.y), GOLEM_BOX, GOLEM_BOX);
+        ctx.restore();
+      } else ctx.drawImage(cv, bx(s.x), by(s.y), GOLEM_BOX, GOLEM_BOX);
+      if (golemPortraitUrl === '' && s.mode !== 'die' && s.mode !== 'enter') golemPortraitUrl = this.makeGolemPortrait(cv);
     } else {
       // model still streaming in: a dark silhouette placeholder
-      ctx.fillStyle = 'rgba(30,40,70,0.9)';
+      ctx.fillStyle = 'rgba(40,38,34,0.9)';
       ctx.beginPath();
-      ctx.ellipse(s.x, s.y - 160, 180, 90, 0, 0, TAU);
+      ctx.ellipse(s.x, s.y - 200, 110, 200, 0, 0, TAU);
       ctx.fill();
     }
-    // antler aura
-    if (s.antler > 0.05 && s.dissolve < 0.8) {
-      const a = this.stagAt(-0.55, 1.65);
-      const g = this.glow.get('#22d3ee');
+    // glowing eyes (amber; molten orange when enraged)
+    if (s.fade < 0.6) {
+      const e = this.golemAt(40, 372);
+      const g = this.glow.get(s.p2 ? '#fb923c' : '#fde68a');
       if (g) {
         ctx.globalCompositeOperation = 'lighter';
-        const sz = 80 + s.antler * 70 + Math.sin(this.time * 20) * 10;
-        ctx.globalAlpha = Math.min(1, s.antler) * 0.5;
-        ctx.drawImage(g, a.x - sz / 2, a.y - sz / 2, sz, sz);
+        ctx.globalAlpha = 0.8;
+        ctx.drawImage(g, e.x - 14, e.y - 14, 28, 28);
         ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = 'source-over';
       }
     }
-    // glowing eye
-    if (s.dissolve < 0.6) {
-      const e = this.stagAt(-0.62, 1.22);
-      const g = this.glow.get(s.p2 ? '#e879f9' : '#38bdf8');
-      if (g) {
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.drawImage(g, e.x - 16, e.y - 16, 32, 32);
-        ctx.globalCompositeOperation = 'source-over';
-      }
-    }
-    if (s.mode !== 'die' && s.mode !== 'gone' && s.mode !== 'enter') this.bossBar(ctx, clamp(s.x, this.camX + 160, this.camX + this.VW - 160), Math.max(40, s.y - 440), s.hp, s.max, 'MAHA-MRIGA');
+    if (s.mode !== 'die' && s.mode !== 'gone' && s.mode !== 'enter') this.bossBar(ctx, clamp(s.x, this.camX + 160, this.camX + this.VW - 160), Math.max(40, s.y - 470), s.hp, s.max, 'DHUNGE DAITYA');
   }
 
-  /** radio portrait: crop the stag's head out of its first rendered frame */
-  private makeStagPortrait(cv: HTMLCanvasElement): string {
+  /** radio portrait: crop the golem's head out of a rendered frame */
+  private makeGolemPortrait(cv: HTMLCanvasElement): string {
     try {
       const c = document.createElement('canvas');
       c.width = c.height = 160;
       const g = c.getContext('2d');
       if (!g) return '';
-      g.fillStyle = '#12081f';
+      g.fillStyle = '#1a140c';
       g.fillRect(0, 0, 160, 160);
-      const k = cv.width / STAG_BOX;
-      const head = stagPoint(this.stagPose(), -0.55, 1.35);
-      const cx = (STAG_BOX / 2 + head.x) * k;
-      const cy = (STAG_BOX / 2 + STAG_CY * STAG_SCALE + head.y) * k;
-      const half = 140 * k;
+      const k = cv.width / GOLEM_BOX;
+      const cx = (GOLEM_BOX / 2 + this.golem.face * 10) * k;
+      const cy = (GOLEM_BOX / 2 + GOLEM_CY - 360) * k;
+      const half = 120 * k;
       g.drawImage(cv, cx - half, cy - half, half * 2, half * 2, 0, 0, 160, 160);
       return c.toDataURL('image/png');
     } catch {

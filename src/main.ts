@@ -418,7 +418,7 @@ function loadLocalStageSave(): LocalStageSave {
       const unlockedStage = (u >= 1 && u <= 5 ? u : 1) as 1 | 2 | 3 | 4 | 5;
       const lastStage = (l >= 1 && l <= unlockedStage ? l : unlockedStage) as 1 | 2 | 3 | 4 | 5;
       const f = parsed.fighter;
-      const fighter = f === 'saroj' || f === 'kiran' || f === 'striker' || f === 'khukuri' ? f : undefined;
+      const fighter = f === 'saroj' || f === 'kiran' || f === 'striker' || f === 'khukuri' || f === 'original' ? f : undefined;
       return { unlockedStage, lastStage, fighter };
     }
   } catch {
@@ -826,6 +826,7 @@ function renderContinueStageScreen(): void {
             <option value="kiran" ${selectedFighter === 'kiran' ? 'selected' : ''}>KIRAN</option>
             <option value="striker" ${selectedFighter === 'striker' ? 'selected' : ''}>MANOJ (LFC)</option>
             <option value="khukuri" ${selectedFighter === 'khukuri' ? 'selected' : ''}>ABHAS DHAUBANJAR (KHUKURI)</option>
+            <option value="original" ${selectedFighter === 'original' ? 'selected' : ''}>VICKEY SHRESTHA (THE ORIGINAL)</option>
           </select>
         </div>
         <div class="menu-stack">
@@ -892,6 +893,7 @@ function renderDevModeScreen(): void {
             <option value="kiran" ${selectedFighter === 'kiran' ? 'selected' : ''}>KIRAN</option>
             <option value="striker" ${selectedFighter === 'striker' ? 'selected' : ''}>MANOJ (LFC)</option>
             <option value="khukuri" ${selectedFighter === 'khukuri' ? 'selected' : ''}>ABHAS DHAUBANJAR (KHUKURI)</option>
+            <option value="original" ${selectedFighter === 'original' ? 'selected' : ''}>VICKEY SHRESTHA (THE ORIGINAL)</option>
           </select>
           <button id="btn-dev-flycam" class="arcade-btn secondary" style="padding:6px 12px;font-size:10px;border-color:${devFlyCameraEnabled ? '#38bdf8' : '#64748b'};color:${devFlyCameraEnabled ? '#38bdf8' : '#cbd5e1'};">FLY CAMERA: ${devFlyCameraEnabled ? 'ON' : 'OFF'}</button>
           <button id="btn-dev-onehit" class="arcade-btn secondary" style="padding:6px 12px;font-size:10px;border-color:${devOneHitMode ? '#facc15' : '#64748b'};color:${devOneHitMode ? '#facc15' : '#cbd5e1'};">1 HIT KILL: ${devOneHitMode === 1 ? 'ALL' : devOneHitMode === 2 ? 'NON-BOSS ONLY' : 'OFF'}</button>
@@ -1675,6 +1677,17 @@ function renderFighterSelectScreen(): void {
           </div>
           <img src="/sprites/khukuri/khukuri_01.png" alt="Abhas Dhaubanjar Sprite" style="height:88px;object-fit:contain;" />
         </div>
+
+        <div class="fighter-card fighter-card-wide" id="card-original" style="cursor:pointer;${selectedFighter === 'original' ? 'border:2px solid #a78bfa;box-shadow:0 0 18px rgba(167,139,250,0.6);' : 'opacity:0.78;border:2px solid #334155;'}">
+          <img class="fighter-portrait" src="/portraits/original.jpg" alt="Vickey Shrestha" />
+          <div class="fighter-info" style="flex:1;">
+            <h4>VICKEY SHRESTHA <span style="font-size:9px;color:#a78bfa;">THE ORIGINAL</span></h4>
+            <div class="stat-line">FISTS <div class="stat-bar"><span style="width:95%"></span></div></div>
+            <div class="stat-line">SPEED <div class="stat-bar"><span style="width:93%"></span></div></div>
+            <div class="stat-line">??? <div class="stat-bar"><span style="width:99%"></span></div></div>
+          </div>
+          <img src="/sprites/original/idle.webp" alt="Vickey Shrestha Sprite" style="height:88px;object-fit:contain;" />
+        </div>
       </div>
 
       <div class="name-row">
@@ -1713,16 +1726,19 @@ function renderFighterSelectScreen(): void {
   };
 
   document.getElementById('card-saroj')?.addEventListener('click', () => {
-    selectOrConfirm('saroj', 'SAROJ', ['KIRAN', 'STRIKER', 'MANOJ', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR']);
+    selectOrConfirm('saroj', 'SAROJ', ['KIRAN', 'STRIKER', 'MANOJ', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR', 'VICKEY']);
   });
   document.getElementById('card-kiran')?.addEventListener('click', () => {
-    selectOrConfirm('kiran', 'KIRAN', ['SAROJ', 'STRIKER', 'MANOJ', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR']);
+    selectOrConfirm('kiran', 'KIRAN', ['SAROJ', 'STRIKER', 'MANOJ', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR', 'VICKEY']);
   });
   document.getElementById('card-striker')?.addEventListener('click', () => {
-    selectOrConfirm('striker', 'MANOJ', ['SAROJ', 'KIRAN', 'STRIKER', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR']);
+    selectOrConfirm('striker', 'MANOJ', ['SAROJ', 'KIRAN', 'STRIKER', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR', 'VICKEY']);
   });
   document.getElementById('card-khukuri')?.addEventListener('click', () => {
-    selectOrConfirm('khukuri', 'ABHAS', ['SAROJ', 'KIRAN', 'STRIKER', 'MANOJ', 'KHUKURI']);
+    selectOrConfirm('khukuri', 'ABHAS', ['SAROJ', 'KIRAN', 'STRIKER', 'MANOJ', 'KHUKURI', 'VICKEY']);
+  });
+  document.getElementById('card-original')?.addEventListener('click', () => {
+    selectOrConfirm('original', 'VICKEY', ['SAROJ', 'KIRAN', 'STRIKER', 'MANOJ', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR']);
   });
 
   document.getElementById('btn-start')?.addEventListener('click', async () => {
@@ -3224,7 +3240,7 @@ async function boot(): Promise<void> {
         pads.find((p) => p.connected) ??
         null;
       const fighterGrid = overlay.querySelector<HTMLElement>('.fighter-grid');
-      const fighterOrder: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
+      const fighterOrder: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri', 'original'];
 
       if (controls.length > 0 && g && !fighterGrid) {
         menuFocusIdx = Math.max(0, Math.min(controls.length - 1, menuFocusIdx));

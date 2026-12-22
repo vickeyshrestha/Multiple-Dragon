@@ -427,6 +427,7 @@ export class SpriteBank {
     for (let i = 1; i <= 30; i++) files.push(`kiran/kiran_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 72; i++) files.push(`striker/striker_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 38; i++) files.push(`khukuri/khukuri_${String(i).padStart(2, '0')}.png`);
+    files.push(...ORIGINAL_POSES.map((n) => `original/${n}.webp`));
     for (let i = 1; i <= 28; i++) files.push(`punk/punk_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 31; i++) files.push(`kala/kala_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 25; i++) files.push(`kalyani/kalyani_${String(i).padStart(2, '0')}.png`);
@@ -747,6 +748,9 @@ export class SpriteBank {
     }
     if (fighter === 'khukuri') {
       return this.getKhukuriFrame(state, animTime, isAirborne, vy);
+    }
+    if (fighter === 'original') {
+      return getOriginalFrame(state, animTime, isAirborne, vy, soccerKickStep);
     }
     if (state === 'airAttack') {
       return animTime < 0.12 ? 'saroj_09.png' : 'saroj_07.png';
@@ -1375,5 +1379,75 @@ export class SpriteBank {
       default:
         return 'enemy_07.png';
     }
+  }
+}
+
+/**
+ * Vickey Shrestha, the Original (crossover from Sudeshans Roar, human form only): one photo pose per move, all
+ * bottom-centre anchored on the torso at the same pixel scale, facing right.
+ */
+export const ORIGINAL_POSES = [
+  'idle', 'walk', 'walk_back', 'block', 'block_low', 'crouch', 'hit', 'ko', 'jump', 'jump_punch', 'jump_kick',
+  'punch', 'low_punch', 'kick', 'low_kick', 'shoryu1', 'shoryu2', 'shoryu3', 'shoryu4',
+  'tatsu_s1', 'tatsu_s2', 'tatsu_s3', 'tatsu_s4', 'tatsu_f4',
+] as const;
+/** Hurricane Kick timing (seconds into the 'kick' state): spin phase, then the finisher kick */
+export const ORIGINAL_TATSU = { dur: 0.66, spinFrom: 0.06, spinTo: 0.46, turn: 0.16 };
+/** Rising Dragon length ('punch3') */
+export const ORIGINAL_SHORYU_DUR = 0.9; // the whole leap: rise ~0.46 s, then the fall
+
+/**
+ * Frame for the Original. `kickStep` (the player's soccerKickStep slot, unused by him otherwise) says which kick
+ * is playing: 0 standing kick, 1 low sweep kick, 2 Hurricane Kick.
+ */
+function getOriginalFrame(state: PlayerState, t: number, isAirborne: boolean, vy: number, kickStep: number): string {
+  const f = (n: (typeof ORIGINAL_POSES)[number]) => `original/${n}.webp`;
+  if (state === 'airPunch') return f('jump_punch');
+  if (state === 'airAttack') return f('jump_kick');
+  if (state === 'punch3') {
+    // Rising Dragon: crouched start -> rising fist -> peak -> falling
+    if (t < 0.07) return f('shoryu1');
+    if (!isAirborne) return t < 0.2 ? f('shoryu2') : f('shoryu4');
+    return vy < -250 ? f('shoryu2') : vy < 120 ? f('shoryu3') : f('shoryu4');
+  }
+  if (state === 'kick' && kickStep === 2) {
+    // Hurricane Kick: leg forward -> swinging round -> back turned -> sweeping to the front, ~2.5 turns, then the
+    // finisher kick, landing in guard
+    const T = ORIGINAL_TATSU;
+    if (t < T.spinFrom) return f('tatsu_s1');
+    if (t < T.spinTo) {
+      const k = ((t - T.spinFrom) % T.turn) / T.turn;
+      return f((['tatsu_s1', 'tatsu_s2', 'tatsu_s3', 'tatsu_s4'] as const)[Math.min(3, Math.floor(k * 4))]);
+    }
+    return isAirborne || t < T.dur - 0.08 ? f('tatsu_s1') : f('tatsu_f4');
+  }
+  if (isAirborne && !['falling', 'hurt', 'down'].includes(state)) return f('jump');
+  switch (state) {
+    case 'idle':
+      return f('idle');
+    case 'walk':
+      return f((['walk', 'walk', 'idle', 'walk_back', 'walk_back', 'idle'] as const)[Math.floor(t * 9) % 6]);
+    case 'punch1':
+      return f('punch');
+    case 'punch2':
+      return f('low_punch');
+    case 'kick':
+      return kickStep === 1 ? f('low_kick') : f('kick');
+    case 'special':
+      return f((['tatsu_s1', 'tatsu_s2', 'tatsu_s3', 'tatsu_s4'] as const)[Math.floor(t * 24) % 4]);
+    case 'block':
+      return f('block');
+    case 'victory':
+      return f('shoryu1');
+    case 'hurt':
+      return f('hit');
+    case 'falling':
+      return t < 0.18 ? f('hit') : f('ko');
+    case 'down':
+      return f('ko');
+    case 'recovery':
+      return f('block_low');
+    default:
+      return f('idle');
   }
 }

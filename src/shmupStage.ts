@@ -153,8 +153,8 @@ const PATTERN_DENSITY = 0.6;
 const BULLET_SPEED = 0.85;
 const BULLET_CAP = 170;
 
-const FIGHTER_NAMES: Record<FighterId, string> = { saroj: 'SAROJ', kiran: 'KIRAN', striker: 'MANOJ', khukuri: 'ABHAS' };
-const ALL_FIGHTERS: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
+const FIGHTER_NAMES: Record<FighterId, string> = { saroj: 'SAROJ', kiran: 'KIRAN', striker: 'MANOJ', khukuri: 'ABHAS', original: 'VICKEY' };
+const ALL_FIGHTERS: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri', 'original'];
 const WING_COLORS = ['#facc15', '#38bdf8', '#f472b6', '#4ade80'];
 
 // ------------------------------------------------------------------ radio script

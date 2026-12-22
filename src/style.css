@@ -491,6 +491,11 @@ body.desktop-app .arcade-shell {
   margin: 10px 0;
 }
 
+/* the crossover hero gets the full last row */
+.fighter-card-wide {
+  grid-column: 1 / -1;
+}
+
 .fighter-card {
   display: flex;
   gap: 10px;

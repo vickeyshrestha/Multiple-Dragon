@@ -1,6 +1,6 @@
 export type Facing = 1 | -1;
 
-export type FighterId = 'saroj' | 'kiran' | 'striker' | 'khukuri';
+export type FighterId = 'saroj' | 'kiran' | 'striker' | 'khukuri' | 'original';
 
 export type PlayerState =
   | 'idle'
@@ -176,6 +176,8 @@ export interface Player extends Fighter {
   specialTier?: number; // 1..3: level of the NEXT special (police truck -> police bazooka sedan -> army F-16)
   soccerHitCombo: number; // 0..3 successful ball hits -> 4th is bicycle kick
   soccerKickStep: number; // 0..3 visual kick variant currently playing
+  /** the Original's Hurricane Kick: the turn whose hit window is open (new turn = a fresh hit) */
+  originalTurn?: number;
   bufferedInput?: 'atk' | 'kick' | 'jmp' | 'spc' | null;
   bufferTimer?: number;
 }
