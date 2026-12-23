@@ -653,6 +653,11 @@ export class BeatEmUpEngine {
     this.initKeyListeners();
   }
 
+  /** True while a stage's LOADING screen is up (beat 'em up stages or the shmup / run & gun stages). */
+  public get isStageLoading(): boolean {
+    return !!this.stageLoad || !!(this.shmup as { loader?: unknown } | null)?.loader;
+  }
+
   /** True while a run is active (the page shows overlay touch controls in native landscape). */
   public get isPlaying(): boolean {
     return this.running;

@@ -2988,6 +2988,40 @@ function setupNativeFullscreenRotate(): void {
   if (saved) void setNativeFullscreenRotate(true);
 }
 
+let landscapeTipShown = false;
+
+/**
+ * Phone browsers held upright: a 4-second tip, once per visit, when a run starts. The page cannot rotate the
+ * phone or close other tabs itself, so it only suggests them (rotation still depends on the phone and browser).
+ */
+function showLandscapeTip(): void {
+  if (landscapeTipShown || isNativeWrapper() || !('ontouchstart' in window) || window.innerWidth >= window.innerHeight) return;
+  landscapeTipShown = true;
+  const tip = document.createElement('div');
+  tip.className = 'landscape-tip';
+  tip.setAttribute('role', 'status');
+  tip.innerHTML = `
+    <div class="landscape-tip-icon" aria-hidden="true"><i></i></div>
+    <div>
+      <b>TRY LANDSCAPE!</b>
+      <span>Turn on auto-rotate and hold your phone sideways for a bigger view. Closing other browser tabs helps too.</span>
+      <small>Some phones and browsers may not show it correctly.</small>
+    </div>`;
+  document.body.appendChild(tip);
+  requestAnimationFrame(() => tip.classList.add('on'));
+  const close = () => {
+    window.removeEventListener('resize', onTurn);
+    tip.classList.remove('on');
+    setTimeout(() => tip.remove(), 300);
+  };
+  const onTurn = () => {
+    if (window.innerWidth > window.innerHeight) close(); // they turned it: done
+  };
+  window.addEventListener('resize', onTurn);
+  tip.addEventListener('pointerdown', close);
+  setTimeout(close, 4000);
+}
+
 function bindTouchControls(): void {
   // Sega Saturn-style 8-directional circular D-pad
   const pad = document.getElementById('saturn-dpad');
@@ -3105,9 +3139,13 @@ function bindTouchControls(): void {
     el?.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       engine.setVirtualInput(act, true);
+      el.classList.add('pressed'); // lights up the see-through button (iOS does not apply :active reliably)
     });
     // releases matter for held actions (the Stage 3-1 charge beam)
-    const release = () => engine.setVirtualInput(act, false);
+    const release = () => {
+      engine.setVirtualInput(act, false);
+      el?.classList.remove('pressed');
+    };
     el?.addEventListener('pointerup', release);
     el?.addEventListener('pointercancel', release);
     el?.addEventListener('pointerleave', release);
@@ -3142,6 +3180,7 @@ async function boot(): Promise<void> {
       document.body.classList.toggle('in-game', engine.isPlaying);
       window.dispatchEvent(new Event('resize'));
     }
+    if (engine.isPlaying && !landscapeTipShown && !engine.isStageLoading) showLandscapeTip();
   }, 200);
   setupNativeFullscreenRotate();
   applyGraphicsFilter(currentGraphicsFilter);
