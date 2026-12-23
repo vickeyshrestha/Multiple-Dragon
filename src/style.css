@@ -2281,3 +2281,11 @@ body.native-landscape .pause-mini-btn {
   .fs-slot::after { border-width: calc(var(--u) * 0.6); }
   .fs-slot-q b { font-size: calc(var(--u) * 7); }
 }
+
+/* A controller is being used (phone / tablet with a Bluetooth pad): hide the on-screen buttons until the screen is touched */
+/* (kept in the layout, just invisible: an upright phone centres the game using the controls' space) */
+body.pad-active .touch-controls,
+body.pad-active .touch-controls * {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}

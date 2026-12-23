@@ -3027,6 +3027,37 @@ function showLandscapeTip(): void {
   setTimeout(close, 4000);
 }
 
+/** Bluetooth / USB controller on a phone or tablet: the moment a controller button or stick is used, the on-screen
+ *  buttons disappear (body.pad-active); touching the screen again brings them back. */
+function bindControllerHidesTouch(): void {
+  const rest: number[][] = [];
+  const padInUse = (): boolean => {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (let i = 0; i < pads.length; i++) {
+      const gp = pads[i];
+      if (!gp || !gp.connected) continue;
+      if (gp.buttons.some((b) => b.pressed || b.value > 0.5)) return true;
+      // sticks: compare with the resting position seen first (some pads idle off-centre or report odd axes)
+      const base = (rest[i] ??= gp.axes.map((a) => a));
+      if (gp.axes.some((a, k) => Math.abs(a - (base[k] ?? 0)) > 0.5)) return true;
+    }
+    return false;
+  };
+  setInterval(() => {
+    if (!document.body.classList.contains('pad-active') && padInUse()) document.body.classList.add('pad-active');
+  }, 120);
+  const back = (e: PointerEvent | TouchEvent) => {
+    if ('pointerType' in e && e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+    document.body.classList.remove('pad-active');
+  };
+  window.addEventListener('touchstart', back, { capture: true, passive: true });
+  window.addEventListener('pointerdown', back, { capture: true, passive: true });
+  window.addEventListener('gamepaddisconnected', () => {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    if (![...pads].some((g) => g && g.connected)) document.body.classList.remove('pad-active');
+  });
+}
+
 function bindTouchControls(): void {
   // Sega Saturn-style 8-directional circular D-pad
   const pad = document.getElementById('saturn-dpad');
@@ -3178,6 +3209,7 @@ async function boot(): Promise<void> {
   await androidLaunchUpdateGate();
 
   bindTouchControls();
+  bindControllerHidesTouch();
   // 'in-game' while a run is active: upright phones then show the game wide over the controls, sideways phones float
   // the controls over the game (style.css)
   setInterval(() => {
