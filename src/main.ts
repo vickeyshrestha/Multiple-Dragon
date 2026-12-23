@@ -1640,131 +1640,136 @@ async function renderAdminDashboardScreen(): Promise<void> {
 
 let selectedFighter: FighterId = 'saroj';
 
+/** fighter select roster: the four fighters (slot 5 is the "?" future fighter) */
+const SELECT_ROSTER: Array<{ id: FighterId; name: string; tag: string; sub?: string; color: string; stats: Array<[string, number]> }> = [
+  { id: 'saroj', name: 'SAROJ', tag: 'SAROJ', color: '#f87171', stats: [['POWER', 88], ['SPEED', 92], ['TECH', 95]] },
+  { id: 'kiran', name: 'KIRAN', tag: 'KIRAN', color: '#4ade80', stats: [['POWER', 92], ['SPEED', 90], ['TECH', 94]] },
+  { id: 'striker', name: 'MANOJ', tag: 'MANOJ', sub: 'LFC', color: '#f87171', stats: [['POWER', 94], ['SPEED', 91], ['BALL', 98]] },
+  { id: 'khukuri', name: 'ABHAS DHAUBANJAR', tag: 'ABHAS', sub: 'KHUKURI', color: '#38bdf8', stats: [['BLADE', 97], ['SPEED', 93], ['KICK', 90]] },
+];
+
+/**
+ * CHOOSE YOUR FIGHTER: an arcade board on painted purple-and-silver frames (public/select/frame_land.webp 16:9,
+ * frame_port.webp 9:16, swapped by the screen's own shape). Every piece sits in % of the frame (style.css .fs-*).
+ * The big ring shows the highlighted fighter; slot 5 is the "?" future fighter.
+ */
 function renderFighterSelectScreen(): void {
   clearPressEnterListener();
   const storedName = getStoredPlayerName();
-  const statusPill = persistence.online
-    ? `<span class="status-pill">SUPABASE CONNECTED</span>`
-    : `<span class="status-pill offline">LOCAL SAVE MODE</span>`;
-
+  const pc = isPcDevice();
   const continueBtn = activeSession
-    ? `<button id="btn-continue" class="arcade-btn secondary">CONTINUE (${activeSession.score} PTS)</button>`
+    ? `<button id="btn-continue" class="fs-btn">CONTINUE (${activeSession.score} PTS)</button>`
     : '';
-
-  const rowsHtml =
-    topScores.length === 0
-      ? `<div class="lb-row"><span>-</span><span>NO SCORES YET</span><span>0</span><span>0 KO</span><span>--</span></div>`
-      : topScores
-          .map(
-            (r, idx) => `
-        <div class="lb-row">
-          <span>#${idx + 1}</span>
-          <span>${escapeHtml(r.player_name)}</span>
-          <span>${r.score}</span>
-          <span>${r.ko_count} KO</span>
-          <span>${r.boss_defeated ? 'WIN' : 'KO'}</span>
-        </div>`
-          )
-          .join('');
+  if (!SELECT_ROSTER.some((r) => r.id === selectedFighter)) selectedFighter = 'saroj';
 
   overlay.innerHTML = `
-    <div class="panel">
-      <div class="arcade-title">CHOOSE YOUR FIGHTER</div>
-      <div class="subtitle">${isPcDevice() ? 'INJURED DRAGONS • STAGE 1-1' : 'TAP A FIGHTER • TAP AGAIN TO CONFIRM'}</div>
-
-      <div class="fighter-grid">
-        <div class="fighter-card" id="card-saroj" style="cursor:pointer;${selectedFighter === 'saroj' ? 'border:2px solid #facc15;box-shadow:0 0 18px rgba(250,204,21,0.45);' : 'opacity:0.78;border:2px solid #334155;'}">
-          <img class="fighter-portrait" src="/portraits/saroj.jpg" alt="Saroj" />
-          <div class="fighter-info" style="flex:1;">
-            <h4>SAROJ</h4>
-            <div class="stat-line">POWER <div class="stat-bar"><span style="width:88%"></span></div></div>
-            <div class="stat-line">SPEED <div class="stat-bar"><span style="width:92%"></span></div></div>
-            <div class="stat-line">TECH <div class="stat-bar"><span style="width:95%"></span></div></div>
-          </div>
-          <img src="/sprites/saroj_01.png" alt="Saroj Sprite" style="height:88px;object-fit:contain;" />
+    <div class="fs-screen">
+      <div class="fs-stage">
+        <div class="fs-title">CHOOSE YOUR FIGHTER</div>
+        <div class="fs-ring"><img id="fs-ring-img" src="" alt="" /><div class="fs-ring-shade"></div></div>
+        <div class="fs-name">
+          <div id="fs-name" class="fs-name-main"></div>
+          <div id="fs-name-sub" class="fs-name-sub"></div>
         </div>
-
-        <div class="fighter-card" id="card-kiran" style="cursor:pointer;${selectedFighter === 'kiran' ? 'border:2px solid #facc15;box-shadow:0 0 18px rgba(250,204,21,0.45);' : 'opacity:0.78;border:2px solid #334155;'}">
-          <img class="fighter-portrait" src="/portraits/kiran.jpg" alt="Kiran" />
-          <div class="fighter-info" style="flex:1;">
-            <h4>KIRAN</h4>
-            <div class="stat-line">POWER <div class="stat-bar"><span style="width:92%"></span></div></div>
-            <div class="stat-line">SPEED <div class="stat-bar"><span style="width:90%"></span></div></div>
-            <div class="stat-line">TECH <div class="stat-bar"><span style="width:94%"></span></div></div>
-          </div>
-          <img src="/sprites/kiran/kiran_01.png" alt="Kiran Sprite" style="height:88px;object-fit:contain;" />
+        <div class="fs-panel">
+          <div class="fs-panel-head">FIGHTER STATS</div>
+          <div id="fs-stats" class="fs-stats"></div>
+          <div class="fs-keys">${pc ? 'Z PUNCH &middot; X KICK &middot; C JUMP &middot; A SPECIAL' : 'TAP A FIGHTER &middot; TAP AGAIN TO FIGHT'}</div>
         </div>
-
-        <div class="fighter-card" id="card-striker" style="cursor:pointer;${selectedFighter === 'striker' ? 'border:2px solid #ef4444;box-shadow:0 0 18px rgba(239,68,68,0.55);' : 'opacity:0.78;border:2px solid #334155;'}">
-          <img class="fighter-portrait" src="/portraits/striker.jpg" alt="Manoj" />
-          <div class="fighter-info" style="flex:1;">
-            <h4>MANOJ <span style="font-size:9px;color:#ef4444;">LFC</span></h4>
-            <div class="stat-line">POWER <div class="stat-bar"><span style="width:94%"></span></div></div>
-            <div class="stat-line">SPEED <div class="stat-bar"><span style="width:91%"></span></div></div>
-            <div class="stat-line">BALL <div class="stat-bar"><span style="width:98%"></span></div></div>
+        <div class="fs-actions">
+          <div class="fs-tag-row">
+            <label for="player-name">TAG</label>
+            <input id="player-name" type="text" maxlength="14" value="${escapeHtml(storedName)}" />
           </div>
-          <img src="/sprites/striker/striker_01.png" alt="Manoj Sprite" style="height:88px;object-fit:contain;" />
-        </div>
-
-        <div class="fighter-card" id="card-khukuri" style="cursor:pointer;${selectedFighter === 'khukuri' ? 'border:2px solid #38bdf8;box-shadow:0 0 18px rgba(56,189,248,0.55);' : 'opacity:0.78;border:2px solid #334155;'}">
-          <img class="fighter-portrait" src="/portraits/khukuri.jpg" alt="Abhas Dhaubanjar" />
-          <div class="fighter-info" style="flex:1;">
-            <h4>ABHAS DHAUBANJAR <span style="font-size:9px;color:#38bdf8;">KHUKURI</span></h4>
-            <div class="stat-line">BLADE <div class="stat-bar"><span style="width:97%"></span></div></div>
-            <div class="stat-line">SPEED <div class="stat-bar"><span style="width:93%"></span></div></div>
-            <div class="stat-line">KICK <div class="stat-bar"><span style="width:90%"></span></div></div>
+          <div class="fs-btns">
+            <button id="btn-start" class="fs-btn fs-btn-go"></button>
+            ${continueBtn}
+            <button id="btn-back-menu" class="fs-btn">BACK</button>
+            ${pc && !window.desktopApp?.isDesktop ? `<button id="btn-fullscreen" class="fs-btn fs-btn-sm">${isFullscreenActive() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}</button>` : ''}
+            ${sound.isMobile || !pc ? '' : `<button id="btn-mute" class="fs-btn fs-btn-sm">${sound.muted ? 'MUSIC: OFF' : 'MUSIC: ON'}</button>`}
           </div>
-          <img src="/sprites/khukuri/khukuri_01.png" alt="Abhas Dhaubanjar Sprite" style="height:88px;object-fit:contain;" />
         </div>
-      </div>
-
-      <div class="name-row">
-        <label for="player-name">TAG:</label>
-        <input id="player-name" type="text" maxlength="14" value="${escapeHtml(storedName)}" />
-      </div>
-
-      <div class="btn-row">
-        <button id="btn-start" class="arcade-btn">FIGHT AS ${(CHARACTER_STORIES[selectedFighter]?.displayName ?? selectedFighter).toUpperCase()}!</button>
-        ${continueBtn}
-        <button id="btn-back-menu" class="arcade-btn secondary">BACK</button>
-        ${isPcDevice() && !window.desktopApp?.isDesktop ? `<button id="btn-fullscreen" class="arcade-btn secondary">${isFullscreenActive() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}</button>` : ''}
-        ${sound.isMobile || !isPcDevice() ? '' : `<button id="btn-mute" class="arcade-btn secondary">${sound.muted ? 'MUSIC: OFF' : 'MUSIC: ON'}</button>`}
-      </div>
-
-      <div class="leaderboard">
-        <h3>
-          <span>TOP PALACE BRAWLERS</span>
-          ${statusPill}
-        </h3>
-        ${rowsHtml}
+        <div class="fs-slots fighter-grid">
+          ${SELECT_ROSTER.map(
+            (r, i) =>
+              `<button type="button" class="fs-slot" id="card-${r.id}" style="--i:${i};--c:${r.color};" aria-label="${r.name}"><img src="/portraits/${r.id}.jpg" alt="" /><span>${r.tag}</span></button>`
+          ).join('')}
+          <div class="fs-slot fs-slot-q" id="fs-slot-future" style="--i:4;" role="img" aria-label="Future fighter: coming soon"><b>?</b><span>SOON</span></div>
+        </div>
       </div>
     </div>
   `;
 
   const nameInput = document.getElementById('player-name') as HTMLInputElement;
+  const ringImg = document.getElementById('fs-ring-img') as HTMLImageElement | null;
+  const ring = overlay.querySelector<HTMLElement>('.fs-ring');
+  const allTags = ['SAROJ', 'KIRAN', 'STRIKER', 'MANOJ', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR'];
 
-  const selectOrConfirm = (id: FighterId, defaultTag: string, prevTags: string[]) => {
-    if (!isPcDevice() && selectedFighter === id) {
-      document.getElementById('btn-start')?.click();
-      return;
+  // highlight a fighter in place (no re-render, so the board doesn't re-animate)
+  const show = (id: FighterId, quiet = false) => {
+    const r = SELECT_ROSTER.find((x) => x.id === id) ?? SELECT_ROSTER[0];
+    const changed = selectedFighter !== r.id || !ringImg?.getAttribute('src');
+    const prevTag = nameInput?.value.trim().toUpperCase() ?? '';
+    selectedFighter = r.id;
+    if (nameInput && (prevTag === '' || allTags.includes(prevTag))) nameInput.value = r.tag;
+    const story = CHARACTER_STORIES[r.id];
+    if (ringImg && changed) {
+      ringImg.src = `/portraits/${r.id}.jpg`;
+      ring?.classList.remove('swap');
+      void ring?.offsetWidth;
+      ring?.classList.add('swap');
     }
-    selectedFighter = id;
-    if (nameInput && prevTags.includes(nameInput.value.trim().toUpperCase())) nameInput.value = defaultTag;
-    renderFighterSelectScreen();
+    const nm = document.getElementById('fs-name');
+    if (nm) nm.textContent = r.name;
+    const sub = document.getElementById('fs-name-sub');
+    if (sub) sub.textContent = [r.sub, story ? `${story.prologueTitle} \u00b7 ${story.prologueSubtitle}` : ''].filter(Boolean).join('  \u2022  ');
+    const stats = document.getElementById('fs-stats');
+    if (stats)
+      stats.innerHTML = r.stats
+        .map(([k, v]) => `<div class="fs-stat"><span>${k}</span><div class="fs-bar"><i style="width:${v}%"></i></div><b>${v}</b></div>`)
+        .join('');
+    const go = document.getElementById('btn-start');
+    if (go) go.textContent = `FIGHT AS ${(story?.displayName ?? r.name).toUpperCase()}!`;
+    overlay.querySelectorAll<HTMLElement>('.fs-slot').forEach((el) => el.classList.toggle('sel', el.id === `card-${r.id}`));
+    if (changed && !quiet) sound.playTypeBlip();
   };
+  show(selectedFighter, true);
 
-  document.getElementById('card-saroj')?.addEventListener('click', () => {
-    selectOrConfirm('saroj', 'SAROJ', ['KIRAN', 'STRIKER', 'MANOJ', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR']);
+  SELECT_ROSTER.forEach((r) => {
+    document.getElementById(`card-${r.id}`)?.addEventListener('click', () => {
+      // touch: tap a fighter, tap the same one again to fight
+      if (!pc && selectedFighter === r.id) {
+        document.getElementById('btn-start')?.click();
+        return;
+      }
+      show(r.id);
+    });
   });
-  document.getElementById('card-kiran')?.addEventListener('click', () => {
-    selectOrConfirm('kiran', 'KIRAN', ['SAROJ', 'STRIKER', 'MANOJ', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR']);
+  const future = document.getElementById('fs-slot-future');
+  future?.addEventListener('click', () => {
+    future.classList.remove('deny');
+    void future.offsetWidth;
+    future.classList.add('deny');
   });
-  document.getElementById('card-striker')?.addEventListener('click', () => {
-    selectOrConfirm('striker', 'MANOJ', ['SAROJ', 'KIRAN', 'STRIKER', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR']);
-  });
-  document.getElementById('card-khukuri')?.addEventListener('click', () => {
-    selectOrConfirm('khukuri', 'ABHAS', ['SAROJ', 'KIRAN', 'STRIKER', 'MANOJ', 'KHUKURI']);
-  });
+  // keyboard: arrows move along the roster, Enter fights, Esc goes back (typing in the TAG box is left alone)
+  pressEnterListener = (e: KeyboardEvent) => {
+    const typing = (e.target as HTMLElement | null)?.tagName === 'INPUT';
+    const idx = SELECT_ROSTER.findIndex((r) => r.id === selectedFighter);
+    if (!typing && (e.code === 'ArrowRight' || e.code === 'ArrowDown')) {
+      e.preventDefault();
+      show(SELECT_ROSTER[(idx + 1) % SELECT_ROSTER.length].id);
+    } else if (!typing && (e.code === 'ArrowLeft' || e.code === 'ArrowUp')) {
+      e.preventDefault();
+      show(SELECT_ROSTER[(idx - 1 + SELECT_ROSTER.length) % SELECT_ROSTER.length].id);
+    } else if (e.code === 'Enter') {
+      e.preventDefault();
+      document.getElementById('btn-start')?.click();
+    } else if (!typing && e.code === 'Escape') {
+      e.preventDefault();
+      renderMainMenuScreen();
+    }
+  };
+  window.addEventListener('keydown', pressEnterListener);
 
   document.getElementById('btn-start')?.addEventListener('click', async () => {
     const cleanName = nameInput.value.trim().toUpperCase() || selectedFighter.toUpperCase();
