@@ -659,7 +659,9 @@ export class BeatEmUpEngine {
   }
 
   public updateViewportMode(): void {
-    const portrait = window.innerWidth < window.innerHeight || (window.innerWidth <= 820 && !this.allowTouchLandscape);
+    // Always the wide 16:9 view, phones held upright included (the page shows it full width over the touch
+    // controls). The tall 540x960 view is kept below but no longer chosen.
+    const portrait = false;
     this.isMobilePortrait = portrait;
     if (portrait) {
       this.viewW = 540;
@@ -926,7 +928,7 @@ export class BeatEmUpEngine {
         { id: 'gfx_shadow', label: `SHADOWS: ${g.shadowQuality}` },
         { id: 'gfx_weather', label: `WEATHER & SHADERS: ${g.weatherAndShaders}` },
         { id: 'gfx_res', label: `RESOLUTION: ${g.resolutionScale === 'NATIVE' ? 'NATIVE' : '1X (FAST)'}` },
-        // Advanced PC settings, same toggles as Main Menu > Options > Graphics (only active on MAXIMUM)
+        // Advanced settings, same toggles as Main Menu > Options > Graphics (only active on MAXIMUM)
         ...MAX_FEATURE_LABELS.map((f) => ({
           id: `gfxmax_${f.key}`,
           label: `${f.label}: ${g.preset !== 'MAXIMUM' ? 'MAX ONLY' : g.maxFeatures[f.key] ? 'ON' : 'OFF'}`,
@@ -1049,19 +1051,10 @@ export class BeatEmUpEngine {
     if (id.startsWith('gfxmax_')) {
       const key = id.slice('gfxmax_'.length) as MaxFeatureKey;
       if (g.preset !== 'MAXIMUM') {
-        // Same as the main menu: these features only exist on MAXIMUM, so switching one on offers to enable it
-        this.openPauseConfirm({
-          title: 'MAXIMUM GRAPHICS',
-          lines: ['This feature needs the MAXIMUM', 'preset. Very heavy - built for PC.', 'It can slow down mobile devices.'],
-          yes: 'ENABLE',
-          no: 'CANCEL',
-          sel: 1,
-          onYes: () => {
-            applyGraphicsPreset('MAXIMUM');
-            setMaxFeature(key, true);
-            commit();
-          },
-        });
+        // these features only exist on MAXIMUM: switching one on turns MAXIMUM on
+        applyGraphicsPreset('MAXIMUM');
+        setMaxFeature(key, true);
+        commit();
         return;
       }
       setMaxFeature(key, !g.maxFeatures[key]);
@@ -1071,20 +1064,6 @@ export class BeatEmUpEngine {
     if (id === 'gfx_preset') {
       const order: GraphicsPreset[] = ['LOW', 'HIGH', 'MAXIMUM'];
       const next = order[(Math.max(0, order.indexOf(g.preset)) + dir + order.length) % order.length];
-      if (next === 'MAXIMUM') {
-        this.openPauseConfirm({
-          title: 'MAXIMUM GRAPHICS',
-          lines: ['Very heavy - built for PC only.', 'It can slow down mobile devices.'],
-          yes: 'ENABLE',
-          no: 'CANCEL',
-          sel: 1,
-          onYes: () => {
-            applyGraphicsPreset('MAXIMUM');
-            commit();
-          },
-        });
-        return;
-      }
       applyGraphicsPreset(next);
     } else if (id === 'gfx_bloom') {
       updateGraphicsSettings({ bloomAndLighting: !g.bloomAndLighting });

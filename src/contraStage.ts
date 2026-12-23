@@ -46,6 +46,8 @@ const TAU = Math.PI * 2;
 /** regular enemies never show a health bar (only the bosses do) */
 const SHOW_ENEMY_HP = false as boolean;
 const TOUCH_UI = typeof window !== 'undefined' && 'ontouchstart' in window;
+/** phone held upright: the game is shown wide at the top of the screen with free space under it */
+const uprightPhone = (): boolean => typeof window !== 'undefined' && window.innerHeight > window.innerWidth;
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const R = Math.random;
 
@@ -586,7 +588,8 @@ export class ContraStage {
     this.W = v.w;
     this.fullH = v.h;
     const portrait = v.h > v.w * 1.1;
-    this.dockH = TOUCH_UI ? Math.round(v.h * (portrait ? 0.17 : 0.2)) : 0;
+    // upright phone: the radio sits under the wide game (style.css), so no comms strip inside it
+    this.dockH = TOUCH_UI && !uprightPhone() ? Math.round(v.h * (portrait ? 0.17 : 0.2)) : 0;
     this.H = v.h - this.dockH;
     this.k = this.H / VH;
     this.VW = this.W / this.k;

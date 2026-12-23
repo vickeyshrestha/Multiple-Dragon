@@ -419,7 +419,7 @@ export function mountGraphicsPreview(root: HTMLElement): void {
 
     // Preset badge
     const preset = g.preset;
-    badge.textContent = preset === 'MAXIMUM' ? 'MAXIMUM (PC ULTRA)' : preset === 'HIGH' ? 'HIGH (DEFAULT)' : 'LOW (PERFORMANCE)';
+    badge.textContent = preset === 'MAXIMUM' ? 'MAXIMUM (DEFAULT)' : preset === 'HIGH' ? 'HIGH' : 'LOW (PERFORMANCE)';
     badge.style.color = preset === 'MAXIMUM' ? '#facc15' : preset === 'HIGH' ? '#22d3ee' : '#cbd5e1';
 
     requestAnimationFrame(frame);

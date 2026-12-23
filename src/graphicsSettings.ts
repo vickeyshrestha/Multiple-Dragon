@@ -1,4 +1,4 @@
-/** HIGH is always the first-launch default; MAXIMUM is opt-in only (PC), behind a confirmation prompt. */
+/** MAXIMUM is the first-launch default on every device; HIGH and LOW are lighter choices in Options. */
 export type GraphicsPreset = 'LOW' | 'HIGH' | 'MAXIMUM';
 export type ShadowQuality = 'REALISTIC' | 'SIMPLE';
 export type WeatherShaderQuality = 'HIGH' | 'LOW';
@@ -41,6 +41,7 @@ export interface GraphicsSettings {
 
 const STORAGE_KEY = 'nepal_arcade_graphics_v1';
 
+/** the HIGH preset's settings (MAXIMUM = these + the MAXIMUM-only features) */
 const DEFAULT_SETTINGS: GraphicsSettings = {
   maxFeatures: { ...DEFAULT_MAX_FEATURES },
   preset: 'HIGH',
@@ -53,7 +54,7 @@ const DEFAULT_SETTINGS: GraphicsSettings = {
 function loadSettings(): GraphicsSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
+    if (!raw) return { ...DEFAULT_SETTINGS, preset: 'MAXIMUM' };
     const parsed = JSON.parse(raw) as Partial<GraphicsSettings>;
     const mf = (parsed.maxFeatures ?? {}) as Partial<MaxFeatureFlags>;
     const maxFeatures = { ...DEFAULT_MAX_FEATURES };
@@ -69,19 +70,21 @@ function loadSettings(): GraphicsSettings {
       resolutionScale: parsed.resolutionScale === 'PERFORMANCE' ? 'PERFORMANCE' : 'NATIVE',
     };
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return { ...DEFAULT_SETTINGS, preset: 'MAXIMUM' };
   }
 }
 
 let currentSettings: GraphicsSettings = loadSettings();
-// Mobile (browser or installed APK): first launch is explicitly locked to HIGH, never MAXIMUM
+// First launch (no saved settings) starts on MAXIMUM. Saved settings from before MAXIMUM became the default were
+// written as HIGH automatically (HIGH was the default), so they move up to MAXIMUM once; LOW and later choices stay.
+const MAX_DEFAULT_KEY = 'nepal_arcade_graphics_max_default_v1';
 try {
-  const isMobile =
-    typeof window !== 'undefined' &&
-    (window.matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
-  if (isMobile && !localStorage.getItem(STORAGE_KEY)) {
-    currentSettings = { ...DEFAULT_SETTINGS, preset: 'HIGH' };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(currentSettings));
+  if (!localStorage.getItem(MAX_DEFAULT_KEY)) {
+    localStorage.setItem(MAX_DEFAULT_KEY, '1');
+    if (currentSettings.preset === 'HIGH') {
+      currentSettings = { ...DEFAULT_SETTINGS, maxFeatures: currentSettings.maxFeatures, preset: 'MAXIMUM' };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(currentSettings));
+    }
   }
 } catch {
   // ignore storage errors

@@ -565,20 +565,18 @@ function renderGoreTitleIntro(): Promise<void> {
 function renderPressEnterScreen(): void {
   clearPressEnterListener();
   overlay.innerHTML = `
-    <div class="press-start-bg" id="press-enter-bg">
-      <div class="panel" id="press-enter-panel" style="cursor:pointer;">
-        <img
-          src="/title-logo.webp"
-          alt="Injured Dragons"
-          style="width:min(330px,46vh,100%);height:auto;display:block;margin:0 auto 10px;filter:drop-shadow(0 0 18px rgba(220,38,38,0.45)) drop-shadow(0 6px 14px rgba(0,0,0,0.7));"
-        />
-        <button id="btn-press-enter" class="press-enter-btn">
-          <span>PRESS START / TAP HERE</span>
-        </button>
-        <div style="font-size:10px;color:#94a3b8;margin-top:12px;letter-spacing:0.6px;opacity:0.85;">
-          &copy; 2026 A GAME BY VICKEY SHRESTHA &bull; ALL RIGHTS RESERVED
-        </div>
+    <div class="press-start-bg brawl-title" id="press-enter-bg">
+      ${brawlBackdrop()}
+      <div class="brawl-title-inner" id="press-enter-panel">
+        <img class="brawl-logo" src="/title-logo.webp" alt="Injured Dragons" />
+        <button id="btn-press-enter" class="brawl-press" type="button">PRESS START</button>
       </div>
+      <div class="brawl-lineup" aria-hidden="true">
+        ${BRAWL_HEROES.map(
+          (h, i) => `<div class="brawl-card" style="--i:${i};--tilt:${[-6, 3, -3, 6][i]}deg;--c:${h.color};"><img src="${h.portrait}" alt="" /><span>${h.name}</span></div>`
+        ).join('')}
+      </div>
+      <div class="brawl-copy">&copy; 2026 A GAME BY VICKEY SHRESTHA &bull; ALL RIGHTS RESERVED</div>
     </div>
   `;
 
@@ -600,12 +598,8 @@ function renderPressEnterScreen(): void {
   const proceed = () => {
     clearPressEnterListener();
     if (!sound.isIntroPlaying()) sound.playIntroMusic();
-    if (!isPcDevice() && !mobileNoticeShown) {
-      mobileNoticeShown = true;
-      renderMobileDesktopNoticeScreen();
-    } else {
-      renderMainMenuScreen();
-    }
+    sound.playGoChime();
+    renderMainMenuScreen();
   };
 
   let typedBuf = '';
@@ -654,33 +648,21 @@ function renderPressEnterScreen(): void {
   document.getElementById('press-enter-bg')?.addEventListener('click', proceed);
 }
 
-let mobileNoticeShown = false;
+/** the four fighters shown on the title and main menu (photo panels, comic style) */
+const BRAWL_HEROES = [
+  { id: 'saroj', name: 'SAROJ', portrait: '/portraits/saroj.jpg', color: '#ef4444' },
+  { id: 'kiran', name: 'KIRAN', portrait: '/portraits/kiran.jpg', color: '#22c55e' },
+  { id: 'striker', name: 'MANOJ', portrait: '/portraits/striker.jpg', color: '#3b82f6' },
+  { id: 'khukuri', name: 'ABHAS', portrait: '/portraits/khukuri.jpg', color: '#f59e0b' },
+] as const;
 
-function renderMobileDesktopNoticeScreen(): void {
-  clearPressEnterListener();
-  overlay.innerHTML = `
-    <div class="press-start-bg">
-      <div class="panel" style="background:rgba(10,6,16,0.92);border-color:#facc15;max-width:460px;padding:18px 16px;">
-        <div class="arcade-title" style="font-size:15px;">DESKTOP PC RECOMMENDED</div>
-        <p style="font-family:'Rajdhani',sans-serif;font-size:15px;line-height:1.45;color:#e2e8f0;margin:14px 0 18px;font-weight:600;">
-          This game was purely built to play on Desktop PC with controllers in mind and multiplayer local co-op like the old days. Do you want to check it out?
-        </p>
-        <div class="btn-row" style="justify-content:center;gap:12px;">
-          <button id="mob-notice-yes" class="arcade-btn">YES</button>
-          <button id="mob-notice-no" class="arcade-btn secondary">NO</button>
-        </div>
-      </div>
-    </div>
-  `;
-
-  document.getElementById('mob-notice-yes')?.addEventListener('click', () => {
-    window.open('https://github.com/vickeyshrestha/Multiple-Dragon/releases/latest', '_blank', 'noopener,noreferrer');
-    renderMainMenuScreen();
-  });
-  document.getElementById('mob-notice-no')?.addEventListener('click', () => {
-    renderMainMenuScreen();
-  });
+/** title / menu backdrop: the dragon art slowly drifting, comic halftone dots and burst rays over it */
+function brawlBackdrop(dim = false): string {
+  return `<div class="brawl-bg${dim ? ' dim' : ''}"></div><div class="brawl-rays"></div><div class="brawl-dots"></div>`;
 }
+
+/** main menu entry: label, one-line pitch for the speech bubble, and which fighter presents it */
+type BrawlItem = { id: string; label: string; desc: string; hero: number; disabled?: boolean; tone?: string };
 
 function renderMainMenuScreen(): void {
   clearPressEnterListener();
@@ -688,43 +670,141 @@ function renderMainMenuScreen(): void {
   const canContinue = stageSave.unlockedStage >= 2;
   const appVer = window.desktopApp?.version || CURRENT_APP_VERSION;
   const nativeWrap = isNativeWrapper();
+  const items: BrawlItem[] = [
+    { id: 'menu-story', label: 'PLAY GAME', desc: 'A brand new brawl, from the Kathmandu streets to the very end!', hero: 0 },
+    {
+      id: 'menu-continue',
+      label: 'CONTINUE',
+      desc: canContinue ? 'Jump back in at the last stage you reached.' : 'Clear Stage 1 first to unlock CONTINUE.',
+      hero: 1,
+      disabled: !canContinue,
+      tone: 'green',
+    },
+    ...(devModeUnlocked ? [{ id: 'menu-dev', label: 'DEV MODE', desc: 'Stage select and test tools.', hero: 3, tone: 'purple' }] : []),
+    { id: 'menu-options', label: 'OPTIONS', desc: 'Graphics, sound and controllers.', hero: 2 },
+    ...(nativeWrap
+      ? [
+          {
+            id: 'menu-update',
+            label: availableUpdateVersion ? `UPDATE TO v${escapeHtml(availableUpdateVersion)}` : 'CHECK FOR UPDATE',
+            desc: availableUpdateVersion ? 'A new version is out: grab it now!' : `You are on v${escapeHtml(appVer)}.`,
+            hero: 0,
+            tone: availableUpdateVersion ? 'blue' : undefined,
+          },
+        ]
+      : []),
+    { id: 'menu-credits', label: 'CREDITS', desc: 'The crew behind Injured Dragons.', hero: 1 },
+    { id: 'menu-scores', label: 'HIGH SCORES', desc: 'The toughest brawlers of all.', hero: 2 },
+    ...(devModeUnlocked ? [{ id: 'menu-admin', label: 'ADMIN', desc: 'Admin tools.', hero: 3 }] : []),
+    { id: 'menu-exit', label: 'EXIT GAME', desc: 'Leaving already? Kathmandu still needs you!', hero: 3, tone: 'red' },
+  ];
   overlay.innerHTML = `
-    <div class="press-start-bg">
-      <div class="panel" style="background:rgba(10,6,16,0.78);backdrop-filter:blur(4px);">
-        <div class="arcade-title">MAIN MENU</div>
-        <div class="subtitle">INJURED DRAGONS • SELECT MODE</div>
-        ${
-          nativeWrap && availableUpdateVersion
-            ? `<div id="menu-update-notice" style="margin:6px auto 10px;padding:7px 12px;border-radius:6px;background:rgba(14,116,144,0.88);border:1.5px solid #38bdf8;color:#fde047;font-family:'Press Start 2P',monospace;font-size:9px;line-height:1.5;">NEW VERSION v${escapeHtml(availableUpdateVersion)} AVAILABLE!</div>`
-            : ''
-        }
-        <div class="menu-stack">
-          <button id="menu-story" class="arcade-btn">PLAY GAME</button>
-          <button id="menu-continue" class="arcade-btn ${canContinue ? '' : 'secondary'}" ${canContinue ? '' : 'disabled'} style="${
-            canContinue
-              ? 'background:linear-gradient(180deg,#16a34a 0%,#14532d 100%);border-color:#4ade80;'
-              : 'opacity:0.42;cursor:not-allowed;filter:grayscale(1);'
-          }">CONTINUE</button>
-          ${devModeUnlocked ? '<button id="menu-dev" class="arcade-btn" style="background:linear-gradient(180deg,#7c3aed 0%,#4c1d95 100%);border-color:#c084fc;">DEV MODE (STAGE SELECT)</button>' : ''}
-          <button id="menu-options" class="arcade-btn secondary">OPTIONS</button>
-          ${
-            nativeWrap
-              ? `<button id="menu-update" class="arcade-btn ${availableUpdateVersion ? '' : 'secondary'}" style="${availableUpdateVersion ? 'border-color:#38bdf8;' : ''}">${
-                  availableUpdateVersion
-                    ? `UPDATE TO v${escapeHtml(availableUpdateVersion)}!`
-                    : `UPDATE TO NEW VERSION (v${escapeHtml(appVer)})`
-                }</button>`
-              : ''
-          }
-          <button id="menu-credits" class="arcade-btn secondary">CREDITS</button>
-          <button id="menu-scores" class="arcade-btn secondary">HIGH SCORES</button>
-          ${devModeUnlocked ? '<button id="menu-admin" class="arcade-btn secondary">ADMIN</button>' : ''}
-          <button id="menu-exit" class="arcade-btn secondary" style="border-color:#ef4444;color:#fca5a5;">EXIT GAME</button>
+    <div class="press-start-bg brawl-menu">
+      ${brawlBackdrop(true)}
+      <div class="brawl-menu-head">
+        <img class="brawl-menu-logo" src="/title-logo.webp" alt="Injured Dragons" />
+        <div class="brawl-menu-title">MAIN MENU</div>
+      </div>
+      ${
+        nativeWrap && availableUpdateVersion
+          ? `<div id="menu-update-notice" class="brawl-update">NEW VERSION v${escapeHtml(availableUpdateVersion)} AVAILABLE!</div>`
+          : ''
+      }
+      <div class="brawl-menu-body">
+        <div class="menu-stack brawl-list">
+          ${items
+            .map(
+              (it, i) =>
+                `<button id="${it.id}" type="button" class="brawl-item${it.tone ? ` tone-${it.tone}` : ''}" style="--i:${i};" data-i="${i}" ${
+                  it.disabled ? 'aria-disabled="true" data-locked="1"' : ''
+                }><span>${it.label}</span></button>`
+            )
+            .join('')}
+        </div>
+        <div class="brawl-showcase" aria-hidden="true">
+          <div class="brawl-panel"><img id="brawl-hero-img" src="${BRAWL_HEROES[0].portrait}" alt="" /><div id="brawl-hero-name" class="brawl-hero-name">${BRAWL_HEROES[0].name}</div></div>
+          <div id="brawl-bubble" class="brawl-bubble">${items[0].desc}</div>
         </div>
       </div>
-      <div id="menu-version-badge" style="position:fixed;${'ontouchstart' in window ? 'right:12px;top:calc(env(safe-area-inset-top, 0px) + 10px);' : 'left:12px;bottom:10px;'}z-index:20;font-family:'Press Start 2P',monospace;font-size:10px;color:#cbd5e1;background:rgba(10,6,16,0.72);padding:5px 9px;border-radius:6px;border:1px solid rgba(148,163,184,0.35);pointer-events:none;letter-spacing:0.5px;">v${escapeHtml(appVer)}</div>
+      <div class="brawl-hints">
+        <span>${'ontouchstart' in window ? 'TAP TO CHOOSE' : '&#9650;&#9660; MOVE &nbsp; ENTER / A SELECT &nbsp; ESC / B BACK'}</span>
+        <span id="menu-version-badge">v${escapeHtml(appVer)}</span>
+      </div>
     </div>
   `;
+
+  // one highlighted entry (keyboard, mouse, touch and controller all move the same one)
+  const buttons = Array.from(overlay.querySelectorAll<HTMLButtonElement>('.brawl-item'));
+  const heroImg = document.getElementById('brawl-hero-img') as HTMLImageElement | null;
+  const heroName = document.getElementById('brawl-hero-name');
+  const bubble = document.getElementById('brawl-bubble');
+  const panel = overlay.querySelector<HTMLElement>('.brawl-panel');
+  let sel = -1;
+  const select = (i: number, quiet = false) => {
+    i = (i + buttons.length) % buttons.length;
+    if (i === sel) return;
+    sel = i;
+    buttons.forEach((b, k) => b.classList.toggle('is-sel', k === i));
+    const it = items[i];
+    const hero = BRAWL_HEROES[it.hero];
+    if (heroImg && heroImg.getAttribute('src') !== hero.portrait) {
+      heroImg.src = hero.portrait;
+      if (heroName) heroName.textContent = hero.name;
+      panel?.style.setProperty('--c', hero.color);
+      panel?.classList.remove('pop');
+      void panel?.offsetWidth; // restart the pop-in
+      panel?.classList.add('pop');
+    }
+    if (bubble) {
+      bubble.textContent = it.desc;
+      bubble.classList.remove('pop');
+      void bubble.offsetWidth;
+      bubble.classList.add('pop');
+    }
+    if (!quiet) sound.playTypeBlip();
+  };
+  select(0, true);
+  buttons.forEach((b, i) => {
+    b.addEventListener('mouseenter', () => select(i));
+    b.addEventListener('focus', () => select(i));
+  });
+  // a controller moves its own highlight (gp-selected): follow it
+  const follow = new MutationObserver(() => {
+    const k = buttons.findIndex((b) => b.classList.contains('gp-selected'));
+    if (k >= 0) select(k);
+  });
+  buttons.forEach((b) => follow.observe(b, { attributes: true, attributeFilter: ['class'] }));
+  pressStartPadCleanup = () => follow.disconnect();
+  pressEnterListener = (e: KeyboardEvent) => {
+    if (e.code === 'ArrowDown' || e.code === 'ArrowUp') {
+      e.preventDefault();
+      select(sel + (e.code === 'ArrowDown' ? 1 : -1));
+    } else if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyZ') {
+      e.preventDefault();
+      buttons[sel]?.click();
+    } else if (e.code === 'Escape' || e.code === 'Backspace') {
+      e.preventDefault();
+      renderPressEnterScreen();
+    }
+  };
+  window.addEventListener('keydown', pressEnterListener);
+  // locked entries (CONTINUE before Stage 2) stay visible and selectable, but do nothing
+  buttons.forEach((b) =>
+    b.addEventListener(
+      'click',
+      (e) => {
+        if (b.dataset.locked) {
+          e.stopImmediatePropagation();
+          b.classList.remove('shake');
+          void b.offsetWidth;
+          b.classList.add('shake');
+          return;
+        }
+        sound.playGoChime();
+      },
+      true
+    )
+  );
 
   document.getElementById('menu-story')?.addEventListener('click', () => {
     local2PEnabled = false;
@@ -976,35 +1056,6 @@ function renderDevModeScreen(): void {
   document.getElementById('btn-dev-back')?.addEventListener('click', () => renderMainMenuScreen());
 }
 
-/** Arcade confirmation modal shown before switching to the MAXIMUM graphics tier. */
-function showMaximumGraphicsWarning(
-  onConfirm: () => void,
-  opts: { title?: string; message?: string; confirmLabel?: string } = {}
-): void {
-  document.getElementById('gfx-max-warning')?.remove();
-  const modal = document.createElement('div');
-  modal.id = 'gfx-max-warning';
-  modal.style.cssText =
-    'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,0.72);backdrop-filter:blur(3px);';
-  modal.innerHTML = `
-    <div class="panel" style="max-width:460px;background:rgba(15,10,24,0.96);border:2px solid #f472b6;border-radius:10px;padding:18px 20px;text-align:center;box-shadow:0 0 24px rgba(244,114,182,0.45);">
-      <div class="arcade-title" style="font-size:16px;color:#f472b6;margin-bottom:10px;">${opts.title ?? 'MAXIMUM GRAPHICS'}</div>
-      <div style="color:#fde68a;font-size:11px;line-height:1.7;margin-bottom:16px;">${opts.message ?? 'Warning: Maximum is for PC use only and can slow down in Mobile devices'}</div>
-      <div style="display:flex;gap:10px;justify-content:center;">
-        <button id="gfx-max-confirm" class="arcade-btn" style="padding:7px 14px;font-size:10px;">${opts.confirmLabel ?? 'ENABLE MAXIMUM'}</button>
-        <button id="gfx-max-cancel" class="arcade-btn secondary" style="padding:7px 14px;font-size:10px;">CANCEL</button>
-      </div>
-    </div>`;
-  document.body.appendChild(modal);
-  const close = () => modal.remove();
-  modal.querySelector('#gfx-max-cancel')?.addEventListener('click', close);
-  modal.querySelector('#gfx-max-confirm')?.addEventListener('click', () => {
-    close();
-    onConfirm();
-  });
-  (modal.querySelector('#gfx-max-cancel') as HTMLButtonElement | null)?.focus();
-}
-
 type OptionsPage = 'menu' | 'audio' | 'graphics' | 'advanced' | 'controllers';
 let optionsPage: OptionsPage = 'menu';
 
@@ -1023,9 +1074,9 @@ function renderOptionsScreen(_from2PMenu = false): void {
   const page = optionsPage;
 
   const pageTitle =
-    page === 'audio' ? 'OPTIONS • AUDIO' : page === 'graphics' ? 'OPTIONS • GRAPHICS' : page === 'advanced' ? 'ADVANCED PC SETTINGS' : page === 'controllers' ? 'OPTIONS • CONTROLLERS' : 'OPTIONS';
+    page === 'audio' ? 'OPTIONS • AUDIO' : page === 'graphics' ? 'OPTIONS • GRAPHICS' : page === 'advanced' ? 'ADVANCED SETTINGS' : page === 'controllers' ? 'OPTIONS • CONTROLLERS' : 'OPTIONS';
   const pageSubtitle =
-    page === 'menu' ? 'SELECT A CATEGORY' : page === 'audio' ? 'MUSIC &amp; SOUND EFFECTS' : page === 'graphics' ? 'DISPLAY • QUALITY • ADVANCED PC' : page === 'advanced' ? 'MAXIMUM FEATURES • HEAVY • BUILT FOR PC' : 'DEVICES &amp; PLAYER ASSIGNMENT';
+    page === 'menu' ? 'SELECT A CATEGORY' : page === 'audio' ? 'MUSIC &amp; SOUND EFFECTS' : page === 'graphics' ? 'DISPLAY • QUALITY • ADVANCED' : page === 'advanced' ? 'MAXIMUM FEATURES' : 'DEVICES &amp; PLAYER ASSIGNMENT';
 
   let body = '';
   if (page === 'menu') {
@@ -1079,7 +1130,7 @@ function renderOptionsScreen(_from2PMenu = false): void {
             .map((pr) => {
               const active = gfx.preset === pr;
               const col = pr === 'MAXIMUM' ? '#f472b6' : pr === 'HIGH' ? '#4ade80' : '#facc15';
-              const label = pr === 'HIGH' ? 'HIGH (DEFAULT)' : pr === 'LOW' ? 'LOW (FPS BOOST)' : 'MAXIMUM (PC)';
+              const label = pr === 'HIGH' ? 'HIGH' : pr === 'LOW' ? 'LOW (FPS BOOST)' : 'MAXIMUM (DEFAULT)';
               return `<button data-gfx-preset="${pr}" class="arcade-btn secondary" style="padding:5px 10px;font-size:10px;border-color:${active ? col : '#475569'};color:${active ? col : '#94a3b8'};${active ? `box-shadow:0 0 8px ${col};` : ''}">${label}</button>`;
             })
             .join('')}
@@ -1104,12 +1155,12 @@ function renderOptionsScreen(_from2PMenu = false): void {
 
     const advancedBtn = `
       <button id="opt-advanced-pc" class="arcade-btn secondary" style="display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;padding:12px 14px;margin-bottom:10px;border-color:#f472b6;text-align:left;">
-        <span style="color:#f472b6;font-size:12px;">ADVANCED PC SETTINGS ▶</span>
+        <span style="color:#f472b6;font-size:12px;">ADVANCED SETTINGS ▶</span>
         <span style="color:#94a3b8;font-size:9px;">MAXIMUM FEATURES • SHEEN • SOFT SHADOWS • GI • TESSELLATION • CLOUD SHADOWS</span>
       </button>`;
     const maxFeatures = optCard(
       '#f472b6',
-      `<div style="color:#f472b6;font-weight:700;margin-bottom:2px;">MAXIMUM FEATURES (PC):</div>` +
+      `<div style="color:#f472b6;font-weight:700;margin-bottom:2px;">MAXIMUM FEATURES:</div>` +
         (gfx.preset === 'MAXIMUM'
           ? ''
           : `<div style="${OPT_ROW}"><span style="color:#fde68a;">THESE APPLY ONLY ON THE MAXIMUM PRESET</span><button id="opt-adv-enable-max" class="arcade-btn secondary" style="padding:5px 10px;font-size:10px;border-color:#f472b6;color:#f472b6;">ENABLE MAXIMUM</button></div>`) +
@@ -1210,20 +1261,11 @@ function renderOptionsScreen(_from2PMenu = false): void {
     });
   }
   document.getElementById('opt-advanced-pc')?.addEventListener('click', () => {
-    showMaximumGraphicsWarning(
-      () => {
-        if (getGraphicsSettings().preset !== 'MAXIMUM') {
-          applyGraphicsPreset('MAXIMUM');
-          engine.applyGraphicsSettings();
-        }
-        go('advanced');
-      },
-      {
-        title: 'ADVANCED PC SETTINGS',
-        message: 'Warning: These settings are very heavy and were built for PC use only. They switch on MAXIMUM graphics and can slow down Mobile devices.',
-        confirmLabel: 'CONTINUE',
-      }
-    );
+    if (getGraphicsSettings().preset !== 'MAXIMUM') {
+      applyGraphicsPreset('MAXIMUM');
+      engine.applyGraphicsSettings();
+    }
+    go('advanced');
   });
   document.getElementById('opt-adv-enable-max')?.addEventListener('click', () => {
     applyGraphicsPreset('MAXIMUM');
@@ -1267,8 +1309,7 @@ function renderOptionsScreen(_from2PMenu = false): void {
         engine.applyGraphicsSettings();
         renderOptionsScreen(false);
       };
-      if (preset === 'MAXIMUM') showMaximumGraphicsWarning(commit);
-      else commit();
+      commit();
     });
   });
   overlay.querySelectorAll<HTMLButtonElement>('[data-max-feature]').forEach((btn) => {
@@ -2937,7 +2978,6 @@ function setupNativeFullscreenRotate(): void {
   });
   document.body.appendChild(btn);
   window.addEventListener('resize', syncNativeLandscapeLayout);
-  setInterval(() => document.body.classList.toggle('in-game', engine.isPlaying), 300);
   let saved = false;
   try {
     saved = localStorage.getItem(NATIVE_LANDSCAPE_KEY) === '1';
@@ -3095,6 +3135,14 @@ async function boot(): Promise<void> {
   await androidLaunchUpdateGate();
 
   bindTouchControls();
+  // 'in-game' while a run is active: upright phones then show the game wide over the controls, sideways phones float
+  // the controls over the game (style.css)
+  setInterval(() => {
+    if (document.body.classList.contains('in-game') !== engine.isPlaying) {
+      document.body.classList.toggle('in-game', engine.isPlaying);
+      window.dispatchEvent(new Event('resize'));
+    }
+  }, 200);
   setupNativeFullscreenRotate();
   applyGraphicsFilter(currentGraphicsFilter);
   void persistence.logVisitTelemetry();

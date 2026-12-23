@@ -25,6 +25,8 @@ import type { FighterId, Player } from './types';
 const ALIEN_SHIP_VOICE = '/audio/voice/alien_ship.mp3';
 const TAU = Math.PI * 2;
 const TOUCH_UI = typeof window !== 'undefined' && 'ontouchstart' in window;
+/** phone held upright: the game is shown wide at the top of the screen with free space under it */
+const uprightPhone = (): boolean => typeof window !== 'undefined' && window.innerHeight > window.innerWidth;
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const R = Math.random;
 
@@ -472,7 +474,8 @@ export class ShmupStage {
     // touch devices: the bottom strip of the canvas is a dedicated radio (comms) panel; the play area is the rest
     this.fullH = v.h;
     // portrait: a slimmer dock (the radio box still fits) leaves more sky for enemies climbing in from below
-    this.dockH = TOUCH_UI ? Math.round(v.h * (portrait ? 0.145 : 0.2)) : 0;
+    // upright phone: the radio sits under the wide game (style.css), so no comms strip inside it
+    this.dockH = TOUCH_UI && !uprightPhone() ? Math.round(v.h * (portrait ? 0.145 : 0.2)) : 0;
     this.H = v.h - this.dockH;
     // portrait phones (540x960 canvas shown ~390 css px wide): slightly bigger sprites, much bigger HUD text
     this.u = portrait ? 0.88 : Math.max(0.62, Math.min(v.w, v.h) / 720);
