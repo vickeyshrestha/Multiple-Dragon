@@ -16,7 +16,7 @@ import { chickenModelReady, drawChicken3D, ensureChickenModel, type ChickenKind 
 import { dragonModelReady, ensureDragonModel, renderDragon, unprojectDragonPoint, type DragonAnim, type DragonFrame } from './crystalDragon3d';
 import { ensureKathmanduTrees } from './kathmanduTrees';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
-import { drawSilhouetteShadow, getFireGlowTexture, ORIGINAL_SHORYU_DUR, ORIGINAL_TATSU, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank } from './sprites';
+import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank } from './sprites';
 import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
 import { getNarayanhitiPalaceLayer, pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, renderPokharaBackdrop, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
 import { drawUfo3D, drawUfoGroundShadow, ensureUfoModel, ufoPortraitCanvas } from './ufo3d';
@@ -365,7 +365,6 @@ export class BeatEmUpEngine {
   private kiranPortrait: HTMLImageElement;
   private strikerPortrait: HTMLImageElement;
   private khukuriPortrait: HTMLImageElement;
-  private originalPortrait: HTMLImageElement;
   private vickeyPortrait: HTMLImageElement;
   private mahanayakPortrait: HTMLImageElement;
   private soccerBalls: SoccerBall[] = [];
@@ -645,8 +644,6 @@ export class BeatEmUpEngine {
     this.strikerPortrait.src = '/portraits/striker.jpg';
     this.khukuriPortrait = new Image();
     this.khukuriPortrait.src = '/portraits/khukuri.jpg';
-    this.originalPortrait = new Image();
-    this.originalPortrait.src = '/portraits/original.jpg';
     this.vickeyPortrait = new Image();
     this.vickeyPortrait.src = '/portraits/vickey.jpg';
     this.mahanayakPortrait = new Image();
@@ -798,7 +795,7 @@ export class BeatEmUpEngine {
   }
 
   private getAvailableFighters(): FighterId[] {
-    const roster: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri', 'original'];
+    const roster: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
     const used = new Set<FighterId>([this.selectedFighter, ...this.extraPlayers.map((e) => e.fighter)]);
     return roster.filter((f) => !used.has(f));
   }
@@ -903,7 +900,6 @@ export class BeatEmUpEngine {
     if (fighter === 'kiran') return this.kiranPortrait;
     if (fighter === 'striker') return this.strikerPortrait;
     if (fighter === 'khukuri') return this.khukuriPortrait;
-    if (fighter === 'original') return this.originalPortrait;
     return this.sarojPortrait;
   }
 
@@ -3112,26 +3108,6 @@ export class BeatEmUpEngine {
       return;
     }
 
-    if (fighter === 'original') {
-      // 3rd input of the chain a kick (after two punches): the Hurricane Kick. Otherwise kicks alternate between
-      // the standing kick and the low sweep kick. soccerKickStep carries which one is playing (for the frames).
-      if (p.comboWindow > 0 && p.comboStep === 1 && (p.state === 'punch2' || p.state === 'idle' || p.state === 'walk')) {
-        p.soccerKickStep = 2;
-        p.state = 'kick';
-        p.stateTimer = ORIGINAL_TATSU.dur;
-        p.animTime = 0;
-        p.vy = -330;
-        p.yOffset = -1;
-        p.comboStep = 3;
-        p.comboWindow = 0;
-        p.invulnTimer = Math.max(p.invulnTimer, 0.12);
-        p.attackHitIds.clear();
-        this.sound.playWhoosh();
-        this.sound.playVoiceClip('/audio/voice/vickey_tatsu_kick12.mp3', 2.2);
-        return;
-      }
-      p.soccerKickStep = p.state === 'kick' || (p.comboWindow > 0 && p.comboStep === 3) ? (p.soccerKickStep === 0 ? 1 : 0) : 0;
-    }
     p.state = 'kick';
     p.stateTimer = 0.34;
     p.animTime = 0;
@@ -3139,28 +3115,6 @@ export class BeatEmUpEngine {
     p.comboWindow = 0.45;
     p.attackHitIds.clear();
     this.sound.playWhoosh();
-  }
-
-  /**
-   * The Original's chain specials, per frame. Hurricane Kick: hovers up and forward through ~2.5 turns, each turn a
-   * fresh hit, then the finisher kick. Rising Dragon: the uppercut leap (its hit window is the rise, checkPlayerHits).
-   */
-  private updateOriginalMoves(p: Player, dt: number): void {
-    if (p.state !== 'kick' || p.soccerKickStep !== 2) {
-      p.originalTurn = undefined;
-      return;
-    }
-    const T = ORIGINAL_TATSU;
-    if (p.animTime < T.spinTo && p.yOffset < 0) p.vy -= GRAVITY * dt * 0.72; // hover through the spins
-    p.x += p.facing * 300 * dt;
-    const turn = p.animTime < T.spinFrom ? -1 : p.animTime < T.spinTo ? Math.floor((p.animTime - T.spinFrom) / T.turn) : 99;
-    if (turn !== (p.originalTurn ?? -1)) {
-      p.originalTurn = turn;
-      if (turn >= 0) p.attackHitIds.clear(); // a new hit every turn, and one more for the finisher kick
-      if (turn === 2) this.sound.playVoiceClip('/audio/voice/vickey_tatsu_kick3.mp3', 2.2);
-      if (turn === 99) this.sound.playVoiceClip('/audio/voice/vickey_tatsu_final.mp3', 2.2);
-      if (turn >= 0) this.sound.playWhoosh();
-    }
   }
 
   private handleAttackPress(p: Player = this.player): void {
@@ -3190,7 +3144,7 @@ export class BeatEmUpEngine {
       return;
     }
 
-    const maxCombo = fighter === 'striker' || fighter === 'khukuri' || fighter === 'original' ? 3 : 4;
+    const maxCombo = fighter === 'striker' || fighter === 'khukuri' ? 3 : 4;
     if (p.comboWindow > 0) {
       p.comboStep = (p.comboStep + 1) % maxCombo;
     } else {
@@ -3202,25 +3156,15 @@ export class BeatEmUpEngine {
     p.stateTimer =
       p.state === 'kick'
         ? 0.34
-        : p.state === 'punch3' && fighter === 'original'
-          ? ORIGINAL_SHORYU_DUR
-          : p.state === 'punch3' && (fighter === 'striker' || fighter === 'khukuri')
-            ? 0.36
-            : fighter === 'khukuri'
-              ? 0.26
-              : 0.24;
+        : p.state === 'punch3' && (fighter === 'striker' || fighter === 'khukuri')
+          ? 0.36
+          : fighter === 'khukuri'
+            ? 0.26
+            : 0.24;
     p.animTime = 0;
     p.comboWindow = 0.55;
     p.attackHitIds.clear();
     this.sound.playWhoosh();
-    if (fighter === 'original' && p.state === 'punch3') {
-      // Rising Dragon (3rd punch of the chain): an invincible start, then a leaping uppercut
-      p.vy = -720;
-      p.yOffset = -1;
-      p.vx = 0;
-      p.invulnTimer = Math.max(p.invulnTimer, 0.22);
-      this.sound.playVoiceClip('/audio/voice/vickey_shoryu.mp3', 2.2);
-    }
   }
 
   private handleJumpPress(p: Player = this.player): void {
@@ -6108,7 +6052,6 @@ export class BeatEmUpEngine {
         }
       }
     }
-    if (activeFighter === 'original') this.updateOriginalMoves(p, dt);
 
     if (p.stateTimer > 0) {
       p.stateTimer -= dt;
@@ -6238,17 +6181,17 @@ export class BeatEmUpEngine {
 
     const bossVictoryWave = this.waves.find((w) => w.spawned && !w.cleared);
     if (bossVictoryWave?.isBoss && bossVictoryWave.bossKind !== 'mini' && (this.enemies.find((e) => this.isBossType(e.type))?.hp ?? 1) <= 0) {
-      if ((this.selectedFighter === 'striker' || this.selectedFighter === 'original') && this.player.yOffset === 0 && ['idle', 'walk'].includes(this.player.state)) {
+      if (this.selectedFighter === 'striker' && this.player.yOffset === 0 && ['idle', 'walk'].includes(this.player.state)) {
         this.player.state = 'victory';
       }
-      if (this.player2 && (this.p2Fighter === 'striker' || this.p2Fighter === 'original') && this.player2.yOffset === 0 && ['idle', 'walk'].includes(this.player2.state)) {
+      if (this.player2 && this.p2Fighter === 'striker' && this.player2.yOffset === 0 && ['idle', 'walk'].includes(this.player2.state)) {
         this.player2.state = 'victory';
       }
     }
     const checkFighter = slot ? slot.fighter : isP2 ? this.p2Fighter : this.selectedFighter;
     // Khukuri fighter also supports Shift block & boss victory pose
     if (
-      (checkFighter === 'striker' || checkFighter === 'khukuri' || checkFighter === 'original') &&
+      (checkFighter === 'striker' || checkFighter === 'khukuri') &&
       !isP2 &&
       p.yOffset === 0 &&
       ['idle', 'walk', 'block'].includes(p.state) &&
@@ -6370,9 +6313,6 @@ export class BeatEmUpEngine {
     const isKhukuriSlash =
       fighter === 'khukuri' && (p.state === 'punch1' || p.state === 'punch2' || p.state === 'punch3' || p.state === 'airPunch');
     let sweptBlade: Array<{ bx: number; by: number; tx: number; ty: number }> | null = null;
-    // the Original: the Rising Dragon only hits on the way up, the Hurricane Kick once it starts turning
-    if (fighter === 'original' && p.state === 'punch3' && (p.animTime < 0.05 || p.animTime > 0.45)) return;
-    if (fighter === 'original' && p.state === 'kick' && p.soccerKickStep === 2 && p.animTime < ORIGINAL_TATSU.spinFrom) return;
     if (isKhukuriSlash) {
       const dur = p.state === 'punch3' ? 0.36 : p.state === 'airPunch' ? 0.34 : 0.26;
       const t = Math.max(0, Math.min(1, p.animTime / dur));
@@ -6386,16 +6326,9 @@ export class BeatEmUpEngine {
       ];
     }
     const isFinisher = p.state === 'kick' || p.state === 'airAttack' || p.state === 'airPunch';
-    // the Original's Hurricane Kick hits on every turn (chip damage), the last kick and the Rising Dragon hit hard
-    const originalTatsu = fighter === 'original' && p.state === 'kick' && p.soccerKickStep === 2;
-    const reach = (fighter === 'kiran' ? 98 : fighter === 'original' && (originalTatsu || p.state === 'kick') ? 112 : 92) + (isSpecial ? 55 : 0);
-    const baseDmg = originalTatsu
-      ? p.animTime >= ORIGINAL_TATSU.spinTo
-        ? 24
-        : 10
-      : fighter === 'original' && p.state === 'punch3'
-        ? 32
-        : isKhukuriSlash
+    const reach = (fighter === 'kiran' ? 98 : 92) + (isSpecial ? 55 : 0);
+    const baseDmg =
+      isKhukuriSlash
         ? p.state === 'punch1'
           ? 20
           : p.state === 'punch2'
@@ -6528,7 +6461,7 @@ export class BeatEmUpEngine {
       p.score += en.type === 'vickey' ? 60 : 40;
       p.specialCharge = Math.min(100, p.specialCharge + 8);
 
-      const heavy = isFinisher || isSpecial || (isKhukuriSlash && p.state === 'punch3') || (fighter === 'original' && p.state === 'punch3');
+      const heavy = isFinisher || isSpecial || (isKhukuriSlash && p.state === 'punch3');
       if (isKhukuriSlash) {
         this.sound.playKhukuriSlash();
       } else {
@@ -8504,9 +8437,6 @@ export class BeatEmUpEngine {
       p.stateTimer = 0.38;
       p.vx = dir * 180;
       p.animTime = 0;
-      if (p.hp <= 0 && this.getAllPlayerEntries().find((e) => e.p === p)?.fighter === 'original') {
-        this.sound.playVoiceClip('/audio/voice/vickey_ko.mp3', 2.2); // the Original's knockout cry (Sudeshans Roar)
-      }
     } else {
       p.state = 'hurt';
       p.stateTimer = 0.26;
@@ -8531,7 +8461,7 @@ export class BeatEmUpEngine {
     } else {
       const label = this.getAllPlayerEntries().find((e) => e.p === p)?.label ?? 'P1';
       p.hp = 0;
-      const roster: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri', 'original'];
+      const roster: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
       const curFighter = this.getAllPlayerEntries().find((e) => e.p === p)?.fighter ?? this.selectedFighter;
       this.slotContinues.set(p, {
         phase: 'countdown',
@@ -8548,7 +8478,7 @@ export class BeatEmUpEngine {
   private confirmSlotContinue(p: Player): void {
     const cont = this.slotContinues.get(p);
     if (!cont) return;
-    const roster: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri', 'original'];
+    const roster: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
     const chosen = roster[cont.heroIdx % roster.length];
     this.slotContinues.delete(p);
 
@@ -16260,10 +16190,8 @@ export class BeatEmUpEngine {
           ? 'striker/striker_01.png'
           : fighter === 'khukuri'
             ? 'khukuri/khukuri_01.png'
-            : fighter === 'original'
-              ? 'original/idle.webp'
-              : 'saroj_01.png';
-    const fallbackScale = fighter === 'striker' ? 0.82 : fighter === 'khukuri' ? 0.48 : fighter === 'original' ? 0.4 : 1.28;
+            : 'saroj_01.png';
+    const fallbackScale = fighter === 'striker' ? 0.82 : fighter === 'khukuri' ? 0.48 : 1.28;
     const scale = this.sprites.getStandardHumanScale(refFrame, fallbackScale) * ds;
     const walkBob =
       p.state === 'walk' && p.yOffset === 0 && fighter !== 'saroj' && fighter !== 'kiran'
@@ -16929,7 +16857,7 @@ export class BeatEmUpEngine {
         ctx.fillText(isKb ? 'PRESS ENTER TO CONTINUE' : 'PRESS START TO CONTINUE', x + w / 2, y + h - 14);
       }
     } else {
-      const roster: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri', 'original'];
+      const roster: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
       const heroId = roster[cont.heroIdx % roster.length];
       const heroName = (CHARACTER_STORIES[heroId]?.displayName ?? heroId.toUpperCase()).slice(0, w < 260 ? 8 : 12);
       const portrait = this.getPortraitForFighter(heroId);
@@ -19024,7 +18952,13 @@ export class BeatEmUpEngine {
 
     this.drawComicPortrait(
       ctx,
-      this.getPortraitForFighter(this.selectedFighter),
+      this.selectedFighter === 'kiran'
+        ? this.kiranPortrait
+        : this.selectedFighter === 'striker'
+          ? this.strikerPortrait
+          : this.selectedFighter === 'khukuri'
+            ? this.khukuriPortrait
+            : this.sarojPortrait,
       leftX,
       portraitY,
       cardW,
@@ -19509,7 +19443,14 @@ export class BeatEmUpEngine {
 
     // Portrait thumbnail
     const pSize = compact ? 86 : 112;
-    const pImg = this.getPortraitForFighter(this.selectedFighter);
+    const pImg =
+      this.selectedFighter === 'kiran'
+        ? this.kiranPortrait
+        : this.selectedFighter === 'striker'
+          ? this.strikerPortrait
+          : this.selectedFighter === 'khukuri'
+            ? this.khukuriPortrait
+            : this.sarojPortrait;
     ctx.save();
     ctx.beginPath();
     ctx.rect(cardX + 14, cardY + (cardH - pSize) / 2, pSize, pSize);

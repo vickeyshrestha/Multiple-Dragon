@@ -215,8 +215,8 @@ function take<T extends { on: boolean }>(arr: T[]): T | null {
   return null;
 }
 
-const FIGHTER_NAMES: Record<FighterId, string> = { saroj: 'SAROJ', kiran: 'KIRAN', striker: 'MANOJ', khukuri: 'ABHAS', original: 'VICKEY' };
-const ALL_FIGHTERS: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri', 'original'];
+const FIGHTER_NAMES: Record<FighterId, string> = { saroj: 'SAROJ', kiran: 'KIRAN', striker: 'MANOJ', khukuri: 'ABHAS' };
+const ALL_FIGHTERS: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
 const SLOT_COLORS = ['#facc15', '#38bdf8', '#f472b6', '#4ade80'];
 
 // ------------------------------------------------------------------ radio script
@@ -4847,8 +4847,7 @@ export class ContraStage {
       const a = Math.floor(h.animT * 9) % 2;
       return h.firing ? (a ? 3 : 1) : a ? 2 : 1;
     }
-    // the Original stands in his guard and only throws the punch while firing (his frame 8)
-    return h.fighter === 'original' && !h.firing ? 8 : 0;
+    return 0;
   }
 
   /** Walking on the ground or wading: the dedicated 8-frame walk sheet. Every other pose stays on the _contra sheet. */

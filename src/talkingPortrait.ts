@@ -20,7 +20,6 @@ export const PORTRAIT_MOUTHS: Record<string, MouthLine> = {
   'striker.jpg': { x0: 0.2453, y0: 0.7908, x1: 0.5776, y1: 0.8078 },
   'khukuri.jpg': { x0: 0.4118, y0: 0.5886, x1: 0.6511, y1: 0.5676 },
   'kiran.jpg': { x0: 0.3811, y0: 0.7163, x1: 0.6164, y1: 0.7163 },
-  'original.jpg': { x0: 0.3833, y0: 0.805, x1: 0.6283, y1: 0.8117 },
   'mahanayak.png': { x0: 0.3648, y0: 0.7154, x1: 0.5579, y1: 0.7612 },
 };
 

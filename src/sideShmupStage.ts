@@ -133,8 +133,8 @@ const CAP_COLORS: Record<CapKind, string> = { P: '#fb923c', L: '#22d3ee', O: '#c
 const ENEMY_FRAME: Record<EType, number> = { scout: 0, needle: 1, gunship: 2, saucer: 3 };
 const ENEMY_DRAW_K: Record<EType, number> = { scout: 3.4, needle: 3.7, gunship: 2.9, saucer: 2.5 };
 
-const FIGHTER_NAMES: Record<FighterId, string> = { saroj: 'SAROJ', kiran: 'KIRAN', striker: 'MANOJ', khukuri: 'ABHAS', original: 'VICKEY' };
-const ALL_FIGHTERS: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri', 'original'];
+const FIGHTER_NAMES: Record<FighterId, string> = { saroj: 'SAROJ', kiran: 'KIRAN', striker: 'MANOJ', khukuri: 'ABHAS' };
+const ALL_FIGHTERS: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
 const WING_COLORS = ['#facc15', '#38bdf8', '#f472b6', '#4ade80'];
 
 // ------------------------------------------------------------------ radio script
