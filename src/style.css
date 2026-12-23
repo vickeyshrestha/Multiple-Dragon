@@ -1305,12 +1305,13 @@ body.native-landscape .saturn-dpad {
 }
 body.native-landscape .action-pad {
   opacity: 0.8;
-  gap: 6px;
+  gap: 12px;
 }
+/* big, well-spaced face buttons: thumbs hit the one they mean */
 body.native-landscape .act-btn {
-  min-width: 68px;
-  height: 42px;
-  font-size: 9px;
+  min-width: min(13vw, 108px);
+  height: min(17dvh, 68px);
+  font-size: 11px;
 }
 body.native-landscape .pause-mini-btn {
   position: fixed;
@@ -1346,12 +1347,13 @@ body.native-landscape .pause-mini-btn {
   }
   body.in-game .action-pad {
     opacity: 0.8;
-    gap: 6px;
+    gap: 12px;
   }
+  /* big, well-spaced face buttons: thumbs hit the one they mean */
   body.in-game .act-btn {
-    min-width: 68px;
-    height: 42px;
-    font-size: 9px;
+    min-width: min(13vw, 108px);
+    height: min(17dvh, 68px);
+    font-size: 11px;
   }
   body.in-game .pause-mini-btn {
     position: fixed;
