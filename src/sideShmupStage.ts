@@ -22,7 +22,7 @@ import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { CineCam, JetOutro, JetShowcase, MOOD_STRATO, type CineTarget } from './shmupCinematic';
 import type { ShmupHost, ShmupPilotInfo } from './shmupStage';
 import type { FighterId } from './types';
-import { EagleAlly } from './eagleAlly';
+import { EAGLE_DURATION, EagleAlly } from './eagleAlly';
 
 const TAU = Math.PI * 2;
 const TOUCH_UI = typeof window !== 'undefined' && 'ontouchstart' in window;
@@ -238,8 +238,10 @@ export class SideShmupStage {
   private liveBullets = 0;
   private shotSerial = 1;
   private killCount = 0;
-  /** the golden eagle power-up: a gold E capsule now and then from a downed jet calls it in for 30 s */
+  /** the golden eagle power-up: a gold E capsule now and then from a downed jet calls it in for 10 s */
   private eagleOwner = 0;
+  /** no new eagle capsule before this (stage time): it is out, then 3 minutes after it has gone */
+  private eagleReadyAt = 0;
   private eagleNextAt = 14;
   private eagle = new EagleAlly<Enemy>({
     view: 'side',
@@ -1042,7 +1044,7 @@ export class SideShmupStage {
     else if (this.killCount % 11 === 0) this.dropCapsule(e.x, e.y);
     if (e.type === 'saucer') this.bulletsToStars(e.x, e.y, 300 * this.u);
     // now and then a downed jet drops the gold eagle capsule (never while the eagle is out or one is still floating)
-    if (this.killCount >= this.eagleNextAt && !this.eagle.active && !this.caps.some((c) => c.on && c.kind === 'E')) {
+    if (this.killCount >= this.eagleNextAt && this.time >= this.eagleReadyAt && !this.eagle.active && !this.caps.some((c) => c.on && c.kind === 'E')) {
       this.eagleNextAt = this.killCount + 45;
       this.dropCapsule(e.x + 30 * this.u, e.y, 'E');
     }
@@ -1073,6 +1075,8 @@ export class SideShmupStage {
     if (kind === 'E') {
       this.eagleOwner = p.idx;
       this.eagle.summon();
+      this.eagleReadyAt = this.time + EAGLE_DURATION + 180;
+      for (const c of this.caps) if (c.on && c.kind === 'E') c.on = false;
       this.sparkBurst(p.x, p.y, 22, '#facc15', 260);
       return;
     }
@@ -1557,7 +1561,11 @@ export class SideShmupStage {
     this.updatePilots(dt);
     this.updateEnemies(dt);
     if (this.eagle.active && this.outro.on) this.eagle.reset(); // (the stage is over: it has gone)
-    if (this.eagle.active) this.eagle.update(dt);
+    if (this.eagle.active) {
+      this.eagle.update(dt);
+      // the 3 minutes before another capsule count from the moment it has flown off
+      this.eagleReadyAt = this.time + 180;
+    }
     else this.eagle.preload();
     this.updateDragon(dt);
     this.updateShots(dt);

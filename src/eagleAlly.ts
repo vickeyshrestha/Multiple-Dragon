@@ -1,6 +1,6 @@
 /**
  * The jet stages' golden eagle power-up. Catching the gold "E" capsule calls in a golden eagle as big as a fighter
- * jet: it screams in with a barrel roll, escorts the pilot who caught it, and for 30 seconds hunts the enemy jets:
+ * jet: it screams in with a barrel roll, escorts the pilot who caught it, and for 10 seconds hunts the enemy jets:
  * it dives on one, rakes it with its talons until it breaks apart, then shows off (rolls, loops, an Immelmann turn)
  * and picks the next. When its time is up it screeches and climbs away. No timer on screen. It never touches bosses
  * and nothing can hurt it.
@@ -37,7 +37,8 @@ export interface EagleHost<T extends EagleTarget> {
 type EState = 'off' | 'enter' | 'escort' | 'hunt' | 'maul' | 'stunt' | 'leave';
 type Stunt = 'roll' | 'loop' | 'immelmann' | 'corkscrew';
 
-const DURATION = 30;
+/** seconds it fights before it leaves */
+export const EAGLE_DURATION = 10;
 const TAU = Math.PI * 2;
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -179,7 +180,7 @@ export class EagleAlly<T extends EagleTarget> {
     this.life += dt;
     this.clipT += dt;
     this.blend = Math.min(1, this.blend + dt * 5);
-    if (this.life >= DURATION && this.state !== 'leave' && this.state !== 'maul') {
+    if (this.life >= EAGLE_DURATION && this.state !== 'leave' && this.state !== 'maul') {
       this.state = 'leave';
       this.t = 0;
       this.target = null;
