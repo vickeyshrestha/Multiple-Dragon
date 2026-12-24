@@ -1063,6 +1063,51 @@ export class Wildlife {
     this.tickAnim(d, dt);
   }
 
+  /** the animals enemies may swing at / shy away from (the global 25% rule, streetPets.EnemyAnimalReactions) */
+  targets(): Array<{ id: string; x: number; z: number; hit(fromX: number): void }> {
+    const out: Array<{ id: string; x: number; z: number; hit(fromX: number): void }> = [];
+    for (const l of this.leopards) {
+      if (l.state === 'leave' || l.state === 'dead' || l.state === 'arrive' || l.alpha < 0.8) continue;
+      out.push({
+        id: l.id,
+        x: l.x,
+        z: l.z,
+        hit: (fromX: number) => {
+          // a goon lands a punch: it flinches, and turns on him
+          if (l.state === 'flinch') return;
+          l.hitFlash = 0.2;
+          l.hitsTaken++;
+          l.rear = 0;
+          l.state = 'flinch';
+          l.timer = 0.25;
+          l.cooldown = 0;
+          const e = this.host.enemies().find((q) => Math.abs(q.x - fromX) < 1);
+          l.target = e ? { kind: 'enemy', e } : null;
+          this.host.sound.hit();
+          this.host.sound.growl(l.sp);
+        },
+      });
+    }
+    for (const d of this.deer) {
+      if (d.state === 'down' || d.state === 'leave' || d.state === 'flee' || d.state === 'jump') continue;
+      out.push({
+        id: d.id,
+        x: d.x,
+        z: d.z,
+        hit: (fromX: number) => {
+          d.hitFlash = 0.2;
+          d.state = 'flinch';
+          d.timer = 0.15;
+          d.spooked = true;
+          d.exitDir = this.nearSide(d.x);
+          d.fleeDir = d.x >= fromX ? 1 : -1;
+          this.host.sound.bark();
+        },
+      });
+    }
+    return out;
+  }
+
   // ------------------------------------------------------------------ heroes hitting animals
   /** Any hero attack that reaches an animal: deer bolt, the leopard flinches and turns on the attacker. */
   hitByAttack(p: Player, reach: number, isSpecial: boolean): void {

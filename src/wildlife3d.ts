@@ -16,12 +16,15 @@ import { isTouchDevice } from './graphicsSettings';
 import { onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 /** 'snowman': the static breakable snowmen of the Final Stage hidden cave (no clips) */
-export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jaguar' | 'bear';
+export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jaguar' | 'bear' | PetSpecies | 'cage';
+/** Stage 1-1 / 2-1 caged street animals (freed by the heroes, they help fight) and their steel cage (static, no clips) */
+export type PetSpecies = 'labrador' | 'golden' | 'badger' | 'dachshund' | 'mainecoon';
+export type PetClip = 'eat' | 'wag-tail' | 'sniff' | 'stretch' | 'act-cute' | 'sleep';
 export type LeopardClip = 'idle' | 'walk' | 'run' | 'sit' | 'pounce';
 export type DeerClip = 'idle' | 'walk' | 'run' | 'look-around' | 'jump';
 /** Stage 4 Chitwan predators: boar (sniff, death), hyena (alert, death), jaguar (pounce, lie-down), bear (roar, lie-down) */
 export type ChitwanClip = 'sniff' | 'death' | 'alert' | 'lie-down' | 'roar';
-export type WildClip = LeopardClip | DeerClip | ChitwanClip;
+export type WildClip = LeopardClip | DeerClip | ChitwanClip | PetClip;
 
 interface SpeciesDef {
   url: string;
@@ -44,6 +47,12 @@ const DEFS: Record<Species, SpeciesDef> = {
   jaguar: { url: '/assets/models/jaguar.glb', liteUrl: '/assets/models/jaguar_lite.glb', once: ['pounce', 'lie-down'], up: 2.8, down: 0.8, half: 2.4, pinZ: ['pounce'] },
   bear: { url: '/assets/models/grizzly_bear.glb', liteUrl: '/assets/models/grizzly_bear_lite.glb', once: ['lie-down'], up: 2.6, down: 0.8, half: 2.4 },
   deer: { url: '/assets/models/red_deer_stag.glb', liteUrl: '/assets/models/red_deer_stag_lite.glb', once: ['jump'], up: 4.3, down: 0.8, half: 2.9 },
+  labrador: { url: '/assets/models/pet_labrador.glb', liteUrl: '/assets/models/pet_labrador_lite.glb', once: [], up: 1.15, down: 0.45, half: 0.85 },
+  golden: { url: '/assets/models/pet_golden.glb', liteUrl: '/assets/models/pet_golden_lite.glb', once: [], up: 1.15, down: 0.45, half: 0.85 },
+  badger: { url: '/assets/models/pet_badger.glb', liteUrl: '/assets/models/pet_badger_lite.glb', once: [], up: 0.75, down: 0.3, half: 0.7 },
+  dachshund: { url: '/assets/models/pet_dachshund.glb', liteUrl: '/assets/models/pet_dachshund_lite.glb', once: [], up: 0.75, down: 0.3, half: 0.6 },
+  mainecoon: { url: '/assets/models/pet_mainecoon.glb', liteUrl: '/assets/models/pet_mainecoon_lite.glb', once: [], up: 1.1, down: 0.4, half: 0.75 },
+  cage: { url: '/assets/models/street_cage.glb', liteUrl: '/assets/models/street_cage.glb', once: [], up: 1.35, down: 0.45, half: 1.15 },
 };
 
 interface SpeciesData {
@@ -59,6 +68,12 @@ const data: Record<Species, SpeciesData> = {
   hyena: { state: 'idle', template: null, clips: new Map() },
   jaguar: { state: 'idle', template: null, clips: new Map() },
   bear: { state: 'idle', template: null, clips: new Map() },
+  labrador: { state: 'idle', template: null, clips: new Map() },
+  golden: { state: 'idle', template: null, clips: new Map() },
+  badger: { state: 'idle', template: null, clips: new Map() },
+  dachshund: { state: 'idle', template: null, clips: new Map() },
+  mainecoon: { state: 'idle', template: null, clips: new Map() },
+  cage: { state: 'idle', template: null, clips: new Map() },
 };
 
 interface Rig {
@@ -170,6 +185,20 @@ async function loadSpecies(s: Species): Promise<void> {
       m.castShadow = true;
       m.receiveShadow = false;
       m.frustumCulled = false; // skinned: the bind-pose bounds don't follow leaps
+      if (s === 'cage') {
+        // untextured steel: with no environment map a very metallic surface renders almost black, so it is drawn as
+        // brushed galvanised steel lit by the scene's lights instead
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mat of mats) {
+          const sm = mat as THREE.MeshStandardMaterial;
+          if (sm.isMeshStandardMaterial) {
+            sm.color.setRGB(0.62, 0.64, 0.66);
+            sm.metalness = 0.35;
+            sm.roughness = 0.38;
+          }
+        }
+        m.receiveShadow = true;
+      }
     }
   });
   // metric models standing on y = 0; the head points along +Z: turn it to face +X (screen-right), centre it on x/z = 0

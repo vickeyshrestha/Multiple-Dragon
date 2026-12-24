@@ -1056,6 +1056,72 @@ export class SoundEngine {
     this.sfxNoise(now, 0.3, 'highpass', 2400, 0.7, 0.2, 0.008); // hiss
   }
 
+  /** Rescued street animals: a dog bark, a small dog's yip, a cat's meow, a badger's growl, a hurt yelp. */
+  playPetVoice(kind: 'bark' | 'yip' | 'meow' | 'growl' | 'yelp'): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const note = (t0: number, f0: number, f1: number, dur: number, type: OscillatorType, peak: number, cut: number) => {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.setValueAtTime(f0, now + t0);
+      o.frequency.exponentialRampToValueAtTime(f1, now + t0 + dur);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'lowpass';
+      bp.frequency.value = cut;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now + t0);
+      g.gain.exponentialRampToValueAtTime(peak, now + t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + t0 + dur);
+      o.connect(bp);
+      bp.connect(g);
+      g.connect(ctx.destination);
+      o.start(now + t0);
+      o.stop(now + t0 + dur + 0.03);
+    };
+    if (kind === 'bark') {
+      // "woof-woof": two short, rough barks
+      for (const t0 of [0, 0.19]) {
+        note(t0, 420, 210, 0.12, 'sawtooth', 0.2, 1500);
+        this.sfxNoise(now + t0, 0.09, 'bandpass', 900, 1.1, 0.12, 0.006);
+      }
+    } else if (kind === 'yip') {
+      for (const t0 of [0, 0.13, 0.26]) note(t0, 900, 560, 0.08, 'square', 0.12, 2600);
+    } else if (kind === 'meow') {
+      // "mrrr-OW": rising then falling, nasal
+      note(0, 520, 820, 0.22, 'sawtooth', 0.12, 2200);
+      note(0.2, 820, 430, 0.3, 'sawtooth', 0.12, 2000);
+    } else if (kind === 'growl') {
+      note(0, 120, 95, 0.55, 'sawtooth', 0.2, 500);
+      this.sfxNoise(now, 0.5, 'lowpass', 420, 0.8, 0.12, 0.04);
+    } else {
+      // hurt yelp: high and short
+      note(0, 1200, 700, 0.16, 'triangle', 0.16, 3000);
+      note(0.18, 1000, 600, 0.12, 'triangle', 0.1, 3000);
+    }
+  }
+
+  /** The steel crate: a ringing clang per hit, a crash of bars when it bursts open. */
+  playCageHit(broken: boolean): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    for (const f of broken ? [310, 467, 733, 1120] : [520, 790, 1310]) {
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(f * (0.97 + Math.random() * 0.06), now);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(broken ? 0.09 : 0.07, now + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + (broken ? 0.7 : 0.35));
+      o.connect(g);
+      g.connect(ctx.destination);
+      o.start(now);
+      o.stop(now + 0.75);
+    }
+    this.sfxNoise(now, broken ? 0.35 : 0.08, 'highpass', 2400, 0.7, broken ? 0.18 : 0.1, 0.003);
+  }
+
   /** Chitwan predators' warning (the leopard keeps its own growl): pitch / length / rattle per beast. */
   playBeastGrowl(kind: 'jaguar' | 'boar' | 'hyena' | 'bear'): void {
     const ctx = this.ensureCtx();

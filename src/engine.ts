@@ -37,6 +37,7 @@ import { drawHeli3D, drawHeliGroundShadow, ensureHeliModel, heliModelFailed, hel
 import { Wildlife, type WildZone } from './wildlife';
 import { drawWindLeaf, ensureWindLeaves, windLeafKinds, windLeavesPending, windLeavesReady } from './windLeaves';
 import { drawWild3D, ensureSpecies, speciesSettled, wildModelsSettled } from './wildlife3d';
+import { EnemyAnimalReactions, StreetPets } from './streetPets';
 import { ensureGunnerSprites, getGunnerCombatFrame, getGunnerWalkFrame, GUNNER_POSE, GUNNER_SCALE, GUNNER_STRIDE_PX, gunnerSpritesReady, type GunnerFrame } from './mercenaryGunner';
 /** Which side the head is on in each lying K.O. frame as drawn unflipped: 1 = right, -1 = left. */
 /** Final Stage: plays (from the top) for each Quesadilla dialogue line, cut the moment another line shows */
@@ -600,6 +601,26 @@ export class BeatEmUpEngine {
       hit: () => this.sound.playPunch(false),
     },
   });
+  /** Stage 1-1 / 2-1 caged street animals: freed by the heroes, they help fight the goons of that area */
+  private pets = new StreetPets({
+    cameraX: () => this.cameraX,
+    viewW: () => this.viewW,
+    laneTop: () => this.laneTop,
+    laneBottom: () => this.laneBottom,
+    depthScale: (z) => this.getDepthScale(z),
+    slope: (x) => this.getGroundSlopeRad(x),
+    players: () => this.getAllPlayerEntries().map((e) => e.p),
+    enemies: () => this.enemies,
+    isBoss: (e) => this.isBossType(e.type),
+    spark: (x, y, text, color) => this.spawnSpark(x, y, text, color),
+    sound: {
+      voice: (k) => this.sound.playPetVoice(k),
+      cage: (broken) => this.sound.playCageHit(broken),
+      hit: () => this.sound.playPunch(false),
+    },
+  });
+  /** the global rule: enemies near any animal have a 25% chance to swing at it or back away from it */
+  private animalReact = new EnemyAnimalReactions();
   /** 3D mercenary shotgunner: guaranteed street waves, pending spawns (waiting on the bake), boss reinforcements */
   private gunnerQuotaWaves = new Set<WaveZone>();
   private gunnerPending = 0;
@@ -2069,12 +2090,10 @@ export class BeatEmUpEngine {
     this.items = [
       { id: 'item_init_1', type: 'momo', x: 2850, z: this.laneTop + 150, bobPhase: 1, ttl: 999 },
     ];
+    // (Stage 1-1 / 2-1 street: only two food crates now; the animal cages take their place)
     this.breakables = [
-      { id: 'brk_1', type: 'crate', x: 920, z: this.laneTop + 70, hp: 2, hitFlash: 0, dropType: 'momo' },
       { id: 'brk_2', type: 'crate', x: 2450, z: this.laneTop + 185, hp: 2, hitFlash: 0, dropType: 'momo_plate' },
-      { id: 'brk_3', type: 'crate', x: 4050, z: this.laneTop + 65, hp: 2, hitFlash: 0, dropType: 'tea' },
       { id: 'brk_4', type: 'crate', x: 5650, z: this.laneTop + 175, hp: 2, hitFlash: 0, dropType: 'tandoori' },
-      { id: 'brk_5', type: 'crate', x: 6950, z: this.laneTop + 75, hp: 2, hitFlash: 0, dropType: 'momo_plate' },
     ];
     this.sessionId = existingSessionId;
     this.lastCheckpointSaved = -1;
@@ -2323,6 +2342,8 @@ export class BeatEmUpEngine {
         w.cleared = true;
       }
     }
+    // caged street animals in two or three of the street waves still ahead (Stage 1-1 / 2-1 only)
+    this.pets.reset(stage, this.waves);
     const machineWave = this.waves.find((w) => w.machine);
     this.machineParked =
       machineWave && !machineWave.cleared ? { kind: machineWave.machine!, x: STAGE1_ROADBLOCK_X, z: (this.laneTop + this.laneBottom) * 0.5 } : null;
@@ -5141,6 +5162,10 @@ export class BeatEmUpEngine {
     this.rescaleBossHpForPlayers();
     this.updateEnemies(dt);
     if (this.currentStage === 4 || this.currentStage === 5 || this.wildlife.active) this.wildlife.update(dt, this.wildZone());
+    if (this.pets.active) this.pets.update(dt);
+    if (this.pets.active || this.wildlife.active) {
+      this.animalReact.update(dt, this.enemies, (e) => this.isBossType(e.type), [...this.pets.targets(), ...(this.wildlife.active ? this.wildlife.targets() : [])]);
+    }
     this.updateGunnerSystem(dt);
     this.updateCiyaSystem(dt);
     if (this.currentStage === 4) this.updateTankSystem(dt);
@@ -6459,6 +6484,7 @@ export class BeatEmUpEngine {
     }
 
     if (this.wildlife.active) this.wildlife.hitByAttack(p, reach, isSpecial);
+    if (this.pets.active) this.pets.hitByAttack(p, reach, isSpecial);
 
     for (const en of this.enemies) {
       if (en.type === 'tank') {
@@ -8720,7 +8746,8 @@ export class BeatEmUpEngine {
       Boolean(this.policeSpecial) ||
       this.bossOutroDelayTimer > 0 ||
       Boolean(this.ufoAbduction) ||
-      this.stage1RoadblockInView();
+      this.stage1RoadblockInView() ||
+      this.pets.inView(); // no street traffic through a rescue
 
     if (hz.phase !== 'driving') {
       if (paused) {
@@ -13969,6 +13996,10 @@ export class BeatEmUpEngine {
     for (const ch of this.chickens) {
       if (ch.x < this.cameraX - 120 || ch.x > this.cameraX + this.viewW + 120) continue;
       drawables.push({ z: ch.z, draw: () => this.drawChicken(ch) });
+    }
+    if (this.pets.active) {
+      this.pets.setContext(this.ctx);
+      drawables.push(...this.pets.drawables());
     }
     if (this.wildlife.active) {
       this.wildlife.setContext(this.ctx);
