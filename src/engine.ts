@@ -38,6 +38,7 @@ import { Wildlife, type WildZone } from './wildlife';
 import { drawWindLeaf, ensureWindLeaves, windLeafKinds, windLeavesPending, windLeavesReady } from './windLeaves';
 import { drawWild3D, ensureSpecies, speciesSettled, wildModelsSettled } from './wildlife3d';
 import { EnemyAnimalReactions, StreetPets } from './streetPets';
+import { BirdFlocks, FishSchools, type AmbientHost } from './ambient';
 import { ensureGunnerSprites, getGunnerCombatFrame, getGunnerWalkFrame, GUNNER_POSE, GUNNER_SCALE, GUNNER_STRIDE_PX, gunnerSpritesReady, type GunnerFrame } from './mercenaryGunner';
 /** Which side the head is on in each lying K.O. frame as drawn unflipped: 1 = right, -1 = left. */
 /** Final Stage: plays (from the top) for each Quesadilla dialogue line, cut the moment another line shows */
@@ -621,6 +622,23 @@ export class BeatEmUpEngine {
       hit: () => this.sound.playPunch(false),
     },
   });
+  /** decoration: street birds that peck and fly off, Chitwan river fish (see ambient.ts) */
+  private ambientHost: AmbientHost = {
+    cameraX: () => this.cameraX,
+    viewW: () => this.viewW,
+    depthScale: (z) => this.getDepthScale(z),
+    bounds: (x) => this.getWalkableBounds(x),
+    movers: () => [
+      ...this.getAllPlayerEntries().map((e) => e.p).filter((p) => p.lives > 0),
+      ...this.enemies.filter((e) => e.hp > 0),
+    ],
+    birdsAllowed: (x) => this.birdsAllowedAt(x),
+    fishSpan: () =>
+      this.currentStage === 4 && this.cameraX + this.viewW > CHITWAN_SLOPE_END ? { minX: CHITWAN_SLOPE_END + 120, maxX: CHITWAN_WORLD_MAX - 80 } : null,
+    chirp: () => this.sound.playBirdFlush(),
+  };
+  private birds = new BirdFlocks(this.ambientHost);
+  private fish = new FishSchools(this.ambientHost);
   /** the global rule: enemies near any animal have a 25% chance to swing at it or back away from it */
   private animalReact = new EnemyAnimalReactions();
   /** 3D mercenary shotgunner: guaranteed street waves, pending spawns (waiting on the bake), boss reinforcements */
@@ -1988,6 +2006,8 @@ export class BeatEmUpEngine {
     this.permanentDecals = [];
     this.corpses = [];
     this.wildlife.reset(this.cameraX, this.currentStage);
+    this.birds.reset();
+    this.fish.reset();
     this.gunnerPending = 0;
     this.gunnerBossReinforced = false;
     this.gunnerCaveTimer = -1;
@@ -2113,6 +2133,10 @@ export class BeatEmUpEngine {
     if (stage === 4) void ensureChickenModel(); // Final Stage Chitwan street chickens (normally already preloaded)
     // live 3D wildlife: True Final Stage snow leopard + red deer, Stage 4 Chitwan boar / hyena / jaguar / bear
     this.wildlife.reset(this.cameraX, stage);
+    this.birds.reset();
+    this.fish.reset();
+    if (stage !== 5) ensureSpecies('bird');
+    if (stage === 4) ensureSpecies('fish');
     if (stage === 4 || stage === 5) this.wildlife.preload();
     if (stage === 5) ensureSpecies('snowman'); // the hidden cave's breakable 3D snowmen (streams in during the pass)
     if (stage === 2 || stage === 4) ensureTankModel(); // live 3D tank (Stage 2 ally / Stage 4 hazard)
@@ -5165,6 +5189,10 @@ export class BeatEmUpEngine {
     this.updateEnemies(dt);
     if (this.currentStage === 4 || this.currentStage === 5 || this.wildlife.active) this.wildlife.update(dt, this.wildZone());
     if (this.pets.active) this.pets.update(dt);
+    if (!this.epilogueTimer) {
+      this.birds.update(dt);
+      this.fish.update(dt);
+    }
     if (this.pets.active || this.wildlife.active) {
       this.animalReact.update(dt, this.enemies, (e) => this.isBossType(e.type), [...this.pets.targets(), ...(this.wildlife.active ? this.wildlife.targets() : [])]);
     }
@@ -12565,8 +12593,10 @@ export class BeatEmUpEngine {
       const bossX = boss?.lockX ?? 22300;
       const bossLive = !!boss?.spawned || this.enemies.some((e) => e.hp > 0 && this.isBossType(e.type));
       const camRight = this.cameraX + this.viewW;
-      const cutoff = bossLive || camRight > bossX - 260 || !!this.epilogueTimer;
-      return { open: !cutoff && camRight < bossX - 900, cutoff, minX: 0, maxX: bossX - 520 };
+      // ...and never in the Rapti river: once the water comes into view no new predator appears, any left go away
+      const river = this.cameraX + this.viewW * 0.6 > CHITWAN_SLOPE_START;
+      const cutoff = bossLive || camRight > bossX - 260 || !!this.epilogueTimer || river;
+      return { open: !cutoff && camRight < Math.min(bossX - 900, CHITWAN_SLOPE_START - 100), cutoff, minX: 0, maxX: Math.min(bossX - 520, CHITWAN_SLOPE_START - 300) };
     }
     const outdoor = this.currentStage === 5 && this.stage5CavePhase === 'outdoor';
     const mini = this.waves.find((w) => w.isBoss && w.bossKind === 'mini');
@@ -13366,6 +13396,59 @@ export class BeatEmUpEngine {
     }
   }
 
+  /** street birds: Stage 1-1 / 2-1, the Stage 3-1 street, Chitwan's dry land, the Himalayan village past the blizzard */
+  private birdsAllowedAt(x: number): boolean {
+    const st = this.currentStage;
+    if (st === 1 || st === 2) return true;
+    if (st === 3) return this.stage3Phase === 'street';
+    if (st === 4) return x < CHITWAN_SLOPE_START - 150;
+    if (st === 5) return this.stage5CavePhase === 'outdoor' && x >= STAGE5_ZONE2_START + 200;
+    return false;
+  }
+
+  private riverWaterOk = false;
+
+  /**
+   * Wading in the Rapti: the river surface (this frame's water render) is laid back over everything below the
+   * knee at ~70%, so legs read as underwater and stay faintly visible; a soft ring marks the waterline.
+   */
+  private drawWading(sx: number, footY: number, ds: number, halfW: number, kneeH: number, moving: boolean): void {
+    const ctx = this.ctx;
+    const bob = moving ? Math.sin(this.elapsed * 9 + sx * 0.05) * 1.5 * ds : Math.sin(this.elapsed * 2.4 + sx * 0.03) * ds;
+    const top = footY - kneeH + bob;
+    const bottom = footY + 5 * ds;
+    const x0 = sx - halfW;
+    const w = halfW * 2;
+    ctx.save();
+    ctx.globalAlpha = 0.72;
+    ctx.beginPath();
+    ctx.ellipse(sx, top, halfW, 4 * ds, 0, Math.PI, 0, true); // the surface bulges a touch toward the viewer
+    ctx.lineTo(x0 + w, bottom);
+    ctx.lineTo(x0, bottom);
+    ctx.closePath();
+    ctx.clip();
+    const cv = this.waterShader.canvas;
+    if (this.riverWaterOk) {
+      const kx = cv.width / this.viewW;
+      const ky = cv.height / this.viewH;
+      const scrTop = top - 5 * ds - this.cameraY;
+      const hgt = bottom - top + 5 * ds;
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(cv, x0 * kx, scrTop * ky, w * kx, hgt * ky, x0, top - 5 * ds, w, hgt);
+    } else {
+      ctx.fillStyle = 'rgb(30, 104, 128)';
+      ctx.fillRect(x0, top - 5 * ds, w, bottom - top + 5 * ds);
+    }
+    ctx.restore();
+    ctx.save();
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.32)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(sx, top, halfW * 0.62, 4.5 * ds, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   private isInChitwanRiver(x: number, z: number): boolean {
     if (this.currentStage !== 4) return false;
     const bounds = this.getWalkableBounds(x);
@@ -13625,7 +13708,8 @@ export class BeatEmUpEngine {
         const y0 = shorePxAt(Math.max(x0, CHITWAN_SLOPE_START)) / this.viewH;
         const y1 = shorePxAt(x1) / this.viewH;
         const startU = Math.max(0, (CHITWAN_SLOPE_START - x0) / this.viewW);
-        if (this.waterShader.render(this.elapsed, this.cameraX / this.viewW, y0, y1, startU, 1, 1)) {
+        this.riverWaterOk = this.waterShader.render(this.elapsed, this.cameraX / this.viewW, y0, y1, startU, 1, 1);
+        if (this.riverWaterOk) {
           ctx.save();
           ctx.imageSmoothingEnabled = true; // 640x360 high-quality Chitwan water, smoothly upscaled
           ctx.drawImage(this.waterShader.canvas, 0, 0, this.viewW, this.viewH);
@@ -13635,7 +13719,7 @@ export class BeatEmUpEngine {
       for (const rp of this.waterRipples) {
         const rpx = rp.x - this.cameraX;
         const rpy = rp.z - this.cameraY;
-        const alpha = Math.max(0, Math.min(0.75, rp.life / rp.maxLife));
+        const alpha = Math.max(0, Math.min(0.42, (rp.life / rp.maxLife) * 0.6));
         ctx.save();
         ctx.strokeStyle = `rgba(224, 242, 254, ${alpha.toFixed(2)})`;
         ctx.lineWidth = 2;
@@ -13921,6 +14005,7 @@ export class BeatEmUpEngine {
     // Permanent special-attack craters: road decal layer, under blood / shadows / fighters
     this.drawGroundDecals();
     if (this.wildlife.active) this.wildlife.drawGround(ctx);
+    if (this.currentStage === 4) this.fish.drawGround(ctx);
     this.drawCiyaGroundFx();
     this.drawNewsHeliGroundShadow();
     if (this.currentStage === 1 || this.currentStage === 2 || (this.currentStage === 3 && this.stage3Phase === 'street')) this.foliage3d.drawTreeContactShadows(ctx, this.cameraX);
@@ -14012,6 +14097,7 @@ export class BeatEmUpEngine {
       if (ch.x < this.cameraX - 120 || ch.x > this.cameraX + this.viewW + 120) continue;
       drawables.push({ z: ch.z, draw: () => this.drawChicken(ch) });
     }
+    if (this.birds.active) drawables.push(...this.birds.drawables(this.ctx));
     if (this.pets.active) {
       this.pets.setContext(this.ctx);
       drawables.push(...this.pets.drawables());
@@ -16160,12 +16246,8 @@ export class BeatEmUpEngine {
       this.ctx.restore();
     }
     if (p.yOffset >= -6 && this.isInChitwanRiver(p.x, p.z)) {
-      this.ctx.save();
-      this.ctx.fillStyle = 'rgba(14, 165, 233, 0.34)';
-      this.ctx.beginPath();
-      this.ctx.ellipse(sx, p.z + 2, 28 * ds, 7 * ds, 0, 0, Math.PI * 2);
-      this.ctx.fill();
-      this.ctx.restore();
+      const lying = p.state === 'falling' || p.lives <= 0;
+      this.drawWading(sx, p.z, ds, (lying ? 70 : 40) * ds, (lying ? 14 : 50) * ds, Math.abs(p.vx) + Math.abs(p.vz) > 5);
     }
     this.ctx.globalAlpha = 1;
 
@@ -16396,12 +16478,9 @@ export class BeatEmUpEngine {
       this.drawSprite(img, sx, sy, scale, drawFacing, en.hitFlash > 0, koRot);
     }
     if (en.yOffset >= -6 && this.isInChitwanRiver(en.x, en.z)) {
-      this.ctx.save();
-      this.ctx.fillStyle = 'rgba(14, 165, 233, 0.34)';
-      this.ctx.beginPath();
-      this.ctx.ellipse(sx, en.z + 2, (isBoss ? 36 : 26) * ds, 7 * ds, 0, 0, Math.PI * 2);
-      this.ctx.fill();
-      this.ctx.restore();
+      const lying = en.state === 'down';
+      const big = isBoss ? 1.3 : 1;
+      this.drawWading(sx, en.z, ds, (lying ? 70 : 40) * big * ds, (lying ? 14 : 50 * big) * ds, Math.abs(en.vx) + Math.abs(en.vz) > 5);
     }
 
     // Stylish "BOSS" crown badge above Boss head

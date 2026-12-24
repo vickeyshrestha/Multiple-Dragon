@@ -16,7 +16,9 @@ import { isTouchDevice } from './graphicsSettings';
 import { onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 /** 'snowman': the static breakable snowmen of the Final Stage hidden cave (no clips) */
-export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jaguar' | 'bear' | PetSpecies | 'cage';
+export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jaguar' | 'bear' | PetSpecies | 'cage' | FlockSpecies;
+/** ambient creatures drawn in batches (drawFlock3D): street birds, Chitwan river fish */
+export type FlockSpecies = 'bird' | 'fish';
 /** Stage 1-1 / 2-1 caged street animals (freed by the heroes, they help fight) and their steel cage (static, no clips) */
 export type PetSpecies = 'labrador' | 'golden' | 'badger' | 'dachshund' | 'mainecoon';
 export type PetClip = 'eat' | 'wag-tail' | 'sniff' | 'stretch' | 'act-cute' | 'sleep';
@@ -53,6 +55,9 @@ const DEFS: Record<Species, SpeciesDef> = {
   dachshund: { url: '/assets/models/pet_dachshund.glb', liteUrl: '/assets/models/pet_dachshund_lite.glb', once: [], up: 0.75, down: 0.3, half: 0.6 },
   mainecoon: { url: '/assets/models/pet_mainecoon.glb', liteUrl: '/assets/models/pet_mainecoon_lite.glb', once: [], up: 1.1, down: 0.4, half: 0.75 },
   cage: { url: '/assets/models/street_cage.glb', liteUrl: '/assets/models/street_cage.glb', once: [], up: 1.35, down: 0.45, half: 1.15 },
+  // (metres of the raw model: the callers scale them to life size)
+  bird: { url: '/assets/models/ambient_birds.glb', liteUrl: '/assets/models/ambient_birds.glb', once: [], up: 0.3, down: 0.3, half: 0.3 },
+  fish: { url: '/assets/models/ambient_fish.glb', liteUrl: '/assets/models/ambient_fish.glb', once: [], up: 1.2, down: 1.2, half: 1.3 },
 };
 
 interface SpeciesData {
@@ -74,6 +79,8 @@ const data: Record<Species, SpeciesData> = {
   dachshund: { state: 'idle', template: null, clips: new Map() },
   mainecoon: { state: 'idle', template: null, clips: new Map() },
   cage: { state: 'idle', template: null, clips: new Map() },
+  bird: { state: 'idle', template: null, clips: new Map() },
+  fish: { state: 'idle', template: null, clips: new Map() },
 };
 
 interface Rig {
@@ -85,6 +92,8 @@ interface Rig {
   /** the skeleton's 'root' bone and its z at the start of each pinned clip */
   rootBone: THREE.Object3D | null;
   pinRest: Map<string, number>;
+  /** bird: the two wing-root bones (scaled down to fold the wings against the body while it pecks) */
+  wings: THREE.Object3D[];
 }
 const rigs = new Map<string, Rig>();
 let cloneFn: ((o: THREE.Object3D) => THREE.Object3D) | null = null;
@@ -179,6 +188,14 @@ async function loadSpecies(s: Species): Promise<void> {
   const d = data[s];
   for (const c of gltf.animations) d.clips.set(c.name, c);
   const model = gltf.scene;
+  if (s === 'bird') {
+    // the file is a flock of five: keep bird 01 (body + beak), the others are separate skinned meshes
+    const drop: THREE.Object3D[] = [];
+    model.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && o.name !== 'mesh_0' && o.name !== 'mesh_1') drop.push(o);
+    });
+    for (const o of drop) o.removeFromParent();
+  }
   model.traverse((o) => {
     const m = o as THREE.Mesh;
     if (m.isMesh) {
@@ -203,7 +220,7 @@ async function loadSpecies(s: Species): Promise<void> {
   });
   // metric models standing on y = 0; the head points along +Z: turn it to face +X (screen-right), centre it on x/z = 0
   const holder = new THREE.Group();
-  holder.rotation.y = Math.PI / 2;
+  holder.rotation.y = s === 'bird' ? -Math.PI / 2 : Math.PI / 2; // (the bird model looks down -Z)
   holder.add(model);
   holder.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(holder, true);
@@ -243,7 +260,13 @@ function acquire(id: string, s: Species): Rig | null {
     const track = clip?.tracks.find((t) => t.name === 'root.position');
     if (track) pinRest.set(name, track.values[2]);
   }
-  const rig: Rig = { species: s, root, mixer, actions, used: performance.now(), rootBone, pinRest };
+  const wings: THREE.Object3D[] = [];
+  if (s === 'bird') {
+    model.traverse((o) => {
+      if (/Bird_01_Bone00[15]/.test(o.name)) wings.push(o);
+    });
+  }
+  const rig: Rig = { species: s, root, mixer, actions, used: performance.now(), rootBone, pinRest, wings };
   rigs.set(id, rig);
   return rig;
 }
@@ -449,6 +472,152 @@ export function drawWild3D(ctx: CanvasRenderingContext2D, o: WildDrawOpts): bool
     ctx.filter = o.tint ? 'sepia(1) saturate(6) hue-rotate(-50deg) brightness(1.1)' : `brightness(${(1 + o.flash * 5).toFixed(2)})`;
   }
   ctx.drawImage(r.domElement, 0, rendererH - ph, pw, ph, o.screenX - gx, o.groundY - gy, cssW, cssH);
+  ctx.restore();
+  return true;
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+// Batched ambient creatures: every bird of a flock / every fish on screen posed into ONE scene and rendered in ONE
+// pass with an orthographic camera (1 unit = 1 CSS px), so a school of twelve fish costs one render + one blit.
+// No real-time shadows here: the callers draw their own fixed, cheap blob shadows (independent of graphics options).
+
+export interface FlockItem {
+  id: string;
+  /** screen point of the body centre (fish) / the ground under it (bird) */
+  sx: number;
+  sy: number;
+  /** CSS px per model unit */
+  scale: number;
+  /** seconds into the species' clip (looping) */
+  time: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  /** model units the body is raised above sy (hops, flight) */
+  lift?: number;
+  /** bird: 0 = wings spread (flight clip as authored), 1 = folded against the body */
+  fold?: number;
+}
+
+const flockScene = new THREE.Scene();
+const flockCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -4000, 4000);
+const flockHemi = new THREE.HemisphereLight(0xffffff, 0x5b5146, 1.9);
+const flockKey = new THREE.DirectionalLight(0xfff2dd, 2.2);
+const flockPivots: THREE.Group[] = [];
+{
+  flockScene.add(flockHemi);
+  flockKey.position.set(-0.6, 1.4, 1.2);
+  flockScene.add(flockKey);
+  flockScene.add(flockKey.target);
+}
+
+/**
+ * Render a whole flock / school at once. `elevation` tilts the creatures' backs toward the viewer (the game's camera
+ * looks down onto the street / water); `light` picks open daylight or the green-blue light under the river surface.
+ */
+export function drawFlock3D(
+  ctx: CanvasRenderingContext2D,
+  species: FlockSpecies,
+  items: FlockItem[],
+  o: { elevation: number; light?: 'day' | 'water'; alpha?: number }
+): boolean {
+  if (items.length === 0) return true;
+  ensureSpecies(species);
+  if (data[species].state !== 'ready') return false;
+  const r = getRenderer();
+  if (!r) return false;
+  const now = performance.now();
+  lastUse = now;
+  const def = DEFS[species];
+  // screen rect covering every creature
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const it of items) {
+    const rad = def.half * it.scale + 4;
+    const up = (it.lift ?? 0) * it.scale;
+    x0 = Math.min(x0, it.sx - rad);
+    x1 = Math.max(x1, it.sx + rad);
+    y0 = Math.min(y0, it.sy - up - rad);
+    y1 = Math.max(y1, it.sy - up + rad);
+  }
+  x0 = Math.floor(x0);
+  y0 = Math.floor(y0);
+  const cssW = Math.min(2400, Math.ceil(x1 - x0));
+  const cssH = Math.min(1600, Math.ceil(y1 - y0));
+  if (cssW < 2 || cssH < 2) return true;
+  const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1.25 : 1.75);
+  const pw = Math.max(2, Math.round(cssW * pr));
+  const ph = Math.max(2, Math.round(cssH * pr));
+  if (pw > rendererW || ph > rendererH) {
+    rendererW = Math.max(rendererW, Math.ceil(pw / 64) * 64);
+    rendererH = Math.max(rendererH, Math.ceil(ph / 64) * 64);
+    r.setPixelRatio(1);
+    r.setSize(rendererW, rendererH, false);
+  }
+  r.setViewport(0, 0, pw, ph);
+  flockCam.left = x0;
+  flockCam.right = x0 + cssW;
+  flockCam.top = -y0;
+  flockCam.bottom = -(y0 + cssH);
+  flockCam.position.set(0, 0, 2000);
+  flockCam.lookAt(0, 0, 0);
+  flockCam.updateProjectionMatrix();
+  flockCam.updateMatrixWorld();
+  if (o.light === 'water') {
+    flockHemi.color.setRGB(0.62, 0.86, 0.84);
+    flockHemi.groundColor.setRGB(0.12, 0.2, 0.18);
+    flockHemi.intensity = 1.5;
+    flockKey.intensity = 1.1;
+  } else {
+    flockHemi.color.setRGB(1, 1, 1);
+    flockHemi.groundColor.setRGB(0.36, 0.32, 0.27);
+    flockHemi.intensity = 1.9;
+    flockKey.intensity = 2.2;
+  }
+  let used = 0;
+  for (const it of items) {
+    const rig = acquire(it.id, species);
+    if (!rig) continue;
+    rig.used = now;
+    const name = rig.actions.keys().next().value as string | undefined;
+    for (const [n, a] of rig.actions) {
+      const on = n === name;
+      a.enabled = on;
+      a.setEffectiveWeight(on ? 1 : 0);
+      if (on) {
+        a.paused = false;
+        a.time = clipTime(species, n, it.time);
+      }
+    }
+    rig.mixer.update(0);
+    const fold = Math.max(0, Math.min(1, it.fold ?? 0));
+    for (const w of rig.wings) w.scale.setScalar(1 - fold * 0.65);
+    rig.root.rotation.set(it.roll, -it.yaw, it.pitch, 'YXZ');
+    rig.root.position.set(0, it.lift ?? 0, 0);
+    let pv = flockPivots[used];
+    if (!pv) {
+      pv = new THREE.Group();
+      flockPivots[used] = pv;
+    }
+    pv.position.set(it.sx, -it.sy, it.sy); // lower on screen = nearer the viewer
+    pv.rotation.set(o.elevation, 0, 0);
+    pv.scale.setScalar(it.scale);
+    pv.add(rig.root);
+    flockScene.add(pv);
+    used++;
+  }
+  flockScene.updateMatrixWorld(true);
+  r.render(flockScene, flockCam);
+  for (let i = 0; i < used; i++) {
+    const pv = flockPivots[i];
+    pv.clear();
+    flockScene.remove(pv);
+  }
+  ctx.save();
+  if (o.alpha !== undefined && o.alpha < 1) ctx.globalAlpha = Math.max(0, o.alpha);
+  ctx.drawImage(r.domElement, 0, rendererH - ph, pw, ph, x0, y0, cssW, cssH);
   ctx.restore();
   return true;
 }

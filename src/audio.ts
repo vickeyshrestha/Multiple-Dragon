@@ -1101,6 +1101,31 @@ export class SoundEngine {
     }
   }
 
+  /** A flock of small birds bursting up: a few quick chirps over a soft flurry of wingbeats. */
+  playBirdFlush(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const n = 3 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) {
+      const t0 = now + i * 0.07 + Math.random() * 0.05;
+      const f0 = 2600 + Math.random() * 1400;
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(f0, t0);
+      o.frequency.exponentialRampToValueAtTime(f0 * (0.6 + Math.random() * 0.3), t0 + 0.07);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.05, t0 + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.08);
+      o.connect(g);
+      g.connect(ctx.destination);
+      o.start(t0);
+      o.stop(t0 + 0.1);
+    }
+    for (let i = 0; i < 6; i++) this.sfxNoise(now + i * 0.045, 0.04, 'bandpass', 900 + Math.random() * 500, 0.9, 0.05, 0.004);
+  }
+
   /** The steel crate: a ringing clang per hit, a crash of bars when it bursts open. */
   playCageHit(broken: boolean): void {
     const ctx = this.ensureCtx();
