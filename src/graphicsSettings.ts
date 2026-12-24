@@ -163,6 +163,27 @@ export function onGraphicsSettingsChange(cb: (s: GraphicsSettings) => void): () 
   return () => listeners.delete(cb);
 }
 
+/**
+ * Full-detail 3D models only in the installed builds (Windows / Mac desktop app, Android APK); every browser build
+ * (the website on a PC, phone or tablet) streams the lite models, which download and decode much faster.
+ */
+export function useFullModels(): boolean {
+  try {
+    const w = window as unknown as {
+      desktopApp?: { isDesktop?: boolean };
+      __TAURI__?: unknown;
+      __TAURI_INTERNALS__?: unknown;
+      Capacitor?: { isNativePlatform?: () => boolean; platform?: string };
+    };
+    if (w.desktopApp?.isDesktop || w.__TAURI__ || w.__TAURI_INTERNALS__) return true;
+    const cap = w.Capacitor;
+    if (cap) return typeof cap.isNativePlatform === 'function' ? cap.isNativePlatform() : !!cap.platform && cap.platform !== 'web';
+  } catch {
+    /* not in a browser */
+  }
+  return false;
+}
+
 /** Phones / tablets (coarse pointer or mobile UA). */
 export function isTouchDevice(): boolean {
   try {

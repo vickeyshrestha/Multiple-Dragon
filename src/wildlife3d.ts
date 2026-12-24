@@ -12,7 +12,7 @@
  *   released after a few idle seconds, rebuilt after a context loss / GPU reset
  */
 import * as THREE from 'three';
-import { isTouchDevice } from './graphicsSettings';
+import { isTouchDevice, useFullModels } from './graphicsSettings';
 import { GL_IDLE_MS, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 /** 'snowman': the static breakable snowmen of the Final Stage hidden cave (no clips) */
@@ -209,7 +209,7 @@ async function loadSpecies(s: Species): Promise<void> {
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
   const def = DEFS[s];
-  const gltf = await loader.loadAsync(isTouchDevice() ? def.liteUrl : def.url);
+  const gltf = await loader.loadAsync(useFullModels() ? def.url : def.liteUrl);
   const d = data[s];
   for (const c of gltf.animations) d.clips.set(c.name, c);
   const model = gltf.scene;

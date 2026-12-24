@@ -10,7 +10,7 @@
  * is a pure function of the boss state. Orthographic side view into a square offscreen canvas, like the golem.
  */
 import * as THREE from 'three';
-import { isTouchDevice } from './graphicsSettings';
+import { isTouchDevice, useFullModels } from './graphicsSettings';
 import { GL_IDLE_MS, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 import { ensureGolemModel, golemClips, golemSettled } from './stoneGolem3d';
 
@@ -91,7 +91,7 @@ export function ensureKrampusModel(): void {
     ]);
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
-    const gltf = await loader.loadAsync(isTouchDevice() ? MODEL_URL_LITE : MODEL_URL);
+    const gltf = await loader.loadAsync(useFullModels() ? MODEL_URL : MODEL_URL_LITE);
     const root = gltf.scene;
     root.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(root, true);
