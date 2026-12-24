@@ -18,7 +18,9 @@ import { onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasRese
 /** 'snowman': the static breakable snowmen of the Final Stage hidden cave (no clips) */
 export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jaguar' | 'bear' | PetSpecies | 'cage' | FlockSpecies;
 /** ambient creatures drawn in batches (drawFlock3D): street birds, Chitwan river fish */
-export type FlockSpecies = 'bird' | 'fish' | 'boa';
+export type FlockSpecies = 'bird' | 'fish' | 'boa' | CreatureSpecies;
+/** the 18-creatures pack: Chitwan river / jungle and the Stage 2-2 run & gun show-off animals */
+export type CreatureSpecies = 'duck' | 'koi' | 'turtle' | 'rabbit' | 'crab' | 'elephant';
 /** Stage 1-1 / 2-1 caged street animals (freed by the heroes, they help fight) and their steel cage (static, no clips) */
 export type PetSpecies = 'labrador' | 'golden' | 'badger' | 'dachshund' | 'mainecoon';
 export type PetClip = 'eat' | 'wag-tail' | 'sniff' | 'stretch' | 'act-cute' | 'sleep';
@@ -59,6 +61,13 @@ const DEFS: Record<Species, SpeciesDef> = {
   bird: { url: '/assets/models/ambient_birds.glb', liteUrl: '/assets/models/ambient_birds.glb', once: [], up: 0.3, down: 0.3, half: 0.3 },
   fish: { url: '/assets/models/ambient_fish.glb', liteUrl: '/assets/models/ambient_fish.glb', once: [], up: 1.2, down: 1.2, half: 1.3 },
   boa: { url: '/assets/models/titanoboa.glb', liteUrl: '/assets/models/titanoboa_lite.glb', once: [], up: 1.4, down: 0.4, half: 2.2 },
+  // (metric models: frames in metres around the ground / body point)
+  duck: { url: '/assets/models/creature_duck.glb', liteUrl: '/assets/models/creature_duck_lite.glb', once: [], up: 0.5, down: 0.12, half: 0.4 },
+  koi: { url: '/assets/models/creature_koi.glb', liteUrl: '/assets/models/creature_koi_lite.glb', once: [], up: 0.25, down: 0.25, half: 0.45 },
+  turtle: { url: '/assets/models/creature_turtle.glb', liteUrl: '/assets/models/creature_turtle_lite.glb', once: [], up: 0.2, down: 0.1, half: 0.3 },
+  rabbit: { url: '/assets/models/creature_rabbit.glb', liteUrl: '/assets/models/creature_rabbit_lite.glb', once: [], up: 0.55, down: 0.08, half: 0.4 },
+  crab: { url: '/assets/models/creature_crab.glb', liteUrl: '/assets/models/creature_crab_lite.glb', once: [], up: 0.12, down: 0.05, half: 0.22 },
+  elephant: { url: '/assets/models/creature_elephant.glb', liteUrl: '/assets/models/creature_elephant_lite.glb', once: [], up: 3.8, down: 0.4, half: 3.4 },
 };
 
 interface SpeciesData {
@@ -83,6 +92,12 @@ const data: Record<Species, SpeciesData> = {
   bird: { state: 'idle', template: null, clips: new Map() },
   fish: { state: 'idle', template: null, clips: new Map() },
   boa: { state: 'idle', template: null, clips: new Map() },
+  duck: { state: 'idle', template: null, clips: new Map() },
+  koi: { state: 'idle', template: null, clips: new Map() },
+  turtle: { state: 'idle', template: null, clips: new Map() },
+  rabbit: { state: 'idle', template: null, clips: new Map() },
+  crab: { state: 'idle', template: null, clips: new Map() },
+  elephant: { state: 'idle', template: null, clips: new Map() },
 };
 
 interface Rig {
@@ -226,7 +241,7 @@ async function loadSpecies(s: Species): Promise<void> {
   // metric models standing on y = 0; the head points along +Z: turn it to face +X (screen-right), centre it on x/z = 0
   const holder = new THREE.Group();
   // (the bird model looks down -Z; the titanoboa already lies along X with its head at -X = screen-left)
-  holder.rotation.y = s === 'bird' ? -Math.PI / 2 : s === 'boa' ? 0 : Math.PI / 2;
+  holder.rotation.y = s === 'bird' ? -Math.PI / 2 : s === 'boa' ? 0 : s === 'koi' ? Math.PI : Math.PI / 2; // (the koi swims along -X)
   holder.add(model);
   holder.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(holder, true);
@@ -503,6 +518,8 @@ export interface FlockItem {
   lift?: number;
   /** bird: 0 = wings spread (flight clip as authored), 1 = folded against the body */
   fold?: number;
+  /** the clip to play (default: the species' first clip) */
+  clip?: string;
 }
 
 const flockScene = new THREE.Scene();
@@ -525,7 +542,7 @@ export function drawFlock3D(
   ctx: CanvasRenderingContext2D,
   species: FlockSpecies,
   items: FlockItem[],
-  o: { elevation: number; light?: 'day' | 'water'; alpha?: number }
+  o: { elevation: number; light?: 'day' | 'water' | 'night'; alpha?: number }
 ): boolean {
   if (items.length === 0) return true;
   ensureSpecies(species);
@@ -571,7 +588,13 @@ export function drawFlock3D(
   flockCam.lookAt(0, 0, 0);
   flockCam.updateProjectionMatrix();
   flockCam.updateMatrixWorld();
-  if (o.light === 'water') {
+  if (o.light === 'night') {
+    // Stage 2-2's moonlit jungle: cool, dim fill and a pale moon key
+    flockHemi.color.setRGB(0.55, 0.64, 0.86);
+    flockHemi.groundColor.setRGB(0.1, 0.11, 0.16);
+    flockHemi.intensity = 1.25;
+    flockKey.intensity = 1.1;
+  } else if (o.light === 'water') {
     flockHemi.color.setRGB(0.62, 0.86, 0.84);
     flockHemi.groundColor.setRGB(0.12, 0.2, 0.18);
     flockHemi.intensity = 1.5;
@@ -587,7 +610,7 @@ export function drawFlock3D(
     const rig = acquire(it.id, species);
     if (!rig) continue;
     rig.used = now;
-    const name = rig.actions.keys().next().value as string | undefined;
+    const name = it.clip && rig.actions.has(it.clip) ? it.clip : (rig.actions.keys().next().value as string | undefined);
     for (const [n, a] of rig.actions) {
       const on = n === name;
       a.enabled = on;
@@ -818,4 +841,9 @@ export function drawBoa3D(ctx: CanvasRenderingContext2D, o: BoaDrawOpts): { hx: 
   boaPivot.remove(rig.root);
   ctx.drawImage(r.domElement, 0, rendererH - ph, pw, ph, x0, y0, cssW, cssH);
   return { hx: head.x, hy: -head.y, minX: mnX - pad, maxX: mxX + pad };
+}
+
+/** a creature clip's length in seconds (0 until the model has loaded) */
+export function creatureClipLen(s: FlockSpecies, clip: string): number {
+  return data[s].clips.get(clip)?.duration ?? 0;
 }

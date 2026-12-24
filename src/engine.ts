@@ -40,6 +40,7 @@ import { drawWild3D, ensureSpecies, speciesSettled, wildModelsSettled } from './
 import { EnemyAnimalReactions, StreetPets } from './streetPets';
 import { BirdFlocks, FishSchools, type AmbientHost } from './ambient';
 import { TitanoboaCrossing } from './titanoboa';
+import { ChitwanCreatures } from './chitwanCreatures';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { ensureGunnerSprites, getGunnerCombatFrame, getGunnerWalkFrame, GUNNER_POSE, GUNNER_SCALE, GUNNER_STRIDE_PX, gunnerSpritesReady, type GunnerFrame } from './mercenaryGunner';
 /** Which side the head is on in each lying K.O. frame as drawn unflipped: 1 = right, -1 = left. */
@@ -651,6 +652,21 @@ export class BeatEmUpEngine {
     hiss: () => this.sound.playSnakeHiss(),
   });
   private boaRadio: ShmupRadio | null = null;
+  /** Chitwan scenery from the creatures pack: elephants behind the fence, ducks / turtles / koi in the river */
+  private creatures = new ChitwanCreatures({
+    cameraX: () => this.cameraX,
+    cameraY: () => this.cameraY,
+    viewW: () => this.viewW,
+    depthScale: (z) => this.getDepthScale(z),
+    bounds: (x) => this.getWalkableBounds(x),
+    movers: () => [
+      ...this.getAllPlayerEntries().map((e) => e.p).filter((p) => p.lives > 0),
+      ...this.enemies.filter((e) => e.hp > 0),
+    ],
+    river: { x0: CHITWAN_SLOPE_END + 100, x1: 21600 },
+    land: { x0: 900, x1: CHITWAN_SLOPE_START - 400 },
+    waterCover: (sx, waterY, ds, halfW, depth, moving) => this.drawWading(sx, waterY + depth, ds, halfW, depth, moving),
+  });
   private fish = new FishSchools(this.ambientHost);
   /** the global rule: enemies near any animal have a 25% chance to swing at it or back away from it */
   private animalReact = new EnemyAnimalReactions();
@@ -2151,6 +2167,7 @@ export class BeatEmUpEngine {
     if (stage === 4) void ensureChickenModel(); // Final Stage Chitwan street chickens (normally already preloaded)
     // live 3D wildlife: True Final Stage snow leopard + red deer, Stage 4 Chitwan boar / hyena / jaguar / bear
     this.wildlife.reset(this.cameraX, stage);
+    this.creatures.reset(stage);
     this.boa.reset();
     this.boaRadio?.destroy();
     this.boaRadio = null;
@@ -5234,6 +5251,7 @@ export class BeatEmUpEngine {
     if (!this.epilogueTimer) {
       this.birds.update(dt);
       this.fish.update(dt);
+      if (this.currentStage === 4) this.creatures.update(dt);
     }
     if (this.pets.active || this.wildlife.active) {
       this.animalReact.update(dt, this.enemies, (e) => this.isBossType(e.type), [...this.pets.targets(), ...(this.wildlife.active ? this.wildlife.targets() : [])]);
@@ -13802,7 +13820,8 @@ export class BeatEmUpEngine {
         this.cameraY,
         this.chitwan3d?.canvas,
         this.chitwan3d?.getSunOcclusion() ?? 0,
-        () => this.chitwan3d?.renderRoad(this.cameraX, this.cameraY, this.elapsed)
+        () => this.chitwan3d?.renderRoad(this.cameraX, this.cameraY, this.elapsed),
+        () => this.creatures.drawBehindFence(ctx)
       );
       // Retro 320x180 WebGL GLSL Riverfront Water Shader (Zone 2 diagonal flood -> full Zone 3 Riverfront boss arena)
       if (this.cameraX + this.viewW > CHITWAN_SLOPE_START) {
@@ -14115,7 +14134,10 @@ export class BeatEmUpEngine {
     // Permanent special-attack craters: road decal layer, under blood / shadows / fighters
     this.drawGroundDecals();
     if (this.wildlife.active) this.wildlife.drawGround(ctx);
-    if (this.currentStage === 4) this.fish.drawGround(ctx);
+    if (this.currentStage === 4) {
+      this.fish.drawGround(ctx);
+      this.creatures.drawGround(ctx);
+    }
     this.drawCiyaGroundFx();
     this.drawNewsHeliGroundShadow();
     if (this.currentStage === 1 || this.currentStage === 2 || (this.currentStage === 3 && this.stage3Phase === 'street')) this.foliage3d.drawTreeContactShadows(ctx, this.cameraX);
