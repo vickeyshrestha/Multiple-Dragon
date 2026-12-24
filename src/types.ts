@@ -251,6 +251,8 @@ export interface Enemy extends Fighter {
   holdTime?: number; // seconds spent passive in CIRCLE_HOLD
   /** Stage 1 traffic hazard: CPU is evading the bottom lane toward this Y; undefined = normal combat. */
   hazardDodgeZ?: number;
+  /** reached the safe side of the road: fights on, but stays out of the vehicle's lane */
+  hazardSafe?: boolean;
   // Bhatbhate Bhim biker state
   bhimPhase?: BhimPhase;
   bikeHitsRemaining?: number;

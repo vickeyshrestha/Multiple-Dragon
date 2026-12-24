@@ -33,7 +33,7 @@ const SMALL = BIG * 0.6;
 const PETS: Record<PetSpecies, PetDef> = {
   labrador: { heightPx: BIG, modelH: 0.717, lenM: 1.1, rest: ['idle', 'wag-tail', 'eat'], words: ['BITE!', 'CHOMP!', 'WOOF!'], voice: 'bark', dmg: 9 },
   golden: { heightPx: BIG, modelH: 0.678, lenM: 1.1, rest: ['idle', 'sit', 'eat'], words: ['BITE!', 'CHOMP!', 'WOOF!'], voice: 'bark', dmg: 9 },
-  badger: { heightPx: BIG, modelH: 0.39, lenM: 0.82, rest: ['idle', 'sniff', 'stretch'], words: ['GNASH!', 'CHOMP!', 'GRRR!'], voice: 'growl', dmg: 11 },
+  badger: { heightPx: BIG * 0.4, modelH: 0.39, lenM: 0.82, rest: ['idle', 'sniff', 'stretch'], words: ['GNASH!', 'CHOMP!', 'GRRR!'], voice: 'growl', dmg: 11 },
   dachshund: { heightPx: SMALL, modelH: 0.38, lenM: 0.75, rest: ['idle', 'wag-tail', 'eat'], words: ['NIP!', 'YAP!', 'BITE!'], voice: 'yip', dmg: 6 },
   mainecoon: { heightPx: SMALL, modelH: 0.697, lenM: 1.0, rest: ['idle', 'act-cute', 'sleep'], words: ['SCRATCH!', 'HISS!', 'SWIPE!'], voice: 'meow', dmg: 6 },
 };
@@ -44,6 +44,7 @@ const CAGE_W = 1.15;
 
 export interface PetWave {
   lockX: number;
+  triggerX: number;
   cleared: boolean;
   spawned: boolean;
 }
@@ -129,7 +130,8 @@ export class StreetPets {
         id: `pet${++this.seq}`,
         sp,
         wave: w,
-        x: w.lockX + this.host.viewW() * (0.55 + Math.random() * 0.25),
+        // right at the start of the fight, so the heroes reach the crate before the goons (see holdsWave)
+        x: w.triggerX + 40 + Math.random() * 120,
         z: lt + (lb - lt) * (0.25 + Math.random() * 0.3),
         cageHp: 4,
         cageShake: 0,
@@ -160,6 +162,14 @@ export class StreetPets {
   }
 
   /** a crate or a freed animal is on screen (Stage 1-1's street traffic stays away from it) */
+  /**
+   * The goons of a wave with a locked-up animal wait until it is freed, so it can join the fight
+   * (unless the heroes walk well past the crate and leave it).
+   */
+  holdsWave(w: PetWave, leadX: number): boolean {
+    return this.pets.some((p) => p.wave === w && p.state === 'caged' && leadX < p.x + 380);
+  }
+
   inView(): boolean {
     const cx = this.host.cameraX();
     const vw = this.host.viewW();

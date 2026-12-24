@@ -455,6 +455,8 @@ export class BeatEmUpEngine {
     laneZ: 0,
   };
   private hazardParticles: HazardParticle[] = [];
+  /** per vehicle pass: which goons missed the warning (25%) and stay in its way */
+  private hazardOblivious = new Map<string, boolean>();
   private bhimDeferredWave: WaveZone | null = null;
   private hitStop = 0;
   private riverCrocs: ChitwanCroc[] = [];
@@ -6928,7 +6930,7 @@ export class BeatEmUpEngine {
     // co-op: a fight (whose arena pans the camera to its lock point) only starts once the REARMOST living player
     // reaches it, so the camera never jumps ahead and drags the players behind with the screen's left edge
     const triggerX = alivePlayers.length > 1 && !allowBacktrackStage3Street ? minPlayerX : leadX;
-    const nextWave = this.waves.find((w) => !w.spawned && triggerX >= w.triggerX);
+    const nextWave = this.waves.find((w) => !w.spawned && triggerX >= w.triggerX && !(this.pets.active && this.pets.holdsWave(w, triggerX)));
     if (nextWave) {
       nextWave.spawned = true;
       this.spawnWaveEnemies(nextWave);
@@ -7855,17 +7857,21 @@ export class BeatEmUpEngine {
         continue;
       }
 
-      // Stage 1 traffic hazard: drop the attack and run up out of the bottom lane until the vehicle passes
-      if (en.hazardDodgeZ !== undefined && en.yOffset >= 0) {
+      // Stage 1 traffic hazard: drop the attack and run out of the vehicle's lane; once clear, fight on as usual
+      // (updateHazardDodge keeps them on the safe side until it has passed)
+      if (en.hazardDodgeZ !== undefined && !en.hazardSafe && en.yOffset >= 0) {
         const dzD = en.hazardDodgeZ - en.z;
-        en.state = 'walk';
-        en.armor = 0;
-        en.attackHitPlayer = false;
-        if (Math.abs(dzD) > 3) en.z += Math.sign(dzD) * Math.min(Math.abs(dzD), Math.max(150, en.speed) * 1.5 * dt);
-        en.facing = p.x >= en.x ? 1 : -1;
-        const hb = this.getWalkableBounds(en.x);
-        en.z = Math.max(hb.minY + 12, Math.min(hb.maxY - 10, en.z));
-        continue;
+        if (Math.abs(dzD) > 3) {
+          en.state = 'walk';
+          en.armor = 0;
+          en.attackHitPlayer = false;
+          en.z += Math.sign(dzD) * Math.min(Math.abs(dzD), Math.max(150, en.speed) * 1.5 * dt);
+          en.facing = p.x >= en.x ? 1 : -1;
+          const hb = this.getWalkableBounds(en.x);
+          en.z = Math.max(hb.minY + 12, Math.min(hb.maxY - 10, en.z));
+          continue;
+        }
+        en.hazardSafe = true;
       }
 
       if (en.type === 'monkey') {
@@ -8860,9 +8866,11 @@ export class BeatEmUpEngine {
     const laneZ = hz.phase === 'idle' ? this.hazardLaneZ(hz.dir) : hz.laneZ;
     const half = HAZARD_BODY_HALF[hz.vehicle] * HAZARD_VEH_SCALE * this.getDepthScale(laneZ);
     const dir = hz.dir;
+    if (!active) this.hazardOblivious.clear();
     for (const en of this.enemies) {
       if (!active || en.hp <= 0 || en.state === 'falling' || en.state === 'down') {
         en.hazardDodgeZ = undefined;
+        en.hazardSafe = false;
         continue;
       }
       let tArrive: number;
@@ -8881,12 +8889,19 @@ export class BeatEmUpEngine {
       if (en.hazardDodgeZ !== undefined) {
         if (passed) {
           en.hazardDodgeZ = undefined;
+          en.hazardSafe = false;
           en.aiCooldown = Math.max(en.aiCooldown, 0.25);
+        } else if (en.hazardSafe && en.yOffset >= 0) {
+          // fighting on the safe side: never step back into the live lane
+          en.z = dir < 0 ? Math.min(en.z, laneZ - 100) : Math.max(en.z, laneZ + 100);
         }
         continue;
       }
       const inLane = dir < 0 ? en.z > laneZ - 100 : en.z < laneZ + 100;
       if (!passed && tArrive <= 2.0 && inLane && en.yOffset >= 0) {
+        // 25% of goons never notice the horn and stay in the road (rolled once per enemy per vehicle)
+        if (!this.hazardOblivious.has(en.id)) this.hazardOblivious.set(en.id, Math.random() < 0.25);
+        if (this.hazardOblivious.get(en.id)) continue;
         const b = this.getWalkableBounds(en.x);
         // run vertically away from whichever lane is live
         en.hazardDodgeZ = dir < 0 ? b.minY + 60 + Math.random() * 60 : b.maxY - 60 - Math.random() * 60;
