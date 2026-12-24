@@ -17,6 +17,7 @@ import { alienSprites, blit, bossPortrait, creatureArt, HERO_H, heroRunDiag, her
 import { buildLevel, GY, VH, WF, WS, ZONE_NAMES, type CapKind, type Cue, type EType, type Level, type ObstKind, type Plat, type RadioId, type SpawnSpec } from './contraLevel';
 import { RetroWaterShader } from './waterShader';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
+import { ContraCritters } from './contraCritters';
 import { dinoFrames, dinoFramesSettled, ensureDinoFrames } from './dino3d';
 import { promiseStep, ShmupLoader, type WarmStep } from './shmupLoader';
 import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
@@ -405,6 +406,8 @@ export class ContraStage {
   private goArrow = 0;
   private radio: ShmupRadio;
   private level: Level;
+  /** show-off wildlife: rabbits, shore crabs, turtles and koi (scenery only) */
+  private critters: ContraCritters;
   private heroes: Hero[] = [];
   private enemies = pool<Enemy>(64, () => ({
     on: false, id: 0, t: 'raptor' as EType, x: 0, y: 0, vx: 0, vy: 0, face: -1 as 1 | -1, hp: 1, max: 1, w: 10, h: 10, flash: 0,
@@ -462,6 +465,7 @@ export class ContraStage {
     const c = hostApi.canvas.getContext('2d');
     if (c) this.ctx = c;
     this.level = buildLevel();
+    this.critters = new ContraCritters(this.level);
     this.art = creatureArt();
     this.midPic = bossPortrait();
     this.buildStatics();
@@ -1071,6 +1075,7 @@ export class ContraStage {
     this.updatePicks(dt);
     this.updateBridges(dt);
     this.updateFx(dt);
+    this.critters.update(dt, this.camX, this.VW, this.heroes);
     if (this.phase === 'outro') {
       this.phaseT += dt;
       if (this.phaseT > 3.2 && (!this.radio.busy || this.phaseT > 10)) {
@@ -3874,6 +3879,7 @@ export class ContraStage {
     if (T) this.drawPalms(ctx, T, camL, camR);
     this.drawPlats(ctx, camL, camR);
     if (T) this.drawUnderbrush(ctx, T, camL, camR, false);
+    this.critters.drawGround(ctx, camL, camR);
     this.drawObst(ctx, camL, camR);
     this.drawPicks(ctx);
     this.drawEnemies(ctx, camL, camR);
@@ -3881,6 +3887,7 @@ export class ContraStage {
     this.drawBolts(ctx);
     if (this.golem.on) this.drawGolem(ctx);
     for (const h of this.heroes) this.drawHero(ctx, h);
+    this.critters.drawUnderwater(ctx, camL, camR);
     this.drawWater(ctx, camL, camR);
     this.drawShoreFoam(ctx, camL, camR);
     this.drawRainSplashes(ctx);

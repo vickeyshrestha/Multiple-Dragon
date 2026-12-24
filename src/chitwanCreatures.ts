@@ -249,7 +249,14 @@ export class ChitwanCreatures {
       s.timer = rnd(2, 5);
       s.turn = Math.random() < 0.5 ? 0 : (Math.random() - 0.5) * 0.5;
       if (s.sp === 'koi') s.clip = pick(['01_Cruise', '01_Cruise', '02_Hover', '03_Carve']);
-      else s.clip = Math.random() < 0.25 ? '01_Idle_Breathe' : '05_Swim_Paddle';
+      else {
+        s.clip = Math.random() < 0.25 ? '01_Idle_Breathe' : '05_Swim_Paddle';
+        // turtles cross the river on the diagonal (toward / away from the bank as they go)
+        const right = Math.cos(s.yaw) >= 0;
+        const into = Math.random() < 0.5 ? 1 : -1;
+        s.yaw = (right ? 0 : Math.PI) + (right ? into : -into) * (0.55 + Math.random() * 0.3);
+        s.turn = 0;
+      }
     }
     for (const m of movers) {
       const dx = s.x - m.x;
@@ -311,9 +318,10 @@ export class ChitwanCreatures {
       const ds = h.depthScale(s.z);
       under[s.sp].push({ id: s.id, sx: s.x - camX, sy: s.z, scale: PPM * s.size * ds, time: s.t, yaw: s.yaw, pitch: 0, roll: 0, clip: s.clip });
     }
-    for (const sp of ['turtle', 'koi'] as Array<'turtle' | 'koi'>) {
-      if (under[sp].length) drawFlock3D(ctx, sp as CreatureSpecies, under[sp], { elevation: 1.0, light: 'water', alpha: sp === 'koi' ? 0.82 : 0.7 });
-    }
+    // koi seen from above through the water; turtles at the ground's own viewing angle, so they lie along the river's
+    // diagonal perspective instead of flat on the screen
+    if (under.koi.length) drawFlock3D(ctx, 'koi' as CreatureSpecies, under.koi, { elevation: 1.0, light: 'water', alpha: 0.82 });
+    if (under.turtle.length) drawFlock3D(ctx, 'turtle' as CreatureSpecies, under.turtle, { elevation: 0.55, light: 'water', alpha: 0.75 });
     if (!wildModelReady('duck')) return;
     const ducks: FlockItem[] = [];
     const covers: Array<[number, number, number, boolean]> = [];

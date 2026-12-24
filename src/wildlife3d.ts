@@ -219,7 +219,7 @@ async function loadSpecies(s: Species): Promise<void> {
   model.traverse((o) => {
     const m = o as THREE.Mesh;
     if (m.isMesh) {
-      m.castShadow = true;
+      m.castShadow = s !== 'boa';
       m.receiveShadow = false;
       m.frustumCulled = false; // skinned: the bind-pose bounds don't follow leaps
       if (s === 'cage') {
@@ -672,7 +672,7 @@ export interface BoaDrawOpts {
 const boaScene = new THREE.Scene();
 const boaCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -4000, 4000);
 const boaPivot = new THREE.Group();
-const boaUnder = new THREE.MeshBasicMaterial({ color: 0x173f38, transparent: true, opacity: 0.5, depthWrite: false });
+const boaUnder = new THREE.MeshBasicMaterial({ color: 0x122f2a, transparent: true, opacity: 0.6, depthWrite: false });
 const boaPlane = new THREE.Plane();
 {
   boaScene.add(new THREE.HemisphereLight(0xf1f7ff, 0x3b4a3c, 1.7));
@@ -688,6 +688,8 @@ interface BoaRig {
   rest: Array<{ q: THREE.Quaternion; p: THREE.Vector3 }>;
 }
 let boaRig: BoaRig | null = null;
+/** the frame around the snake in model units from its frame point: it only grows, so after a few frames it is fixed */
+const boaFrame = { l: -1, r: 1, t: -0.5, b: 0.5 };
 const bq2 = new THREE.Quaternion();
 const bv = new THREE.Vector3();
 const bv2 = new THREE.Vector3();
@@ -709,7 +711,7 @@ function rotateBoneWorld(b: THREE.Object3D, rw: THREE.Quaternion): void {
 }
 
 /** Draw the titanoboa: slithering in place (the game slides it along), rearing its head and staring, half under the river. Returns the head's screen point. */
-export function drawBoa3D(ctx: CanvasRenderingContext2D, o: BoaDrawOpts): { hx: number; hy: number; minX: number; maxX: number } | null {
+export function drawBoa3D(ctx: CanvasRenderingContext2D, o: BoaDrawOpts): { hx: number; hy: number; minX: number; maxX: number; pts: Array<{ x: number; y: number }> } | null {
   ensureSpecies('boa');
   if (data.boa.state !== 'ready') return null;
   const r = getRenderer();
@@ -787,23 +789,27 @@ export function drawBoa3D(ctx: CanvasRenderingContext2D, o: BoaDrawOpts): { hx: 
   }
   const head = chain[1].getWorldPosition(new THREE.Vector3());
 
-  // screen rect: around the posed bones (the coils sit off the frame centre), padded for the body's girth and the snout
-  let mnX = Infinity;
-  let mxX = -Infinity;
-  let mnY = Infinity;
-  let mxY = -Infinity;
+  // body points along the spine (screen), for the wake the game draws where it breaks the surface
+  const pts: Array<{ x: number; y: number }> = [];
+  for (let i = 2; i < chain.length; i += 7) {
+    chain[i].getWorldPosition(bv);
+    pts.push({ x: bv.x, y: -bv.y });
+  }
+  // a FIXED frame (model units around the frame point; the coils lie left of it): the same size every frame, so the
+  // picture is never resampled at a slightly different scale from one frame to the next (that shimmered)
   for (const bn of chain) {
     bn.getWorldPosition(bv);
-    mnX = Math.min(mnX, bv.x);
-    mxX = Math.max(mxX, bv.x);
-    mnY = Math.min(mnY, -bv.y);
-    mxY = Math.max(mxY, -bv.y);
+    const ux = (bv.x - o.sx) / o.scale;
+    const uy = (-bv.y - o.sy) / o.scale;
+    boaFrame.l = Math.min(boaFrame.l, ux - 0.6);
+    boaFrame.r = Math.max(boaFrame.r, ux + 0.6);
+    boaFrame.t = Math.min(boaFrame.t, uy - 0.6);
+    boaFrame.b = Math.max(boaFrame.b, uy + 0.6);
   }
-  const pad = 0.55 * o.scale;
-  const x0 = Math.floor(mnX - pad);
-  const y0 = Math.floor(mnY - pad);
-  const cssW = Math.min(2600, Math.ceil(mxX - mnX + pad * 2));
-  const cssH = Math.min(1600, Math.ceil(mxY - mnY + pad * 2));
+  const x0 = Math.floor(o.sx + boaFrame.l * o.scale);
+  const y0 = Math.floor(o.sy + boaFrame.t * o.scale);
+  const cssW = Math.min(2600, Math.ceil((boaFrame.r - boaFrame.l) * o.scale));
+  const cssH = Math.min(1600, Math.ceil((boaFrame.b - boaFrame.t) * o.scale));
   const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1.25 : 1.75);
   const pw = Math.max(2, Math.round(cssW * pr));
   const ph = Math.max(2, Math.round(cssH * pr));
@@ -825,8 +831,6 @@ export function drawBoa3D(ctx: CanvasRenderingContext2D, o: BoaDrawOpts): { hx: 
   // the river surface: below it only a dim green silhouette shows through the water, above it the real skin
   const up = UPV.clone().applyQuaternion(boaPivot.quaternion);
   const wpt = boaPivot.localToWorld(new THREE.Vector3(0, o.waterY, 0));
-  const shadowOn = r.shadowMap.enabled;
-  r.shadowMap.enabled = false;
   boaPlane.setFromNormalAndCoplanarPoint(up.clone().negate(), wpt);
   r.clippingPlanes = [boaPlane];
   boaScene.overrideMaterial = boaUnder;
@@ -837,10 +841,9 @@ export function drawBoa3D(ctx: CanvasRenderingContext2D, o: BoaDrawOpts): { hx: 
   r.render(boaScene, boaCam);
   r.autoClear = true;
   r.clippingPlanes = [];
-  r.shadowMap.enabled = shadowOn;
   boaPivot.remove(rig.root);
   ctx.drawImage(r.domElement, 0, rendererH - ph, pw, ph, x0, y0, cssW, cssH);
-  return { hx: head.x, hy: -head.y, minX: mnX - pad, maxX: mxX + pad };
+  return { hx: head.x, hy: -head.y, minX: x0, maxX: x0 + cssW, pts };
 }
 
 /** a creature clip's length in seconds (0 until the model has loaded) */

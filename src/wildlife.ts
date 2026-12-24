@@ -87,6 +87,8 @@ interface Body {
   alpha: number;
   /** set once it is leaving for good: the screen side it runs out of (never fades out in view) */
   exitDir?: 1 | -1;
+  /** a tank shelled it: it is bolting off screen */
+  shelled?: boolean;
   /** rearing up 0..1 (paw maul: nose-up pitch, hind feet kept planted) and the slam-down dip (negative) */
   rear?: number;
   /** last frame's motion, for steering */
@@ -157,6 +159,8 @@ export interface WildZone {
   /** world x range animals may roam in */
   minX: number;
   maxX: number;
+  /** a tank / machine mini-boss is out: it shells any predator still around (x of the machine), which bolts away */
+  shellFrom?: { x: number; blast(x: number, z: number): void };
 }
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -463,6 +467,17 @@ export class Wildlife {
     if (l.growlCd > 0) l.growlCd -= dt;
     if (l.state !== 'dead' || l.timer > 0) l.alpha = Math.min(1, l.alpha + dt * 2.5);
 
+    if (zone.shellFrom && !l.shelled && l.state !== 'dead' && l.alpha > 0.5 && this.onScreen(l.x, 0)) {
+      // the mini-boss deals with it first: a shell lands right by it and it runs for its life, away from the machine
+      l.shelled = true;
+      zone.shellFrom.blast(l.x + (Math.random() - 0.5) * 50, l.z);
+      l.hitFlash = 0.3;
+      l.state = 'leave';
+      l.target = null;
+      l.timer = 4;
+      l.exitDir = l.x >= zone.shellFrom.x ? 1 : -1;
+      this.host.sound.growl(l.sp);
+    }
     if (zone.cutoff && l.state !== 'leave' && l.state !== 'dead') {
       l.state = 'leave';
       l.target = null;
@@ -736,8 +751,8 @@ export class Wildlife {
         // (the side is fixed when it starts leaving, so the moving camera never turns it round; it stays fully
         // visible and is removed once it is off screen)
         const dir = l.exitDir ?? this.nearSide(l.x);
-        this.setClip(l, 'run', 1);
-        l.x += dir * def.run * 0.9 * dt;
+        this.setClip(l, 'run', l.shelled ? 1.3 : 1);
+        l.x += dir * def.run * (l.shelled ? 1.35 : 0.9) * dt;
         l.z = this.clampZ(l.x, l.z);
         break;
       }

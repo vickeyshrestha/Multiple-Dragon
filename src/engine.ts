@@ -595,7 +595,8 @@ export class BeatEmUpEngine {
     depthScale: (z) => this.getDepthScale(z),
     slope: (x) => this.getGroundSlopeRad(x),
     players: () => this.getAllPlayerEntries().map((e) => e.p),
-    enemies: () => this.enemies,
+    // (the tank / machines are never prey: predators keep clear of them)
+    enemies: () => this.enemies.filter((e) => e.type !== 'tank' && !e.machine),
     isBoss: (e) => this.isBossType(e.type),
     damagePlayer: (amount, dir, p) => this.damagePlayer(amount, dir, true, p),
     spark: (x, y, text, color) => this.spawnSpark(x, y, text, color),
@@ -12655,8 +12656,16 @@ export class BeatEmUpEngine {
       const camRight = this.cameraX + this.viewW;
       // ...and never in the Rapti river: once the water comes into view no new predator appears, any left go away
       const river = this.cameraX + this.viewW * 0.6 > CHITWAN_SLOPE_START;
-      const cutoff = bossLive || camRight > bossX - 260 || !!this.epilogueTimer || river;
-      return { open: !cutoff && camRight < Math.min(bossX - 900, CHITWAN_SLOPE_START - 100), cutoff, minX: 0, maxX: Math.min(bossX - 520, CHITWAN_SLOPE_START - 300) };
+      // ...and never while the tank (or any machine mini-boss) is out: it shells any predator still around first
+      const machine = this.liveMachine();
+      const cutoff = bossLive || camRight > bossX - 260 || !!this.epilogueTimer || river || !!machine;
+      return {
+        open: !cutoff && camRight < Math.min(bossX - 900, CHITWAN_SLOPE_START - 100),
+        cutoff,
+        minX: 0,
+        maxX: Math.min(bossX - 520, CHITWAN_SLOPE_START - 300),
+        shellFrom: machine ? { x: machine.x, blast: (x, z) => this.machineShellsAnimal(x, z) } : undefined,
+      };
     }
     const outdoor = this.currentStage === 5 && this.stage5CavePhase === 'outdoor';
     const mini = this.waves.find((w) => w.isBoss && w.bossKind === 'mini');
@@ -12670,9 +12679,10 @@ export class BeatEmUpEngine {
     const maxX = bossX - 520;
     const bossLive = this.waves.some((w) => w.isBoss && w.spawned && !w.cleared) || this.enemies.some((e) => e.hp > 0 && this.isBossType(e.type));
     const camRight = this.cameraX + this.viewW;
-    const cutoff = !outdoor || bossLive || camRight > bossX - 260 || (pastMini && fin?.spawned === true);
+    const machine = this.liveMachine();
+    const cutoff = !outdoor || bossLive || camRight > bossX - 260 || (pastMini && fin?.spawned === true) || !!machine;
     const open = !cutoff && camRight < bossX - 900 && this.cameraX + this.viewW * 0.5 >= minX;
-    return { open, cutoff, minX, maxX };
+    return { open, cutoff, minX, maxX, shellFrom: machine ? { x: machine.x, blast: (x, z) => this.machineShellsAnimal(x, z) } : undefined };
   }
 
   /** Temple monkey: baked 3D-model frames (see monkeyEnemy.ts) + a soft contact shadow. */
@@ -13456,10 +13466,24 @@ export class BeatEmUpEngine {
     }
   }
 
-  /** the first river-bottom fight waits for the titanoboa to pass and the team to finish talking */
+  /** a tank / heavy-machine mini-boss that is alive right now (predators stay away while it is out) */
+  private liveMachine(): { x: number } | null {
+    return this.enemies.find((e) => e.hp > 0 && (e.type === 'tank' || !!e.machine)) ?? null;
+  }
+
+  /** the mini-boss deals with a predator first: a shell bursts right beside it */
+  private machineShellsAnimal(x: number, z: number): void {
+    this.spawnBlast(1, x, z - 20, 0.7);
+    this.screenShake = Math.max(this.screenShake, 6);
+    this.sound.playSlam();
+  }
+
+  /** the first river-bottom fight waits for the titanoboa to pass */
   private boaHoldsWave(w: { triggerX: number }): boolean {
     if (this.currentStage !== 4 || w !== this.waves[9]) return false;
-    return !this.boa.done || !!this.boaRadio?.busy;
+    // (only while the snake crosses: holding it through the after-talk let the heroes walk past the arena, and the
+    // camera then snapped back to it)
+    return !this.boa.done;
   }
 
   private boaDuck = 1;
@@ -13508,7 +13532,7 @@ export class BeatEmUpEngine {
             [1, 'Is that... a python?!'],
             [2, 'Python?! Look at the size of it... that is an ANACONDA!'],
             [0, 'Anaconda? No way... that thing is a TITANOBOA!'],
-            [3, "It's staring right at us... don't blink, don't even breathe..."],
+            [3, "It's still going... how LONG is that thing?! Don't move, don't even breathe..."],
           ]
         : [
             [1, '...Is it gone? Tell me it is gone.'],

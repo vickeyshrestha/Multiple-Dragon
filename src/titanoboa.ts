@@ -1,8 +1,9 @@
 /**
  * Chitwan: the titanoboa crossing. When everyone reaches the river bottom, a ~10 m snake swims slowly across the whole
- * screen from right to left (about 25 s), half under the water. Twice it slows, rears its head and stares at one of
- * the heroes. The heroes stand frozen in fear and talk over the comms; when it is gone they have a short word about
- * it. Pure scenery: the snake never attacks.
+ * screen from right to left (about 25 s), almost entirely under the water: only a low ridge of its back breaks the
+ * surface, the rest a huge dark shape below, with a wake and rings spreading off it. Twice it slows right down (a hiss).
+ * The heroes stand frozen in fear and talk over the comms; when it is gone they have a short word about it. Pure
+ * scenery: the snake never attacks.
  */
 
 import { drawBoa3D, ensureSpecies, wildModelReady, wildModelsFailed } from './wildlife3d';
@@ -43,6 +44,9 @@ export class TitanoboaCrossing {
   private waitT = 0;
   /** the head's world x from the last draw */
   headX = 0;
+  private rings: Array<{ x: number; z: number; t: number; big: boolean }> = [];
+  private ringT = 0;
+  private pts: Array<{ x: number; y: number }> = [];
   private offMin = 0;
   private offMax = 0;
 
@@ -131,14 +135,14 @@ export class TitanoboaCrossing {
     const headSx = this.headX - camX;
     // a stare when the head reaches 62% and 30% of the screen
     if (this.stareT < 0 && this.stareIdx < 2 && headSx < vw * (this.stareIdx === 0 ? 0.62 : 0.3)) {
+      // it slows right down (the head stays under: it never rears out of the water)
       this.stareT = 0;
       this.stareIdx++;
-      const ps = h.players();
-      const p = ps.length ? ps[Math.floor(Math.random() * ps.length)] : null;
-      this.lookAt = p ? { x: p.x, z: p.z } : null;
+      this.lookAt = null;
       h.hiss();
     }
     let speedK = 1;
+    // (this.rear is only the slow-down envelope now)
     if (this.stareT >= 0) {
       this.stareT += dt;
       const { rise, hold, fall } = STARE;
@@ -157,12 +161,20 @@ export class TitanoboaCrossing {
     this.x -= this.v * speedK * dt;
     // the slither keeps pace with the glide (slow and lazy while it stares)
     this.animT += dt * Math.max(0.3, (this.v * speedK) / (0.38 * scale));
-    // a wake: rings off the head and along the body
+    // a wake: rings spreading off the head and from where the back breaks the surface
+    this.ringT -= dt;
+    if (this.ringT <= 0) {
+      this.ringT = 0.22;
+      this.rings.push({ x: this.headX - 10, z: this.z + (Math.random() - 0.5) * 12, t: 0, big: true });
+      const p = this.pts.length ? this.pts[Math.floor(Math.random() * this.pts.length)] : null;
+      if (p) this.rings.push({ x: p.x + camX, z: p.y, t: 0, big: false });
+    }
+    for (const r of this.rings) r.t += dt;
+    this.rings = this.rings.filter((r) => r.t < 1.6);
     this.rippleT -= dt;
     if (this.rippleT <= 0) {
-      this.rippleT = 0.32;
-      h.ripple(this.headX, this.z + (Math.random() - 0.5) * 16, true);
-      h.ripple(this.x + this.offMin + Math.random() * (this.offMax - this.offMin), this.z + (Math.random() - 0.5) * 40, false);
+      this.rippleT = 0.5;
+      h.ripple(this.headX, this.z, true);
     }
     this.headX -= this.v * speedK * dt;
     if (this.x + this.offMax < camX - 20) {
@@ -187,16 +199,62 @@ export class TitanoboaCrossing {
       sy: this.z,
       scale,
       time: this.animT,
-      rear: 0.1 + this.rear * 0.9, // the head always rides up at the surface a little
+      rear: 0, // never rears: the head stays under the surface
       look: this.lookAt ? { dx: this.lookAt.x - headWX, dz: this.lookAt.z - this.z } : null,
       elevation: 0.28,
-      waterY: 0.17,
+      waterY: 0.31, // only broken patches of the back break the surface
     });
     if (res) {
       const camX = h.cameraX();
       this.headX = res.hx + camX;
       this.offMin = res.minX + camX - this.x;
       this.offMax = res.maxX + camX - this.x;
+      this.pts = res.pts;
     }
+    this.drawWake(ctx, scale);
+  }
+
+  /** water parting along the back, a V off the head and spreading rings (screen space, over the snake) */
+  private drawWake(ctx: CanvasRenderingContext2D, scale: number): void {
+    const camX = this.host.cameraX();
+    const t = performance.now() / 1000;
+    const k = scale / 200;
+    ctx.save();
+    ctx.lineCap = 'round';
+    // rings
+    for (const r of this.rings) {
+      const u = r.t / 1.6;
+      const rx = (r.big ? 16 + u * 90 : 10 + u * 55) * k;
+      ctx.strokeStyle = `rgba(224, 242, 254, ${((1 - u) * (r.big ? 0.5 : 0.38)).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(r.x - camX, r.z, rx, rx * 0.28, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // the bow wave: a V spreading back from the head
+    const hx = this.headX - camX;
+    const hy = this.z;
+    ctx.strokeStyle = 'rgba(236, 248, 255, 0.42)';
+    ctx.lineWidth = 2.5;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(hx - 6 * k, hy);
+      for (let i = 1; i <= 6; i++) {
+        const d = i * 24 * k;
+        ctx.lineTo(hx + d, hy + side * (d * 0.22 + Math.sin(t * 6 + i) * 2 * k));
+      }
+      ctx.stroke();
+    }
+    // foam lapping where the back breaks the surface
+    ctx.strokeStyle = 'rgba(240, 250, 255, 0.34)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < this.pts.length; i++) {
+      const p = this.pts[i];
+      const w = (18 + Math.sin(t * 4 + i * 1.7) * 5) * k;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y - 0.08 * scale, w, w * 0.3, 0, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 }
