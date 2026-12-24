@@ -51,10 +51,10 @@ interface PredDef {
 }
 const PRED: Record<PredSpecies, PredDef> = {
   leopard: { territory: 250, walk: 72, run: 330, rest: ['idle', 'sit'], alert: { clip: 'idle', rate: 0.6, time: 0.5 }, attack: { kind: 'pounce', clip: 'pounce', rate: 1, air: [0.18, 0.72], strike: [0.38, 0.85], range: 150 }, damage: 18, hits: 6, word: 'MAULED!', body: 100, size: 1.5 },
-  jaguar: { territory: 340, walk: 70, run: 340, rest: ['idle', 'lie-down'], alert: { clip: 'idle', rate: 0.6, time: 0.5 }, attack: { kind: 'maul', range: 150, hind: 0.5 }, damage: 20, hits: 6, word: 'MAULED!', body: 70, size: 1 },
-  boar: { territory: 300, walk: 60, run: 300, rest: ['idle', 'sniff'], alert: { clip: 'idle', rate: 1.6, time: 0.55 }, attack: { kind: 'ram', speed: 620, time: 0.55, range: 180 }, damage: 16, hits: 5, death: 'death', word: 'GORED!', body: 55, size: 1 },
-  hyena: { territory: 310, walk: 66, run: 320, rest: ['idle', 'alert'], alert: { clip: 'alert', rate: 1.2, time: 0.6 }, attack: { kind: 'ram', speed: 580, time: 0.48, range: 160 }, damage: 12, hits: 4, death: 'death', word: 'BITTEN!', body: 50, size: 1 },
-  bear: { territory: 380, walk: 58, run: 280, rest: ['idle', 'lie-down'], alert: { clip: 'roar', rate: 1, time: 1.15 }, attack: { kind: 'ram', speed: 520, time: 0.6, range: 175 }, damage: 26, hits: 9, word: 'MAULED!', body: 85, size: 1 },
+  jaguar: { territory: 340, walk: 70, run: 340, rest: ['idle', 'lie-down'], alert: { clip: 'idle', rate: 0.6, time: 0.5 }, attack: { kind: 'maul', range: 150, hind: 0.5 }, damage: 20, hits: 6, word: 'MAULED!', body: 95, size: 1.35 },
+  boar: { territory: 300, walk: 60, run: 300, rest: ['idle', 'sniff'], alert: { clip: 'idle', rate: 1.6, time: 0.55 }, attack: { kind: 'ram', speed: 620, time: 0.55, range: 180 }, damage: 16, hits: 5, death: 'death', word: 'GORED!', body: 74, size: 1.35 },
+  hyena: { territory: 310, walk: 66, run: 320, rest: ['idle', 'alert'], alert: { clip: 'alert', rate: 1.2, time: 0.6 }, attack: { kind: 'ram', speed: 580, time: 0.48, range: 160 }, damage: 12, hits: 4, death: 'death', word: 'BITTEN!', body: 73, size: 1.45 },
+  bear: { territory: 380, walk: 58, run: 280, rest: ['idle', 'lie-down'], alert: { clip: 'roar', rate: 1, time: 1.15 }, attack: { kind: 'ram', speed: 520, time: 0.6, range: 175 }, damage: 26, hits: 9, word: 'MAULED!', body: 128, size: 1.5 },
 };
 /** px per metre at depth scale 1 (heroes are ~1.75 m) */
 const PX_PER_M = 66;
