@@ -41,13 +41,15 @@ interface PredDef {
   word: string;
   /** half body length for hero hits (px at depth 1) */
   body: number;
+  /** drawn size vs. life size (the snow leopard 1.5x, the Chitwan predators 2x) */
+  size: number;
 }
 const PRED: Record<PredSpecies, PredDef> = {
-  leopard: { territory: 250, walk: 72, run: 330, rest: ['idle', 'sit'], alert: { clip: 'idle', rate: 0.6, time: 0.5 }, attack: { kind: 'pounce', clip: 'pounce', rate: 1, air: [0.18, 0.72], strike: [0.38, 0.85], range: 150 }, damage: 18, hits: 6, word: 'MAULED!', body: 100 },
-  jaguar: { territory: 260, walk: 70, run: 340, rest: ['idle', 'lie-down'], alert: { clip: 'idle', rate: 0.6, time: 0.5 }, attack: { kind: 'pounce', clip: 'pounce', rate: 1.6, air: [0.62, 1.18], strike: [0.8, 1.25], range: 150 }, damage: 20, hits: 6, word: 'MAULED!', body: 70 },
-  boar: { territory: 220, walk: 60, run: 300, rest: ['idle', 'sniff'], alert: { clip: 'idle', rate: 1.6, time: 0.55 }, attack: { kind: 'ram', speed: 520, time: 0.5, range: 170 }, damage: 16, hits: 5, death: 'death', word: 'GORED!', body: 55 },
-  hyena: { territory: 230, walk: 66, run: 320, rest: ['idle', 'alert'], alert: { clip: 'alert', rate: 1.2, time: 0.6 }, attack: { kind: 'ram', speed: 480, time: 0.4, range: 150 }, damage: 12, hits: 4, death: 'death', word: 'BITTEN!', body: 50 },
-  bear: { territory: 280, walk: 58, run: 280, rest: ['idle', 'lie-down'], alert: { clip: 'roar', rate: 1, time: 1.15 }, attack: { kind: 'ram', speed: 430, time: 0.55, range: 160 }, damage: 26, hits: 9, word: 'MAULED!', body: 85 },
+  leopard: { territory: 250, walk: 72, run: 330, rest: ['idle', 'sit'], alert: { clip: 'idle', rate: 0.6, time: 0.5 }, attack: { kind: 'pounce', clip: 'pounce', rate: 1, air: [0.18, 0.72], strike: [0.38, 0.85], range: 150 }, damage: 18, hits: 6, word: 'MAULED!', body: 100, size: 1.5 },
+  jaguar: { territory: 340, walk: 70, run: 340, rest: ['idle', 'lie-down'], alert: { clip: 'idle', rate: 0.6, time: 0.5 }, attack: { kind: 'pounce', clip: 'pounce', rate: 1.6, air: [0.62, 1.18], strike: [0.8, 1.25], range: 220 }, damage: 20, hits: 6, word: 'MAULED!', body: 140, size: 2 },
+  boar: { territory: 300, walk: 60, run: 300, rest: ['idle', 'sniff'], alert: { clip: 'idle', rate: 1.6, time: 0.55 }, attack: { kind: 'ram', speed: 620, time: 0.55, range: 240 }, damage: 16, hits: 5, death: 'death', word: 'GORED!', body: 110, size: 2 },
+  hyena: { territory: 310, walk: 66, run: 320, rest: ['idle', 'alert'], alert: { clip: 'alert', rate: 1.2, time: 0.6 }, attack: { kind: 'ram', speed: 580, time: 0.48, range: 220 }, damage: 12, hits: 4, death: 'death', word: 'BITTEN!', body: 100, size: 2 },
+  bear: { territory: 380, walk: 58, run: 280, rest: ['idle', 'lie-down'], alert: { clip: 'roar', rate: 1, time: 1.15 }, attack: { kind: 'ram', speed: 520, time: 0.6, range: 250 }, damage: 26, hits: 9, word: 'MAULED!', body: 170, size: 2 },
 };
 /** px per metre at depth scale 1 (heroes are ~1.75 m) */
 const PX_PER_M = 66;
@@ -83,7 +85,7 @@ interface Body {
   mz: number;
 }
 
-type LeopardState = 'arrive' | 'roam' | 'idle' | 'sit' | 'alert' | 'charge' | 'pounce' | 'ram' | 'recover' | 'return' | 'stalk' | 'hunt' | 'feed' | 'flinch' | 'leave' | 'dead';
+type LeopardState = 'arrive' | 'roam' | 'prowl' | 'idle' | 'sit' | 'alert' | 'charge' | 'pounce' | 'ram' | 'recover' | 'return' | 'stalk' | 'hunt' | 'feed' | 'flinch' | 'leave' | 'dead';
 type Target = { kind: 'player'; p: Player } | { kind: 'enemy'; e: Enemy } | { kind: 'deer'; d: Deer };
 
 /** any territorial predator (the snow leopard was the first) */
@@ -352,7 +354,8 @@ export class Wildlife {
   private findIntruder(l: Leopard): Target | null {
     let best: Target | null = null;
     let bestD = this.def(l).territory;
-    const leash = this.def(l).territory * 1.7;
+    // (no leash while it is coming in or hunting: whatever steps into its circle gets attacked)
+    const leash = l.state === 'arrive' || l.state === 'prowl' ? Infinity : this.def(l).territory * 1.7;
     for (const p of this.host.players()) {
       if (p.lives <= 0 || p.hp <= 0 || p.invulnTimer > 0 || p.yOffset < -160) continue;
       if (this.dist(p.x, p.z, l.homeX, l.homeZ) > leash) continue;
@@ -388,12 +391,47 @@ export class Wildlife {
     l.goalZ = this.clampZ(x, l.homeZ + Math.sin(a) * r * FORE);
   }
 
+  /** Hunting: the nearest hero / enemy it can sense (about three territories away, inside the animal zone). */
+  private findPrey(l: Leopard, zone: WildZone): Target | null {
+    // it senses anything on screen (or about three territories away, if that is further)
+    const scent = Math.max(this.def(l).territory * 3, this.host.viewW() * 1.15);
+    let best: Target | null = null;
+    let bestD = scent;
+    const inZone = (x: number) => x > zone.minX - 60 && x < zone.maxX + 160;
+    for (const p of this.host.players()) {
+      if (p.lives <= 0 || p.hp <= 0 || !inZone(p.x)) continue;
+      const d = this.dist(p.x, p.z, l.x, l.z);
+      if (d < bestD) {
+        bestD = d;
+        best = { kind: 'player', p };
+      }
+    }
+    for (const e of this.host.enemies()) {
+      if (e.hp <= 0 || e.state === 'down' || this.host.isBoss(e) || !inZone(e.x)) continue;
+      const d = this.dist(e.x, e.z, l.x, l.z);
+      if (d < bestD) {
+        bestD = d;
+        best = { kind: 'enemy', e };
+      }
+    }
+    return best;
+  }
+
+  /** Off to hunt something it senses (true), or nothing around (false). */
+  private tryProwl(l: Leopard, zone: WildZone): boolean {
+    const t = this.findPrey(l, zone);
+    if (!t) return false;
+    l.state = 'prowl';
+    l.target = t;
+    return true;
+  }
+
   private startAlert(l: Leopard, t: Target, quick = false): void {
     l.state = 'alert';
     l.target = t;
     const a = this.def(l).alert;
-    // the warning is the fair tell: always shown in full the first time, short when it is already mid-fight
-    l.timer = quick ? Math.min(0.3, a.time) : a.time;
+    // aggressive: the growl / roar is the only tell, the charge follows at once
+    l.timer = quick ? 0.04 : 0.12;
     this.setClip(l, a.clip, a.rate);
     if (l.growlCd <= 0 && this.onScreen(l.x, 40)) {
       this.host.sound.growl(l.sp);
@@ -418,7 +456,8 @@ export class Wildlife {
     const def = this.def(l);
     const fighting = l.state === 'alert' || l.state === 'charge' || l.state === 'pounce' || l.state === 'ram' || l.state === 'recover';
     // territory: anyone walking in (heroes / enemies) gets attacked (not while leaving, eating or already busy)
-    if (!fighting && l.state !== 'leave' && l.state !== 'dead' && l.state !== 'arrive' && l.state !== 'flinch' && l.cooldown <= 0) {
+    // (arriving ones too: it attacks the moment it comes in, never strolls to a spot first)
+    if (!fighting && l.state !== 'leave' && l.state !== 'dead' && l.state !== 'flinch' && l.cooldown <= 0) {
       const t = this.findIntruder(l);
       if (t) this.startAlert(l, t);
     }
@@ -428,6 +467,7 @@ export class Wildlife {
 
     switch (l.state) {
       case 'arrive': {
+        if (this.tryProwl(l, zone)) break;
         this.setClip(l, 'walk', 1);
         const left = this.moveToward(l, l.homeX, l.homeZ, 80, dt);
         if (left < 6) {
@@ -437,19 +477,42 @@ export class Wildlife {
         break;
       }
       case 'roam': {
-        this.setClip(l, 'walk', 1);
-        const left = this.moveToward(l, l.goalX, l.goalZ, def.walk, dt);
+        // patrolling its patch (nothing to hunt in range): a purposeful prowl, only brief pauses to look around
+        if (this.tryProwl(l, zone)) break;
+        this.setClip(l, 'walk', 1.15);
+        const left = this.moveToward(l, l.goalX, l.goalZ, def.walk * 1.25, dt);
         if (left < 6) {
-          const r = Math.random();
-          l.state = r < 0.4 ? 'sit' : 'idle';
-          l.timer = l.state === 'sit' ? rnd(4, 8) : rnd(1.5, 3.5);
+          l.state = Math.random() < 0.06 ? 'sit' : 'idle';
+          l.timer = l.state === 'sit' ? rnd(1.5, 3) : rnd(0.4, 1.1);
         }
+        break;
+      }
+      case 'prowl': {
+        // hunting: low, quick stalk straight at what it senses; the territory check above springs the attack the
+        // moment the prey is inside its circle (its home moves with it, inside the animal zone)
+        const tp = l.target ? this.targetPos(l.target) : null;
+        if (!tp || !tp.ok || this.dist(tp.x, tp.z, l.x, l.z) > Math.max(def.territory * 3.6, this.host.viewW() * 1.4)) {
+          l.target = null;
+          if (!this.tryProwl(l, zone)) {
+            this.pickRoamGoal(l, zone);
+            l.state = 'roam';
+          }
+          break;
+        }
+        // far off it lopes in at a run, then drops to a quick stalk for the last stretch
+        const farOff = this.dist(tp.x, tp.z, l.x, l.z) > def.territory * 1.5;
+        this.setClip(l, farOff ? 'run' : 'walk', farOff ? 0.75 : 1.35);
+        const gx = Math.max(zone.minX + 20, Math.min(zone.maxX + 120, tp.x));
+        this.moveToward(l, gx, tp.z, farOff ? def.run * 0.7 : def.walk * 1.8, dt);
+        l.homeX = l.x;
+        l.homeZ = l.z;
         break;
       }
       case 'idle':
       case 'sit':
         this.setClip(l, l.state === 'sit' ? def.rest[1] : def.rest[0], 1);
         l.timer -= dt;
+        if (this.tryProwl(l, zone)) break;
         if (l.timer <= 0) {
           if (this.preyOn && this.tryHunt(l)) break;
           if (Math.random() < 0.18) {
@@ -501,8 +564,8 @@ export class Wildlife {
         if (!l.struck) this.pounceStrike(l);
         if (l.timer <= 0) {
           l.state = 'recover';
-          l.timer = 0.7;
-          l.cooldown = 1.7;
+          l.timer = 0.35;
+          l.cooldown = 0.45;
         }
         break;
       }
@@ -521,8 +584,8 @@ export class Wildlife {
         if (!l.struck && t > at.strike[0] && t < at.strike[1]) this.pounceStrike(l);
         if (t >= dur - 0.02) {
           l.state = 'recover';
-          l.timer = 0.6;
-          l.cooldown = 1.6;
+          l.timer = 0.3;
+          l.cooldown = 0.45;
         }
         break;
       }
@@ -532,13 +595,16 @@ export class Wildlife {
         if (l.timer <= 0) {
           const again = this.findIntruder(l);
           if (again && l.target?.kind !== 'deer') this.startAlert(l, again, true);
-          else {
+          else if (l.target?.kind !== 'deer' && this.tryProwl(l, zone)) {
+            // straight back on the hunt
+          } else {
             l.state = 'return';
             l.target = null;
           }
         }
         break;
       case 'return': {
+        if (!l.target && this.tryProwl(l, zone)) break;
         // walk home (or sprint to a roam spot)
         const gx = l.target ? l.homeX : l.goalX;
         const gz = l.target ? l.homeZ : l.goalZ;
@@ -642,7 +708,7 @@ export class Wildlife {
       this.setClip(l, at.clip, at.rate);
       l.anim.blend = 0.6; // snap into the leap
       const air = at.air[1] - at.air[0];
-      l.lungeVx = Math.max(-300, Math.min(300, dx / air));
+      l.lungeVx = Math.max(-420, Math.min(420, dx / air));
       l.lungeVz = Math.max(-90, Math.min(90, (tz - l.z) / air));
     } else {
       // ram: aim through the target and a bit past it, at a fixed speed (a readable straight line)
@@ -661,12 +727,12 @@ export class Wildlife {
     const dir: 1 | -1 = Math.cos(l.yaw) >= 0 ? 1 : -1;
     const hx = l.x + Math.cos(l.yaw) * def.body * 0.8; // front paws / tusks / jaws, along its real heading
     const hz = l.z + Math.sin(l.yaw) * def.body * 0.8 * FORE;
-    const reach = def.attack.kind === 'ram' ? 64 : 78;
+    const reach = (def.attack.kind === 'ram' ? 64 : 78) * Math.max(1, def.size * 0.8);
     let hit = false;
     for (const p of this.host.players()) {
       if (p.lives <= 0 || p.hp <= 0 || p.invulnTimer > 0 || p.yOffset < -95) continue;
       if ((p as { state: string }).state === 'down' || (p as { state: string }).state === 'falling') continue;
-      if (Math.abs(p.x - hx) <= reach && Math.abs(p.z - hz) <= 40) {
+      if (Math.abs(p.x - hx) <= reach && Math.abs(p.z - hz) <= 40 * Math.max(1, def.size * 0.75)) {
         this.host.damagePlayer(def.damage, dir, p);
         this.host.spark(p.x, p.z - 120, def.word, '#ef4444');
         hit = true;
@@ -674,7 +740,7 @@ export class Wildlife {
     }
     for (const e of this.host.enemies()) {
       if (e.hp <= 0 || e.state === 'down' || e.state === 'falling' || this.host.isBoss(e)) continue;
-      if (Math.abs(e.x - hx) <= reach && Math.abs(e.z - hz) <= 40) {
+      if (Math.abs(e.x - hx) <= reach && Math.abs(e.z - hz) <= 40 * Math.max(1, def.size * 0.75)) {
         // a non-boss takes three mauls to go down (a third of its full health each), never one
         e.hp = Math.max(0, e.hp - Math.min(Math.round(def.damage * 2.2), Math.ceil((e.maxHp || e.hp) / 3)));
         e.hitFlash = 0.22;
@@ -992,7 +1058,7 @@ export class Wildlife {
       species,
       screenX: sx,
       groundY: b.z,
-      pxPerM: PX_PER_M * ds * (species === 'leopard' ? 1.5 : 1), // the snow leopard is drawn 50% larger
+      pxPerM: PX_PER_M * ds * (species in PRED ? PRED[species as PredSpecies].size : 1), // predators drawn larger than life
       clip: b.anim.clip as LeopardClip & DeerClip,
       time: b.anim.t,
       prevClip: b.anim.prev,
