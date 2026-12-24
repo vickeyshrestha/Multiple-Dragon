@@ -33,7 +33,12 @@ interface PredDef {
   /** the warning before it attacks (a fair tell): clip, playback rate, seconds */
   alert: { clip: WildClip; rate: number; time: number };
   /** pounce: the clip's leap carries it (air / strike windows in game seconds); ram: a straight dash through the target */
-  attack: { kind: 'pounce'; clip: WildClip; rate: number; air: [number, number]; strike: [number, number]; range: number } | { kind: 'ram'; speed: number; time: number; range: number };
+  attack:
+    | { kind: 'pounce'; clip: WildClip; rate: number; air: [number, number]; strike: [number, number]; range: number }
+    | { kind: 'ram'; speed: number; time: number; range: number }
+    /** paw maul: rears up on its hind legs pawing the air, then slams down with a raking forepaw strike (and a second,
+     *  quicker swipe); hind-quarter distance (m) keeps the hind feet planted while it rears */
+    | { kind: 'maul'; range: number; hind: number };
   damage: number;
   /** hits that drive it off (or kill it, when it has a death clip) */
   hits: number;
@@ -41,18 +46,20 @@ interface PredDef {
   word: string;
   /** half body length for hero hits (px at depth 1) */
   body: number;
-  /** drawn size vs. life size (the snow leopard 1.5x, the Chitwan predators 2x) */
+  /** drawn size vs. life size (the snow leopard 1.5x) */
   size: number;
 }
 const PRED: Record<PredSpecies, PredDef> = {
   leopard: { territory: 250, walk: 72, run: 330, rest: ['idle', 'sit'], alert: { clip: 'idle', rate: 0.6, time: 0.5 }, attack: { kind: 'pounce', clip: 'pounce', rate: 1, air: [0.18, 0.72], strike: [0.38, 0.85], range: 150 }, damage: 18, hits: 6, word: 'MAULED!', body: 100, size: 1.5 },
-  jaguar: { territory: 340, walk: 70, run: 340, rest: ['idle', 'lie-down'], alert: { clip: 'idle', rate: 0.6, time: 0.5 }, attack: { kind: 'pounce', clip: 'pounce', rate: 1.6, air: [0.62, 1.18], strike: [0.8, 1.25], range: 220 }, damage: 20, hits: 6, word: 'MAULED!', body: 140, size: 2 },
-  boar: { territory: 300, walk: 60, run: 300, rest: ['idle', 'sniff'], alert: { clip: 'idle', rate: 1.6, time: 0.55 }, attack: { kind: 'ram', speed: 620, time: 0.55, range: 240 }, damage: 16, hits: 5, death: 'death', word: 'GORED!', body: 110, size: 2 },
-  hyena: { territory: 310, walk: 66, run: 320, rest: ['idle', 'alert'], alert: { clip: 'alert', rate: 1.2, time: 0.6 }, attack: { kind: 'ram', speed: 580, time: 0.48, range: 220 }, damage: 12, hits: 4, death: 'death', word: 'BITTEN!', body: 100, size: 2 },
-  bear: { territory: 380, walk: 58, run: 280, rest: ['idle', 'lie-down'], alert: { clip: 'roar', rate: 1, time: 1.15 }, attack: { kind: 'ram', speed: 520, time: 0.6, range: 250 }, damage: 26, hits: 9, word: 'MAULED!', body: 170, size: 2 },
+  jaguar: { territory: 340, walk: 70, run: 340, rest: ['idle', 'lie-down'], alert: { clip: 'idle', rate: 0.6, time: 0.5 }, attack: { kind: 'maul', range: 150, hind: 0.5 }, damage: 20, hits: 6, word: 'MAULED!', body: 70, size: 1 },
+  boar: { territory: 300, walk: 60, run: 300, rest: ['idle', 'sniff'], alert: { clip: 'idle', rate: 1.6, time: 0.55 }, attack: { kind: 'ram', speed: 620, time: 0.55, range: 180 }, damage: 16, hits: 5, death: 'death', word: 'GORED!', body: 55, size: 1 },
+  hyena: { territory: 310, walk: 66, run: 320, rest: ['idle', 'alert'], alert: { clip: 'alert', rate: 1.2, time: 0.6 }, attack: { kind: 'ram', speed: 580, time: 0.48, range: 160 }, damage: 12, hits: 4, death: 'death', word: 'BITTEN!', body: 50, size: 1 },
+  bear: { territory: 380, walk: 58, run: 280, rest: ['idle', 'lie-down'], alert: { clip: 'roar', rate: 1, time: 1.15 }, attack: { kind: 'ram', speed: 520, time: 0.6, range: 175 }, damage: 26, hits: 9, word: 'MAULED!', body: 85, size: 1 },
 };
 /** px per metre at depth scale 1 (heroes are ~1.75 m) */
 const PX_PER_M = 66;
+/** draw the dashed territory circles under predators (off: the territories are invisible) */
+const SHOW_TERRITORY_RINGS = false;
 const FADE = 0.22;
 
 interface Anim {
@@ -80,12 +87,14 @@ interface Body {
   alpha: number;
   /** set once it is leaving for good: the screen side it runs out of (never fades out in view) */
   exitDir?: 1 | -1;
+  /** rearing up 0..1 (paw maul: nose-up pitch, hind feet kept planted) and the slam-down dip (negative) */
+  rear?: number;
   /** last frame's motion, for steering */
   mx: number;
   mz: number;
 }
 
-type LeopardState = 'arrive' | 'roam' | 'prowl' | 'idle' | 'sit' | 'alert' | 'charge' | 'pounce' | 'ram' | 'recover' | 'return' | 'stalk' | 'hunt' | 'feed' | 'flinch' | 'leave' | 'dead';
+type LeopardState = 'arrive' | 'roam' | 'prowl' | 'idle' | 'sit' | 'alert' | 'maul' | 'charge' | 'pounce' | 'ram' | 'recover' | 'return' | 'stalk' | 'hunt' | 'feed' | 'flinch' | 'leave' | 'dead';
 type Target = { kind: 'player'; p: Player } | { kind: 'enemy'; e: Enemy } | { kind: 'deer'; d: Deer };
 
 /** any territorial predator (the snow leopard was the first) */
@@ -160,6 +169,10 @@ export class Wildlife {
   private nextLeopardCam = 0;
   private seq = 0;
   /** which predators this stage has, how many at once, and whether deer graze here */
+  /** per-enemy maul cooldown (performance.now() ms) */
+  private maulCd = new WeakMap<object, number>();
+  /** claw-rake marks left in the air by a paw maul */
+  private slashes: Array<{ x: number; z: number; h: number; dir: 1 | -1; t: number; flip: boolean }> = [];
   private predKinds: PredSpecies[] = ['leopard'];
   private maxPred = 1;
   private preyOn = true;
@@ -169,6 +182,7 @@ export class Wildlife {
   reset(cameraX: number, stage = 5): void {
     this.leopards = [];
     this.deer = [];
+    this.slashes = [];
     this.nextDeerCam = cameraX + 60;
     this.nextLeopardCam = cameraX + 420;
     if (stage === 4) {
@@ -333,6 +347,8 @@ export class Wildlife {
     if (!zone.cutoff) this.spawn(zone);
     for (const l of this.leopards) this.updateLeopard(l, dt, zone);
     for (const d of this.deer) this.updateDeer(d, dt, zone);
+    for (const s of this.slashes) s.t += dt;
+    this.slashes = this.slashes.filter((s) => s.t < 0.32);
     const cx = this.host.cameraX();
     const vw = this.host.viewW();
     // gone: faded out, left the screen, or far behind / ahead of the camera
@@ -454,7 +470,8 @@ export class Wildlife {
     }
     if (l.state === 'leave' && !l.exitDir) l.exitDir = this.nearSide(l.x);
     const def = this.def(l);
-    const fighting = l.state === 'alert' || l.state === 'charge' || l.state === 'pounce' || l.state === 'ram' || l.state === 'recover';
+    const fighting = l.state === 'alert' || l.state === 'charge' || l.state === 'pounce' || l.state === 'ram' || l.state === 'maul' || l.state === 'recover';
+    if (l.state !== 'maul' && l.rear) l.rear *= Math.max(0, 1 - dt * 10);
     // territory: anyone walking in (heroes / enemies) gets attacked (not while leaving, eating or already busy)
     // (arriving ones too: it attacks the moment it comes in, never strolls to a spot first)
     if (!fighting && l.state !== 'leave' && l.state !== 'dead' && l.state !== 'flinch' && l.cooldown <= 0) {
@@ -565,6 +582,54 @@ export class Wildlife {
         if (l.timer <= 0) {
           l.state = 'recover';
           l.timer = 0.35;
+          l.cooldown = 0.45;
+        }
+        break;
+      }
+      case 'maul': {
+        // the paw maul (0.95 s): rear up pawing the air -> slam down raking with the forepaw -> a second, quicker
+        // swipe -> settle; it lunges a little on each strike
+        if (def.attack.kind !== 'maul') break;
+        l.timer += dt;
+        const t = l.timer;
+        const ease = (a: number, b: number) => {
+          const u = Math.max(0, Math.min(1, (t - a) / (b - a)));
+          return u * u * (3 - 2 * u);
+        };
+        let push = 0;
+        if (t < 0.3) {
+          // rearing: hind feet planted, forepaws raised and pawing (a held run-cycle frame with a little flutter)
+          l.rear = ease(0, 0.3);
+          this.setClip(l, 'run', 0);
+          l.anim.t = 0.235 + Math.sin(t * 26) * 0.025;
+          push = 40;
+        } else if (t < 0.46) {
+          // the slam: nose comes down hard, forepaws raking forward
+          l.rear = 1 - 1.25 * ease(0.3, 0.42);
+          this.setClip(l, 'run', 1.6);
+          push = 420;
+          if (t - dt < 0.36 && t >= 0.36) this.addSlash(l, false);
+          if (!l.struck && t > 0.34) this.pounceStrike(l);
+        } else if (t < 0.7) {
+          // the second swipe: a quick half-rear and rake
+          l.rear = -0.25 + 0.7 * Math.sin(Math.PI * ease(0.46, 0.7));
+          this.setClip(l, 'run', 1.2);
+          push = t > 0.58 ? 260 : 30;
+          if (t - dt < 0.6 && t >= 0.6) {
+            this.addSlash(l, true);
+            if (this.onScreen(l.x, 40)) this.host.sound.snarl(l.sp);
+          }
+          if (!l.struck && t > 0.58) this.pounceStrike(l);
+        } else {
+          l.rear = (l.rear ?? 0) * Math.max(0, 1 - dt * 10);
+          this.setClip(l, def.rest[0], 1);
+        }
+        l.x += l.lungeVx * push * dt;
+        l.z = this.clampZ(l.x, l.z + l.lungeVz * push * dt);
+        if (t >= 0.95) {
+          l.rear = 0;
+          l.state = 'recover';
+          l.timer = 0.3;
           l.cooldown = 0.45;
         }
         break;
@@ -703,7 +768,13 @@ export class Wildlife {
     const dx = tx - l.x;
     const dzg = (tz - l.z) / FORE;
     l.face = Math.atan2(dzg, dx);
-    if (at.kind === 'pounce') {
+    if (at.kind === 'maul') {
+      l.state = 'maul';
+      l.timer = 0;
+      l.rear = 0;
+      l.lungeVx = Math.cos(l.face);
+      l.lungeVz = Math.sin(l.face) * FORE;
+    } else if (at.kind === 'pounce') {
       l.state = 'pounce';
       this.setClip(l, at.clip, at.rate);
       l.anim.blend = 0.6; // snap into the leap
@@ -741,12 +812,25 @@ export class Wildlife {
     for (const e of this.host.enemies()) {
       if (e.hp <= 0 || e.state === 'down' || e.state === 'falling' || this.host.isBoss(e)) continue;
       if (Math.abs(e.x - hx) <= reach && Math.abs(e.z - hz) <= 40 * Math.max(1, def.size * 0.75)) {
-        // a non-boss takes three mauls to go down (a third of its full health each), never one
-        e.hp = Math.max(0, e.hp - Math.min(Math.round(def.damage * 2.2), Math.ceil((e.maxHp || e.hp) / 3)));
+        // a non-boss takes four mauls to go down (a quarter of its full health each, never one-shot), and the same
+        // enemy can't be mauled again for a second; only the killing maul throws it to the ground, the others make it
+        // stagger
+        const now = performance.now();
+        if ((this.maulCd.get(e) ?? 0) > now) continue;
+        this.maulCd.set(e, now + 1100);
+        e.hp = Math.max(0, e.hp - Math.min(Math.round(def.damage * 2.2), Math.ceil((e.maxHp || e.hp) / 4)));
         e.hitFlash = 0.22;
-        e.state = 'falling';
-        e.stateTimer = 0.42;
-        e.vx = dir * 240;
+        if (e.hp <= 0) {
+          e.state = 'falling';
+          e.stateTimer = 0.42;
+          e.vx = dir * 240;
+        } else {
+          e.state = 'hurt';
+          e.stateTimer = 0.32;
+          e.animTime = 0;
+          e.vx = 0;
+          e.x += dir * 18;
+        }
         this.host.spark(e.x, e.z - 115, def.word, '#facc15');
         this.host.sound.hit();
         hit = true;
@@ -791,6 +875,14 @@ export class Wildlife {
   }
 
   // ------------------------------------------------------------------ deer
+  /** claw marks raked through the air in front of a mauling cat */
+  private addSlash(l: Leopard, flip: boolean): void {
+    const dir: 1 | -1 = Math.cos(l.yaw) >= 0 ? 1 : -1;
+    const def = this.def(l);
+    this.slashes.push({ x: l.x + dir * def.body * 1.25, z: l.z + 2, h: 70, dir, t: 0, flip });
+    this.host.sound.hit();
+  }
+
   /** the screen side (-1 left / +1 right) nearer to x: where a frightened / beaten animal runs off */
   private nearSide(x: number): 1 | -1 {
     return x < this.host.cameraX() + this.host.viewW() / 2 ? -1 : 1;
@@ -987,6 +1079,7 @@ export class Wildlife {
       p.attackHitIds.add(l.id);
       l.hitFlash = 0.22;
       l.hitsTaken++;
+      l.rear = 0;
       l.state = 'flinch';
       l.timer = 0.28;
       l.target = { kind: 'player', p };
@@ -1014,6 +1107,8 @@ export class Wildlife {
   // ------------------------------------------------------------------ drawing
   /** Territory rings on the ground (drawn under every character). */
   drawGround(ctx: CanvasRenderingContext2D): void {
+    // the territories still work, but their rings are not drawn any more (kept switchable for debugging)
+    if (!SHOW_TERRITORY_RINGS) return;
     const cx = this.host.cameraX();
     for (const l of this.leopards) {
       const R = this.def(l).territory;
@@ -1037,6 +1132,7 @@ export class Wildlife {
   drawables(): Array<{ z: number; draw: () => void }> {
     const out: Array<{ z: number; draw: () => void }> = [];
     for (const l of this.leopards) if (this.onScreen(l.x, 320)) out.push({ z: l.z, draw: () => this.drawBody(l, l.sp) });
+    for (const s of this.slashes) out.push({ z: s.z + 1, draw: () => this.drawSlash(s) });
     for (const d of this.deer) if (this.onScreen(d.x, 340)) out.push({ z: d.z, draw: () => this.drawBody(d, 'deer') });
     return out;
   }
@@ -1065,13 +1161,47 @@ export class Wildlife {
       prevTime: b.anim.prevT,
       blend: b.anim.blend,
       yaw: b.yaw,
-      pitch: -this.host.slope(b.x) * Math.cos(b.yaw),
+      pitch: -this.host.slope(b.x) * Math.cos(b.yaw) + (b.rear ?? 0) * 0.72,
       roll: b.roll,
       azimuth: -((sx - vw / 2) / vw) * 0.55,
       elevation: ((9 + 10 * depthT) * Math.PI) / 180,
       flash: b.hitFlash,
       tint: b.hitFlash > 0 && b.hitFlash <= 0.11,
       alpha: b.alpha,
+      lift: species in PRED && PRED[species as PredSpecies].attack.kind === 'maul' && (b.rear ?? 0) > 0
+        ? Math.sin((b.rear ?? 0) * 0.72) * (PRED[species as PredSpecies].attack as { hind: number }).hind
+        : 0,
     });
+  }
+
+  /** a claw rake: three curved streaks (white-hot core, red glow) swept through the air, fading fast */
+  private drawSlash(s: { x: number; z: number; h: number; dir: 1 | -1; t: number; flip: boolean }): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const ds = this.host.depthScale(s.z);
+    const x = s.x - this.host.cameraX();
+    const y = s.z - s.h * ds;
+    const u = s.t / 0.32;
+    const grow = Math.min(1, s.t / 0.07);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s.dir * ds, ds * (s.flip ? -1 : 1));
+    ctx.rotate(-0.35);
+    ctx.globalAlpha = Math.max(0, 1 - u);
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const off = (i - 1) * 15;
+      const r = 62 + off * 0.4;
+      const a0 = -1.15;
+      const a1 = a0 + 2.1 * grow;
+      for (const [w, col] of [[10, 'rgba(239,68,68,0.45)'], [4.5, 'rgba(254,226,226,0.95)'], [1.6, '#ffffff']] as const) {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = w * (1 - u * 0.6);
+        ctx.beginPath();
+        ctx.arc(-10, off, r, a0, a1);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 }

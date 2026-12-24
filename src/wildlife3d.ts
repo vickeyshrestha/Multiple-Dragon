@@ -305,6 +305,8 @@ export interface WildDrawOpts {
   alpha?: number;
   /** 0..1 collapse (a smashed snowman slumps down and spreads) */
   squash?: number;
+  /** raise the body (metres): keeps the hind feet on the ground while a cat rears up (big pitch) */
+  lift?: number;
 }
 
 function clipTime(s: Species, clip: string, t: number): number {
@@ -348,6 +350,7 @@ export function drawWild3D(ctx: CanvasRenderingContext2D, o: WildDrawOpts): bool
   const pinZ = rig.pinRest.get(o.clip);
   if (pinZ !== undefined && rig.rootBone) rig.rootBone.position.z = pinZ; // cancel the clip's own lunge: the game moves it
   rig.root.rotation.set(o.roll, -o.yaw, o.pitch, 'YXZ');
+  rig.root.position.y = o.lift ?? 0;
   const sq = Math.max(0, Math.min(1, o.squash ?? 0));
   rig.root.scale.set(1 + sq * 0.45, Math.max(0.05, 1 - sq * 0.9), 1 + sq * 0.45);
   rig.root.updateMatrixWorld(true);
