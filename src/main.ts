@@ -1,4 +1,6 @@
 import './style.css';
+// glTF textures as <img> (survive iPhone GPU resets; see gltfImages.ts). Lazy: GLTFLoader stays out of the startup chunk.
+void import('./gltfImages');
 import { preloadStageTextures } from './texturePreload';
 import { playVideoCutscene, type CutsceneStep } from './videoCutscene';
 import { drawUfo3D } from './ufo3d';

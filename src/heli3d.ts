@@ -106,10 +106,27 @@ export function ensureHeliModel(): void {
   );
 }
 
+/** the livery's canvas texture: a GPU reset wipes its canvas, so it is repainted (see the reset hook) */
+let liveryTex: THREE.CanvasTexture | null = null;
+onCanvasCacheReset(() => {
+  if (!liveryTex) return;
+  paintLivery(liveryTex.image as HTMLCanvasElement);
+  liveryTex.needsUpdate = true;
+});
+
 function makeLiveryTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 128;
+  paintLivery(c);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  liveryTex = tex;
+  return tex;
+}
+
+function paintLivery(c: HTMLCanvasElement): void {
   const g = c.getContext('2d')!;
   g.clearRect(0, 0, 512, 128);
   // crimson / blue press stripe
@@ -139,10 +156,6 @@ function makeLiveryTexture(): THREE.CanvasTexture {
   g.font = 'bold 20px Arial, sans-serif';
   g.textAlign = 'left';
   g.fillText('LIVE', 18, 29);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
 }
 
 /** Wrap `node` in a pivot placed at its geometric centre (world-aligned), so it can spin about its own axis. */

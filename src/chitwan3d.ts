@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getGraphicsSettings, isMaxFeatureOn, webglPixelRatio } from './graphicsSettings';
+import { getGraphicsSettings, isMaxFeatureOn, webglPixelRatio, isAppleMobile } from './graphicsSettings';
 import { CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, getChitwanWalkableBounds } from './stage4Assets';
 
 interface CloudCluster3D {
@@ -151,7 +151,7 @@ export class ChitwanWorld3D {
       this.renderer = new THREE.WebGLRenderer({
         canvas: this.canvas,
         alpha: true,
-        antialias: true,
+        antialias: !isAppleMobile(), // iPhone / iPad: no MSAA (GPU memory, see isAppleMobile)
         powerPreference: 'high-performance',
       });
       this.renderer.setClearColor(0x000000, 0);

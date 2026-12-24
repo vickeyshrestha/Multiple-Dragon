@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getGraphicsSettings, webglPixelRatio } from './graphicsSettings';
+import { getGraphicsSettings, webglPixelRatio, isAppleMobile } from './graphicsSettings';
 
 function ridgedNoise1D(x: number, seed: number): number {
   let sum = 0;
@@ -141,7 +141,7 @@ export class Stage123Mountains3D {
       this.renderer = new THREE.WebGLRenderer({
         canvas: this.canvas,
         alpha: true,
-        antialias: true,
+        antialias: !isAppleMobile(), // iPhone / iPad: no MSAA (GPU memory, see isAppleMobile)
         powerPreference: 'high-performance',
       });
       this.renderer.setClearColor(0x000000, 0);

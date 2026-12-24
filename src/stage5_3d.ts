@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START } from './stage5Assets';
-import { getGraphicsSettings, webglPixelRatio } from './graphicsSettings';
+import { getGraphicsSettings, webglPixelRatio, isAppleMobile } from './graphicsSettings';
 
 interface PrayerFlag {
   mesh: THREE.Mesh;
@@ -182,7 +182,7 @@ export class Stage5World3D {
       this.renderer = new THREE.WebGLRenderer({
         canvas: this.canvas,
         alpha: true,
-        antialias: true,
+        antialias: !isAppleMobile(), // iPhone / iPad: no MSAA (GPU memory, see isAppleMobile)
         powerPreference: 'high-performance',
       });
       this.renderer.setClearColor(0x000000, 0);

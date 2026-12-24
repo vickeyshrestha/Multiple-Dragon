@@ -180,3 +180,10 @@ export function webglPixelRatio(): number {
   if (getGraphicsSettings().resolutionScale === 'PERFORMANCE' || isTouchDevice()) return 1;
   return Math.min(window.devicePixelRatio || 1, 1.5);
 }
+
+/** iPhone / iPad (iPadOS reports a Mac with touch). Safari there kills the GPU process, or the whole tab, when the
+ *  page holds too much GPU memory, so the full-screen 3D layers skip multisampling (~30 MB each at 1280x720). */
+export function isAppleMobile(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+}
