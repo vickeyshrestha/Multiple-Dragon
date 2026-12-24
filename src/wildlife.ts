@@ -50,11 +50,11 @@ interface PredDef {
   size: number;
 }
 const PRED: Record<PredSpecies, PredDef> = {
-  leopard: { territory: 250, walk: 72, run: 330, rest: ['idle', 'sit'], alert: { clip: 'idle', rate: 0.6, time: 0.5 }, attack: { kind: 'pounce', clip: 'pounce', rate: 1, air: [0.18, 0.72], strike: [0.38, 0.85], range: 150 }, damage: 18, hits: 6, word: 'MAULED!', body: 100, size: 1.5 },
+  leopard: { territory: 250, walk: 72, run: 330, rest: ['idle', 'sit'], alert: { clip: 'idle', rate: 0.6, time: 0.5 }, attack: { kind: 'maul', range: 150, hind: 0.5 }, damage: 18, hits: 6, word: 'MAULED!', body: 100, size: 1.5 },
   jaguar: { territory: 340, walk: 70, run: 340, rest: ['idle', 'lie-down'], alert: { clip: 'idle', rate: 0.6, time: 0.5 }, attack: { kind: 'maul', range: 150, hind: 0.5 }, damage: 20, hits: 6, word: 'MAULED!', body: 95, size: 1.35 },
   boar: { territory: 300, walk: 60, run: 300, rest: ['idle', 'sniff'], alert: { clip: 'idle', rate: 1.6, time: 0.55 }, attack: { kind: 'ram', speed: 620, time: 0.55, range: 180 }, damage: 16, hits: 5, death: 'death', word: 'GORED!', body: 74, size: 1.35 },
   hyena: { territory: 310, walk: 66, run: 320, rest: ['idle', 'alert'], alert: { clip: 'alert', rate: 1.2, time: 0.6 }, attack: { kind: 'ram', speed: 580, time: 0.48, range: 160 }, damage: 12, hits: 4, death: 'death', word: 'BITTEN!', body: 73, size: 1.45 },
-  bear: { territory: 380, walk: 58, run: 280, rest: ['idle', 'lie-down'], alert: { clip: 'roar', rate: 1, time: 1.15 }, attack: { kind: 'ram', speed: 520, time: 0.6, range: 175 }, damage: 26, hits: 9, word: 'MAULED!', body: 128, size: 1.5 },
+  bear: { territory: 380, walk: 58, run: 280, rest: ['idle', 'lie-down'], alert: { clip: 'roar', rate: 1, time: 1.15 }, attack: { kind: 'maul', range: 175, hind: 0.6 }, damage: 26, hits: 9, word: 'MAULED!', body: 128, size: 1.5 },
 };
 /** px per metre at depth scale 1 (heroes are ~1.75 m) */
 const PX_PER_M = 66;
@@ -879,7 +879,7 @@ export class Wildlife {
   private addSlash(l: Leopard, flip: boolean): void {
     const dir: 1 | -1 = Math.cos(l.yaw) >= 0 ? 1 : -1;
     const def = this.def(l);
-    this.slashes.push({ x: l.x + dir * def.body * 1.25, z: l.z + 2, h: 70, dir, t: 0, flip });
+    this.slashes.push({ x: l.x + dir * def.body * 1.25, z: l.z + 2, h: def.body * 0.72, dir, t: 0, flip });
     this.host.sound.hit();
   }
 
@@ -1232,7 +1232,7 @@ export class Wildlife {
     ctx.translate(x, y);
     ctx.scale(s.dir * ds, ds * (s.flip ? -1 : 1));
     ctx.rotate(-0.35);
-    ctx.globalAlpha = Math.max(0, 1 - u);
+    ctx.globalAlpha = Math.max(0, 1 - u) * 0.38; // only a light trace of the claws
     ctx.lineCap = 'round';
     for (let i = 0; i < 3; i++) {
       const off = (i - 1) * 15;

@@ -39,6 +39,8 @@ import { drawWindLeaf, ensureWindLeaves, windLeafKinds, windLeavesPending, windL
 import { drawWild3D, ensureSpecies, speciesSettled, wildModelsSettled } from './wildlife3d';
 import { EnemyAnimalReactions, StreetPets } from './streetPets';
 import { BirdFlocks, FishSchools, type AmbientHost } from './ambient';
+import { TitanoboaCrossing } from './titanoboa';
+import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { ensureGunnerSprites, getGunnerCombatFrame, getGunnerWalkFrame, GUNNER_POSE, GUNNER_SCALE, GUNNER_STRIDE_PX, gunnerSpritesReady, type GunnerFrame } from './mercenaryGunner';
 /** Which side the head is on in each lying K.O. frame as drawn unflipped: 1 = right, -1 = left. */
 /** Final Stage: plays (from the top) for each Quesadilla dialogue line, cut the moment another line shows */
@@ -638,6 +640,17 @@ export class BeatEmUpEngine {
     chirp: () => this.sound.playBirdFlush(),
   };
   private birds = new BirdFlocks(this.ambientHost);
+  /** Chitwan: the titanoboa swims across the river bottom while the frozen heroes talk over the comms */
+  private boa = new TitanoboaCrossing({
+    cameraX: () => this.cameraX,
+    viewW: () => this.viewW,
+    depthScale: (z) => this.getDepthScale(z),
+    bounds: (x) => this.getWalkableBounds(x),
+    players: () => this.getAllPlayerEntries().map((e) => e.p).filter((p) => p.lives > 0),
+    ripple: (x, z, big) => this.waterRipples.push({ x, z, rx: big ? 18 : 12, ry: big ? 6 : 4, life: big ? 1.2 : 0.9, maxLife: big ? 1.2 : 0.9 }),
+    hiss: () => this.sound.playSnakeHiss(),
+  });
+  private boaRadio: ShmupRadio | null = null;
   private fish = new FishSchools(this.ambientHost);
   /** the global rule: enemies near any animal have a 25% chance to swing at it or back away from it */
   private animalReact = new EnemyAnimalReactions();
@@ -1276,6 +1289,7 @@ export class BeatEmUpEngine {
         this.p1Device !== 'keyboard' &&
         !this.extraPlayers.some((s) => s.device === 'keyboard');
       const kbJoinKey = this.pendingJoins.some((pj) => pj.device === 'keyboard') || (code === 'Enter' && kbJoinOpen);
+      if (this.boaRadio?.busy && !this.paused && !e.repeat && (code === 'KeyZ' || (code === 'Enter' && !kbJoinKey))) this.boaRadio.skip();
       if (this.shmup && !this.paused && code !== 'Escape' && code !== 'KeyP' && !kbJoinKey) {
         if (code === 'Space') e.preventDefault();
         this.keys.add(code); // the jets steer from the held arrow keys
@@ -2006,6 +2020,10 @@ export class BeatEmUpEngine {
     this.permanentDecals = [];
     this.corpses = [];
     this.wildlife.reset(this.cameraX, this.currentStage);
+    this.boa.reset();
+    this.boaRadio?.clear();
+    this.boaDuck = 1;
+    this.sound.setMusicDuck(1);
     this.birds.reset();
     this.fish.reset();
     this.gunnerPending = 0;
@@ -2133,6 +2151,11 @@ export class BeatEmUpEngine {
     if (stage === 4) void ensureChickenModel(); // Final Stage Chitwan street chickens (normally already preloaded)
     // live 3D wildlife: True Final Stage snow leopard + red deer, Stage 4 Chitwan boar / hyena / jaguar / bear
     this.wildlife.reset(this.cameraX, stage);
+    this.boa.reset();
+    this.boaRadio?.destroy();
+    this.boaRadio = null;
+    this.boaDuck = 1;
+    this.sound.setMusicDuck(1);
     this.birds.reset();
     this.fish.reset();
     if (stage !== 5) ensureSpecies('bird');
@@ -5133,9 +5156,28 @@ export class BeatEmUpEngine {
     this.updateWreckedCarSmoke(dt);
     this.updateBlastFx(dt);
     this.updateSpecialGibs(dt);
-    if (this.player.lives > 0) this.updatePlayer(dt, this.player, false, this.latestP1Gp);
-    for (const slot of this.extraPlayers) {
-      if (slot.player.lives > 0) this.updatePlayer(dt, slot.player, true, slot.latestGp, slot);
+    if (this.currentStage === 4) this.updateBoaCrossing(dt);
+    if (this.boa.active) {
+      // frozen with fear: no input, everyone stands still and watches the snake
+      for (const e of this.getAllPlayerEntries()) {
+        const p = e.p;
+        if (p.lives <= 0) continue;
+        if (p.yOffset < 0 || p.vy !== 0) {
+          p.vy += GRAVITY * dt;
+          p.yOffset = Math.min(0, p.yOffset + p.vy * dt);
+          if (p.yOffset >= 0) p.vy = 0;
+        }
+        p.state = 'idle';
+        p.vx = 0;
+        p.vz = 0;
+        p.animTime += dt;
+        if (this.boa.phase === 'swim') p.facing = this.boa.headX >= p.x ? 1 : -1;
+      }
+    } else {
+      if (this.player.lives > 0) this.updatePlayer(dt, this.player, false, this.latestP1Gp);
+      for (const slot of this.extraPlayers) {
+        if (slot.player.lives > 0) this.updatePlayer(dt, slot.player, true, slot.latestGp, slot);
+      }
     }
     if (this.soccerBalls.length > 0) this.updateSoccerBalls(dt);
     if (this.currentStage !== 3 && !this.epilogueTimer) {
@@ -6958,7 +7000,7 @@ export class BeatEmUpEngine {
     // co-op: a fight (whose arena pans the camera to its lock point) only starts once the REARMOST living player
     // reaches it, so the camera never jumps ahead and drags the players behind with the screen's left edge
     const triggerX = alivePlayers.length > 1 && !allowBacktrackStage3Street ? minPlayerX : leadX;
-    const nextWave = this.waves.find((w) => !w.spawned && triggerX >= w.triggerX && !(this.pets.active && this.pets.holdsWave(w, triggerX)));
+    const nextWave = this.waves.find((w) => !w.spawned && triggerX >= w.triggerX && !(this.pets.active && this.pets.holdsWave(w, triggerX)) && !this.boaHoldsWave(w));
     if (nextWave) {
       nextWave.spawned = true;
       this.spawnWaveEnemies(nextWave);
@@ -13396,6 +13438,74 @@ export class BeatEmUpEngine {
     }
   }
 
+  /** the first river-bottom fight waits for the titanoboa to pass and the team to finish talking */
+  private boaHoldsWave(w: { triggerX: number }): boolean {
+    if (this.currentStage !== 4 || w !== this.waves[9]) return false;
+    return !this.boa.done || !!this.boaRadio?.busy;
+  }
+
+  private boaDuck = 1;
+  private updateBoaCrossing(dt: number): void {
+    this.boaRadio?.update(dt);
+    // the music sinks very low while the snake is out (not muted), and comes back up after
+    const duckTo = this.boa.active ? 0.14 : 1;
+    this.boaDuck += (duckTo - this.boaDuck) * Math.min(1, dt * (this.boa.active ? 2.5 : 0.8));
+    if (Math.abs(this.boaDuck - duckTo) < 0.01) this.boaDuck = duckTo;
+    this.sound.setMusicDuck(this.boaDuck);
+    if (this.boa.phase === 'idle') {
+      const alive = this.getAllPlayerEntries().map((e) => e.p).filter((p) => p.lives > 0);
+      if (alive.length === 0) return;
+      const rear = Math.min(...alive.map((p) => p.x));
+      if (rear > CHITWAN_SLOPE_START) {
+        this.boa.preload();
+        this.sound.preloadSnakeHiss();
+      }
+      const camYTarget = this.getWalkableBounds(Math.max(...alive.map((p) => p.x))).minY - this.laneTop;
+      const settled = Math.abs(this.cameraY - camYTarget) < 6;
+      const fighting = this.enemies.some((en) => en.hp > 0);
+      if (rear >= CHITWAN_SLOPE_END + 150 && settled && !fighting && !this.epilogueTimer && !this.policeSpecial) {
+        if (this.boa.start()) {
+          for (const p of alive) this.spawnSpark(p.x, p.z - 200 * this.getDepthScale(p.z), '!', '#facc15');
+          this.boaSay('see');
+        }
+      }
+      return;
+    }
+    if (this.boa.update(dt)) this.boaSay('gone');
+  }
+
+  /** the team over the comms: whoever is playing first, the rest of the squad fill in */
+  private boaSay(which: 'see' | 'gone'): void {
+    const names: Record<FighterId, string> = { saroj: 'SAROJ', kiran: 'KIRAN', striker: 'MANOJ', khukuri: 'ABHAS' };
+    const entries = this.getAllPlayerEntries();
+    const roster: Array<{ tag: string; f: FighterId; color: string }> = entries.map((e, i) => ({ tag: `P${i + 1}`, f: e.fighter, color: e.color }));
+    const palette = ['#facc15', '#38bdf8', '#f472b6', '#4ade80'];
+    for (const f of ['saroj', 'kiran', 'striker', 'khukuri'] as FighterId[]) {
+      if (!roster.some((r) => r.f === f)) roster.push({ tag: 'COMMS', f, color: palette[roster.length % 4] });
+    }
+    const script: Array<[number, string]> =
+      which === 'see'
+        ? [
+            [0, 'Oh man... FREEZE. Nobody. Move.'],
+            [1, 'Is that... a python?!'],
+            [2, 'Python?! Look at the size of it... that is an ANACONDA!'],
+            [0, 'Anaconda? No way... that thing is a TITANOBOA!'],
+            [3, "It's staring right at us... don't blink, don't even breathe..."],
+          ]
+        : [
+            [1, '...Is it gone? Tell me it is gone.'],
+            [0, 'We were THIS close to being swallowed whole by that giant snake!'],
+            [2, "Crocodiles? Bring 'em on. But a snake that size? No. Thank. You."],
+          ];
+    const lines: RadioLine[] = script.map(([i, text]) => {
+      const r = roster[i % roster.length];
+      return { tag: r.tag, name: names[r.f], portrait: `/portraits/${r.f}.jpg`, color: r.color, text };
+    });
+    if (!this.boaRadio) this.boaRadio = new ShmupRadio(this.canvas.parentElement ?? document.body, this.sound);
+    if (which === 'gone') this.boaRadio.dropQueued(); // the snake is gone: straight on to the relief
+    this.boaRadio.play(lines);
+  }
+
   /** street birds: Stage 1-1 / 2-1, the Stage 3-1 street, Chitwan's dry land, the Himalayan village past the blizzard */
   private birdsAllowedAt(x: number): boolean {
     const st = this.currentStage;
@@ -14098,6 +14208,7 @@ export class BeatEmUpEngine {
       drawables.push({ z: ch.z, draw: () => this.drawChicken(ch) });
     }
     if (this.birds.active) drawables.push(...this.birds.drawables(this.ctx));
+    if (this.boa.active) drawables.push(...this.boa.drawables(this.ctx));
     if (this.pets.active) {
       this.pets.setContext(this.ctx);
       drawables.push(...this.pets.drawables());

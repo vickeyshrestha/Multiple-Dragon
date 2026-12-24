@@ -18,7 +18,7 @@ import { onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasRese
 /** 'snowman': the static breakable snowmen of the Final Stage hidden cave (no clips) */
 export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jaguar' | 'bear' | PetSpecies | 'cage' | FlockSpecies;
 /** ambient creatures drawn in batches (drawFlock3D): street birds, Chitwan river fish */
-export type FlockSpecies = 'bird' | 'fish';
+export type FlockSpecies = 'bird' | 'fish' | 'boa';
 /** Stage 1-1 / 2-1 caged street animals (freed by the heroes, they help fight) and their steel cage (static, no clips) */
 export type PetSpecies = 'labrador' | 'golden' | 'badger' | 'dachshund' | 'mainecoon';
 export type PetClip = 'eat' | 'wag-tail' | 'sniff' | 'stretch' | 'act-cute' | 'sleep';
@@ -58,6 +58,7 @@ const DEFS: Record<Species, SpeciesDef> = {
   // (metres of the raw model: the callers scale them to life size)
   bird: { url: '/assets/models/ambient_birds.glb', liteUrl: '/assets/models/ambient_birds.glb', once: [], up: 0.3, down: 0.3, half: 0.3 },
   fish: { url: '/assets/models/ambient_fish.glb', liteUrl: '/assets/models/ambient_fish.glb', once: [], up: 1.2, down: 1.2, half: 1.3 },
+  boa: { url: '/assets/models/titanoboa.glb', liteUrl: '/assets/models/titanoboa_lite.glb', once: [], up: 1.4, down: 0.4, half: 2.2 },
 };
 
 interface SpeciesData {
@@ -81,6 +82,7 @@ const data: Record<Species, SpeciesData> = {
   cage: { state: 'idle', template: null, clips: new Map() },
   bird: { state: 'idle', template: null, clips: new Map() },
   fish: { state: 'idle', template: null, clips: new Map() },
+  boa: { state: 'idle', template: null, clips: new Map() },
 };
 
 interface Rig {
@@ -139,6 +141,9 @@ onCanvasCacheReset(() => dropRenderer());
 
 export function wildModelReady(s: Species): boolean {
   return data[s].state === 'ready';
+}
+export function wildModelsFailed(s: Species): boolean {
+  return data[s].state === 'failed';
 }
 /** loaded OR failed for both species: nothing more is coming (the stage loader stops waiting) */
 export function wildModelsSettled(): boolean {
@@ -220,7 +225,8 @@ async function loadSpecies(s: Species): Promise<void> {
   });
   // metric models standing on y = 0; the head points along +Z: turn it to face +X (screen-right), centre it on x/z = 0
   const holder = new THREE.Group();
-  holder.rotation.y = s === 'bird' ? -Math.PI / 2 : Math.PI / 2; // (the bird model looks down -Z)
+  // (the bird model looks down -Z; the titanoboa already lies along X with its head at -X = screen-left)
+  holder.rotation.y = s === 'bird' ? -Math.PI / 2 : s === 'boa' ? 0 : Math.PI / 2;
   holder.add(model);
   holder.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(holder, true);
@@ -620,4 +626,196 @@ export function drawFlock3D(
   ctx.drawImage(r.domElement, 0, rendererH - ph, pw, ph, x0, y0, cssW, cssH);
   ctx.restore();
   return true;
+}
+
+// ------------------------------------------------------------------ the Chitwan titanoboa
+export interface BoaDrawOpts {
+  /** screen point under the middle of the coiled body (ctx space: x = screen px, y = game z) */
+  sx: number;
+  sy: number;
+  /** CSS px per model unit */
+  scale: number;
+  /** seconds into the slither clip */
+  time: number;
+  /** 0 = head on the water, 1 = reared up high */
+  rear: number;
+  /** where it stares, relative to the head in screen px (x) and game z px (z); null = straight ahead */
+  look: { dx: number; dz: number } | null;
+  elevation: number;
+  /** model units above the belly where the river surface cuts the body */
+  waterY: number;
+}
+
+const boaScene = new THREE.Scene();
+const boaCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -4000, 4000);
+const boaPivot = new THREE.Group();
+const boaUnder = new THREE.MeshBasicMaterial({ color: 0x173f38, transparent: true, opacity: 0.5, depthWrite: false });
+const boaPlane = new THREE.Plane();
+{
+  boaScene.add(new THREE.HemisphereLight(0xf1f7ff, 0x3b4a3c, 1.7));
+  const key = new THREE.DirectionalLight(0xfff0d8, 2.4);
+  key.position.set(-0.8, 1.6, 1.1);
+  boaScene.add(key);
+  boaScene.add(key.target);
+  boaScene.add(boaPivot);
+}
+interface BoaRig {
+  rig: Rig;
+  chain: THREE.Object3D[];
+  rest: Array<{ q: THREE.Quaternion; p: THREE.Vector3 }>;
+}
+let boaRig: BoaRig | null = null;
+const bq2 = new THREE.Quaternion();
+const bv = new THREE.Vector3();
+const bv2 = new THREE.Vector3();
+const bv3 = new THREE.Vector3();
+const UPV = new THREE.Vector3(0, 1, 0);
+/** the neck: the root joint tilts the head end up, these bones bend the body back down flat on the water */
+const NECK0 = 3;
+const NECK1 = 19;
+
+/** rotate a bone by a world-space rotation, keeping its children attached */
+function rotateBoneWorld(b: THREE.Object3D, rw: THREE.Quaternion): void {
+  const parent = b.parent;
+  if (!parent) return;
+  parent.getWorldQuaternion(bq2);
+  // local' = Qp^-1 * Rw * Qp * local
+  const conj = bq2.clone().invert().multiply(rw).multiply(bq2);
+  b.quaternion.premultiply(conj);
+  b.updateMatrixWorld(true);
+}
+
+/** Draw the titanoboa: slithering in place (the game slides it along), rearing its head and staring, half under the river. Returns the head's screen point. */
+export function drawBoa3D(ctx: CanvasRenderingContext2D, o: BoaDrawOpts): { hx: number; hy: number; minX: number; maxX: number } | null {
+  ensureSpecies('boa');
+  if (data.boa.state !== 'ready') return null;
+  const r = getRenderer();
+  if (!r) return null;
+  const now = performance.now();
+  lastUse = now;
+  const rig = acquire('titanoboa', 'boa');
+  if (!rig) return null;
+  rig.used = now;
+  if (!boaRig || boaRig.rig !== rig) {
+    const bones: THREE.Object3D[] = [];
+    rig.root.traverse((n) => {
+      if ((n as THREE.Bone).isBone) bones.push(n);
+    });
+    const chain: THREE.Object3D[] = [];
+    let c: THREE.Object3D | undefined = bones[0];
+    while (c) {
+      chain.push(c);
+      c = c.children.find((k: THREE.Object3D) => (k as THREE.Bone).isBone);
+    }
+    boaRig = { rig, chain, rest: chain.map((n) => ({ q: n.quaternion.clone(), p: n.position.clone() })) };
+  }
+  const { chain, rest } = boaRig;
+  // the neck edits are re-applied every frame: start again from the rest values (the clip overwrites the bones it animates)
+  for (let i = 0; i < chain.length && i <= NECK1; i++) {
+    chain[i].quaternion.copy(rest[i].q);
+    chain[i].position.copy(rest[i].p);
+  }
+  const name = rig.actions.keys().next().value as string | undefined;
+  for (const [n, a] of rig.actions) {
+    const on = n === name;
+    a.enabled = on;
+    a.setEffectiveWeight(on ? 1 : 0);
+    if (on) {
+      a.paused = false;
+      a.time = clipTime('boa', n, o.time);
+    }
+  }
+  rig.mixer.update(0);
+  boaPivot.clear();
+  boaPivot.add(rig.root);
+  boaPivot.position.set(o.sx, -o.sy, 0);
+  boaPivot.rotation.set(o.elevation, 0, 0);
+  boaPivot.scale.setScalar(o.scale);
+  boaPivot.updateMatrixWorld(true);
+
+  if (chain.length > NECK1 + 1 && (o.rear > 0.001 || o.look)) {
+    const anchor = chain[NECK1];
+    const anchorPos = anchor.getWorldPosition(new THREE.Vector3());
+    const up = UPV.clone().applyQuaternion(boaPivot.quaternion);
+    chain[1].getWorldPosition(bv);
+    const hd = bv.sub(anchorPos);
+    hd.addScaledVector(up, -hd.dot(up)).normalize();
+    const pitchAxis = bv2.crossVectors(hd, up).normalize();
+    const R = new THREE.Quaternion().setFromAxisAngle(pitchAxis, o.rear * 1.2);
+    if (o.look) {
+      // the target direction in the pivot's ground plane: screen x, and game z toward the viewer (+Z, tilted)
+      const tgt = bv3.set(o.look.dx, 0, o.look.dz * 1.6).applyQuaternion(boaPivot.quaternion);
+      tgt.addScaledVector(up, -tgt.dot(up)).normalize();
+      const ang = Math.atan2(bv.crossVectors(hd, tgt).dot(up), hd.dot(tgt));
+      const yaw = new THREE.Quaternion().setFromAxisAngle(up, Math.max(-1.25, Math.min(1.25, ang)) * Math.min(1, o.rear * 1.6));
+      R.premultiply(yaw);
+    }
+    rotateBoneWorld(chain[0], R);
+    const n = NECK1 - NECK0 + 1;
+    const frac = new THREE.Quaternion().slerp(R.clone().invert(), 1 / n);
+    for (let i = NECK0; i <= NECK1; i++) rotateBoneWorld(chain[i], frac);
+    // keep everything behind the neck where it was: slide the root so the anchor bone returns to its spot
+    const moved = anchor.getWorldPosition(new THREE.Vector3());
+    const root = chain[0];
+    const wp = root.getWorldPosition(new THREE.Vector3()).add(anchorPos.sub(moved));
+    root.parent?.worldToLocal(wp);
+    root.position.copy(wp);
+    root.updateMatrixWorld(true);
+  }
+  const head = chain[1].getWorldPosition(new THREE.Vector3());
+
+  // screen rect: around the posed bones (the coils sit off the frame centre), padded for the body's girth and the snout
+  let mnX = Infinity;
+  let mxX = -Infinity;
+  let mnY = Infinity;
+  let mxY = -Infinity;
+  for (const bn of chain) {
+    bn.getWorldPosition(bv);
+    mnX = Math.min(mnX, bv.x);
+    mxX = Math.max(mxX, bv.x);
+    mnY = Math.min(mnY, -bv.y);
+    mxY = Math.max(mxY, -bv.y);
+  }
+  const pad = 0.55 * o.scale;
+  const x0 = Math.floor(mnX - pad);
+  const y0 = Math.floor(mnY - pad);
+  const cssW = Math.min(2600, Math.ceil(mxX - mnX + pad * 2));
+  const cssH = Math.min(1600, Math.ceil(mxY - mnY + pad * 2));
+  const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1.25 : 1.75);
+  const pw = Math.max(2, Math.round(cssW * pr));
+  const ph = Math.max(2, Math.round(cssH * pr));
+  if (pw > rendererW || ph > rendererH) {
+    rendererW = Math.max(rendererW, Math.ceil(pw / 64) * 64);
+    rendererH = Math.max(rendererH, Math.ceil(ph / 64) * 64);
+    r.setPixelRatio(1);
+    r.setSize(rendererW, rendererH, false);
+  }
+  r.setViewport(0, 0, pw, ph);
+  boaCam.left = x0;
+  boaCam.right = x0 + cssW;
+  boaCam.top = -y0;
+  boaCam.bottom = -(y0 + cssH);
+  boaCam.position.set(0, 0, 2000);
+  boaCam.lookAt(0, 0, 0);
+  boaCam.updateProjectionMatrix();
+  boaCam.updateMatrixWorld();
+  // the river surface: below it only a dim green silhouette shows through the water, above it the real skin
+  const up = UPV.clone().applyQuaternion(boaPivot.quaternion);
+  const wpt = boaPivot.localToWorld(new THREE.Vector3(0, o.waterY, 0));
+  const shadowOn = r.shadowMap.enabled;
+  r.shadowMap.enabled = false;
+  boaPlane.setFromNormalAndCoplanarPoint(up.clone().negate(), wpt);
+  r.clippingPlanes = [boaPlane];
+  boaScene.overrideMaterial = boaUnder;
+  r.render(boaScene, boaCam);
+  boaScene.overrideMaterial = null;
+  boaPlane.setFromNormalAndCoplanarPoint(up, wpt);
+  r.autoClear = false;
+  r.render(boaScene, boaCam);
+  r.autoClear = true;
+  r.clippingPlanes = [];
+  r.shadowMap.enabled = shadowOn;
+  boaPivot.remove(rig.root);
+  ctx.drawImage(r.domElement, 0, rendererH - ph, pw, ph, x0, y0, cssW, cssH);
+  return { hx: head.x, hy: -head.y, minX: mnX - pad, maxX: mxX + pad };
 }

@@ -342,7 +342,8 @@ export class FishSchools {
       s.timer -= dt;
       if (s.timer <= 0) {
         s.timer = 1.5 + Math.random() * 3.5;
-        s.turn = (Math.random() - 0.5) * 1.6;
+        // mostly straight cruising with gentle bends (real schools don't swim in tight circles)
+        s.turn = Math.random() < 0.45 ? 0 : (Math.random() - 0.5) * 0.6;
       }
       s.heading += s.turn * dt;
       // the whole school veers away from anyone wading close to it
@@ -402,14 +403,16 @@ export class FishSchools {
         const dx = tx - f.x;
         const dz = tz - f.z;
         const d = Math.hypot(dx, dz * 2);
-        const want = f.dart > 0 ? 260 : Math.min(90, 20 + d * 1.4);
-        f.speed += (want - f.speed) * Math.min(1, dt * (f.dart > 0 ? 8 : 2));
-        if (d > 2) {
-          const head = Math.atan2(dz, dx);
-          let dy = head - f.yaw;
-          dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-          f.yaw += dy * Math.min(1, dt * (f.dart > 0 ? 9 : 3));
-        }
+        // close to its place it just glides along with the school (no orbiting the spot); further off it swims there
+        const near = f.dart <= 0 && d < 40;
+        const want = f.dart > 0 ? 260 : near ? 38 * (0.55 + d / 90) : Math.min(90, 38 + (d - 40) * 0.9);
+        f.speed += (want - f.speed) * Math.min(1, dt * (f.dart > 0 ? 8 : 1.5));
+        const toSpot = Math.atan2(dz, dx);
+        const off = Math.atan2(Math.sin(toSpot - s.heading), Math.cos(toSpot - s.heading));
+        const head = near ? s.heading + Math.max(-0.5, Math.min(0.5, off * (d / 80))) : toSpot;
+        let dy = head - f.yaw;
+        dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        f.yaw += dy * Math.min(1, dt * (f.dart > 0 ? 9 : near ? 0.9 : 1.8));
         f.x += Math.cos(f.yaw) * f.speed * dt;
         f.z += Math.sin(f.yaw) * f.speed * 0.45 * dt;
         const fb = h.bounds(f.x);

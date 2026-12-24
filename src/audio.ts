@@ -300,7 +300,7 @@ export class SoundEngine {
   private track(key: MusicKey): HTMLAudioElement {
     let el = this.tracks.get(key);
     if (!el) {
-      el = this.createBgmTrack(MUSIC[key].src, Math.min(1, MUSIC[key].volume * BGM_GAIN));
+      el = this.createBgmTrack(MUSIC[key].src, Math.min(1, MUSIC[key].volume * BGM_GAIN * this.musicDuck));
       if (key !== 'intro') el.preload = 'metadata'; // stream on demand: 13 tracks are too much to prefetch on mobile
       this.tracks.set(key, el);
     }
@@ -1099,6 +1099,23 @@ export class SoundEngine {
       note(0, 1200, 700, 0.16, 'triangle', 0.16, 3000);
       note(0.18, 1000, 600, 0.12, 'triangle', 0.1, 3000);
     }
+  }
+
+  /** The giant snake: a loud, long hiss (recorded). */
+  playSnakeHiss(): void {
+    this.playSfxBuffer('/audio/snake_hiss.mp3', 2.4);
+  }
+
+  preloadSnakeHiss(): void {
+    if (this.ensureCtx()) void this.getVoiceBuffer('/audio/snake_hiss.mp3');
+  }
+
+  /** 1 = normal music; lower values duck every music track (the titanoboa scene: very low, never muted) */
+  private musicDuck = 1;
+  setMusicDuck(k: number): void {
+    if (Math.abs(k - this.musicDuck) < 0.005) return;
+    this.musicDuck = k;
+    for (const [key, el] of this.tracks) el.volume = Math.max(0, Math.min(1, MUSIC[key].volume * BGM_GAIN * k));
   }
 
   /** A flock of small birds bursting up: a few quick chirps over a soft flurry of wingbeats. */

@@ -165,6 +165,11 @@ export class ShmupRadio {
     }
   }
 
+  /** Drop the lines still waiting (the one on screen finishes). */
+  dropQueued(): void {
+    this.queue.length = 0;
+  }
+
   clear(): void {
     this.queue.length = 0;
     this.cur = null;
