@@ -43,6 +43,7 @@ import { BirdFlocks, FishSchools, type AmbientHost } from './ambient';
 import { TitanoboaCrossing } from './titanoboa';
 import { ChitwanCreatures } from './chitwanCreatures';
 import { BossCrocs } from './bossCrocs';
+import { KnightBoss } from './knightBoss';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { ensureGunnerSprites, getGunnerCombatFrame, getGunnerWalkFrame, GUNNER_POSE, GUNNER_SCALE, GUNNER_STRIDE_PX, gunnerSpritesReady, type GunnerFrame } from './mercenaryGunner';
 /** Which side the head is on in each lying K.O. frame as drawn unflipped: 1 = right, -1 = left. */
@@ -674,6 +675,26 @@ export class BeatEmUpEngine {
     bossLeaving: () => !!this.bossExit,
     waterCover: (sx, waterY, ds, halfW, depth, moving) => this.drawWading(sx, waterY + depth, ds, halfW, depth, moving),
   });
+  /** Stage 3-1 street mini-boss: the 3D Black Knight marches in after the two street fights; the elevator waits for him */
+  private knight = new KnightBoss({
+    cameraX: () => this.cameraX,
+    viewW: () => this.viewW,
+    depthScale: (z) => this.getDepthScale(z),
+    bounds: (x) => this.getWalkableBounds(x),
+    players: () => this.getAllPlayerEntries().map((e) => e.p).filter((p) => p.lives > 0),
+    damagePlayer: (amount, dir, p, knockdown) => this.damagePlayer(amount, dir, knockdown, p),
+    spark: (x, y, text, color) => this.spawnSpark(x, y, text, color),
+    sound: {
+      slash: () => this.sound.playKhukuriSlash(),
+      clang: () => this.sound.playMetalClang(0, 0.12),
+      hit: () => this.sound.playPunch(false),
+      roar: () => this.sound.playBossRoar(),
+      whoosh: () => this.sound.playWhoosh(),
+    },
+    shake: (n) => (this.screenShake = Math.max(this.screenShake, n)),
+  });
+  /** seconds the knight has been due while his model was still loading (he is skipped if it never comes) */
+  private knightWait = 0;
   /** Chitwan scenery from the creatures pack: elephants behind the fence, ducks / turtles / koi in the river */
   private creatures = new ChitwanCreatures({
     cameraX: () => this.cameraX,
@@ -2191,6 +2212,8 @@ export class BeatEmUpEngine {
     this.wildlife.reset(this.cameraX, stage);
     this.creatures.reset(stage);
     this.bossCrocs.reset();
+    this.knight.reset();
+    this.knightWait = 0;
     this.boa.reset();
     this.boaRadio?.destroy();
     this.boaRadio = null;
@@ -2202,6 +2225,7 @@ export class BeatEmUpEngine {
     if (stage !== 5) warmSpecies(['bird']);
     if (stage === 4) warmSpecies(['fish', 'elephant', 'duck', 'turtle', 'koi', 'croc']);
     if (stage === 4 || stage === 5) this.wildlife.preload();
+    if (stage === 3) warmSpecies(['knight']); // the street mini-boss (drawn once off screen, so his entrance does not hitch)
     if (stage === 5) warmSpecies(['snowman']); // the hidden cave's breakable 3D snowmen (streams in during the pass)
     if (stage === 2 || stage === 4) ensureTankModel(); // live 3D tank (Stage 2 ally / Stage 4 hazard)
     if (stage === 1) ensureMachineModel('excavator'); // Stage 1-1 mini-boss (replaces the roadblock car)
@@ -5260,6 +5284,7 @@ export class BeatEmUpEngine {
       }
     }
     if (this.currentStage === 3) {
+      this.updateStage3Knight(dt);
       this.updateStage3ElevatorFlow(dt);
     }
     if (this.currentStage === 4) {
@@ -6604,6 +6629,7 @@ export class BeatEmUpEngine {
     if (this.wildlife.active) this.wildlife.hitByAttack(p, reach, isSpecial);
     if (this.pets.active) this.pets.hitByAttack(p, reach, isSpecial);
     if (this.bossCrocs.active) this.bossCrocs.hitByAttack(p, reach, isSpecial);
+    if (this.knight.active) this.knight.hitByAttack(p, reach, isSpecial);
 
     for (const en of this.enemies) {
       if (en.type === 'tank') {
@@ -7027,7 +7053,7 @@ export class BeatEmUpEngine {
     const allowBacktrackStage3Street =
       this.currentStage === 3 &&
       this.stage3Phase === 'street' &&
-      Boolean(this.waves[0]?.cleared && this.waves[1]?.cleared);
+      this.stage3StreetCleared();
     const maxCamForTrailing =
       alivePlayers.length > 1 && !allowBacktrackStage3Street
         ? Math.max(minCam, minPlayerX - 48)
@@ -7054,10 +7080,32 @@ export class BeatEmUpEngine {
     }
   }
 
+  /** Stage 3-1 street: both fights won AND the Black Knight beaten (or skipped: his model could not load) */
+  private stage3StreetCleared(): boolean {
+    return Boolean(this.waves[0]?.cleared && this.waves[1]?.cleared) && (this.knight.defeated || this.knight.failed || this.knightWait > 12);
+  }
+
+  /** once the two street fights are won the Black Knight marches in alone from the right */
+  private updateStage3Knight(dt: number): void {
+    if (this.stage3Phase !== 'street') return;
+    if (this.knight.active) {
+      this.knight.update(dt);
+      return;
+    }
+    if (this.knight.defeated || this.knight.failed || !this.waves[0]?.cleared || !this.waves[1]?.cleared) return;
+    this.knight.preload();
+    if (!this.knight.ready) {
+      this.knightWait += dt; // (still streaming in: give it a moment; after 12 s the elevator opens without him)
+      return;
+    }
+    if (this.knightWait > 12) return;
+    this.knight.spawn(this.getAllPlayerEntries().filter((e) => e.p.lives > 0).length);
+  }
+
   private updateStage3ElevatorFlow(dt: number): void {
     const el = this.stage3Elevator;
     if (this.stage3Phase === 'street') {
-      const streetCleared = Boolean(this.waves[0]?.cleared && this.waves[1]?.cleared);
+      const streetCleared = this.stage3StreetCleared();
       if (streetCleared && el.mode === 'none') {
         el.doorOpen = Math.min(1, el.doorOpen + dt * 1.4);
         const doorCenterX = 850;
@@ -14123,7 +14171,7 @@ export class BeatEmUpEngine {
             this.laneTop,
             this.laneBottom,
             this.stage3Elevator.doorOpen,
-            Boolean(this.waves[0]?.cleared && this.waves[1]?.cleared) && this.stage3Elevator.mode === 'none'
+            this.stage3StreetCleared() && this.stage3Elevator.mode === 'none'
           );
           this.drawLakeshoreWater();
         } else if (activePhase === 'elevator') {
@@ -14330,6 +14378,7 @@ export class BeatEmUpEngine {
     if (this.birds.active) drawables.push(...this.birds.drawables(this.ctx));
     if (this.boa.active) drawables.push(...this.boa.drawables(this.ctx));
     if (this.bossCrocs.active) drawables.push(...this.bossCrocs.drawables(this.ctx));
+    if (this.knight.active) drawables.push(...this.knight.drawables(this.ctx));
     if (this.pets.active) {
       this.pets.setContext(this.ctx);
       drawables.push(...this.pets.drawables());
@@ -17513,7 +17562,7 @@ export class BeatEmUpEngine {
     const stage3DoorOpen =
       this.currentStage === 3 &&
       this.stage3Phase === 'street' &&
-      Boolean(this.waves[0]?.cleared && this.waves[1]?.cleared) &&
+      this.stage3StreetCleared() &&
       this.stage3Elevator.mode === 'none' &&
       this.stage3Elevator.doorOpen > 0.35;
     const stage3ElevPhase = this.currentStage === 3 && this.stage3Phase === 'elevator';
