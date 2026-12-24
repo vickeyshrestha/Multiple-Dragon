@@ -209,6 +209,8 @@ export function buildLevel(): Level {
   ground(12600, 15000, 'rock');
   ledge(13380, 13680, 430, 'stone');
   ledge(13960, 14260, 430, 'stone');
+  // a higher perch between them: room to clear Krampus's stampede and his shockwaves
+  ledge(13730, 13910, 320, 'stone');
   radio(13050, 'midIn');
   cues.push({ x: 13200, k: 'mid' });
 

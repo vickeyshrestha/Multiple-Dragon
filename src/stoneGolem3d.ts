@@ -48,6 +48,8 @@ const actions = new Map<GolemClip, THREE.AnimationAction>();
 let hips: THREE.Object3D | null = null;
 const hipsRest = new THREE.Vector3();
 const mats: THREE.MeshStandardMaterial[] = [];
+/** the golem's clips (shared with the Stage 2-2 Krampus, whose rig has the same bones) */
+let clips: THREE.AnimationClip[] = [];
 /** world units per model unit, and the model's feet line (model units) */
 let unitK = 1;
 
@@ -81,6 +83,11 @@ onCanvasCacheReset(() => dropRenderer());
 /** loaded OR failed: nothing more is coming (the stage loader stops waiting) */
 export function golemSettled(): boolean {
   return loadState === 'ready' || loadState === 'failed';
+}
+
+/** the golem's animation clips and his hips' rest height (model units), once loaded (empty before) */
+export function golemClips(): { clips: THREE.AnimationClip[]; hipsY: number } {
+  return { clips, hipsY: hipsRest.y };
 }
 
 export function golemReady(): boolean {
@@ -122,6 +129,7 @@ export function ensureGolemModel(): void {
     });
     hips = root.getObjectByName('Hips') ?? null;
     if (hips) hipsRest.copy(hips.position);
+    clips = gltf.animations;
     mixer = new THREE.AnimationMixer(root);
     for (const clip of gltf.animations) {
       const a = mixer.clipAction(clip);

@@ -8,7 +8,7 @@
  * - bottom water lanes: wade, or hold DOWN to dive (hidden from gunfire) with a short grace window on surfacing
  * - multi-tier drop-through ledges, exploding bridges, crates / sandbags / barrels / alien barriers
  * - raptors, dilophosaurs, armored triceratops & ankylosaurs, pterosaurs, alien troopers, recon orbs, pods, crawlers,
- *   supply gunships and cliff turrets; 13 locked arenas, VAJRA-NAG the live 3D crystal storm dragon mid-boss and
+ *   supply gunships and cliff turrets; 13 locked arenas, KRAMPUS the rigged 3D horned winter demon mid-boss and
  *   DHUNGE DAITYA, THE STONE GOLEM: the rigged 3D golem from Sudeshans Roar (stoneGolem3d), every clip he has
  * - Star Fox-style radio banter (ShmupRadio HTML overlay)
  * Everything is pooled; creatures, bosses, scenery tiles and patterns are pre-rendered once.
@@ -22,7 +22,7 @@ import { promiseStep, ShmupLoader, type WarmStep } from './shmupLoader';
 import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 import { ensureSoldierFrames, soldierFrames, soldierFramesSettled } from './soldier3d';
 import { bridgeArt, bridgeArtSettled, ensureBridgeArt } from './bridge3d';
-import { dragonMouth, dragonPoint, DRAGON_BOX, dragonSettled, ensureDragonModel, renderDragon, type DragonPose } from './stormDragon3d';
+import { ensureKrampusModel, KRAMPUS_BOX, KRAMPUS_CLIP_LEN, KRAMPUS_CY, krampusSettled, renderKrampus, type KrampusClip, type KrampusPose } from './krampus3d';
 import { ensureGolemModel, GOLEM_BOX, GOLEM_CLIP_LEN, GOLEM_CY, GOLEM_H, golemSettled, renderGolem, type GolemClip, type GolemPose } from './stoneGolem3d';
 import type { ShmupHost, ShmupPilotInfo } from './shmupStage';
 import type { FighterId } from './types';
@@ -222,9 +222,9 @@ const ALL_FIGHTERS: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
 const SLOT_COLORS = ['#facc15', '#38bdf8', '#f472b6', '#4ade80'];
 
 // ------------------------------------------------------------------ radio script
-type Who = 1 | 2 | 3 | 4 | 'DRAGON' | 'GOLEM';
-/** radio portrait of the crystal dragon, cropped from a live 3D frame */
-let dragonPortraitUrl = '';
+type Who = 1 | 2 | 3 | 4 | 'KRAMPUS' | 'GOLEM';
+/** radio portrait of Krampus, cropped from a live 3D frame */
+let krampusPortraitUrl = '';
 /** radio portrait of the golem, cropped from a live 3D frame */
 let golemPortraitUrl = '';
 const SCRIPT: Record<RadioId, Array<[Who, string]>> = {
@@ -264,20 +264,20 @@ const SCRIPT: Record<RadioId, Array<[Who, string]>> = {
     [3, "Or 'chiya ahead'. Either way, I'm going through."],
   ],
   midIn: [
-    ['DRAGON', 'KRRRAAASH! THE STORM ANSWERS TO VAJRA-NAG! YOUR LITTLE GUNS ARE THUNDER WITHOUT LIGHTNING!'],
-    [2, "A crystal dragon over Phewa?! That's not in any trekking brochure!"],
-    [1, 'When its crystals crackle it breathes lightning. Get underneath it or behind it! Aim for the head!'],
-    [4, "If it flies back into the clouds we can't touch it. Keep moving, the sky's about to strike!"],
-    [3, 'And if it screeches from off-screen, CROUCH. It swoops in low!'],
+    ['KRAMPUS', 'HEH-HEH-HEH... NAUGHTY LITTLE SOLDIERS. KRAMPUS HAS COME FOR YOU, AND HE DID NOT BRING PRESENTS!'],
+    [2, "A horned demon in chains?! That's no Pokhara local, that's a winter nightmare from the other side of the world!"],
+    [1, "He's fast and he hits like a truck. Keep your distance and pour it into his head!"],
+    [4, "When he drops his horns and paws the ground, he's about to charge. JUMP it, or get up on the stone ledges!"],
+    [3, "And when both fists go up, the ground's going to shake. Jump the shockwave!"],
   ],
   midHalf: [
-    ['DRAGON', 'YOU CRACK MY CRYSTALS?! THEN DANCE IN A THOUSAND BOLTS!'],
-    [3, "Its whole body is sparking now! It's like Kathmandu load-shedding in reverse!"],
+    ['KRAMPUS', 'YOU DARE?! KRAMPUS WILL DRAG YOU ALL DOWN THE MOUNTAIN IN HIS SACK!'],
+    [3, "His eyes are glowing like hot coals! He's even faster now!"],
   ],
   midDown: [
-    [2, 'The crystal dragon is going down! The purple crystals are shattering!'],
-    ['DRAGON', 'THE SKY... IS QUIET AGAIN. GUARD YOUR MOUNTAIN, LITTLE ONES... THE STRANGERS ARE NOT DONE...'],
-    [1, "It sank into the lake... like it's going back to sleep. Rest, old guardian."],
+    [2, "The demon's going down! That purple collar on his neck is sparking out!"],
+    ['KRAMPUS', 'THE CHAIN... IS BROKEN... KRAMPUS GOES HOME TO THE SNOW... BEWARE THE SKY-STRANGERS, LITTLE ONES...'],
+    [1, "He just... stomped off into the mist. Guess even demons get homesick."],
     [4, 'Supply drops on the ground! Grab everything!'],
     [1, 'The trail drops into the Seti gorge. Ciya Cafe is on the other side!'],
   ],
@@ -317,14 +317,14 @@ const SCRIPT: Record<RadioId, Array<[Who, string]>> = {
     [2, "Then aim for their weapons when you can. We bring them home after this."],
   ],
   lore4: [
-    [2, "That crystal dragon back there... it wasn't alien. It spoke our language."],
-    [4, "Vajra-Nag. My aaama used to tell stories about a storm serpent sleeping under Machhapuchhre, guarding the summit."],
-    [1, "Guarding the blindspot. That's why the aliens landed there. They didn't hide from the dragon, they went FOR it."],
-    [3, "So they woke up an ancient legend and pointed it at us. Rude."],
+    [2, "That horned demon back there... he wasn't from here. He sounded like an old winter story."],
+    [4, "Krampus. My cousin in Austria sends me videos every December. Guys in hairy costumes chasing kids with birch sticks."],
+    [1, "That was no costume. The Alienship has been collecting monsters from all over the world. The golem from Swan Lake, now him."],
+    [3, "So they're building a monster zoo and letting it loose on Pokhara. Rude."],
   ],
   lore5: [
-    [1, "Its crystals were glowing the same purple as the Alienship's engines."],
-    [2, "They're feeding on it. Using its storm to power something."],
+    [1, "That collar on his neck was glowing the same purple as the Alienship's engines."],
+    [2, "They're controlling them. Turning legends into attack dogs."],
     [4, "Which means whatever's left at the end of this trail is going to be even worse."],
   ],
   lore6: [
@@ -338,18 +338,18 @@ const SCRIPT: Record<RadioId, Array<[Who, string]>> = {
     [3, "Burn the nest, end the farm. Then chiya. Strictly in that order."],
   ],
   midTalk1: [
-    [4, "Vajra-Nag! We're not your enemy! Those purple crystals on your back... they're ALIEN!"],
-    ['DRAGON', 'SILENCE! THE SKY-STRANGERS FREED ME FROM A THOUSAND YEARS OF STONE. THEY GAVE ME NEW CRYSTALS. NEW THUNDER!'],
-    [1, "They didn't free you, they put a leash on you! Shoot the crystals, squad!"],
+    [4, "Hey, big guy! That purple collar on your neck... it's ALIEN! They're using you!"],
+    ['KRAMPUS', 'SILENCE! THE SKY-STRANGERS GAVE KRAMPUS A NEW HUNTING GROUND. A WHOLE MOUNTAIN OF NAUGHTY CHILDREN!'],
+    [1, "They put a leash on him! Aim for the head, squad!"],
   ],
   midTalk2: [
-    [2, "Every crystal we crack, it's roaring less like a monster and more like it's in pain!"],
-    ['DRAGON', 'THE VOICES... THEY WHISPER... THE MOUNTAIN... I WAS THE MOUNTAIN\'S GUARDIAN...'],
-    [3, "It's remembering! Keep it up, but don't get fried!"],
+    [2, "Every hit, he's growling less like a monster and more like he's in pain!"],
+    ['KRAMPUS', 'THE COLLAR... IT BURNS... KRAMPUS ONLY PUNISHES THE WICKED... WHO... IS WICKED HERE...?'],
+    [3, "He's fighting it! Keep it up, but don't get flattened!"],
   ],
   midTalk3: [
-    ['DRAGON', 'MAKE IT STOP! BREAK THE STAR-STONES... OR I WILL BREAK YOU!'],
-    [4, "It's almost free! Finish it, gently as a hail of bullets can be!"],
+    ['KRAMPUS', 'BREAK IT! BREAK THE COLLAR... OR KRAMPUS BREAKS YOU!'],
+    [4, "He's almost free! Finish it!"],
   ],
   finalPush: [
     [2, 'The ground is shaking... something HUGE is stomping this way!'],
@@ -374,7 +374,7 @@ const SCRIPT: Record<RadioId, Array<[Who, string]>> = {
 } as Record<RadioId, Array<[Who, string]>>;
 
 // ------------------------------------------------------------------ bosses
-type MidMode = 'enter' | 'hover' | 'breathWarn' | 'breath' | 'orbs' | 'stormUp' | 'storm' | 'stormDown' | 'swoopUp' | 'swoopWarn' | 'swoop' | 'slamUp' | 'slamAim' | 'slamFall' | 'slamLand' | 'takeoff' | 'die' | 'gone';
+type MidMode = 'enter' | 'intro' | 'stalk' | 'swipeWarn' | 'swipe' | 'slam' | 'taunt' | 'chargeWarn' | 'charge' | 'skid' | 'leapWarn' | 'leap' | 'land' | 'roar' | 'die' | 'gone';
 type GolemMode = 'enter' | 'intro' | 'stalk' | 'taunt' | 'dashWarn' | 'dash' | 'skid' | 'leapWarn' | 'leap' | 'land' | 'slam' | 'punch' | 'hop' | 'howl' | 'burrow' | 'rise' | 'die' | 'gone';
 
 // ------------------------------------------------------------------ the stage
@@ -440,12 +440,11 @@ export class ContraStage {
   private dev: { invuln: boolean } = { invuln: false };
   private devHint = 0;
   private mid = {
-    on: false, mode: 'enter' as MidMode, last: '' as MidMode | '', t: 0, n: 0, hit: false, hitMask: 0, x: 0, y: 0, vx: 0, vy: 0,
-    sx: 0, sy: 0, sd: 1, depth: 1, haze: 0, face: -1 as 1 | -1, yaw: 0.35, yawT: 0.35, pitch: 0, roll: 0,
-    flapPh: 0, beat: 1, beatT: 1, beatRate: 7.5, glide: 0, glideT: 0, tuck: 1, rest: 0, headYaw: -1.3, headPitch: 0, charge: 0,
-    hp: 1, max: 1, flash: 0, flashCd: 0, p2: false, halfSaid: false, talk: 0, cycle: 0, dissolve: 0, deadT: 0, boomT: 0, crashed: false, crashT: 0,
-    homeX: 0, beamA: 0, beamA0: 0, beamA1: 0, beamLen: 0, beamX: 0, beamY: 0, sfxT: 0, swoopDir: 1 as 1 | -1, slamX: 0,
-    trailT: 0, trail: [] as Array<{ x: number; y: number; a: number; d: number }>,
+    on: false, mode: 'enter' as MidMode, last: '' as MidMode | '', pick: '' as MidMode | '', t: 0, n: 0, hit: false, x: 0, y: GY, vx: 0, vy: 0, air: false,
+    face: -1 as 1 | -1, yaw: -Math.PI / 2 + 0.35, hp: 1, max: 1, flash: 0, flashCd: 0, p2: false, halfSaid: false, talk: 0, cycle: 0, homeX: 0,
+    clip: 'run' as KrampusClip, clipT: 0, clipSpeed: 1, prev: null as KrampusClip | null, prevT: 0, blend: 1,
+    squash: 0, lean: 0, glow: 0, fade: 0, deadT: 0, boomT: 0, trailT: 0, trail: [] as Array<{ x: number; y: number; a: number }>,
+    slashes: [] as Array<{ x: number; y: number; dir: 1 | -1; t: number; flip: boolean }>,
   };
   private golem = {
     on: false, mode: 'enter' as GolemMode, last: '' as GolemMode | '', pick: '' as GolemMode | '', t: 0, n: 0, hit: false, x: 0, y: GY, vx: 0, vy: 0, air: false,
@@ -493,7 +492,7 @@ export class ContraStage {
    *  (they used to stream in mid-stage), then one full frame offscreen, so the stage never hitches while playing */
   private loader: ShmupLoader | null = null;
   private warmSteps(fighters: FighterId[]): WarmStep[] {
-    ensureDragonModel();
+    ensureKrampusModel();
     ensureGolemModel();
     const fs = [...new Set(fighters)];
     return [
@@ -503,7 +502,14 @@ export class ContraStage {
       { ready: dinoFramesSettled },
       { ready: soldierFramesSettled },
       { ready: bridgeArtSettled },
-      { ready: dragonSettled, warm: () => void renderDragon(this.midPose(), Math.round(DRAGON_BOX * this.k)) },
+      {
+        ready: krampusSettled,
+        warm: () => {
+          // also crops his radio portrait now: his first lines play before he is ever drawn
+          const cv = renderKrampus(this.midPose(), Math.round(KRAMPUS_BOX * this.k));
+          if (cv && krampusPortraitUrl === '') krampusPortraitUrl = this.makeKrampusPortrait(cv);
+        },
+      },
       {
         ready: golemSettled,
         warm: () => {
@@ -1051,7 +1057,7 @@ export class ContraStage {
     }
     this.updateCamera(dt);
     // stream the boss models in ahead of their arenas (not all at once at stage start)
-    if (this.camX > this.level.midX - 5000) ensureDragonModel();
+    if (this.camX > this.level.midX - 5000) ensureKrampusModel();
     if (this.camX > this.level.finalX - 7000) ensureGolemModel();
     this.updateCues(dt);
     for (const h of this.heroes) this.updateHero(h, dt);
@@ -2347,7 +2353,7 @@ export class ContraStage {
       consider(e.x, SPEC[e.t].fly ? e.y : e.y - e.h * 0.5);
     }
     const m = this.mid;
-    if (m.on && m.mode !== 'die' && m.mode !== 'gone' && m.depth > 0.85) consider(m.x, m.y);
+    if (m.on && m.mode !== 'die' && m.mode !== 'gone' && m.fade < 0.5) consider(m.x, m.y - 210);
     const g = this.golem;
     if (g.on && g.mode !== 'die' && g.mode !== 'gone') consider(g.x, g.y - 230);
     const sp = Math.hypot(s.vx, s.vy) || 1;
@@ -2592,7 +2598,7 @@ export class ContraStage {
     const lines = SCRIPT[id];
     if (!lines || !lines.length) return;
     const out: RadioLine[] = lines.map(([who, text]) => {
-      if (who === 'DRAGON') return { tag: 'DRAGON', name: 'VAJRA-NAG, THE CRYSTAL STORM DRAGON', portrait: dragonPortraitUrl || this.midPic, color: '#7dd3fc', text, hostile: true };
+      if (who === 'KRAMPUS') return { tag: 'KRAMPUS', name: 'KRAMPUS, THE HORNED WINTER DEMON', portrait: krampusPortraitUrl || this.midPic, color: '#f87171', text, hostile: true };
       if (who === 'GOLEM') return { tag: 'GOLEM', name: 'DHUNGE DAITYA, THE STONE GOLEM', portrait: golemPortraitUrl || this.midPic, color: '#fdba74', text, hostile: true };
       const sp = this.speakers.get(who) ?? { name: `P${who}`, portrait: '/portraits/saroj.jpg', color: '#e2e8f0' };
       return { tag: `P${who}`, name: sp.name, portrait: sp.portrait, color: sp.color, text };
@@ -2600,7 +2606,13 @@ export class ContraStage {
     this.radio.play(out);
   }
 
-  // ------------------------------------------------------------ MID-BOSS: VAJRA-NAG, THE CRYSTAL STORM DRAGON (live 3D)
+  // ------------------------------------------------------------ MID-BOSS: KRAMPUS, THE HORNED WINTER DEMON (live 3D)
+  // The rigged Krampus (krampus3d): his own walk / run plus the stone golem's clips (same skeleton). He runs in and
+  // roars, stalks the heroes and hits HARD up close, but every move has a clear tell:
+  //   claw combo (a crouch, then two lunging rakes), the double-fist slam (angry_01: shockwaves roll out both ways,
+  //   jump them), a beckon (km_taunt) and a horn-down stampede across the arena (jump it or get up on a ledge), and a
+  //   leaping pounce that lands with a quake. Enraged at half health: faster, a second charge straight after the
+  //   first, and a roar that calls down strikes from the sky (warning columns first).
   private playerScale(): number {
     return 1 + 0.55 * (Math.max(1, this.heroes.length) - 1);
   }
@@ -2609,24 +2621,31 @@ export class ContraStage {
     const m = this.mid;
     m.on = true;
     m.t = 0;
-    m.max = m.hp = Math.round(324 * this.playerScale()); // -40%
+    m.max = m.hp = Math.round(340 * this.playerScale());
     m.p2 = false;
     m.halfSaid = false;
     m.talk = 0;
     m.cycle = 0;
     m.last = '';
-    m.dissolve = 0;
-    m.charge = 0;
+    m.pick = '';
+    m.fade = 0;
+    m.glow = 0;
     m.face = -1;
-    m.yaw = 0.2;
-    m.yawT = 0.2;
-    m.depth = 0.36;
-    m.haze = 0.6;
-    m.x = this.camX + this.VW + 260;
-    m.y = 150;
-    m.tuck = 1;
-    m.rest = 0;
+    m.yaw = -Math.PI / 2 + 0.35;
     m.trail.length = 0;
+    m.slashes.length = 0;
+    m.clip = 'run';
+    m.clipT = 0;
+    m.prev = null;
+    m.blend = 1;
+    m.squash = 0;
+    m.lean = 0;
+    m.x = this.camX + this.VW + 260;
+    m.y = this.golemFloor(m.x);
+    m.homeX = this.camX + this.VW - 300;
+    m.vx = 0;
+    m.vy = 0;
+    m.air = false;
     this.midSet('enter');
     this.trickle = null;
     this.hostApi.sound.playContraMusic('mid'); // same track as the first Quesadilla encounter
@@ -2639,94 +2658,70 @@ export class ContraStage {
     m.t = 0;
     m.n = 0;
     m.hit = false;
-    m.hitMask = 0;
-    m.sx = m.x;
-    m.sy = m.y;
-    m.sd = m.depth;
   }
 
-  /** tween the anchor from where the mode began toward (tx, ty, td) over D seconds */
-  private midFly(tx: number, ty: number, td: number, D: number): number {
+  /** switch the animation clip (cross-fades from the current one); same clip = keep playing unless restart */
+  private midClip(clip: KrampusClip, from = 0, restart = false): void {
     const m = this.mid;
-    const u = clamp(m.t / D, 0, 1);
-    const e = u * u * (3 - 2 * u);
-    m.x = m.sx + (tx - m.sx) * e;
-    m.y = m.sy + (ty - m.sy) * e;
-    m.depth = m.sd + (td - m.sd) * e;
-    return u;
+    if (clip === m.clip && !restart) return;
+    m.prev = m.clip;
+    m.prevT = m.clipT;
+    m.blend = 0;
+    m.clip = clip;
+    m.clipT = from;
   }
 
-  private midPose(): DragonPose {
+  private midPose(): KrampusPose {
     const m = this.mid;
-    const beat = Math.sin(m.flapPh);
-    const flight = { flap: -0.82 + beat * 0.68 * m.beat - m.glide * 0.18, fold: 1.05 + Math.sin(m.flapPh - 0.8) * 0.55 * m.beat };
     return {
       yaw: m.yaw,
-      pitch: m.pitch,
-      roll: m.roll,
-      flap: flight.flap + (0.05 - flight.flap) * m.rest,
-      fold: flight.fold * (1 - m.rest),
-      tuck: m.tuck,
-      tail: 1 - m.rest * 0.8,
-      headYaw: m.headYaw,
-      headPitch: m.headPitch,
-      charge: m.charge,
-      hurt: m.flash > 0 ? 0.28 : 0, // auto-fire keeps him flashing: keep it subtle so the hide never washes out
-      dissolve: m.dissolve,
-      // sky haze only while it is actually far back: a leftover haze value on the near dragon washed the hide out pale
-      haze: m.haze * clamp((1 - m.depth) / 0.3, 0, 1),
+      clip: m.clip,
+      t: m.clipT,
+      prev: m.prev,
+      prevT: m.prevT,
+      blend: m.blend,
+      squash: m.squash,
+      lean: m.lean,
+      hurt: m.flash > 0 ? 0.28 : 0,
+      glow: m.glow,
+      fade: m.fade,
       time: this.time,
     };
   }
 
-  /** world-space snout tip */
-  private midMouth(): { x: number; y: number } {
+  /** a point on Krampus: fwd world units ahead of him (along his facing), up above his feet */
+  private midAt(fwd: number, up: number): { x: number; y: number } {
     const m = this.mid;
-    const p = dragonMouth(this.midPose());
-    return { x: m.x + p.x * m.depth, y: m.y + p.y * m.depth };
+    return { x: m.x + m.face * fwd, y: m.y - up };
   }
 
-  /** 0 = miss, 1 = body, 2 = head (only reachable when it is close to the playfield) */
-  private midHitTest(x: number, y: number): 0 | 1 | 2 {
+  /** a melee strike: hits every hero overlapping the box once per move; groundOnly spares heroes up on a ledge or in
+   *  the air (the stampede: jump it) */
+  private midStrike(x0: number, y0: number, x1: number, y1: number, dmg: number, groundOnly = false): void {
     const m = this.mid;
-    if (m.depth < 0.8 || m.dissolve > 0.4 || m.mode === 'enter' || m.mode === 'die' || m.mode === 'gone') return 0;
-    if (m.y < -120 || m.x < this.camX - 300 || m.x > this.camX + this.VW + 300) return 0;
-    const d = m.depth;
-    const mo = this.midMouth();
-    if (Math.hypot(x - mo.x + m.face * 30 * d, y - mo.y) < 70 * d) return 2;
-    const ex = (x - m.x) / (200 * d);
-    const ey = (y - m.y - 10 * d) / (110 * d);
-    return ex * ex + ey * ey < 1 ? 1 : 0;
-  }
-
-  /** body contact against every hero, once per hero per move */
-  private midContact(dmg: number): void {
-    const m = this.mid;
-    if (m.depth < 0.8 || m.dissolve > 0.4) return;
-    const d = m.depth;
+    if (m.hit) return;
     for (const h of this.heroes) {
-      if (h.state !== 'play' || m.hitMask & (1 << h.idx)) continue;
-      const [x0, y0, x1, y1] = this.heroBox(h);
-      const cx = clamp(m.x, x0, x1);
-      const cy = clamp(m.y + 10 * d, y0, y1);
-      const ex = (cx - m.x) / (190 * d);
-      const ey = (cy - m.y - 10 * d) / (100 * d);
-      if (ex * ex + ey * ey < 1) {
-        m.hitMask |= 1 << h.idx;
+      if (h.state !== 'play' || h.invuln > 0) continue;
+      if (groundOnly && h.y < m.y - 100) continue;
+      const [hx0, hy0, hx1, hy1] = this.heroBox(h);
+      if (hx1 > Math.min(x0, x1) && hx0 < Math.max(x0, x1) && hy1 > y0 && hy0 < y1) {
         this.hurtHero(h, dmg, m.x);
+        m.hit = true;
         if (h.state === 'play') {
-          h.vy = -560;
+          h.vy = -640;
           h.ground = null;
+          h.x += (h.x < m.x ? -1 : 1) * 46;
         }
       }
     }
   }
 
-  /** feet-on-ground anchor height for a standing (landed) dragon */
-  private midStandY(x: number): number {
-    const p = this.midPose();
-    const foot = dragonPoint({ ...p, tuck: 0 }, -0.3, 0, 0.3);
-    return this.groundAt(x) - foot.y;
+  /** claw rake marks in the air in front of him */
+  private midSlash(flip: boolean): void {
+    const m = this.mid;
+    const p = this.midAt(150, 190);
+    m.slashes.push({ x: p.x, y: p.y, dir: m.face, t: 0, flip });
+    this.hostApi.sound.playWhoosh();
   }
 
   private updateMid(dt: number): void {
@@ -2734,384 +2729,285 @@ export class ContraStage {
     m.t += dt;
     m.flash = Math.max(0, m.flash - dt);
     m.flashCd -= dt;
-    const L = this.camX + 260;
-    const Rr = this.camX + this.VW - 260;
     const tgt = this.nearestHero(m.x, m.y);
-    const toward: 1 | -1 = tgt ? (tgt.x >= m.x ? 1 : -1) : -1;
+    const L = this.camX + 170;
+    const Rr = this.camX + this.VW - 170;
+    const dx = tgt ? tgt.x - m.x : -300;
+    const toward: 1 | -1 = dx >= 0 ? 1 : -1;
     const ease = (v: number, to: number, k: number) => v + (to - v) * Math.min(1, dt * k);
-    const seg = (a: number, b: number) => {
-      const u = clamp((m.t - a) / (b - a), 0, 1);
-      return u * u * (3 - 2 * u);
+    // turns through a 3/4 front view toward his facing (more toward the lens on the big moves)
+    const show = m.mode === 'intro' || m.mode === 'roar' || m.mode === 'taunt' || m.mode === 'slam';
+    const yawOff = 0.35 + (show ? 0.3 : 0);
+    const yawTo = m.face < 0 ? -Math.PI / 2 + yawOff : Math.PI / 2 - yawOff;
+    m.yaw = ease(m.yaw, yawTo, m.mode === 'charge' ? 5 : 8);
+    m.glow = ease(m.glow, m.p2 ? 1 : 0, 2);
+    m.clipT += dt * m.clipSpeed;
+    m.prevT += dt;
+    m.blend = Math.min(1, m.blend + dt / 0.18);
+    m.clipSpeed = 1;
+    for (const s of m.slashes) s.t += dt;
+    while (m.slashes.length && m.slashes[0].t > 0.3) m.slashes.shift();
+    const relax = (k: number) => {
+      m.squash = ease(m.squash, 0, k);
+      m.lean = ease(m.lean, 0, k);
     };
-    const px = m.x;
-    const py = m.y;
-    const hoverY = 300;
-    m.beatRate = 7.5;
-    m.beatT = 1;
-    m.glideT = 0;
-    let pitchT: number | null = null;
-    let rollT: number | null = null;
-    let headPitchT = 0.15;
-    let headYawT = -1.3;
-    let chargeT = m.p2 ? 0.16 : 0;
-    m.yawT = m.face < 0 ? 0.35 : Math.PI - 0.35;
+    const fly = () => {
+      m.vy += 2600 * dt;
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      const floor = this.golemFloor(m.x);
+      if (m.vy > 0 && m.y >= floor) {
+        m.y = floor;
+        m.air = false;
+        return true;
+      }
+      return false;
+    };
+    const dust = (x: number, n: number) => {
+      for (let i = 0; i < n; i++) this.spark(x + (R() - 0.5) * 60, m.y - 4, (R() - 0.5) * 260, -R() * 200, 0.5, 'rgba(170,150,120,0.85)', 600, 4 + R() * 3);
+    };
+    const fast = m.mode === 'charge' || m.mode === 'leap' || m.mode === 'swipe';
+    m.trailT -= dt;
+    if (fast && m.trailT <= 0) {
+      m.trailT = 0.05;
+      m.trail.push({ x: m.x, y: m.y, a: 1 });
+      if (m.trail.length > 6) m.trail.shift();
+    }
+    for (const t of m.trail) t.a -= dt * 3.4;
+    while (m.trail.length && m.trail[0].a <= 0) m.trail.shift();
 
     switch (m.mode) {
-      case 'enter': {
-        // far flyby in the clouds -> hard bank toward the lens -> dive at the camera -> flare + roar
-        const A = this.camX + this.VW + 260;
+      case 'enter':
+        // bursts in from the right at a run, skids to a stop
+        this.midClip('run');
+        m.clipSpeed = 1.15;
         m.face = -1;
-        if (m.t < 1.9) {
-          const u = m.t / 1.9;
-          m.x = A + (this.camX + 240 - A) * u;
-          m.y = 150 + Math.sin(m.t * 2.2) * 12;
-          m.depth = 0.36;
-          m.haze = 0.6;
-          m.yawT = 0.2;
-          m.beatRate = 8;
-          if (m.n === 0 && m.t > 0.25) {
-            m.n = 1;
-            this.flash = 0.35;
-            this.hostApi.sound.playConcussionThump();
-          }
-        } else if (m.t < 2.8) {
-          const u = seg(1.9, 2.8);
-          m.x = this.camX + 240 + (this.VW * 0.42 - 240) * u;
-          m.y = 150 + 60 * u;
-          m.depth = 0.36 + 0.26 * u;
-          m.haze = 0.6 - 0.3 * u;
-          m.yawT = Math.PI / 2 + 0.15;
-          rollT = 0.65 * Math.sin(u * Math.PI);
-          headYawT = -0.9;
-        } else if (m.t < 3.7) {
-          const u = seg(2.8, 3.7);
-          m.x = this.camX + this.VW * 0.42 + this.VW * 0.12 * u;
-          m.y = 210 + 110 * u;
-          m.depth = 0.62 + 0.63 * u;
-          m.haze = 0.3 * (1 - u);
-          m.yawT = Math.PI / 2 + 0.1;
-          pitchT = -0.4;
-          m.beatT = 0.25;
-          m.glideT = 1;
-          headYawT = -0.7;
-          headPitchT = 0.35;
-          if (m.n === 1) {
-            m.n = 2;
-            this.hostApi.sound.playDragonFlyby();
-          }
-        } else {
-          const u = seg(3.7, 4.5);
-          const hx = this.camX + this.VW - 330;
-          m.x = this.camX + this.VW * 0.54 + (hx - this.camX - this.VW * 0.54) * u;
-          m.y = 320 + (hoverY - 320) * u;
-          m.depth = 1.25 - 0.25 * u;
-          m.haze = 0;
-          m.yawT = Math.PI / 2 + 0.1 - (Math.PI / 2 + 0.1 - 0.35) * u;
-          pitchT = 0.35 * (1 - u);
-          m.beatRate = 10;
-          headYawT = -0.55;
-          headPitchT = -0.35;
-          chargeT = 0.9;
-          if (m.n === 2) {
-            m.n = 3;
-            this.hostApi.sound.playBossRoar();
-            this.shake = 16;
-            for (let i = 0; i < 18; i++) this.spark(m.x + (R() - 0.5) * 300, m.y + (R() - 0.5) * 200, (R() - 0.5) * 400, (R() - 0.5) * 400, 0.5, '#a5f3fc', 0, 3);
-          }
-          if (m.t > 5.0) {
-            m.homeX = hx;
-            this.midSet('hover');
-          }
+        m.lean = ease(m.lean, 0.18, 6);
+        m.x -= 720 * dt;
+        if (R() < 0.7) dust(m.x + 60, 1);
+        if (m.x <= m.homeX) {
+          m.x = m.homeX;
+          m.lean = -0.1;
+          this.hostApi.sound.playTireScreech();
+          dust(m.x - 40, 8);
+          this.midSet('intro');
+          this.midClip('km_battle_cry', 0, true);
+        }
+        break;
+      case 'intro':
+        relax(6);
+        m.face = toward;
+        if (m.n === 0 && m.clipT > 0.75) {
+          m.n = 1;
+          this.hostApi.sound.playBossRoar();
+          this.shake = 18;
+          this.flash = 0.25;
+          for (let i = 0; i < 16; i++) this.spark(m.x + (R() - 0.5) * 300, m.y - 4, (R() - 0.5) * 600, -R() * 300, 0.7, 'rgba(180,150,110,0.9)', 900, 4);
+        }
+        if (m.clipT > KRAMPUS_CLIP_LEN.km_battle_cry - 0.1) this.midSet('stalk');
+        break;
+      case 'stalk': {
+        relax(8);
+        m.face = toward;
+        const want = tgt ? tgt.x - m.face * 280 : m.x;
+        let v = clamp((want - m.x) * 2.6, -280, 280);
+        if (v * m.face < 0) v = clamp(v, -120, 120); // backing off: wary back-steps
+        if (Math.abs(v) < 24) v = 0;
+        m.vx = ease(m.vx, v * (m.p2 ? 1.2 : 1), 6);
+        m.x = clamp(m.x + m.vx * dt, L, Rr);
+        const spd = Math.abs(m.vx);
+        if (spd < 14) this.midClip('km_warrior_idle_b_inplace');
+        else {
+          this.midClip('walk');
+          m.clipSpeed = (Math.sign(m.vx * m.face) * spd) / 260;
+        }
+        if (m.t > (m.p2 ? 0.45 : 0.8) + R() * 0.3) {
+          m.vx = 0;
+          this.midPick(dx);
         }
         break;
       }
-      case 'hover': {
-        m.face = toward;
-        // holds its spot in the air (no drift, no bob) so the heroes get a real window to shoot it
-        m.x = ease(m.x, m.homeX, 4);
-        m.y = ease(m.y, hoverY, 4);
-        m.depth = ease(m.depth, 1, 4);
-        m.haze = ease(m.haze, 0, 4);
-        if (tgt) headPitchT = clamp(Math.atan2(tgt.y - 90 - m.y, Math.abs(tgt.x - m.x)) * 0.7, -0.3, 0.7);
-        if (m.t > (m.p2 ? 1.8 : 2.6)) this.midPick(tgt);
-        break;
-      }
-      case 'breathWarn': {
-        chargeT = 1;
-        m.beatRate = 6;
-        m.y = ease(m.y, hoverY - 20, 3);
-        const mo = this.midMouth();
-        headPitchT = clamp(Math.atan2(Math.sin(m.beamA0), Math.abs(Math.cos(m.beamA0))) * 0.8, -0.2, 0.9);
-        if (R() < 0.9) this.spark(mo.x, mo.y, (R() - 0.5) * 200, (R() - 0.5) * 200, 0.25, R() < 0.5 ? '#e0f2fe' : '#7dd3fc', 0, 2 + R() * 2);
-        if (m.t > (m.p2 ? 0.5 : 0.75)) {
-          this.midSet('breath');
+      case 'swipeWarn':
+        // the tell: a low crouch, claws back
+        this.midClip('km_warrior_idle_b_inplace');
+        m.lean = ease(m.lean, -0.16, 10);
+        m.squash = ease(m.squash, 0.12, 10);
+        if (m.t > (m.p2 ? 0.3 : 0.42)) {
+          this.midSet('swipe');
           this.hostApi.sound.playBossRoar();
         }
         break;
-      }
-      case 'breath': {
-        chargeT = 1;
-        m.beatRate = 6;
-        const D1 = 1.25;
-        const D2 = m.p2 ? 0.8 : 0;
-        const u = m.t < D1 ? seg(0, D1) : 1 - clamp((m.t - D1) / Math.max(0.01, D2), 0, 1);
-        m.beamA = m.beamA0 + (m.beamA1 - m.beamA0) * u;
-        headPitchT = clamp(Math.atan2(Math.sin(m.beamA), Math.abs(Math.cos(m.beamA))) * 0.8, -0.2, 0.9);
-        pitchT = 0.12; // recoil
-        this.midBeam(dt);
-        if (m.t > D1 + D2 + 0.15) {
-          m.beamLen = 0;
-          this.midSet('hover');
+      case 'swipe': {
+        // two lunging rakes (the run stride gives the lunging arms), a beat between them
+        this.midClip('run');
+        m.squash = ease(m.squash, 0, 10);
+        const t = m.t;
+        const lunge = (t < 0.22 || (t > 0.42 && t < 0.62)) ? 560 : 0;
+        m.clipSpeed = lunge ? 1.7 : 0.2;
+        m.lean = ease(m.lean, lunge ? 0.34 : -0.05, 12);
+        m.x = clamp(m.x + m.face * lunge * dt, L - 40, Rr + 40);
+        if (t >= 0.12 && m.n === 0) {
+          m.n = 1;
+          this.midSlash(false);
+        }
+        if (t >= 0.4 && m.n === 1) {
+          m.n = 2;
+          m.hit = false; // the second rake can land too
+        }
+        if (t >= 0.52 && m.n === 2) {
+          m.n = 3;
+          this.midSlash(true);
+        }
+        if ((t > 0.1 && t < 0.26) || (t > 0.5 && t < 0.66)) {
+          const a = this.midAt(20, 0);
+          const b = this.midAt(260, 0);
+          this.midStrike(a.x, m.y - 330, b.x, m.y - 30, 2);
+        }
+        if (t > 0.9) {
+          if (m.p2 && R() < 0.35) this.midSet('slam');
+          else this.midSet('stalk');
         }
         break;
       }
-      case 'orbs': {
-        // rears up and spits crackling ball lightning at the heroes
+      case 'slam': {
+        // both fists overhead, then down into the ground (impact ~2.62 s into angry_01)
+        m.face = m.n === 0 ? toward : m.face;
+        if (m.t === dt || m.clip !== 'angry_01') this.midClip('angry_01', 1.6, true);
+        m.clipSpeed = m.p2 ? 1.45 : 1.2;
+        relax(6);
+        if (m.clipT >= 2.62 && m.n === 0) {
+          m.n = 1;
+          const fist = this.midAt(120, 0);
+          this.golemShock(fist.x, this.golemFloor(fist.x), 1.3);
+          this.midStrike(fist.x - 120, m.y - 200, fist.x + 120, m.y + 10, 2);
+          m.squash = 0.12;
+        }
+        if (m.clipT >= 3.35) this.midSet('stalk');
+        break;
+      }
+      case 'taunt':
+        // the full beckon: "come here" (an opening to punish), then he comes himself
+        relax(8);
         m.face = toward;
-        chargeT = 0.8;
-        pitchT = m.t > 0.3 ? 0.35 : 0;
-        m.beatRate = 9;
-        headPitchT = 0.2;
-        const shots = m.p2 ? 5 : 3;
-        const k = Math.floor((m.t - 0.45) / 0.16);
-        if (m.t > 0.45 && k >= m.n && m.n < shots) {
-          m.n++;
-          const mo = this.midMouth();
-          const a = tgt ? Math.atan2(tgt.y - 80 - mo.y, tgt.x - mo.x) : Math.PI / 2;
-          const spread = (m.n - 1 - (shots - 1) / 2) * 0.17;
-          const b = this.bullet(mo.x, mo.y, Math.cos(a + spread) * 330, Math.sin(a + spread) * 330, 'plasma', 16, 1);
-          if (b) b.life = 4;
-          this.hostApi.sound.playCaptureZap();
-          for (let i = 0; i < 8; i++) this.spark(mo.x, mo.y, Math.cos(a) * 300 + (R() - 0.5) * 200, Math.sin(a) * 300 + (R() - 0.5) * 200, 0.3, '#bae6fd', 0, 3);
-        }
-        if (m.t > 0.6 + shots * 0.16 + 0.4) this.midSet('hover');
-        break;
-      }
-      case 'stormUp': {
-        // soars far back into the clouds, out of reach
-        const u = this.midFly(this.camX + this.VW * 0.5, 150, 0.48, 1.2);
-        m.haze = 0.45 * u;
-        m.yawT = -Math.PI / 2 + (m.face < 0 ? -0.5 : 0.5); // flies away from the lens
-        pitchT = 0.3;
-        m.beatRate = 10;
-        if (u >= 1) this.midSet('storm');
-        break;
-      }
-      case 'storm': {
-        // hangs in the storm clouds and calls lightning down on the heroes
-        m.face = toward;
-        m.y = 150 + Math.sin(this.time * 1.7) * 10;
-        m.haze = 0.45;
-        chargeT = 1;
-        m.yawT = Math.PI / 2 + toward * -0.6; // looking down at the arena
-        headYawT = -0.8;
-        headPitchT = 0.5;
-        const D = m.p2 ? 3.4 : 2.6;
-        const every = m.p2 ? 0.26 : 0.36;
-        if (m.t > 0.3 && m.t < D - 0.6 && Math.floor(m.t / every) > m.n) {
-          m.n = Math.floor(m.t / every);
-          const live = this.heroes.filter((h) => h.state === 'play');
-          const h = live.length ? live[m.n % live.length] : null;
-          const x = clamp((h ? h.x + h.vx * 0.5 : this.camX + R() * this.VW) + (R() - 0.5) * 140, this.camX + 40, this.camX + this.VW - 40);
-          this.bolts.push({ x, t: -0.7 });
-          if (R() < 0.35) this.flash = Math.max(this.flash, 0.15);
-        }
-        if (m.t > D) {
-          m.homeX = tgt && tgt.x < this.camX + this.VW / 2 ? Rr : L;
-          this.midSet('stormDown');
-        }
-        break;
-      }
-      case 'stormDown': {
-        // dives back out of the clouds straight at the lens, then levels out
-        const u = this.midFly(m.homeX, hoverY, 1, 1.0);
-        m.haze = 0.45 * (1 - u);
-        m.yawT = Math.PI / 2 + 0.1;
-        pitchT = -0.35 * (1 - u);
-        m.beatT = 0.4;
-        m.glideT = 1;
-        if (u >= 1) {
-          m.face = toward;
-          this.midSet('hover');
-        }
-        break;
-      }
-      case 'swoopUp': {
-        // climbs out over the top of the screen
-        const u = this.midFly(m.sx - m.face * 120, -320, 1, 0.75);
-        pitchT = 0.5;
-        m.beatRate = 11;
-        if (u >= 1) {
-          m.swoopDir = tgt && tgt.x > this.camX + this.VW / 2 ? -1 : 1;
-          if (R() < 0.3) m.swoopDir = (m.swoopDir * -1) as 1 | -1;
-          this.midSet('swoopWarn');
+        this.midClip('km_taunt', 0);
+        m.clipSpeed = m.p2 ? 1.3 : 1;
+        if (m.clipT >= KRAMPUS_CLIP_LEN.km_taunt - 0.15) {
+          this.midSet('chargeWarn');
           this.hostApi.sound.playLockOnBeep(2);
         }
         break;
-      }
-      case 'swoopWarn':
-        m.y = -400;
-        if (m.t > (m.p2 ? 0.55 : 0.8)) {
-          this.midSet('swoop');
-          this.hostApi.sound.playDragonFlyby();
+      case 'chargeWarn':
+        // the tell: head down, pawing the ground, dust kicking back
+        this.midClip('km_warrior_idle_b_inplace');
+        m.lean = ease(m.lean, 0.28, 8);
+        m.squash = ease(m.squash, 0.08, 8);
+        if (R() < 0.6) this.spark(m.x - m.face * 40, m.y - 4, -m.face * (80 + R() * 160), -R() * 180, 0.5, 'rgba(170,150,120,0.85)', 600, 4);
+        if (m.t > (m.p2 ? 0.45 : 0.65)) {
+          this.midSet('charge');
+          this.hostApi.sound.playBossRoar();
         }
         break;
-      case 'swoop': {
-        // a low strafing pass across the whole arena: crouch under it
-        const D = m.p2 ? 1.0 : 1.2;
-        const u = clamp(m.t / D, 0, 1);
-        const dir = m.swoopDir;
-        const x0 = dir > 0 ? this.camX - 320 : this.camX + this.VW + 320;
-        m.x = x0 + dir * (this.VW + 640) * u;
-        const low = GY - 228;
-        m.y = low + (60 - low) * (2 * u - 1) * (2 * u - 1);
-        m.depth = 1;
-        m.haze = 0;
-        m.face = dir;
-        m.yawT = dir < 0 ? 0.35 : Math.PI - 0.35;
-        m.yaw = m.yawT;
-        m.beatT = 0.15;
-        m.glideT = 1;
-        rollT = -dir * 0.25;
-        headPitchT = 0.25;
-        if (m.y > low - 60) this.midContact(2);
-        if (u >= 1) {
-          m.homeX = dir > 0 ? Rr : L;
-          m.x = m.homeX;
-          m.y = -300;
-          this.midSet('stormDown');
+      case 'charge': {
+        // horn-down stampede across the arena: jump it, or stand on a ledge
+        this.midClip('run');
+        const sp = m.p2 ? 1150 : 950;
+        m.clipSpeed = sp / 620;
+        m.lean = ease(m.lean, 0.32, 8);
+        m.squash = ease(m.squash, 0, 8);
+        m.x += m.face * sp * dt;
+        if (R() < 0.8) dust(m.x - m.face * 80, 1);
+        if (Math.floor(m.clipT / (KRAMPUS_CLIP_LEN.run / 2)) !== m.n) {
+          m.n = Math.floor(m.clipT / (KRAMPUS_CLIP_LEN.run / 2));
+          this.shake = Math.max(this.shake, 4);
+        }
+        this.midStrike(m.x - 130, m.y - 300, m.x + 130, m.y, 2, true);
+        if ((m.face < 0 && m.x <= L) || (m.face > 0 && m.x >= Rr) || m.t > 2.3) {
+          m.x = clamp(m.x, L, Rr);
+          this.midSet('skid');
+          this.hostApi.sound.playTireScreech();
         }
         break;
       }
-      case 'slamUp': {
-        const u = this.midFly(m.sx, -360, 1, 0.6);
-        pitchT = 0.6;
-        m.beatRate = 12;
-        if (u >= 1) {
-          m.slamX = tgt ? tgt.x : this.camX + this.VW / 2;
-          this.midSet('slamAim');
-          this.hostApi.sound.playLockOnBeep(2);
-        }
-        break;
-      }
-      case 'slamAim': {
-        const D = m.p2 ? 0.7 : 1.0;
-        if (tgt && m.t < D - 0.25) m.slamX = ease(m.slamX, tgt.x, 6);
-        m.slamX = clamp(m.slamX, this.camX + 200, this.camX + this.VW - 200);
-        m.x = m.slamX;
-        m.y = -360;
-        if (m.t > D) {
+      case 'skid':
+        this.midClip('km_warrior_idle_b_inplace');
+        m.lean = ease(m.lean, -0.15, 10);
+        if (R() < 0.7) dust(m.x + m.face * 90, 1);
+        if (m.t > 0.45) {
           m.face = toward;
-          m.yaw = m.yawT = m.face < 0 ? 0.35 : Math.PI - 0.35;
-          this.midSet('slamFall');
+          if (m.p2 && m.last === 'charge' && R() < 0.45) this.midSet('chargeWarn');
+          else this.midSet('stalk');
         }
         break;
-      }
-      case 'slamFall': {
-        // plummets feet-first and lands with a crystal shockwave
-        m.tuck = ease(m.tuck, 0, 14);
-        m.rest = ease(m.rest, 1, 10);
-        m.beatT = 0;
-        const sy = this.midStandY(m.x);
-        m.y = Math.min(sy, -360 + 2400 * m.t * m.t + 600 * m.t);
-        pitchT = 0;
-        if (m.y >= sy) {
-          m.y = sy;
-          const gx = m.x;
-          const gy = this.groundAt(gx);
-          this.shake = 22;
-          this.hostApi.sound.playSlam();
-          this.hostApi.sound.playShmupBoom(true);
-          this.boom(gx, gy - 20, 140);
-          this.bullet(gx - 140, gy - 14, -560, 0, 'wave', 26, 1);
-          this.bullet(gx + 140, gy - 14, 560, 0, 'wave', 26, 1);
-          const n = m.p2 ? 9 : 6;
-          for (let i = 0; i < n; i++) this.bullet(gx + (R() - 0.5) * 120, gy - 40, (R() - 0.5) * 760, -680 - R() * 420, 'rock', 12, 1);
-          for (let i = 0; i < 22; i++) this.spark(gx + (R() - 0.5) * 260, gy - 8, (R() - 0.5) * 700, -R() * 600, 0.7, R() < 0.5 ? '#c4b5fd' : '#a5f3fc', 1200, 3 + R() * 3);
-          for (const h of this.heroes) if (h.state === 'play' && Math.abs(h.x - gx) < 170 && Math.abs(h.y - gy) < 80) this.hurtHero(h, 2, gx);
-          this.midSet('slamLand');
-        }
-        break;
-      }
-      case 'slamLand': {
-        // grounded: a big damage window, then a tail whip behind it before taking off
-        m.tuck = 0;
-        m.rest = 1;
-        m.beatT = 0;
-        m.y = this.midStandY(m.x);
-        headPitchT = m.t < 0.4 ? -0.3 : 0.2;
-        headYawT = -0.9;
-        if (m.t > 0.55 && m.t < 0.8) {
-          // tail whip: the body twists, the tail sweeps the ground behind
-          m.yaw = m.yawT + Math.sin(((m.t - 0.55) / 0.25) * Math.PI) * 0.6 * -m.face;
-          if (m.n === 0) {
-            m.n = 1;
-            this.hostApi.sound.playWhoosh();
-          }
-          for (const h of this.heroes) {
-            if (h.state !== 'play' || m.hitMask & (1 << h.idx)) continue;
-            const bx = m.x - m.face * 230;
-            if (Math.abs(h.x - bx) < 190 && h.y > m.y) {
-              m.hitMask |= 1 << h.idx;
-              this.hurtHero(h, 2, m.x);
-            }
-          }
-        }
-        if (m.t > (m.p2 ? 1.0 : 1.5)) {
-          m.homeX = m.x < this.camX + this.VW / 2 ? L : Rr;
-          this.midSet('takeoff');
+      case 'leapWarn':
+        m.face = toward;
+        this.midClip('km_warrior_idle_b_inplace');
+        m.squash = ease(m.squash, 0.22, 12);
+        if (m.t > (m.p2 ? 0.3 : 0.45)) {
+          const tx = clamp(tgt ? tgt.x + tgt.vx * 0.25 : m.x, L - 40, Rr + 40);
+          const T = 0.9;
+          m.vx = (tx - m.x) / T;
+          m.vy = -0.5 * 2600 * T;
+          m.air = true;
+          this.midSet('leap');
+          this.midClip('run', 0.27, true);
           this.hostApi.sound.playWhoosh();
         }
         break;
-      }
-      case 'takeoff': {
-        const u = this.midFly(m.homeX, hoverY, 1, 0.9);
-        m.tuck = ease(m.tuck, 1, 4);
-        m.rest = ease(m.rest, 0, 6);
-        m.beatRate = 12;
-        pitchT = 0.3 * (1 - u);
-        if (u >= 1) this.midSet('hover');
+      case 'leap': {
+        m.clipSpeed = 0;
+        m.squash = ease(m.squash, -0.06, 12);
+        m.lean = clamp(m.vy / 3000, -0.2, 0.3);
+        const lead = this.midAt(50, 0);
+        this.midStrike(lead.x - 110, m.y - 330, lead.x + 110, m.y + 10, 2);
+        if (fly()) {
+          m.vx = 0;
+          m.lean = 0;
+          this.golemShock(m.x + m.face * 60, m.y, 1.1);
+          this.midSet('land');
+        }
         break;
       }
+      case 'land':
+        this.midClip('km_warrior_idle_b_inplace');
+        m.squash = ease(m.squash, m.t < 0.15 ? 0.16 : 0, 16);
+        if (m.t > 0.35) {
+          if (m.p2 && R() < 0.5) this.midSet('swipeWarn');
+          else this.midSet('stalk');
+        }
+        break;
+      case 'roar':
+        // enraged: a roar that calls strikes down from the sky on every hero (warning columns first)
+        relax(6);
+        m.face = toward;
+        if (m.t === dt || m.clip !== 'km_battle_cry') this.midClip('km_battle_cry', 0, true);
+        if (m.n === 0 && m.clipT > 0.75) {
+          m.n = 1;
+          this.hostApi.sound.playBossRoar();
+          this.shake = 14;
+          this.flash = 0.3;
+          for (const h of this.heroes) if (h.state === 'play') this.bolts.push({ x: h.x, t: -0.95 });
+          this.bolts.push({ x: this.camX + 140 + R() * (this.VW - 280), t: -1.15 });
+        }
+        if (m.clipT > KRAMPUS_CLIP_LEN.km_battle_cry - 0.1) this.midSet('stalk');
+        break;
       case 'die': {
-        // electrocuted by its own storm: spins down, crashes, shatters into crystal dust
+        // one last roar, then he fades into the mist
         m.deadT += dt;
         m.boomT -= dt;
-        chargeT = 0.6 + 0.4 * Math.sin(this.time * 40);
-        m.beatT = 0.2;
-        m.depth = ease(m.depth, 1, 2);
-        m.haze = 0;
-        const gy = this.groundAt(m.x) - 150; // lying on its side after the crash
-        if (!m.crashed) {
-          m.vy += 1400 * dt;
-          m.y += m.vy * dt;
-          m.x += m.face * 120 * dt;
-          m.roll += dt * 4.5;
-          rollT = m.roll;
-          pitchT = -0.5;
-          if (m.y >= gy) {
-            m.y = gy;
-            m.crashed = true;
-            m.crashT = m.deadT;
-            m.roll = 0.9;
-            this.shake = 26;
-            this.boom(m.x, this.groundAt(m.x) - 40, 180);
-            this.hostApi.sound.playBigExplosion(0.8);
-            for (let i = 0; i < 30; i++) this.spark(m.x + (R() - 0.5) * 400, this.groundAt(m.x) - 10, (R() - 0.5) * 800, -R() * 700, 0.8, R() < 0.5 ? '#c4b5fd' : '#a5f3fc', 1300, 3 + R() * 3);
-          }
-        } else {
-          m.y = gy;
-          rollT = 0.9;
-          m.tuck = ease(m.tuck, 0.3, 2);
-          m.dissolve = clamp((m.deadT - m.crashT - 0.5) / 2.2, 0, 1);
-        }
-        if (m.boomT <= 0 && m.dissolve < 0.8) {
-          m.boomT = 0.14;
-          this.boom(m.x + (R() - 0.5) * 380, m.y + (R() - 0.5) * 240, 60 + R() * 70);
+        if (m.clip !== 'km_battle_cry') this.midClip('km_battle_cry', 0, true);
+        m.clipSpeed = 0.55;
+        m.glow = 1.5;
+        m.lean = ease(m.lean, 0.18, 1.2);
+        m.fade = clamp((m.deadT - 1.8) / 2.4, 0, 1);
+        if (m.air) fly();
+        if (m.boomT <= 0 && m.deadT < 3.8) {
+          m.boomT = 0.13;
+          this.boom(m.x + (R() - 0.5) * 300, m.y - 40 - R() * 320, 60 + R() * 70);
           this.hostApi.sound.playShmupBoom(R() < 0.4);
+          this.shake = Math.max(this.shake, 6);
         }
-        if (R() < 0.7) this.spark(m.x + (R() - 0.5) * 360, m.y + (R() - 0.5) * 220, (R() - 0.5) * 200, -80 - R() * 200, 0.7, R() < 0.5 ? '#e0f2fe' : '#c4b5fd', -40, 2 + R() * 2);
-        if (m.crashed && m.dissolve >= 1) {
+        if (R() < 0.7) this.spark(m.x + (R() - 0.5) * 260, m.y - R() * 340, (R() - 0.5) * 200, -80 - R() * 160, 0.9, R() < 0.5 ? '#fca5a5' : '#e2e8f0', -40, 2 + R() * 2);
+        if (m.deadT > 4.3) {
           this.flash = 0.8;
           m.on = false;
           m.mode = 'gone';
@@ -3125,140 +3021,83 @@ export class ContraStage {
           this.say('midDown');
           this.hostApi.sound.playContraMusic(false);
         }
-        break;
+        return;
       }
       case 'gone':
         return;
     }
-
-    // ---- shared animation: wingbeat, facing turn, bank / pitch from velocity, head tracking, charge
-    if (m.mode !== 'die' && m.mode !== 'slamFall' && m.mode !== 'slamLand') {
-      m.tuck = ease(m.tuck, 1, 3);
-      m.rest = ease(m.rest, 0, 4);
+    if (!m.air) m.y = this.golemFloor(m.x);
+    // brushing past him hurts (heroes on a ledge or jumping over him are clear)
+    if (m.fade < 0.5 && m.mode !== 'charge') {
+      for (const h of this.heroes) {
+        if (h.state !== 'play' || h.invuln > 0 || h.y < m.y - 100) continue;
+        const [x0, y0, x1, y1] = this.heroBox(h);
+        if (x1 > m.x - 80 && x0 < m.x + 80 && y1 > m.y - 300 && y0 < m.y) this.hurtHero(h, 1, m.x);
+      }
     }
-    m.beat = ease(m.beat, m.beatT, 4);
-    m.glide = ease(m.glide, m.glideT, 4);
-    const prevSin = Math.sin(m.flapPh);
-    m.flapPh += dt * m.beatRate * (0.4 + m.beat * 0.6);
-    if (prevSin > 0 && Math.sin(m.flapPh) <= 0 && m.depth > 0.8 && m.beat > 0.6 && m.y > -100 && R() < 0.5) this.hostApi.sound.playWhoosh();
-    if (m.mode !== 'swoop' && m.mode !== 'slamLand') m.yaw = ease(m.yaw, m.yawT, 4.5);
-    const vx = dt > 0 ? (m.x - px) / dt : 0;
-    const vy = dt > 0 ? (m.y - py) / dt : 0;
-    m.pitch = ease(m.pitch, pitchT ?? clamp(-vy / 1100, -0.5, 0.45), 4);
-    if (m.mode !== 'die') m.roll = ease(m.roll, rollT ?? clamp(-vx / 1500, -0.5, 0.5) + (m.yawT - m.yaw) * 0.35, 3.5);
-    m.headYaw = ease(m.headYaw, headYawT, 4);
-    m.headPitch = ease(m.headPitch, headPitchT, 5);
-    m.charge = ease(m.charge, chargeT, 5);
-    // afterimages on the fast passes
-    const fast = m.mode === 'swoop' || m.mode === 'stormDown' || (m.mode === 'enter' && m.t > 2.8 && m.t < 3.8);
-    m.trailT -= dt;
-    if (fast && m.trailT <= 0) {
-      m.trailT = 0.05;
-      m.trail.push({ x: m.x, y: m.y, a: 1, d: m.depth });
-      if (m.trail.length > 6) m.trail.shift();
-    }
-    for (const t of m.trail) t.a -= dt * 3.4;
-    while (m.trail.length && m.trail[0].a <= 0) m.trail.shift();
-    // brushing past the dragon hurts too (not while it is far away or slamming)
-    if (m.mode === 'hover' || m.mode === 'orbs' || m.mode === 'breathWarn' || m.mode === 'breath' || m.mode === 'takeoff' || m.mode === 'slamLand') {
-      m.hitMask = m.mode === 'slamLand' ? m.hitMask : 0;
-      if (m.mode !== 'slamLand') this.midContact(1);
-    }
-    if (m.mode !== 'die' && m.talk < 1 && m.hp < m.max * 0.8) {
+    if (m.talk < 1 && m.hp < m.max * 0.8) {
       m.talk = 1;
       this.say('midTalk1');
-    } else if (m.mode !== 'die' && m.talk < 2 && m.halfSaid && m.hp < m.max * 0.38) {
+    } else if (m.talk < 2 && m.halfSaid && m.hp < m.max * 0.38) {
       m.talk = 2;
       this.say('midTalk2');
-    } else if (m.mode !== 'die' && m.talk < 3 && m.hp < m.max * 0.15) {
+    } else if (m.talk < 3 && m.hp < m.max * 0.15) {
       m.talk = 3;
       this.say('midTalk3');
     }
-    if (!m.halfSaid && m.hp < m.max * 0.5 && m.mode !== 'die') {
+    if (!m.halfSaid && m.hp < m.max * 0.5) {
       m.halfSaid = true;
       m.p2 = true;
       this.say('midHalf');
       this.flash = 0.5;
       this.hostApi.sound.playBossRoar();
-      for (let i = 0; i < 28; i++) this.spark(m.x + (R() - 0.5) * 360, m.y + (R() - 0.5) * 240, (R() - 0.5) * 600, (R() - 0.5) * 600, 0.7, '#a5f3fc', 0, 3);
+      for (let i = 0; i < 28; i++) this.spark(m.x + (R() - 0.5) * 300, m.y - R() * 360, (R() - 0.5) * 500, -R() * 500, 0.8, '#f87171', 300, 3);
     }
   }
 
-  /** next attack: never the same twice in a row, a storm every fifth pick */
-  private midPick(tgt: Hero | null): void {
+  /** next attack from range, never the same one twice in a row */
+  private midPick(dx: number): void {
     const m = this.mid;
+    const dist = Math.abs(dx);
+    let opts: MidMode[];
+    if (dist < 300) opts = ['swipeWarn', 'slam', 'swipeWarn', 'leapWarn'];
+    else if (dist < 620) opts = ['chargeWarn', 'leapWarn', 'swipeWarn'];
+    else opts = ['chargeWarn', 'leapWarn', 'taunt'];
+    if (m.p2) opts.push('roar', 'chargeWarn');
+    if (m.p2 && m.cycle % 5 === 4) opts = ['roar'];
     m.cycle++;
-    let opts: MidMode[] = ['breathWarn', 'orbs', 'swoopUp', 'slamUp', 'breathWarn'];
-    if (m.p2) opts.push('orbs', 'slamUp');
-    if (m.cycle % 7 === 0) opts = ['stormUp'];
-    let next = opts[Math.floor(R() * opts.length)];
-    if (next === m.last && opts.length > 1) next = opts[(opts.indexOf(next) + 1) % opts.length];
-    if (next === 'breathWarn') {
-      // the sweep starts under the dragon and rakes outward past the target
-      m.face = tgt ? (tgt.x >= m.x ? 1 : -1) : m.face;
-      const mo = this.midMouth();
-      const nearX = m.x + m.face * 90;
-      const farX = (tgt ? tgt.x : m.x + m.face * 500) + m.face * 380;
-      m.beamA0 = Math.atan2(GY - mo.y, nearX - mo.x);
-      m.beamA1 = Math.atan2(GY - mo.y, farX - mo.x);
-      this.hostApi.sound.playLockOnBeep(1);
-    }
+    const fresh = opts.filter((o) => o !== m.pick);
+    if (fresh.length) opts = fresh;
+    const next = opts[Math.floor(R() * opts.length)];
+    m.pick = next;
+    m.face = dx >= 0 ? 1 : -1;
     this.midSet(next);
-  }
-
-  /** the lightning breath: a jagged beam from the snout to wherever it meets the ground */
-  private midBeam(dt: number): void {
-    const m = this.mid;
-    const mo = this.midMouth();
-    const cx = Math.cos(m.beamA);
-    const cy = Math.sin(m.beamA);
-    let len = 0;
-    let ex = mo.x;
-    let ey = mo.y;
-    for (; len < 1700; len += 16) {
-      ex = mo.x + cx * len;
-      ey = mo.y + cy * len;
-      if (ey >= this.groundAt(ex) - 2 || ex < this.camX - 100 || ex > this.camX + this.VW + 100) break;
-    }
-    m.beamLen = len;
-    m.beamX = ex;
-    m.beamY = ey;
-    m.sfxT -= dt;
-    if (m.sfxT <= 0) {
-      m.sfxT = 0.11;
-      this.hostApi.sound.playCaptureZap();
-      this.boom(ex, ey - 12, 46);
-    }
-    for (let i = 0; i < 3; i++) this.spark(ex, ey - 4, (R() - 0.5) * 500, -R() * 500, 0.45, R() < 0.5 ? '#e0f2fe' : '#7dd3fc', 1100, 2 + R() * 2);
-    this.shake = Math.max(this.shake, 4);
-    for (const h of this.heroes) {
-      if (h.state !== 'play' || h.sub) continue;
-      const [x0, y0, x1, y1] = this.heroBox(h);
-      const hx = (x0 + x1) / 2;
-      const hy = (y0 + y1) / 2;
-      const t = clamp((hx - mo.x) * cx + (hy - mo.y) * cy, 0, len);
-      const d = Math.hypot(mo.x + cx * t - hx, mo.y + cy * t - hy);
-      if (d < 26 + (y1 - y0) / 2 * 0.6) this.hurtHero(h, 1, mo.x);
-    }
+    if (next === 'chargeWarn' || next === 'swipeWarn' || next === 'roar') this.hostApi.sound.playLockOnBeep(next === 'swipeWarn' ? 1 : 2);
   }
 
   private shotVsMid(s: Shot): void {
-    const zone = this.midHitTest(s.x, s.y);
-    if (!zone) return;
+    const m = this.mid;
+    if (m.fade > 0.5 || m.mode === 'enter') return;
+    const head = this.midAt(24, 318);
+    const inHead = Math.abs(s.x - head.x) < 58 && Math.abs(s.y - head.y) < 52;
+    const body = this.midAt(0, 200);
+    const inBody = Math.abs(s.x - body.x) < 105 && Math.abs(s.y - body.y) < 115;
+    const legs = Math.abs(s.x - m.x) < 90 && s.y > m.y - 110 && s.y < m.y;
+    if (!inHead && !inBody && !legs) return;
     if (s.pierce) {
       if (s.hits.includes(-1)) return;
       s.hits.push(-1);
     }
-    this.hurtMid(s.dmg * (zone === 2 ? 1.5 : 0.8), s.owner, false);
+    this.hurtMid(s.dmg * (inHead ? 1.4 : 0.8), s.owner, false);
     this.impact(s);
-    // crystal chips
-    for (let i = 0; i < 2; i++) this.spark(s.x, s.y, -s.vx * 0.15 + (R() - 0.5) * 220, -R() * 220, 0.3, zone === 2 ? '#f0abfc' : '#c4b5fd', 700, 2);
+    if (inHead) this.spark(s.x, s.y, (R() - 0.5) * 200, -R() * 200, 0.35, '#fca5a5', 300, 3);
+    else if (R() < 0.4) this.spark(s.x, s.y, (R() - 0.5) * 240, -R() * 240, 0.4, 'rgba(90,70,60,0.95)', 900, 3);
     if (!s.pierce) s.on = false;
   }
 
   private hurtMid(dmg: number, owner: number, _splash: boolean): void {
     const m = this.mid;
-    if (m.mode === 'enter' || m.mode === 'die' || m.mode === 'gone' || m.depth < 0.8 || m.y < -120) return;
+    if (m.mode === 'enter' || m.mode === 'die' || m.mode === 'gone' || m.fade > 0.5) return;
     m.hp -= dmg;
     if (m.flashCd <= 0) {
       m.flash = 0.05;
@@ -3271,10 +3110,10 @@ export class ContraStage {
       this.midSet('die');
       m.deadT = 0;
       m.boomT = 0;
-      m.vy = -200;
-      m.crashed = false;
-      m.beamLen = 0;
+      m.fade = 0;
+      m.vx = 0;
       m.trail.length = 0;
+      m.slashes.length = 0;
       this.bolts.length = 0;
       for (const b of this.ebul) b.on = false;
       this.hostApi.sound.playBossRoar();
@@ -3988,13 +3827,6 @@ export class ContraStage {
       ctx.globalAlpha = 1;
     };
     if (z === 3 || (z === 2 && blend < 1)) tileLayer(this.night(L.ruins), 0.45, GY - 420 + 10, z === 3 ? blend : 0);
-    // the crystal dragon far back in the sky flies behind the jungle
-    if (this.mid.on && this.midLayer() === 'far') {
-      ctx.save();
-      ctx.setTransform(k, 0, 0, k, sx - this.camX * k, top + sy);
-      this.drawMid(ctx);
-      ctx.restore();
-    }
     const T = terrainArt();
     if (T) {
       // a back row of darker moonlit palms at 0.6 parallax (deterministic, no tiling seams)
@@ -4045,7 +3877,7 @@ export class ContraStage {
     this.drawObst(ctx, camL, camR);
     this.drawPicks(ctx);
     this.drawEnemies(ctx, camL, camR);
-    if (this.mid.on && this.midLayer() === 'mid') this.drawMid(ctx);
+    if (this.mid.on) this.drawMid(ctx);
     this.drawBolts(ctx);
     if (this.golem.on) this.drawGolem(ctx);
     for (const h of this.heroes) this.drawHero(ctx, h);
@@ -4055,7 +3887,6 @@ export class ContraStage {
     this.drawShots(ctx);
     this.drawEBullets(ctx);
     this.drawFx(ctx);
-    if (this.mid.on && this.midLayer() === 'near') this.drawMid(ctx); // diving at the lens: over everything
     // foreground ferns
     const L = this.layers;
     if (T) this.drawUnderbrush(ctx, T, camL, camR, true);
@@ -5236,202 +5067,89 @@ export class ContraStage {
   }
 
   // ------------------------------------------------------------ boss drawing
-  /** the dragon in one of three layers: 'far' (behind the jungle, hazed), 'mid' (with the enemies), 'near' (over everything) */
-  private midLayer(): 'far' | 'mid' | 'near' {
-    const d = this.mid.depth;
-    return d < 0.75 ? 'far' : d > 1.06 ? 'near' : 'mid';
-  }
-
-  /** drawn in world space (the caller sets the world transform) */
   private drawMid(ctx: CanvasRenderingContext2D): void {
     const m = this.mid;
-    const d = m.depth;
-    if (m.mode === 'swoopWarn' || m.mode === 'slamAim') {
-      this.drawMidWarn(ctx);
-      return;
-    }
-    const pose = this.midPose();
-    // ground shadow (only near the playfield)
-    if (d > 0.8 && m.dissolve < 0.9) {
-      const gy = this.groundAt(m.x);
-      const alt = clamp((gy - m.y) / 520, 0, 1);
-      ctx.fillStyle = `rgba(0,0,0,${0.32 * (1 - alt * 0.6) * (1 - m.dissolve)})`;
+    const cv = renderKrampus(this.midPose(), Math.round(KRAMPUS_BOX * this.k));
+    const bx = (x: number) => x - KRAMPUS_BOX / 2;
+    const by = (y: number) => y - KRAMPUS_CY - KRAMPUS_BOX / 2;
+    const gy = this.groundAt(m.x);
+    const floor = gy >= WF - 1 ? WS : gy;
+    const alt = clamp((floor - m.y) / 400, 0, 1);
+    if (m.fade < 0.9) {
+      ctx.fillStyle = `rgba(0,0,0,${0.42 * (1 - alt * 0.7) * (1 - m.fade)})`;
       ctx.beginPath();
-      ctx.ellipse(m.x, gy, 230 * d * (1 - alt * 0.45), 20 * d, 0, 0, TAU);
+      ctx.ellipse(m.x, floor, 140 * (1 - alt * 0.5), 16, 0, 0, TAU);
       ctx.fill();
     }
-    const B = DRAGON_BOX * d;
-    const cv = renderDragon(pose, Math.round(B * this.k));
     if (cv) {
       if (m.trail.length) {
         ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
         for (const t of m.trail) {
           if (t.a <= 0) continue;
           ctx.globalAlpha = t.a * 0.2;
-          const tb = DRAGON_BOX * t.d;
-          ctx.drawImage(cv, t.x - tb / 2, t.y - tb / 2, tb, tb);
+          ctx.drawImage(cv, bx(t.x), by(t.y), KRAMPUS_BOX, KRAMPUS_BOX);
         }
         ctx.restore();
       }
-      ctx.drawImage(cv, m.x - B / 2, m.y - B / 2, B, B);
-      if (dragonPortraitUrl === '' && m.mode === 'hover' && d > 0.95) dragonPortraitUrl = this.makeDragonPortrait(cv, pose);
+      ctx.drawImage(cv, bx(m.x), by(m.y), KRAMPUS_BOX, KRAMPUS_BOX);
+      if (krampusPortraitUrl === '' && m.mode !== 'die' && m.mode !== 'enter') krampusPortraitUrl = this.makeKrampusPortrait(cv);
     } else {
-      // model still streaming: a dark winged silhouette
-      ctx.fillStyle = `rgba(40,30,70,${0.8 - m.haze * 0.5})`;
+      ctx.fillStyle = 'rgba(30,24,22,0.9)';
       ctx.beginPath();
-      ctx.ellipse(m.x, m.y, 170 * d, 60 * d, 0, 0, TAU);
+      ctx.ellipse(m.x, m.y - 170, 90, 170, 0, 0, TAU);
       ctx.fill();
     }
-    // crackling arcs around the crystals while charged
-    if (m.charge > 0.3 && m.dissolve < 0.6) {
+    // glowing eyes (ember red; white-hot when enraged)
+    if (m.fade < 0.6) {
+      const e = this.midAt(34, 322);
+      const g = this.glow.get(m.p2 ? '#fecaca' : '#ef4444');
+      if (g) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.7;
+        ctx.drawImage(g, e.x - 12, e.y - 12, 24, 24);
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+      }
+    }
+    // claw rakes: three curved streaks, white-hot core and red glow, gone in a blink
+    for (const s of m.slashes) {
+      const u = s.t / 0.3;
+      const grow = Math.min(1, s.t / 0.07);
       ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = `rgba(186,230,253,${0.5 * m.charge})`;
-      ctx.lineWidth = 2.2;
-      const n = Math.round(2 + m.charge * 4);
-      for (let i = 0; i < n; i++) {
-        const a0 = R() * TAU;
-        let x = m.x + Math.cos(a0) * 150 * d;
-        let y = m.y + Math.sin(a0) * 80 * d;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        for (let j = 0; j < 5; j++) {
-          x += (R() - 0.5) * 60 * d;
-          y += (R() - 0.5) * 60 * d;
-          ctx.lineTo(x, y);
+      ctx.translate(s.x, s.y);
+      ctx.scale(s.dir, s.flip ? -1 : 1);
+      ctx.rotate(-0.3);
+      ctx.globalAlpha = Math.max(0, 1 - u);
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 3; i++) {
+        const off = (i - 1) * 24;
+        const r = 120 + off * 0.5;
+        for (const [w, col] of [[16, 'rgba(239,68,68,0.45)'], [7, 'rgba(254,226,226,0.95)'], [2.5, '#ffffff']] as const) {
+          ctx.strokeStyle = col;
+          ctx.lineWidth = w * (1 - u * 0.6);
+          ctx.beginPath();
+          ctx.arc(-20, off, r, -1.1, -1.1 + 2.1 * grow);
+          ctx.stroke();
         }
-        ctx.stroke();
       }
       ctx.restore();
     }
-    // breath: charging glow at the snout, the warning line, then the beam
-    if (m.mode === 'breathWarn' || m.mode === 'breath') {
-      const mo = this.midMouth();
-      const g = this.glow.get('#7dd3fc');
-      if (g) {
-        ctx.globalCompositeOperation = 'lighter';
-        const sz = (m.mode === 'breath' ? 150 : 50 + m.t * 160) * d;
-        ctx.drawImage(g, mo.x - sz / 2, mo.y - sz / 2, sz, sz);
-        ctx.globalCompositeOperation = 'source-over';
-      }
-      if (m.mode === 'breathWarn') {
-        const flick = 0.35 + 0.35 * Math.sin(this.time * 40);
-        ctx.strokeStyle = `rgba(186,230,253,${flick})`;
-        ctx.lineWidth = 2;
-        ctx.setLineDash([14, 10]);
-        ctx.beginPath();
-        ctx.moveTo(mo.x, mo.y);
-        const t = (GY - mo.y) / Math.max(0.2, Math.sin(m.beamA0));
-        ctx.lineTo(mo.x + Math.cos(m.beamA0) * t, mo.y + Math.sin(m.beamA0) * t);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      } else if (m.beamLen > 0) this.drawLightning(ctx, mo.x, mo.y, m.beamX, m.beamY, 1);
-    }
-    if (m.mode !== 'die' && m.mode !== 'gone' && m.mode !== 'enter' && d > 0.8 && m.y > -100) {
-      this.bossBar(ctx, clamp(m.x, this.camX + 170, this.camX + this.VW - 170), Math.max(36, m.y - 250 * d), m.hp, m.max, 'VAJRA-NAG');
-    }
-    if (d <= 0.8 && m.mode !== 'enter' && m.mode !== 'die') {
-      // out of reach marker
-      ctx.fillStyle = 'rgba(224,242,254,0.85)';
-      ctx.font = 'bold 14px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('OUT OF REACH', m.x, m.y - 150 * d);
-      ctx.textAlign = 'left';
-    }
+    if (m.mode !== 'die' && m.mode !== 'gone' && m.mode !== 'enter') this.bossBar(ctx, clamp(m.x, this.camX + 160, this.camX + this.VW - 160), Math.max(40, m.y - 430), m.hp, m.max, 'KRAMPUS');
   }
 
-  /** swoop / slam warnings while the dragon is off-screen */
-  private drawMidWarn(ctx: CanvasRenderingContext2D): void {
-    const m = this.mid;
-    const blink = Math.sin(this.time * 24) > 0;
-    if (m.mode === 'swoopWarn' && blink) {
-      const x = m.swoopDir > 0 ? this.camX + 40 : this.camX + this.VW - 40;
-      const y = GY - 228;
-      ctx.fillStyle = '#f43f5e';
-      ctx.beginPath();
-      ctx.moveTo(x + m.swoopDir * 30, y);
-      ctx.lineTo(x - m.swoopDir * 10, y - 26);
-      ctx.lineTo(x - m.swoopDir * 10, y + 26);
-      ctx.closePath();
-      ctx.fill();
-      ctx.font = 'bold 22px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('CROUCH!', x + m.swoopDir * 70, y - 40);
-      ctx.textAlign = 'left';
-    }
-    if (m.mode === 'slamAim') {
-      const gy = this.groundAt(m.slamX);
-      const r = 90 + Math.sin(this.time * 18) * 12;
-      ctx.fillStyle = 'rgba(0,0,0,0.35)';
-      ctx.beginPath();
-      ctx.ellipse(m.slamX, gy, r * 1.8, 18, 0, 0, TAU);
-      ctx.fill();
-      ctx.strokeStyle = blink ? '#f43f5e' : '#fda4af';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.ellipse(m.slamX, gy, r * 1.8, 18, 0, 0, TAU);
-      ctx.stroke();
-    }
-  }
-
-  /** a jagged multi-layer lightning bolt between two points */
-  private drawLightning(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, w: number): void {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    const len = Math.hypot(x1 - x0, y1 - y0);
-    const steps = Math.max(4, Math.round(len / 34));
-    const nx = -(y1 - y0) / (len || 1);
-    const ny = (x1 - x0) / (len || 1);
-    const pts: Array<[number, number]> = [];
-    for (let i = 0; i <= steps; i++) {
-      const u = i / steps;
-      const j = i === 0 || i === steps ? 0 : (R() - 0.5) * 46 * Math.sin(u * Math.PI);
-      pts.push([x0 + (x1 - x0) * u + nx * j, y0 + (y1 - y0) * u + ny * j]);
-    }
-    for (const [lw, c] of [[44, 'rgba(56,189,248,0.22)'], [18, 'rgba(125,211,252,0.65)'], [6, '#f0f9ff']] as Array<[number, string]>) {
-      ctx.strokeStyle = c;
-      ctx.lineWidth = lw * w;
-      ctx.beginPath();
-      ctx.moveTo(pts[0][0], pts[0][1]);
-      for (const p of pts) ctx.lineTo(p[0], p[1]);
-      ctx.stroke();
-    }
-    // forks
-    ctx.strokeStyle = 'rgba(186,230,253,0.7)';
-    ctx.lineWidth = 2.5 * w;
-    for (let f = 0; f < 3; f++) {
-      const p = pts[1 + Math.floor(R() * (pts.length - 2))];
-      let x = p[0];
-      let y = p[1];
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      for (let i = 0; i < 3; i++) {
-        x += (R() - 0.5) * 70;
-        y += (R() - 0.2) * 50;
-        ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  /** radio portrait: crop the dragon's head out of a rendered frame */
-  private makeDragonPortrait(cv: HTMLCanvasElement, pose: DragonPose): string {
+  /** radio portrait: crop Krampus's horned head out of a rendered frame */
+  private makeKrampusPortrait(cv: HTMLCanvasElement): string {
     try {
       const c = document.createElement('canvas');
       c.width = c.height = 160;
       const g = c.getContext('2d');
       if (!g) return '';
-      g.fillStyle = '#0b1424';
+      g.fillStyle = '#1a0f0c';
       g.fillRect(0, 0, 160, 160);
-      const k = cv.width / DRAGON_BOX;
-      const mo = dragonMouth(pose);
-      const cx = (DRAGON_BOX / 2 + mo.x - this.mid.face * 50) * k;
-      const cy = (DRAGON_BOX / 2 + mo.y - 20) * k;
-      const half = 105 * k;
+      const k = cv.width / KRAMPUS_BOX;
+      const cx = (KRAMPUS_BOX / 2 + this.mid.face * 14) * k;
+      const cy = (KRAMPUS_BOX / 2 + KRAMPUS_CY - 300) * k;
+      const half = 95 * k;
       g.drawImage(cv, cx - half, cy - half, half * 2, half * 2, 0, 0, 160, 160);
       return c.toDataURL('image/png');
     } catch {
