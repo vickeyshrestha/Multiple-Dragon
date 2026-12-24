@@ -36,7 +36,7 @@ import { consumeGpuReset, gpuStats, resetCanvasCaches } from './canvasReset';
 import { drawHeli3D, drawHeliGroundShadow, ensureHeliModel, heliModelFailed, heliModelReady, type HeliDrawResult } from './heli3d';
 import { Wildlife, type WildZone } from './wildlife';
 import { drawWindLeaf, ensureWindLeaves, windLeafKinds, windLeavesPending, windLeavesReady } from './windLeaves';
-import { drawWild3D, ensureSpecies, wildModelsSettled } from './wildlife3d';
+import { drawWild3D, ensureSpecies, speciesSettled, wildModelsSettled } from './wildlife3d';
 import { ensureGunnerSprites, getGunnerCombatFrame, getGunnerWalkFrame, GUNNER_POSE, GUNNER_SCALE, GUNNER_STRIDE_PX, gunnerSpritesReady, type GunnerFrame } from './mercenaryGunner';
 /** Which side the head is on in each lying K.O. frame as drawn unflipped: 1 = right, -1 = left. */
 /** Final Stage: plays (from the top) for each Quesadilla dialogue line, cut the moment another line shows */
@@ -593,8 +593,8 @@ export class BeatEmUpEngine {
     damagePlayer: (amount, dir, p) => this.damagePlayer(amount, dir, true, p),
     spark: (x, y, text, color) => this.spawnSpark(x, y, text, color),
     sound: {
-      growl: () => this.sound.playLeopardGrowl(),
-      snarl: () => this.sound.playLeopardSnarl(),
+      growl: (sp) => (sp === 'leopard' ? this.sound.playLeopardGrowl() : this.sound.playBeastGrowl(sp)),
+      snarl: (sp) => (sp === 'leopard' ? this.sound.playLeopardSnarl() : this.sound.playBeastAttack(sp)),
       bark: () => this.sound.playDeerBark(),
       bellow: () => this.sound.playDeerBellow(),
       hit: () => this.sound.playPunch(false),
@@ -1964,7 +1964,7 @@ export class BeatEmUpEngine {
     this.policeSpecial = null;
     this.permanentDecals = [];
     this.corpses = [];
-    this.wildlife.reset(this.cameraX);
+    this.wildlife.reset(this.cameraX, this.currentStage);
     this.gunnerPending = 0;
     this.gunnerBossReinforced = false;
     this.gunnerCaveTimer = -1;
@@ -2090,7 +2090,9 @@ export class BeatEmUpEngine {
     if (stage === 1 || stage === 2 || stage === 3) void ensureKathmanduTrees(); // leafy billboard trees (normally already preloaded)
     if (stage === 5) void ensureDragonModel(); // Crystalwing circles the Two-Headed Quesadilla fight
     if (stage === 4) void ensureChickenModel(); // Final Stage Chitwan street chickens (normally already preloaded)
-    if (stage === 5) this.wildlife.preload(); // True Final Stage snow leopard + red deer (live 3D)
+    // live 3D wildlife: True Final Stage snow leopard + red deer, Stage 4 Chitwan boar / hyena / jaguar / bear
+    this.wildlife.reset(this.cameraX, stage);
+    if (stage === 4 || stage === 5) this.wildlife.preload();
     if (stage === 5) ensureSpecies('snowman'); // the hidden cave's breakable 3D snowmen (streams in during the pass)
     if (stage === 2 || stage === 4) ensureTankModel(); // live 3D tank (Stage 2 ally / Stage 4 hazard)
     if (stage === 1) ensureMachineModel('excavator'); // Stage 1-1 mini-boss (replaces the roadblock car)
@@ -2208,8 +2210,7 @@ export class BeatEmUpEngine {
       this.rhinos = [
         { id: 'rhino_1', x: 1800, z: midZ(1800, 5), facing: -1, state: 'docile', timer: 0, patrolDir: -1, animTime: 0 },
         { id: 'rhino_2', x: 4400, z: midZ(4400, 0), facing: 1, state: 'docile', timer: 0, patrolDir: 1, animTime: 1 },
-        { id: 'rhino_3', x: 7200, z: midZ(7200, 10), facing: -1, state: 'docile', timer: 0, patrolDir: -1, animTime: 2 },
-        { id: 'rhino_4', x: 10200, z: midZ(10200, 5), facing: 1, state: 'docile', timer: 0, patrolDir: 1, animTime: 3 },
+        // (two rhinos: the Chitwan predators below share the jungle road now)
       ];
       this.riverCrocs = [
         { id: 'croc_1', x: 16900, z: this.getWalkableBounds(16900).minY + 72, facing: 1, state: 'swimming', timer: 0, cooldown: 0, patrolDir: 1, minX: 16400, maxX: 17900 },
@@ -2388,6 +2389,14 @@ export class BeatEmUpEngine {
     }
     if (stage === 1 || stage === 2 || stage === 3 || stage === 5) steps.push(promiseStep(ensureGunnerSprites()));
     if (stage === 4) {
+      steps.push({
+        ready: () => speciesSettled(['boar', 'hyena', 'jaguar', 'bear']), model: true,
+        warm: (c, w, h) => {
+          for (const sp of ['boar', 'hyena', 'jaguar', 'bear'] as const) {
+            void drawWild3D(c, { id: `warm_${sp}`, species: sp, screenX: w / 2, groundY: h * 0.75, pxPerM: 66, clip: 'idle', time: 0, yaw: 0, pitch: 0, roll: 0, azimuth: 0, elevation: 0.25 });
+          }
+        },
+      });
       steps.push({
         ready: chickenModelSettled, model: true,
         warm: (c, w, h) => {
@@ -5131,7 +5140,7 @@ export class BeatEmUpEngine {
     this.updateWavesAndCamera();
     this.rescaleBossHpForPlayers();
     this.updateEnemies(dt);
-    if (this.currentStage === 5 || this.wildlife.active) this.wildlife.update(dt, this.wildZone());
+    if (this.currentStage === 4 || this.currentStage === 5 || this.wildlife.active) this.wildlife.update(dt, this.wildZone());
     this.updateGunnerSystem(dt);
     this.updateCiyaSystem(dt);
     if (this.currentStage === 4) this.updateTankSystem(dt);
@@ -12508,6 +12517,15 @@ export class BeatEmUpEngine {
 
   /** Where the animals may live right now: the open Himalayan pass and Mustang village, never near a boss fight. */
   private wildZone(): WildZone {
+    if (this.currentStage === 4) {
+      // Chitwan: anywhere before Mahanayak's riverfront arena, never during / near the boss fight
+      const boss = this.waves.find((w) => w.isBoss);
+      const bossX = boss?.lockX ?? 22300;
+      const bossLive = !!boss?.spawned || this.enemies.some((e) => e.hp > 0 && this.isBossType(e.type));
+      const camRight = this.cameraX + this.viewW;
+      const cutoff = bossLive || camRight > bossX - 260 || !!this.epilogueTimer;
+      return { open: !cutoff && camRight < bossX - 900, cutoff, minX: 0, maxX: bossX - 520 };
+    }
     const outdoor = this.currentStage === 5 && this.stage5CavePhase === 'outdoor';
     const mini = this.waves.find((w) => w.isBoss && w.bossKind === 'mini');
     const fin = this.waves.find((w) => w.isBoss && w.bossKind === 'final');
@@ -16520,11 +16538,13 @@ export class BeatEmUpEngine {
       if (t.kind === 'paper' || t.kind === 'leaf') paperCount++;
       else if (t.kind === 'can') canCount++;
     }
-    ensureWindLeaves();
+    // the snowy Final Stage (Himalayas) has no wind-blown leaves or papers at all
+    const snowy = this.currentStage === 5;
+    if (!snowy) ensureWindLeaves();
     // 95% of the wind particles are 3D leaves, 5% the old newspapers (all papers only if the leaves can't load)
     const leafKinds = windLeavesReady() ? windLeafKinds() : 0;
     const asLeaf = leafKinds > 0 && Math.random() >= 0.05;
-    if (paperCount < 8 && Math.random() < dt * (isStorm ? 2.8 : 1.5) && (asLeaf || leafKinds > 0 || !windLeavesPending())) {
+    if (!snowy && paperCount < 8 && Math.random() < dt * (isStorm ? 2.8 : 1.5) && (asLeaf || leafKinds > 0 || !windLeavesPending())) {
       const colors = ['#f8fafc', '#f1f5f9', '#fef3c7', '#e2e8f0'];
       this.streetTrash.push({
         kind: asLeaf ? 'leaf' : 'paper',

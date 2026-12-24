@@ -1056,6 +1056,71 @@ export class SoundEngine {
     this.sfxNoise(now, 0.3, 'highpass', 2400, 0.7, 0.2, 0.008); // hiss
   }
 
+  /** Chitwan predators' warning (the leopard keeps its own growl): pitch / length / rattle per beast. */
+  playBeastGrowl(kind: 'jaguar' | 'boar' | 'hyena' | 'bear'): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const v = {
+      jaguar: { f: 82, f2: 64, dur: 0.8, rattle: 24, peak: 0.2, cut: 420 },
+      boar: { f: 150, f2: 105, dur: 0.45, rattle: 34, peak: 0.2, cut: 900 },
+      hyena: { f: 330, f2: 520, dur: 0.55, rattle: 9, peak: 0.13, cut: 1500 },
+      bear: { f: 62, f2: 48, dur: 1.15, rattle: 18, peak: 0.26, cut: 380 },
+    }[kind];
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(v.f, now);
+    o.frequency.exponentialRampToValueAtTime(v.f2, now + v.dur);
+    const trem = ctx.createOscillator();
+    trem.frequency.value = v.rattle;
+    const depth = ctx.createGain();
+    depth.gain.value = v.peak * 0.5;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = v.cut;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(v.peak, now + 0.06);
+    g.gain.setValueAtTime(v.peak, now + v.dur * 0.75);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + v.dur);
+    trem.connect(depth);
+    depth.connect(g.gain);
+    o.connect(lp);
+    lp.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    trem.start(now);
+    o.stop(now + v.dur + 0.05);
+    trem.stop(now + v.dur + 0.05);
+    this.sfxNoise(now, v.dur * 0.9, 'lowpass', v.cut * 0.8, 0.8, v.peak * 0.45, 0.05);
+  }
+
+  /** Chitwan predators' attack: a short, sharp roar / squeal / bark. */
+  playBeastAttack(kind: 'jaguar' | 'boar' | 'hyena' | 'bear'): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const v = { jaguar: [230, 120, 0.34], boar: [620, 300, 0.3], hyena: [700, 420, 0.22], bear: [140, 70, 0.5] }[kind];
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(v[0], now);
+    o.frequency.exponentialRampToValueAtTime(v[1], now + v[2]);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = v[0] * 2.5;
+    bp.Q.value = 1.2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.24, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + v[2] + 0.04);
+    o.connect(bp);
+    bp.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + v[2] + 0.08);
+    this.sfxNoise(now, v[2], 'bandpass', v[0] * 3, 0.9, 0.16, 0.006);
+  }
+
   /** Red deer alarm bark: one short, hoarse cough. */
   playDeerBark(): void {
     const ctx = this.ensureCtx();

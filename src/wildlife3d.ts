@@ -16,10 +16,12 @@ import { isTouchDevice } from './graphicsSettings';
 import { onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 /** 'snowman': the static breakable snowmen of the Final Stage hidden cave (no clips) */
-export type Species = 'leopard' | 'deer' | 'snowman';
+export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jaguar' | 'bear';
 export type LeopardClip = 'idle' | 'walk' | 'run' | 'sit' | 'pounce';
 export type DeerClip = 'idle' | 'walk' | 'run' | 'look-around' | 'jump';
-export type WildClip = LeopardClip | DeerClip;
+/** Stage 4 Chitwan predators: boar (sniff, death), hyena (alert, death), jaguar (pounce, lie-down), bear (roar, lie-down) */
+export type ChitwanClip = 'sniff' | 'death' | 'alert' | 'lie-down' | 'roar';
+export type WildClip = LeopardClip | DeerClip | ChitwanClip;
 
 interface SpeciesDef {
   url: string;
@@ -30,11 +32,17 @@ interface SpeciesDef {
   up: number;
   down: number;
   half: number;
+  /** clips whose own forward drift of the 'root' bone is cancelled (the game moves the animal instead) */
+  pinZ?: string[];
 }
 
 const DEFS: Record<Species, SpeciesDef> = {
   leopard: { url: '/assets/models/snow_leopard.glb', liteUrl: '/assets/models/snow_leopard_lite.glb', once: ['pounce'], up: 2.7, down: 0.8, half: 2.5 },
   snowman: { url: '/assets/models/cave_snowman.glb', liteUrl: '/assets/models/cave_snowman_lite.glb', once: [], up: 2.2, down: 0.6, half: 1.3 },
+  boar: { url: '/assets/models/wild_boar.glb', liteUrl: '/assets/models/wild_boar_lite.glb', once: ['death'], up: 2.0, down: 0.7, half: 1.9 },
+  hyena: { url: '/assets/models/striped_hyena.glb', liteUrl: '/assets/models/striped_hyena_lite.glb', once: ['death'], up: 2.0, down: 0.7, half: 1.8 },
+  jaguar: { url: '/assets/models/jaguar.glb', liteUrl: '/assets/models/jaguar_lite.glb', once: ['pounce', 'lie-down'], up: 2.8, down: 0.8, half: 2.4, pinZ: ['pounce'] },
+  bear: { url: '/assets/models/grizzly_bear.glb', liteUrl: '/assets/models/grizzly_bear_lite.glb', once: ['lie-down'], up: 2.6, down: 0.8, half: 2.4 },
   deer: { url: '/assets/models/red_deer_stag.glb', liteUrl: '/assets/models/red_deer_stag_lite.glb', once: ['jump'], up: 4.3, down: 0.8, half: 2.9 },
 };
 
@@ -47,6 +55,10 @@ const data: Record<Species, SpeciesData> = {
   leopard: { state: 'idle', template: null, clips: new Map() },
   deer: { state: 'idle', template: null, clips: new Map() },
   snowman: { state: 'idle', template: null, clips: new Map() },
+  boar: { state: 'idle', template: null, clips: new Map() },
+  hyena: { state: 'idle', template: null, clips: new Map() },
+  jaguar: { state: 'idle', template: null, clips: new Map() },
+  bear: { state: 'idle', template: null, clips: new Map() },
 };
 
 interface Rig {
@@ -55,6 +67,9 @@ interface Rig {
   mixer: THREE.AnimationMixer;
   actions: Map<string, THREE.AnimationAction>;
   used: number;
+  /** the skeleton's 'root' bone and its z at the start of each pinned clip */
+  rootBone: THREE.Object3D | null;
+  pinRest: Map<string, number>;
 }
 const rigs = new Map<string, Rig>();
 let cloneFn: ((o: THREE.Object3D) => THREE.Object3D) | null = null;
@@ -104,6 +119,10 @@ export function wildModelReady(s: Species): boolean {
 /** loaded OR failed for both species: nothing more is coming (the stage loader stops waiting) */
 export function wildModelsSettled(): boolean {
   return (['leopard', 'deer'] as Species[]).every((s) => data[s].state === 'ready' || data[s].state === 'failed');
+}
+/** every species in the list has loaded or failed (stage loader gate) */
+export function speciesSettled(list: Species[]): boolean {
+  return list.every((s) => data[s].state === 'ready' || data[s].state === 'failed');
 }
 export function clipDuration(s: Species, clip: WildClip): number {
   return data[s].clips.get(clip)?.duration ?? 1;
@@ -185,7 +204,17 @@ function acquire(id: string, s: Species): Rig | null {
     a.setEffectiveWeight(0);
     actions.set(name, a);
   }
-  const rig: Rig = { species: s, root, mixer, actions, used: performance.now() };
+  let rootBone: THREE.Object3D | null = null;
+  model.traverse((o) => {
+    if (!rootBone && o.name === 'root') rootBone = o;
+  });
+  const pinRest = new Map<string, number>();
+  for (const name of DEFS[s].pinZ ?? []) {
+    const clip = d.clips.get(name);
+    const track = clip?.tracks.find((t) => t.name === 'root.position');
+    if (track) pinRest.set(name, track.values[2]);
+  }
+  const rig: Rig = { species: s, root, mixer, actions, used: performance.now(), rootBone, pinRest };
   rigs.set(id, rig);
   return rig;
 }
@@ -316,6 +345,8 @@ export function drawWild3D(ctx: CanvasRenderingContext2D, o: WildDrawOpts): bool
     }
   }
   rig.mixer.update(0);
+  const pinZ = rig.pinRest.get(o.clip);
+  if (pinZ !== undefined && rig.rootBone) rig.rootBone.position.z = pinZ; // cancel the clip's own lunge: the game moves it
   rig.root.rotation.set(o.roll, -o.yaw, o.pitch, 'YXZ');
   const sq = Math.max(0, Math.min(1, o.squash ?? 0));
   rig.root.scale.set(1 + sq * 0.45, Math.max(0.05, 1 - sq * 0.9), 1 + sq * 0.45);

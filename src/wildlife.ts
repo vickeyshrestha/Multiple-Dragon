@@ -1,6 +1,9 @@
 /**
- * True Final Stage (Himalayas) wildlife: a territorial snow leopard and shy red deer stags (they replace the old
- * street rhinos). Live 3D through wildlife3d.ts; this file is their behaviour.
+ * Live 3D wildlife (wildlife3d.ts draws them; this file is their behaviour):
+ * - True Final Stage (Himalayas): a territorial snow leopard and shy red deer stags (they replaced the street rhinos)
+ * - Stage 4 (Chitwan): wild boar, striped hyena, jaguar and grizzly bear, each with its own territory circle
+ * Every predator runs the same territorial brain with its own numbers (PRED below): its circle, speeds, which clips
+ * it rests / warns / attacks with, how hard it hits and how many hits drive it off (boar / hyena can be killed).
  *
  * Snow leopard
  * - owns a circular territory around itself (a ground circle: foreshortened into an ellipse on screen). Any hero OR
@@ -15,12 +18,37 @@
  * must clear out (`cutoff`: a boss fight is starting / running), and then every animal leaves and fades away.
  */
 import type { Enemy, Player } from './types';
-import { clipDuration, drawWild3D, ensureWildModels, wildModelReady, type DeerClip, type LeopardClip, type Species, type WildClip } from './wildlife3d';
+import { clipDuration, drawWild3D, ensureSpecies, wildModelReady, type DeerClip, type LeopardClip, type Species, type WildClip } from './wildlife3d';
 
 /** lane depth px per ground px (the floor is foreshortened): ground distance = hypot(dx, dz / FORE) */
 const FORE = 0.42;
-/** territory radius (ground px) */
-const TERRITORY = 250;
+export type PredSpecies = 'leopard' | 'jaguar' | 'boar' | 'hyena' | 'bear';
+interface PredDef {
+  territory: number;
+  walk: number;
+  /** chase speed (px/s) */
+  run: number;
+  /** resting clips: [standing idle, the settled one (sit / lie down / sniff ...)] */
+  rest: [WildClip, WildClip];
+  /** the warning before it attacks (a fair tell): clip, playback rate, seconds */
+  alert: { clip: WildClip; rate: number; time: number };
+  /** pounce: the clip's leap carries it (air / strike windows in game seconds); ram: a straight dash through the target */
+  attack: { kind: 'pounce'; clip: WildClip; rate: number; air: [number, number]; strike: [number, number]; range: number } | { kind: 'ram'; speed: number; time: number; range: number };
+  damage: number;
+  /** hits that drive it off (or kill it, when it has a death clip) */
+  hits: number;
+  death?: WildClip;
+  word: string;
+  /** half body length for hero hits (px at depth 1) */
+  body: number;
+}
+const PRED: Record<PredSpecies, PredDef> = {
+  leopard: { territory: 250, walk: 72, run: 330, rest: ['idle', 'sit'], alert: { clip: 'idle', rate: 0.6, time: 0.5 }, attack: { kind: 'pounce', clip: 'pounce', rate: 1, air: [0.18, 0.72], strike: [0.38, 0.85], range: 150 }, damage: 18, hits: 6, word: 'MAULED!', body: 100 },
+  jaguar: { territory: 260, walk: 70, run: 340, rest: ['idle', 'lie-down'], alert: { clip: 'idle', rate: 0.6, time: 0.5 }, attack: { kind: 'pounce', clip: 'pounce', rate: 1.6, air: [0.62, 1.18], strike: [0.8, 1.25], range: 150 }, damage: 20, hits: 6, word: 'MAULED!', body: 70 },
+  boar: { territory: 220, walk: 60, run: 300, rest: ['idle', 'sniff'], alert: { clip: 'idle', rate: 1.6, time: 0.55 }, attack: { kind: 'ram', speed: 520, time: 0.5, range: 170 }, damage: 16, hits: 5, death: 'death', word: 'GORED!', body: 55 },
+  hyena: { territory: 230, walk: 66, run: 320, rest: ['idle', 'alert'], alert: { clip: 'alert', rate: 1.2, time: 0.6 }, attack: { kind: 'ram', speed: 480, time: 0.4, range: 150 }, damage: 12, hits: 4, death: 'death', word: 'BITTEN!', body: 50 },
+  bear: { territory: 280, walk: 58, run: 280, rest: ['idle', 'lie-down'], alert: { clip: 'roar', rate: 1, time: 1.15 }, attack: { kind: 'ram', speed: 430, time: 0.55, range: 160 }, damage: 26, hits: 9, word: 'MAULED!', body: 85 },
+};
 /** px per metre at depth scale 1 (heroes are ~1.75 m) */
 const PX_PER_M = 66;
 const FADE = 0.22;
@@ -48,15 +76,19 @@ interface Body {
   timer: number;
   hitFlash: number;
   alpha: number;
+  /** set once it is leaving for good: the screen side it runs out of (never fades out in view) */
+  exitDir?: 1 | -1;
   /** last frame's motion, for steering */
   mx: number;
   mz: number;
 }
 
-type LeopardState = 'arrive' | 'roam' | 'idle' | 'sit' | 'alert' | 'charge' | 'pounce' | 'recover' | 'return' | 'stalk' | 'hunt' | 'feed' | 'flinch' | 'leave';
+type LeopardState = 'arrive' | 'roam' | 'idle' | 'sit' | 'alert' | 'charge' | 'pounce' | 'ram' | 'recover' | 'return' | 'stalk' | 'hunt' | 'feed' | 'flinch' | 'leave' | 'dead';
 type Target = { kind: 'player'; p: Player } | { kind: 'enemy'; e: Enemy } | { kind: 'deer'; d: Deer };
 
+/** any territorial predator (the snow leopard was the first) */
 interface Leopard extends Body {
+  sp: PredSpecies;
   state: LeopardState;
   homeX: number;
   homeZ: number;
@@ -74,7 +106,7 @@ interface Leopard extends Body {
   growlCd: number;
 }
 
-type DeerState = 'graze' | 'walk' | 'look' | 'alarm' | 'jump' | 'flee' | 'leave' | 'down' | 'flinch';
+type DeerState = 'graze' | 'walk' | 'look' | 'shy' | 'alarm' | 'jump' | 'flee' | 'leave' | 'down' | 'flinch';
 interface Deer extends Body {
   state: DeerState;
   /** flee direction (+1 / -1) and how long to keep running */
@@ -82,6 +114,11 @@ interface Deer extends Body {
   fleeZ: number;
   walkDir: 1 | -1;
   bellowCd: number;
+  /** shy: the hero / enemy it is easing away from, and the lane it is drifting to */
+  shyFrom?: { x: number; z: number } | null;
+  shyZ?: number;
+  /** struck by a hero: once the bolt is over it runs off screen instead of settling back */
+  spooked?: boolean;
 }
 
 export interface WildHost {
@@ -98,7 +135,7 @@ export interface WildHost {
   isBoss(e: Enemy): boolean;
   damagePlayer(amount: number, dir: 1 | -1, p: Player): void;
   spark(x: number, y: number, text: string, color: string): void;
-  sound: { growl(): void; snarl(): void; bark(): void; bellow(): void; hit(): void };
+  sound: { growl(sp: PredSpecies): void; snarl(sp: PredSpecies): void; bark(): void; bellow(): void; hit(): void };
 }
 
 export interface WildZone {
@@ -120,14 +157,31 @@ export class Wildlife {
   private nextDeerCam = 0;
   private nextLeopardCam = 0;
   private seq = 0;
+  /** which predators this stage has, how many at once, and whether deer graze here */
+  private predKinds: PredSpecies[] = ['leopard'];
+  private maxPred = 1;
+  private preyOn = true;
 
   constructor(private host: WildHost) {}
 
-  reset(cameraX: number): void {
+  reset(cameraX: number, stage = 5): void {
     this.leopards = [];
     this.deer = [];
     this.nextDeerCam = cameraX + 60;
     this.nextLeopardCam = cameraX + 420;
+    if (stage === 4) {
+      this.predKinds = ['boar', 'hyena', 'jaguar', 'bear'];
+      this.maxPred = 2;
+      this.preyOn = false;
+    } else {
+      this.predKinds = ['leopard'];
+      this.maxPred = 1;
+      this.preyOn = true;
+    }
+  }
+
+  private def(l: Leopard): PredDef {
+    return PRED[l.sp];
   }
 
   get active(): boolean {
@@ -135,7 +189,8 @@ export class Wildlife {
   }
 
   preload(): void {
-    ensureWildModels();
+    for (const k of this.predKinds) ensureSpecies(k);
+    if (this.preyOn) ensureSpecies('deer');
   }
 
   // ------------------------------------------------------------------ helpers
@@ -220,7 +275,7 @@ export class Wildlife {
     const vw = this.host.viewW();
     if (!zone.open) return;
     // deer: a small herd (1-3) every ~600-1100 px of travel, at most 4 around
-    if (wildModelReady('deer') && cx >= this.nextDeerCam && this.deer.filter((d) => d.state !== 'down').length < 3) {
+    if (this.preyOn && wildModelReady('deer') && cx >= this.nextDeerCam && this.deer.filter((d) => d.state !== 'down').length < 3) {
       const n = Math.random() < 0.25 ? 1 : Math.random() < 0.6 ? 2 : 3;
       const fromLeft = Math.random() < 0.2;
       const baseX = fromLeft ? cx - 160 : cx + vw + 140;
@@ -235,17 +290,21 @@ export class Wildlife {
       }
       this.nextDeerCam = cx + rnd(600, 1100);
     }
-    // leopard: one at a time, every ~1300-2300 px (80% of the time), padding in from the edge to its spot
-    if (wildModelReady('leopard') && cx >= this.nextLeopardCam && this.leopards.length === 0) {
-      if (Math.random() < 0.8) {
+    // predators: the leopard one at a time every ~1300-2300 px (80% of the time); Chitwan's four up to two at a
+    // time, every ~900-1600 px (85%): each pads in from the edge to its spot
+    const ready = this.predKinds.filter((k) => wildModelReady(k) && !this.leopards.some((l) => l.sp === k));
+    if (ready.length && cx >= this.nextLeopardCam && this.leopards.filter((l) => l.state !== 'leave' && l.state !== 'dead').length < this.maxPred) {
+      const sp = ready[Math.floor(Math.random() * ready.length)];
+      if (Math.random() < (this.maxPred > 1 ? 0.85 : 0.8)) {
         const homeX = Math.min(zone.maxX - 60, cx + vw * rnd(0.62, 0.85));
         if (homeX > zone.minX + 60 && homeX > cx + vw * 0.4) {
           const w = this.host.walkable(homeX);
           const homeZ = rnd(w.minY + 40, w.maxY - 30);
           const x = cx + vw + 160;
-          const b = this.newBody('leopard', x, this.clampZ(x, homeZ), 'walk', Math.PI);
+          const b = this.newBody(sp, x, this.clampZ(x, homeZ), 'walk', Math.PI);
           this.leopards.push({
             ...b,
+            sp,
             state: 'arrive',
             homeX,
             homeZ,
@@ -263,7 +322,7 @@ export class Wildlife {
           });
         }
       }
-      this.nextLeopardCam = cx + rnd(1300, 2300);
+      this.nextLeopardCam = cx + (this.maxPred > 1 ? rnd(900, 1600) : rnd(1300, 2300));
     }
   }
 
@@ -276,13 +335,14 @@ export class Wildlife {
     const vw = this.host.viewW();
     // gone: faded out, left the screen, or far behind / ahead of the camera
     const far = (b: Body) => b.x < cx - 700 || b.x > cx + vw + 900;
-    this.leopards = this.leopards.filter((l) => !(far(l) || (l.state === 'leave' && (l.alpha <= 0 || !this.onScreen(l.x, 220)))));
+    this.leopards = this.leopards.filter((l) => !(far(l) || (l.state === 'dead' && l.alpha <= 0) || (l.state === 'leave' && !this.onScreen(l.x, 240))));
     this.deer = this.deer.filter(
       (d) =>
         !(
           far(d) ||
           ((d.state === 'leave' || d.state === 'down') && d.alpha <= 0) ||
-          ((d.state === 'leave' || d.state === 'flee') && !this.onScreen(d.x, 260) && Math.abs(d.x - (cx + vw / 2)) > vw)
+          (d.state === 'leave' && !this.onScreen(d.x, 260)) ||
+          (d.state === 'flee' && !this.onScreen(d.x, 260) && (d.spooked || Math.abs(d.x - (cx + vw / 2)) > vw))
         )
     );
   }
@@ -291,8 +351,8 @@ export class Wildlife {
    *  of home: otherwise it would growl and give up over and over) */
   private findIntruder(l: Leopard): Target | null {
     let best: Target | null = null;
-    let bestD = TERRITORY;
-    const leash = TERRITORY * 1.7;
+    let bestD = this.def(l).territory;
+    const leash = this.def(l).territory * 1.7;
     for (const p of this.host.players()) {
       if (p.lives <= 0 || p.hp <= 0 || p.invulnTimer > 0 || p.yOffset < -160) continue;
       if (this.dist(p.x, p.z, l.homeX, l.homeZ) > leash) continue;
@@ -322,7 +382,7 @@ export class Wildlife {
 
   private pickRoamGoal(l: Leopard, zone: WildZone): void {
     const a = Math.random() * Math.PI * 2;
-    const r = TERRITORY * rnd(0.15, 0.6);
+    const r = this.def(l).territory * rnd(0.15, 0.6);
     const x = Math.max(zone.minX + 40, Math.min(zone.maxX - 40, l.homeX + Math.cos(a) * r));
     l.goalX = x;
     l.goalZ = this.clampZ(x, l.homeZ + Math.sin(a) * r * FORE);
@@ -331,10 +391,12 @@ export class Wildlife {
   private startAlert(l: Leopard, t: Target, quick = false): void {
     l.state = 'alert';
     l.target = t;
-    l.timer = quick ? 0.18 : 0.5;
-    this.setClip(l, 'idle', 0.6);
+    const a = this.def(l).alert;
+    // the warning is the fair tell: always shown in full the first time, short when it is already mid-fight
+    l.timer = quick ? Math.min(0.3, a.time) : a.time;
+    this.setClip(l, a.clip, a.rate);
     if (l.growlCd <= 0 && this.onScreen(l.x, 40)) {
-      this.host.sound.growl();
+      this.host.sound.growl(l.sp);
       l.growlCd = 3;
     }
   }
@@ -345,21 +407,23 @@ export class Wildlife {
     if (l.hitFlash > 0) l.hitFlash -= dt;
     if (l.cooldown > 0) l.cooldown -= dt;
     if (l.growlCd > 0) l.growlCd -= dt;
-    if (l.state !== 'leave' || l.timer > 0) l.alpha = Math.min(1, l.alpha + dt * 2.5);
+    if (l.state !== 'dead' || l.timer > 0) l.alpha = Math.min(1, l.alpha + dt * 2.5);
 
-    if (zone.cutoff && l.state !== 'leave') {
+    if (zone.cutoff && l.state !== 'leave' && l.state !== 'dead') {
       l.state = 'leave';
       l.target = null;
       l.timer = 4;
     }
-    const fighting = l.state === 'alert' || l.state === 'charge' || l.state === 'pounce' || l.state === 'recover';
+    if (l.state === 'leave' && !l.exitDir) l.exitDir = this.nearSide(l.x);
+    const def = this.def(l);
+    const fighting = l.state === 'alert' || l.state === 'charge' || l.state === 'pounce' || l.state === 'ram' || l.state === 'recover';
     // territory: anyone walking in (heroes / enemies) gets attacked (not while leaving, eating or already busy)
-    if (!fighting && l.state !== 'leave' && l.state !== 'arrive' && l.state !== 'flinch' && l.cooldown <= 0) {
+    if (!fighting && l.state !== 'leave' && l.state !== 'dead' && l.state !== 'arrive' && l.state !== 'flinch' && l.cooldown <= 0) {
       const t = this.findIntruder(l);
       if (t) this.startAlert(l, t);
     }
     // the territory ring shows while someone is inside it or the leopard is fighting
-    const want = (fighting || (l.state !== 'leave' && this.findIntruder(l))) ? 1 : 0;
+    const want = l.state !== 'dead' && (fighting || (l.state !== 'leave' && this.findIntruder(l))) ? 1 : 0;
     l.ring += (want - l.ring) * Math.min(1, dt * 4);
 
     switch (l.state) {
@@ -374,7 +438,7 @@ export class Wildlife {
       }
       case 'roam': {
         this.setClip(l, 'walk', 1);
-        const left = this.moveToward(l, l.goalX, l.goalZ, 72, dt);
+        const left = this.moveToward(l, l.goalX, l.goalZ, def.walk, dt);
         if (left < 6) {
           const r = Math.random();
           l.state = r < 0.4 ? 'sit' : 'idle';
@@ -384,10 +448,10 @@ export class Wildlife {
       }
       case 'idle':
       case 'sit':
-        this.setClip(l, l.state === 'sit' ? 'sit' : 'idle', 1);
+        this.setClip(l, l.state === 'sit' ? def.rest[1] : def.rest[0], 1);
         l.timer -= dt;
         if (l.timer <= 0) {
-          if (this.tryHunt(l)) break;
+          if (this.preyOn && this.tryHunt(l)) break;
           if (Math.random() < 0.18) {
             // stretch the legs: a short sprint across the patch
             this.pickRoamGoal(l, zone);
@@ -405,7 +469,6 @@ export class Wildlife {
           break;
         }
         l.face = Math.atan2((tp.z - l.z) / FORE, tp.x - l.x);
-        this.setClip(l, 'idle', 0.6);
         l.timer -= dt;
         if (l.timer <= 0) {
           l.state = 'charge';
@@ -417,27 +480,45 @@ export class Wildlife {
         const tp = l.target ? this.targetPos(l.target) : null;
         l.timer -= dt;
         // leash: never chases far from home (a hunt can roam wider)
-        const leash = l.target?.kind === 'deer' ? TERRITORY * 4 : TERRITORY * 1.9;
+        const leash = l.target?.kind === 'deer' ? def.territory * 4 : def.territory * 1.9;
         if (!tp || !tp.ok || l.timer <= 0 || this.dist(tp.x, tp.z, l.homeX, l.homeZ) > leash) {
           l.state = 'return';
           l.target = null;
           break;
         }
         this.setClip(l, 'run', 0.9);
-        const left = this.moveToward(l, tp.x - Math.sign(tp.x - l.x || 1) * 40, tp.z, l.target?.kind === 'deer' ? 380 : 330, dt);
-        if (left < 120) this.startPounce(l, tp.x, tp.z);
+        const left = this.moveToward(l, tp.x - Math.sign(tp.x - l.x || 1) * 40, tp.z, l.target?.kind === 'deer' ? def.run + 50 : def.run, dt);
+        if (left < def.attack.range) this.startPounce(l, tp.x, tp.z);
+        break;
+      }
+      case 'ram': {
+        // straight dash through where the target stood: dodge sideways (up / down the lane) or jump it
+        if (def.attack.kind !== 'ram') break;
+        this.setClip(l, 'run', 1.25);
+        l.x += l.lungeVx * dt;
+        l.z = this.clampZ(l.x, l.z + l.lungeVz * dt);
+        l.timer -= dt;
+        if (!l.struck) this.pounceStrike(l);
+        if (l.timer <= 0) {
+          l.state = 'recover';
+          l.timer = 0.7;
+          l.cooldown = 1.7;
+        }
         break;
       }
       case 'pounce': {
-        this.setClip(l, 'pounce', 1);
-        const t = l.anim.t;
-        const dur = clipDuration('leopard', 'pounce');
+        if (def.attack.kind !== 'pounce') break;
+        const at = def.attack;
+        this.setClip(l, at.clip, at.rate);
+        // game seconds into the leap
+        const t = l.anim.t / at.rate;
+        const dur = clipDuration(l.sp, at.clip) / at.rate;
         // the lunge: airborne through the middle of the clip
-        if (t > 0.18 && t < 0.72) {
+        if (t > at.air[0] && t < at.air[1]) {
           l.x += l.lungeVx * dt;
           l.z = this.clampZ(l.x, l.z + l.lungeVz * dt);
         }
-        if (!l.struck && t > 0.38 && t < 0.85) this.pounceStrike(l);
+        if (!l.struck && t > at.strike[0] && t < at.strike[1]) this.pounceStrike(l);
         if (t >= dur - 0.02) {
           l.state = 'recover';
           l.timer = 0.6;
@@ -446,7 +527,7 @@ export class Wildlife {
         break;
       }
       case 'recover':
-        this.setClip(l, 'idle', 1);
+        this.setClip(l, def.rest[0], 1);
         l.timer -= dt;
         if (l.timer <= 0) {
           const again = this.findIntruder(l);
@@ -461,9 +542,9 @@ export class Wildlife {
         // walk home (or sprint to a roam spot)
         const gx = l.target ? l.homeX : l.goalX;
         const gz = l.target ? l.homeZ : l.goalZ;
-        const far = this.dist(l.x, l.z, gx, gz) > TERRITORY * 0.9;
+        const far = this.dist(l.x, l.z, gx, gz) > def.territory * 0.9;
         this.setClip(l, far ? 'run' : 'walk', far ? 0.85 : 1);
-        const left = this.moveToward(l, gx, gz, far ? 260 : 80, dt);
+        const left = this.moveToward(l, gx, gz, far ? def.run * 0.8 : def.walk * 1.1, dt);
         if (left < 6) {
           l.target = null;
           l.state = 'idle';
@@ -491,7 +572,7 @@ export class Wildlife {
       }
       case 'feed':
         // sits by its catch for a while, then the catch becomes its new home patch
-        this.setClip(l, 'sit', 1);
+        this.setClip(l, def.rest[1], 1);
         l.timer -= dt;
         if (l.timer <= 0) {
           l.homeX = l.x;
@@ -501,12 +582,17 @@ export class Wildlife {
         }
         break;
       case 'flinch':
-        this.setClip(l, 'idle', 0);
+        this.setClip(l, def.rest[0], 0);
         l.timer -= dt;
         if (l.timer <= 0) {
-          if (l.hitsTaken >= 6) {
+          if (l.hitsTaken >= def.hits && def.death) {
+            l.state = 'dead';
+            l.timer = 3;
+            this.setClip(l, def.death, 1);
+            this.host.sound.snarl(l.sp);
+          } else if (l.hitsTaken >= def.hits) {
             l.state = 'leave';
-            this.host.sound.snarl();
+            this.host.sound.snarl(l.sp);
           } else {
             const t = l.target ?? this.findIntruder(l);
             if (t) this.startAlert(l, t, true);
@@ -516,66 +602,86 @@ export class Wildlife {
         break;
       case 'leave': {
         // off toward the nearest screen edge, and gone
-        const cx = this.host.cameraX();
-        const vw = this.host.viewW();
-        const dir = l.x < cx + vw / 2 ? -1 : 1;
-        this.setClip(l, l.hitsTaken >= 6 ? 'run' : 'walk', 1);
-        l.x += dir * (l.hitsTaken >= 6 ? 300 : 110) * dt;
-        l.timer -= dt;
-        if (l.timer <= 0) l.alpha = Math.max(0, l.alpha - dt * 1.2); // still in view when a boss arrives: fade out
+        // (the side is fixed when it starts leaving, so the moving camera never turns it round; it stays fully
+        // visible and is removed once it is off screen)
+        const dir = l.exitDir ?? this.nearSide(l.x);
+        this.setClip(l, 'run', 1);
+        l.x += dir * def.run * 0.9 * dt;
+        l.z = this.clampZ(l.x, l.z);
         break;
       }
+      case 'dead':
+        // beaten for good (boar / hyena): the death clip, then it fades into the grass
+        if (def.death) this.setClip(l, def.death, 1);
+        l.timer -= dt;
+        if (l.timer <= 0) l.alpha = Math.max(0, l.alpha - dt * 1.2);
+        break;
     }
     // stay inside the stage's animal zone (never wanders into a boss arena)
     if (l.state !== 'leave') l.x = Math.max(zone.minX, Math.min(zone.maxX, l.x));
     l.z = this.clampZ(l.x, l.z);
     l.mx = (l.x - x0) / Math.max(dt, 1e-4);
     l.mz = (l.z - z0) / Math.max(dt, 1e-4);
-    if (l.state === 'alert' || l.state === 'idle' || l.state === 'sit' || l.state === 'feed' || l.state === 'flinch' || l.state === 'recover') {
+    if (l.state === 'alert' || l.state === 'idle' || l.state === 'sit' || l.state === 'feed' || l.state === 'flinch' || l.state === 'recover' || l.state === 'dead') {
       l.mx = l.mz = 0;
       if (l.state !== 'alert') l.face = l.yaw;
     }
-    this.steer(l, dt, l.state === 'charge' || l.state === 'alert' || l.state === 'leave');
+    if (l.state !== 'dead') this.steer(l, dt, l.state === 'charge' || l.state === 'ram' || l.state === 'alert' || l.state === 'leave');
     this.tickAnim(l, dt);
   }
 
+  /** The attack itself: a pounce (the clip's leap, moved to land on the target) or a ram (a dash through its spot). */
   private startPounce(l: Leopard, tx: number, tz: number): void {
-    l.state = 'pounce';
+    const at = this.def(l).attack;
     l.struck = false;
-    this.setClip(l, 'pounce', 1);
-    l.anim.blend = 0.6; // snap into the leap
-    const air = 0.54;
     const dx = tx - l.x;
-    l.lungeVx = Math.max(-260, Math.min(260, dx / air));
-    l.lungeVz = Math.max(-90, Math.min(90, (tz - l.z) / air));
-    l.face = Math.atan2((tz - l.z) / FORE, dx);
-    if (this.onScreen(l.x, 40)) this.host.sound.snarl();
+    const dzg = (tz - l.z) / FORE;
+    l.face = Math.atan2(dzg, dx);
+    if (at.kind === 'pounce') {
+      l.state = 'pounce';
+      this.setClip(l, at.clip, at.rate);
+      l.anim.blend = 0.6; // snap into the leap
+      const air = at.air[1] - at.air[0];
+      l.lungeVx = Math.max(-300, Math.min(300, dx / air));
+      l.lungeVz = Math.max(-90, Math.min(90, (tz - l.z) / air));
+    } else {
+      // ram: aim through the target and a bit past it, at a fixed speed (a readable straight line)
+      l.state = 'ram';
+      l.timer = at.time;
+      const d = Math.max(1, Math.hypot(dx, dzg));
+      l.lungeVx = (dx / d) * at.speed;
+      l.lungeVz = (dzg / d) * at.speed * FORE;
+    }
+    if (this.onScreen(l.x, 40)) this.host.sound.snarl(l.sp);
   }
 
   /** The pounce lands: everything under the leopard's front paws gets mauled (heroes AND enemies), or a deer is caught. */
   private pounceStrike(l: Leopard): void {
+    const def = this.def(l);
     const dir: 1 | -1 = Math.cos(l.yaw) >= 0 ? 1 : -1;
-    const hx = l.x + dir * 55; // front paws
-    const reach = 78;
+    const hx = l.x + Math.cos(l.yaw) * def.body * 0.8; // front paws / tusks / jaws, along its real heading
+    const hz = l.z + Math.sin(l.yaw) * def.body * 0.8 * FORE;
+    const reach = def.attack.kind === 'ram' ? 64 : 78;
     let hit = false;
     for (const p of this.host.players()) {
       if (p.lives <= 0 || p.hp <= 0 || p.invulnTimer > 0 || p.yOffset < -95) continue;
       if ((p as { state: string }).state === 'down' || (p as { state: string }).state === 'falling') continue;
-      if (Math.abs(p.x - hx) <= reach && Math.abs(p.z - l.z) <= 40) {
-        this.host.damagePlayer(18, dir, p);
-        this.host.spark(p.x, p.z - 120, 'MAULED!', '#ef4444');
+      if (Math.abs(p.x - hx) <= reach && Math.abs(p.z - hz) <= 40) {
+        this.host.damagePlayer(def.damage, dir, p);
+        this.host.spark(p.x, p.z - 120, def.word, '#ef4444');
         hit = true;
       }
     }
     for (const e of this.host.enemies()) {
       if (e.hp <= 0 || e.state === 'down' || e.state === 'falling' || this.host.isBoss(e)) continue;
-      if (Math.abs(e.x - hx) <= reach && Math.abs(e.z - l.z) <= 40) {
-        e.hp = Math.max(0, e.hp - 40);
+      if (Math.abs(e.x - hx) <= reach && Math.abs(e.z - hz) <= 40) {
+        // a non-boss takes three mauls to go down (a third of its full health each), never one
+        e.hp = Math.max(0, e.hp - Math.min(Math.round(def.damage * 2.2), Math.ceil((e.maxHp || e.hp) / 3)));
         e.hitFlash = 0.22;
         e.state = 'falling';
         e.stateTimer = 0.42;
         e.vx = dir * 240;
-        this.host.spark(e.x, e.z - 115, 'MAULED!', '#facc15');
+        this.host.spark(e.x, e.z - 115, def.word, '#facc15');
         this.host.sound.hit();
         hit = true;
       }
@@ -583,7 +689,7 @@ export class Wildlife {
     if (l.target?.kind === 'deer') {
       const d = l.target.d;
       // the deer gets away unless the leopard lands right on it (and a little luck)
-      if (d.state !== 'down' && Math.abs(d.x - hx) <= reach + 10 && Math.abs(d.z - l.z) <= 44 && Math.random() < 0.55) {
+      if (d.state !== 'down' && Math.abs(d.x - hx) <= reach + 10 && Math.abs(d.z - hz) <= 44 && Math.random() < 0.55) {
         d.state = 'down';
         d.timer = 0;
         d.roll = 0;
@@ -619,6 +725,11 @@ export class Wildlife {
   }
 
   // ------------------------------------------------------------------ deer
+  /** the screen side (-1 left / +1 right) nearer to x: where a frightened / beaten animal runs off */
+  private nearSide(x: number): 1 | -1 {
+    return x < this.host.cameraX() + this.host.viewW() / 2 ? -1 : 1;
+  }
+
   private alarmDeer(d: Deer, fromX: number): void {
     if (d.state === 'down' || d.state === 'alarm' || d.state === 'jump' || d.state === 'flee') return;
     d.state = 'alarm';
@@ -633,27 +744,47 @@ export class Wildlife {
     const z0 = d.z;
     if (d.hitFlash > 0) d.hitFlash -= dt;
     if (d.bellowCd > 0) d.bellowCd -= dt;
-    const fading = (d.state === 'leave' && d.timer <= 0) || (d.state === 'down' && (d.timer > 14 || zone.cutoff));
+    const fading = d.state === 'down' && (d.timer > 14 || zone.cutoff);
     if (!fading) d.alpha = Math.min(1, d.alpha + dt * 2.5);
     if (zone.cutoff && d.state !== 'leave' && d.state !== 'flee' && d.state !== 'jump' && d.state !== 'down') {
       d.state = 'leave';
-      d.walkDir = d.x < this.host.cameraX() + this.host.viewW() / 2 ? -1 : 1;
+      d.walkDir = this.nearSide(d.x);
       d.timer = 4;
     }
-    // shy: any hero / enemy coming close, or a leopard on the attack, sends it off
-    if (d.state === 'graze' || d.state === 'walk' || d.state === 'look') {
-      let threatX: number | null = null;
-      for (const p of this.host.players()) {
-        if (p.lives > 0 && this.dist(p.x, p.z, d.x, d.z) < 190) threatX = p.x;
-      }
-      for (const e of this.host.enemies()) {
-        if (e.hp > 0 && e.state !== 'down' && this.dist(e.x, e.z, d.x, d.z) < 170) threatX = e.x;
-      }
+    // shy (like the old street rhinos): a hero / enemy coming near makes it ease away to the open side and lane; one
+    // right on top of it, or a hunting leopard, makes it bolt
+    if (d.state === 'graze' || d.state === 'walk' || d.state === 'look' || d.state === 'shy') {
+      let near: { x: number; z: number } | null = null;
+      let nearD = Infinity;
+      let boltX: number | null = null;
+      const consider = (x: number, z: number, shyR: number) => {
+        const dd = this.dist(x, z, d.x, d.z);
+        if (dd < nearD && dd < shyR) {
+          nearD = dd;
+          near = { x, z };
+        }
+        if (dd < 95) boltX = x;
+      };
+      for (const p of this.host.players()) if (p.lives > 0) consider(p.x, p.z, 280);
+      for (const e of this.host.enemies()) if (e.hp > 0 && e.state !== 'down') consider(e.x, e.z, 230);
       for (const l of this.leopards) {
         const hunting = l.state === 'charge' || l.state === 'pounce' || (l.state === 'stalk' && this.dist(l.x, l.z, d.x, d.z) < 260);
-        if (hunting && this.dist(l.x, l.z, d.x, d.z) < 360) threatX = l.x;
+        if (hunting && this.dist(l.x, l.z, d.x, d.z) < 360) boltX = l.x;
       }
-      if (threatX !== null) this.alarmDeer(d, threatX);
+      if (boltX !== null) this.alarmDeer(d, boltX);
+      else if (near) {
+        const n: { x: number; z: number } = near;
+        if (d.state !== 'shy') {
+          d.state = 'shy';
+          d.walkDir = d.x >= n.x ? 1 : -1;
+          // drift toward whichever side of the lane has more room away from the intruder
+          const lt = this.host.laneTop();
+          const lb = this.host.laneBottom();
+          d.shyZ = n.z - lt > lb - n.z ? Math.max(lt + 14, n.z - 70) : Math.min(lb - 12, n.z + 70);
+        }
+        d.shyFrom = n;
+        d.timer = 1.2;
+      }
     }
 
     switch (d.state) {
@@ -683,6 +814,27 @@ export class Wildlife {
           d.timer = rnd(2, 4.5);
         }
         break;
+      case 'shy': {
+        // easing away: a brisk walk / trot away from the intruder, curving to the open lane; pushed to the edge of the
+        // animal zone it leaves for good (never turns back through the hero)
+        const from = d.shyFrom;
+        const closeness = from ? Math.max(0, 1 - this.dist(from.x, from.z, d.x, d.z) / 280) : 0;
+        const speed = 70 + 120 * closeness;
+        this.setClip(d, speed > 120 ? 'run' : 'walk', speed > 120 ? 0.55 : 1.25);
+        d.x += d.walkDir * speed * dt;
+        if (d.shyZ !== undefined) d.z += Math.max(-60, Math.min(60, (d.shyZ - d.z) * 2.5)) * dt;
+        d.timer -= dt;
+        const atEdge = (d.walkDir === 1 && d.x > zone.maxX - 20) || (d.walkDir === -1 && d.x < zone.minX + 20);
+        if (atEdge) {
+          d.state = 'leave';
+          d.timer = 4;
+        } else if (d.timer <= 0) {
+          d.state = 'graze';
+          d.shyFrom = null;
+          d.timer = rnd(1.5, 3.5);
+        }
+        break;
+      }
       case 'alarm':
         this.setClip(d, 'idle', 0);
         d.timer -= dt;
@@ -700,6 +852,8 @@ export class Wildlife {
         if (d.anim.t >= clipDuration('deer', 'jump') - 0.02) {
           d.state = 'flee';
           d.timer = rnd(1.6, 3);
+          // struck by a hero: bolt straight out of the nearer screen side
+          if (d.spooked) d.fleeDir = d.exitDir ?? this.nearSide(d.x);
         }
         break;
       }
@@ -707,6 +861,7 @@ export class Wildlife {
         this.setClip(d, 'run', 0.95);
         d.x += d.fleeDir * 400 * dt;
         d.timer -= dt;
+        if (d.spooked) break; // runs on off screen (removed there)
         // keep away from the boss arena: turn round at the edge of the animal zone
         if ((d.fleeDir === 1 && d.x > zone.maxX) || (d.fleeDir === -1 && d.x < zone.minX)) d.fleeDir = d.fleeDir === 1 ? -1 : 1;
         if (d.timer <= 0 && !zone.cutoff) {
@@ -716,10 +871,9 @@ export class Wildlife {
         }
         break;
       case 'leave':
-        this.setClip(d, 'walk', 1);
-        d.x += d.walkDir * 70 * dt;
-        d.timer -= dt;
-        if (d.timer <= 0) d.alpha = Math.max(0, d.alpha - dt * 1.2);
+        // trots out of the nearer screen side, fully visible (removed once off screen)
+        this.setClip(d, 'run', 0.6);
+        d.x += d.walkDir * 190 * dt;
         break;
       case 'flinch':
         this.setClip(d, 'idle', 0);
@@ -739,7 +893,7 @@ export class Wildlife {
         if (d.timer > 14 || zone.cutoff) d.alpha = Math.max(0, d.alpha - dt * 1.2);
         break;
     }
-    if (d.state !== 'leave' && d.state !== 'flee' && d.state !== 'jump') d.x = Math.max(zone.minX - 200, Math.min(zone.maxX, d.x));
+    if (d.state !== 'leave' && d.state !== 'flee' && d.state !== 'jump' && d.state !== 'shy') d.x = Math.max(zone.minX - 200, Math.min(zone.maxX, d.x));
     d.z = this.clampZ(d.x, d.z);
     d.mx = (d.x - x0) / Math.max(dt, 1e-4);
     d.mz = (d.z - z0) / Math.max(dt, 1e-4);
@@ -747,7 +901,7 @@ export class Wildlife {
       d.mx = d.mz = 0;
       if (d.state === 'graze' || d.state === 'look') d.face = d.walkDir === 1 ? 0 : Math.PI;
     }
-    if (d.state !== 'down') this.steer(d, dt, d.state === 'jump' || d.state === 'flee' || d.state === 'alarm');
+    if (d.state !== 'down') this.steer(d, dt, d.state === 'jump' || d.state === 'flee' || d.state === 'alarm' || d.state === 'shy');
     this.tickAnim(d, dt);
   }
 
@@ -761,8 +915,9 @@ export class Wildlife {
       return isSpecial ? Math.abs(dx) <= reach + half : dx * p.facing >= -half && dx * p.facing <= reach + half;
     };
     for (const l of this.leopards) {
-      if (l.state === 'leave' || l.state === 'flinch' || p.attackHitIds.has(l.id)) continue;
-      if (!inReach(l.x, l.z, 70 * this.host.depthScale(l.z))) continue;
+      if (l.state === 'leave' || l.state === 'dead' || l.state === 'flinch' || p.attackHitIds.has(l.id)) continue;
+      const def = this.def(l);
+      if (!inReach(l.x, l.z, def.body * this.host.depthScale(l.z))) continue;
       p.attackHitIds.add(l.id);
       l.hitFlash = 0.22;
       l.hitsTaken++;
@@ -771,8 +926,9 @@ export class Wildlife {
       l.target = { kind: 'player', p };
       l.cooldown = 0;
       this.host.sound.hit();
-      this.host.sound.growl();
-      this.host.spark(l.x, l.z - 100 * this.host.depthScale(l.z), l.hitsTaken >= 6 ? 'IT RUNS OFF!' : 'GRRR!', '#e5e7eb');
+      this.host.sound.growl(l.sp);
+      const beaten = l.hitsTaken >= def.hits;
+      this.host.spark(l.x, l.z - 100 * this.host.depthScale(l.z), beaten ? (def.death ? 'DOWN!' : 'IT RUNS OFF!') : 'GRRR!', '#e5e7eb');
     }
     for (const d of this.deer) {
       if (d.state === 'down' || d.state === 'flinch' || p.attackHitIds.has(d.id)) continue;
@@ -781,7 +937,9 @@ export class Wildlife {
       d.hitFlash = 0.22;
       d.state = 'flinch';
       d.timer = 0.15;
-      d.fleeDir = d.x >= p.x ? 1 : -1;
+      d.spooked = true;
+      d.exitDir = this.nearSide(d.x);
+      d.fleeDir = d.exitDir;
       this.host.sound.hit();
       this.host.sound.bark();
     }
@@ -792,17 +950,18 @@ export class Wildlife {
   drawGround(ctx: CanvasRenderingContext2D): void {
     const cx = this.host.cameraX();
     for (const l of this.leopards) {
-      if (l.ring < 0.03 || !this.onScreen(l.x, TERRITORY + 40)) continue;
+      const R = this.def(l).territory;
+      if (l.ring < 0.03 || !this.onScreen(l.x, R + 40)) continue;
       const ds = this.host.depthScale(l.z);
       const pulse = 0.75 + 0.25 * Math.sin(performance.now() / 160);
       ctx.save();
       ctx.globalAlpha = l.ring * l.alpha * 0.55 * pulse;
-      ctx.strokeStyle = l.state === 'charge' || l.state === 'pounce' ? '#ef4444' : '#f59e0b';
+      ctx.strokeStyle = l.state === 'charge' || l.state === 'pounce' || l.state === 'ram' ? '#ef4444' : '#f59e0b';
       ctx.lineWidth = 3;
       ctx.setLineDash([14, 10]);
       ctx.lineDashOffset = -performance.now() / 40;
       ctx.beginPath();
-      ctx.ellipse(l.x - cx, l.z, TERRITORY * ds, TERRITORY * FORE * ds, 0, 0, Math.PI * 2);
+      ctx.ellipse(l.x - cx, l.z, R * ds, R * FORE * ds, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -811,7 +970,7 @@ export class Wildlife {
   /** depth-sorted drawables for the engine's main pass */
   drawables(): Array<{ z: number; draw: () => void }> {
     const out: Array<{ z: number; draw: () => void }> = [];
-    for (const l of this.leopards) if (this.onScreen(l.x, 320)) out.push({ z: l.z, draw: () => this.drawBody(l, 'leopard') });
+    for (const l of this.leopards) if (this.onScreen(l.x, 320)) out.push({ z: l.z, draw: () => this.drawBody(l, l.sp) });
     for (const d of this.deer) if (this.onScreen(d.x, 340)) out.push({ z: d.z, draw: () => this.drawBody(d, 'deer') });
     return out;
   }
@@ -833,7 +992,7 @@ export class Wildlife {
       species,
       screenX: sx,
       groundY: b.z,
-      pxPerM: PX_PER_M * ds,
+      pxPerM: PX_PER_M * ds * (species === 'leopard' ? 1.5 : 1), // the snow leopard is drawn 50% larger
       clip: b.anim.clip as LeopardClip & DeerClip,
       time: b.anim.t,
       prevClip: b.anim.prev,
