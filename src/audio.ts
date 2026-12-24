@@ -996,6 +996,117 @@ export class SoundEngine {
     this.sfxNoise(now, 0.22, 'bandpass', 380, 1.2, 0.22, 0.01); // nostril snort
   }
 
+  /** Snow leopard warning: a low, rolling throat growl (someone stepped into its territory). */
+  playLeopardGrowl(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(74, now);
+    o.frequency.linearRampToValueAtTime(88, now + 0.35);
+    o.frequency.linearRampToValueAtTime(66, now + 0.9);
+    // the rattle of a growl: the level shudders ~22 times a second
+    const trem = ctx.createOscillator();
+    trem.frequency.value = 22;
+    const tremDepth = ctx.createGain();
+    tremDepth.gain.value = 0.11;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 360;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.2, now + 0.08);
+    g.gain.setValueAtTime(0.2, now + 0.7);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.95);
+    trem.connect(tremDepth);
+    tremDepth.connect(g.gain);
+    o.connect(lp);
+    lp.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    trem.start(now);
+    o.stop(now + 1);
+    trem.stop(now + 1);
+    this.sfxNoise(now, 0.85, 'lowpass', 300, 0.8, 0.1, 0.06); // breathy rumble under it
+  }
+
+  /** Snow leopard pounce: a sharp hissing snarl. */
+  playLeopardSnarl(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(210, now);
+    o.frequency.exponentialRampToValueAtTime(120, now + 0.32);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 700;
+    bp.Q.value = 1.4;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.24, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
+    o.connect(bp);
+    bp.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.4);
+    this.sfxNoise(now, 0.3, 'highpass', 2400, 0.7, 0.2, 0.008); // hiss
+  }
+
+  /** Red deer alarm bark: one short, hoarse cough. */
+  playDeerBark(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'square';
+    o.frequency.setValueAtTime(420, now);
+    o.frequency.exponentialRampToValueAtTime(230, now + 0.16);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 900;
+    bp.Q.value = 2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.16, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+    o.connect(bp);
+    bp.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.2);
+    this.sfxNoise(now, 0.14, 'bandpass', 1500, 1.5, 0.12, 0.006);
+  }
+
+  /** Red deer stag bellow: a deep, rising-then-falling roar, heard now and then from a grazing stag. */
+  playDeerBellow(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(95, now);
+    o.frequency.linearRampToValueAtTime(150, now + 0.45);
+    o.frequency.linearRampToValueAtTime(82, now + 1.2);
+    const formant = ctx.createBiquadFilter();
+    formant.type = 'bandpass';
+    formant.frequency.value = 520;
+    formant.Q.value = 1.1;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.14, now + 0.15);
+    g.gain.setValueAtTime(0.14, now + 0.9);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 1.25);
+    o.connect(formant);
+    formant.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 1.3);
+  }
+
   /** Shotgun pump-rack: two metallic clacks. */
   playShotgunPump(): void {
     const ctx = this.ensureCtx();

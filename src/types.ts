@@ -270,7 +270,8 @@ export type GoonTactic = 'ENGAGE' | 'CIRCLE_HOLD' | 'COMMITTED_RETREAT' | 'FLANK
 
 export type ItemType = 'momo' | 'momo_plate' | 'tea' | 'tandoori' | 'rupee' | 'gold';
 
-export type BreakableType = 'crate' | 'car';
+/** 'snowman': the live 3D snowmen of the Final Stage hidden cave */
+export type BreakableType = 'crate' | 'car' | 'snowman';
 
 export interface BreakableProp {
   id: string;

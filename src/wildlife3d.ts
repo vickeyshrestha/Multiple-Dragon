@@ -1,0 +1,391 @@
+/**
+ * Live 3D wildlife for the True Final Stage (Himalayas): the rigged snow leopard and red deer stag, rendered every
+ * frame through a real perspective camera (same approach as the old street rhinos).
+ *
+ * - full-detail models (300k triangles, 2048 px textures) on PCs; phones / tablets load a 90k-triangle, 1024 px
+ *   version (Safari on iPhone drops the whole page when it runs out of GPU memory)
+ * - every clip of each model is available (leopard: idle / walk / run / sit / pounce, deer: idle / walk / run /
+ *   look-around / jump); the game passes the current clip + its time and the previous clip for a smooth crossfade
+ * - 3-axis rotation (heading, slope pitch, bank into turns), camera parallax from the screen position, a real soft
+ *   shadow on an invisible ground plane
+ * - budget: ONE shared offscreen WebGLRenderer for both species (iPhones have a WebGL context limit), created lazily,
+ *   released after a few idle seconds, rebuilt after a context loss / GPU reset
+ */
+import * as THREE from 'three';
+import { isTouchDevice } from './graphicsSettings';
+import { onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
+
+/** 'snowman': the static breakable snowmen of the Final Stage hidden cave (no clips) */
+export type Species = 'leopard' | 'deer' | 'snowman';
+export type LeopardClip = 'idle' | 'walk' | 'run' | 'sit' | 'pounce';
+export type DeerClip = 'idle' | 'walk' | 'run' | 'look-around' | 'jump';
+export type WildClip = LeopardClip | DeerClip;
+
+interface SpeciesDef {
+  url: string;
+  liteUrl: string;
+  /** clips that play once and hold their last frame */
+  once: string[];
+  /** frame around the ground point, in metres: above (leaps), below, half width */
+  up: number;
+  down: number;
+  half: number;
+}
+
+const DEFS: Record<Species, SpeciesDef> = {
+  leopard: { url: '/assets/models/snow_leopard.glb', liteUrl: '/assets/models/snow_leopard_lite.glb', once: ['pounce'], up: 2.7, down: 0.8, half: 2.5 },
+  snowman: { url: '/assets/models/cave_snowman.glb', liteUrl: '/assets/models/cave_snowman_lite.glb', once: [], up: 2.2, down: 0.6, half: 1.3 },
+  deer: { url: '/assets/models/red_deer_stag.glb', liteUrl: '/assets/models/red_deer_stag_lite.glb', once: ['jump'], up: 4.3, down: 0.8, half: 2.9 },
+};
+
+interface SpeciesData {
+  state: 'idle' | 'loading' | 'ready' | 'failed';
+  template: THREE.Group | null;
+  clips: Map<string, THREE.AnimationClip>;
+}
+const data: Record<Species, SpeciesData> = {
+  leopard: { state: 'idle', template: null, clips: new Map() },
+  deer: { state: 'idle', template: null, clips: new Map() },
+  snowman: { state: 'idle', template: null, clips: new Map() },
+};
+
+interface Rig {
+  species: Species;
+  root: THREE.Group;
+  mixer: THREE.AnimationMixer;
+  actions: Map<string, THREE.AnimationAction>;
+  used: number;
+}
+const rigs = new Map<string, Rig>();
+let cloneFn: ((o: THREE.Object3D) => THREE.Object3D) | null = null;
+
+let renderer: THREE.WebGLRenderer | null = null;
+let rendererW = 0;
+let rendererH = 0;
+let lastUse = 0;
+let idleTimer: number | null = null;
+const FOV = 26;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 120);
+const SUN_DIR = new THREE.Vector3(-0.85, 1.5, -0.55).normalize();
+const sun = new THREE.DirectionalLight(0xfff4e6, 0.55);
+const shadowGround = new THREE.Mesh(
+  new THREE.PlaneGeometry(1, 1),
+  new THREE.ShadowMaterial({ color: 0x000000, opacity: 0.4, transparent: true, depthWrite: false })
+);
+const tmpV = new THREE.Vector3();
+{
+  // cold, bright Himalayan light: blue sky fill, warm low sun key, cool rim to separate the fur from the snow
+  scene.add(new THREE.HemisphereLight(0xe8f0ff, 0x6f6a66, 1.7));
+  sun.castShadow = true;
+  sun.shadow.bias = -0.0008;
+  sun.shadow.normalBias = 0.012;
+  sun.shadow.radius = 4;
+  scene.add(sun);
+  scene.add(sun.target);
+  const key = new THREE.DirectionalLight(0xfff0dc, 2.3);
+  key.position.set(-1.2, 2.2, 2.0);
+  scene.add(key);
+  const rim = new THREE.DirectionalLight(0xc6d8ff, 1.0);
+  rim.position.set(1.5, 1.4, -1.6);
+  scene.add(rim);
+  shadowGround.rotation.x = -Math.PI / 2;
+  shadowGround.position.y = 0.002;
+  shadowGround.receiveShadow = true;
+  shadowGround.renderOrder = -1;
+  scene.add(shadowGround);
+}
+
+onCanvasCacheReset(() => dropRenderer());
+
+export function wildModelReady(s: Species): boolean {
+  return data[s].state === 'ready';
+}
+/** loaded OR failed for both species: nothing more is coming (the stage loader stops waiting) */
+export function wildModelsSettled(): boolean {
+  return (['leopard', 'deer'] as Species[]).every((s) => data[s].state === 'ready' || data[s].state === 'failed');
+}
+export function clipDuration(s: Species, clip: WildClip): number {
+  return data[s].clips.get(clip)?.duration ?? 1;
+}
+
+export function ensureWildModels(): void {
+  ensureSpecies('leopard');
+  ensureSpecies('deer');
+}
+
+export function ensureSpecies(s: Species): void {
+  {
+    const d = data[s];
+    if (d.state !== 'idle') return;
+    d.state = 'loading';
+    void loadSpecies(s).then(
+      () => {
+        d.state = 'ready';
+      },
+      (err) => {
+        console.warn(`[wildlife3d] ${s} model load failed`, err);
+        d.state = 'failed';
+      }
+    );
+  }
+}
+
+async function loadSpecies(s: Species): Promise<void> {
+  const [{ GLTFLoader }, { MeshoptDecoder }, SkeletonUtils] = await Promise.all([
+    import('three/examples/jsm/loaders/GLTFLoader.js'),
+    import('three/examples/jsm/libs/meshopt_decoder.module.js'),
+    import('three/examples/jsm/utils/SkeletonUtils.js'),
+  ]);
+  cloneFn = (o) => SkeletonUtils.clone(o);
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  const def = DEFS[s];
+  const gltf = await loader.loadAsync(isTouchDevice() ? def.liteUrl : def.url);
+  const d = data[s];
+  for (const c of gltf.animations) d.clips.set(c.name, c);
+  const model = gltf.scene;
+  model.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh) {
+      m.castShadow = true;
+      m.receiveShadow = false;
+      m.frustumCulled = false; // skinned: the bind-pose bounds don't follow leaps
+    }
+  });
+  // metric models standing on y = 0; the head points along +Z: turn it to face +X (screen-right), centre it on x/z = 0
+  const holder = new THREE.Group();
+  holder.rotation.y = Math.PI / 2;
+  holder.add(model);
+  holder.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(holder, true);
+  const c = box.getCenter(new THREE.Vector3());
+  holder.position.set(-c.x, -box.min.y, -c.z);
+  const root = new THREE.Group();
+  root.add(holder);
+  d.template = root;
+}
+
+function acquire(id: string, s: Species): Rig | null {
+  const have = rigs.get(id);
+  if (have && have.species === s) return have;
+  const d = data[s];
+  if (!d.template || !cloneFn) return null;
+  const root = cloneFn(d.template) as THREE.Group;
+  const model = root.children[0].children[0];
+  const mixer = new THREE.AnimationMixer(model);
+  const actions = new Map<string, THREE.AnimationAction>();
+  for (const [name, clip] of d.clips) {
+    const a = mixer.clipAction(clip);
+    if (DEFS[s].once.includes(name)) {
+      a.setLoop(THREE.LoopOnce, 1);
+      a.clampWhenFinished = true;
+    }
+    a.play();
+    a.setEffectiveWeight(0);
+    actions.set(name, a);
+  }
+  const rig: Rig = { species: s, root, mixer, actions, used: performance.now() };
+  rigs.set(id, rig);
+  return rig;
+}
+
+/** Forget animals that have not been drawn for a while (they left / were removed). */
+function sweep(now: number): void {
+  for (const [id, rig] of rigs) {
+    if (now - rig.used > 3000) {
+      rig.mixer.stopAllAction();
+      rig.mixer.uncacheRoot(rig.mixer.getRoot());
+      rigs.delete(id);
+    }
+  }
+}
+
+function dropRenderer(): void {
+  if (!renderer) return;
+  try {
+    renderer.dispose();
+    releaseGlCanvas(renderer.domElement);
+    renderer.forceContextLoss();
+  } catch {
+    /* already lost */
+  }
+  sun.shadow.map?.dispose();
+  sun.shadow.map = null;
+  renderer = null;
+  rendererW = rendererH = 0;
+}
+
+function getRenderer(): THREE.WebGLRenderer | null {
+  if (renderer && renderer.getContext().isContextLost()) dropRenderer();
+  if (!renderer) {
+    try {
+      const canvas = document.createElement('canvas');
+      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !isTouchDevice(), powerPreference: 'high-performance' });
+      watchGlCanvas(renderer.domElement);
+      renderer.setClearColor(0x000000, 0);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.12;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    } catch {
+      renderer = null;
+      return null;
+    }
+  }
+  if (idleTimer === null) {
+    idleTimer = window.setInterval(() => {
+      const now = performance.now();
+      sweep(now);
+      if (now - lastUse > 4000) {
+        dropRenderer();
+        if (idleTimer !== null) window.clearInterval(idleTimer);
+        idleTimer = null;
+      }
+    }, 2000);
+  }
+  return renderer;
+}
+
+export interface WildDrawOpts {
+  id: string;
+  species: Species;
+  /** screen x of the body centre / screen y of the ground under it */
+  screenX: number;
+  groundY: number;
+  /** CSS px per metre at this depth */
+  pxPerM: number;
+  clip: WildClip;
+  /** seconds into `clip` (looping clips wrap, one-shot clips clamp) */
+  time: number;
+  /** crossfade: the clip being faded out, its time, and the weight of `clip` (1 = fully blended in) */
+  prevClip?: WildClip;
+  prevTime?: number;
+  blend?: number;
+  /** heading: 0 = facing screen-right, PI = screen-left, +PI/2 = straight at the camera */
+  yaw: number;
+  pitch: number;
+  roll: number;
+  /** camera azimuth (parallax) and elevation, radians */
+  azimuth: number;
+  elevation: number;
+  flash?: number;
+  tint?: boolean;
+  /** 0..1 fade (leaving / spawning at the screen edge) */
+  alpha?: number;
+  /** 0..1 collapse (a smashed snowman slumps down and spreads) */
+  squash?: number;
+}
+
+function clipTime(s: Species, clip: string, t: number): number {
+  const dur = data[s].clips.get(clip)?.duration ?? 1;
+  if (DEFS[s].once.includes(clip)) return Math.max(0, Math.min(dur - 1e-4, t));
+  return ((t % dur) + dur) % dur;
+}
+
+/** Pose, render and composite one animal. Returns false when 3D is unavailable (the caller draws nothing). */
+export function drawWild3D(ctx: CanvasRenderingContext2D, o: WildDrawOpts): boolean {
+  ensureSpecies(o.species);
+  if (data[o.species].state !== 'ready') return false;
+  const rig = acquire(o.id, o.species);
+  if (!rig) return false;
+  const r = getRenderer();
+  if (!r) return false;
+  const now = performance.now();
+  lastUse = now;
+  rig.used = now;
+
+  // ---- pose: explicit clip times + weights (pause-safe: nothing advances on its own) ----
+  const blend = o.prevClip && o.prevClip !== o.clip ? Math.max(0, Math.min(1, o.blend ?? 1)) : 1;
+  for (const [name, a] of rig.actions) {
+    let w = 0;
+    let t = 0;
+    if (name === o.clip) {
+      w = blend;
+      t = o.time;
+    } else if (name === o.prevClip && blend < 1) {
+      w = 1 - blend;
+      t = o.prevTime ?? 0;
+    }
+    a.enabled = w > 0;
+    a.setEffectiveWeight(w);
+    if (w > 0) {
+      a.paused = false;
+      a.time = clipTime(o.species, name, t);
+    }
+  }
+  rig.mixer.update(0);
+  rig.root.rotation.set(o.roll, -o.yaw, o.pitch, 'YXZ');
+  const sq = Math.max(0, Math.min(1, o.squash ?? 0));
+  rig.root.scale.set(1 + sq * 0.45, Math.max(0.05, 1 - sq * 0.9), 1 + sq * 0.45);
+  rig.root.updateMatrixWorld(true);
+
+  // ---- framing (1 unit = 1 metre) ----
+  const def = DEFS[o.species];
+  const k = o.pxPerM;
+  const cssW = Math.ceil(def.half * 2 * k);
+  const above = def.up * k;
+  const cssH = Math.ceil(above + def.down * k);
+  const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1.25 : 1.75);
+  const pw = Math.max(2, Math.round(cssW * pr));
+  const ph = Math.max(2, Math.round(cssH * pr));
+  // grow-only drawing buffer (resizing a WebGL canvas reallocates it): render into the bottom-left viewport
+  if (pw > rendererW || ph > rendererH) {
+    rendererW = Math.max(rendererW, Math.ceil(pw / 64) * 64);
+    rendererH = Math.max(rendererH, Math.ceil(ph / 64) * 64);
+    r.setPixelRatio(1);
+    r.setSize(rendererW, rendererH, false);
+  }
+  r.setViewport(0, 0, pw, ph);
+  const fovR = (FOV * Math.PI) / 180;
+  const dist = cssH / k / (2 * Math.tan(fovR / 2));
+  camera.aspect = cssW / cssH;
+  camera.fov = FOV;
+  const ce = Math.cos(o.elevation);
+  // aim so the ground point (0,0,0) sits `above` px from the top of the frame
+  const lookY = (above - cssH / 2) / k;
+  camera.position.set(Math.sin(o.azimuth) * ce * dist, lookY + Math.sin(o.elevation) * dist, Math.cos(o.azimuth) * ce * dist);
+  camera.lookAt(0, lookY, 0);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+
+  // ---- real soft shadow ----
+  const mapSize = isTouchDevice() ? 512 : 1024;
+  if (sun.shadow.mapSize.x !== mapSize) {
+    sun.shadow.mapSize.set(mapSize, mapSize);
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+  }
+  const sc = sun.shadow.camera;
+  const ext = def.half * 1.3;
+  sc.left = -ext;
+  sc.right = ext;
+  sc.top = def.up;
+  sc.bottom = -ext;
+  sc.near = 0.1;
+  sc.far = 14;
+  sc.updateProjectionMatrix();
+  sun.position.copy(SUN_DIR).multiplyScalar(6);
+  sun.target.position.set(0, 0, 0);
+  sun.target.updateMatrixWorld();
+  shadowGround.scale.set(def.half * 5, def.half * 5, 1);
+  shadowGround.updateMatrixWorld();
+
+  scene.add(rig.root);
+  r.render(scene, camera);
+  scene.remove(rig.root);
+
+  // place the frame so the ground point lands exactly on (screenX, groundY)
+  tmpV.set(0, 0, 0).project(camera);
+  const gx = ((tmpV.x + 1) / 2) * cssW;
+  const gy = ((1 - tmpV.y) / 2) * cssH;
+  ctx.save();
+  if (o.alpha !== undefined && o.alpha < 1) ctx.globalAlpha = Math.max(0, o.alpha);
+  if (o.flash && o.flash > 0) {
+    ctx.filter = o.tint ? 'sepia(1) saturate(6) hue-rotate(-50deg) brightness(1.1)' : `brightness(${(1 + o.flash * 5).toFixed(2)})`;
+  }
+  ctx.drawImage(r.domElement, 0, rendererH - ph, pw, ph, o.screenX - gx, o.groundY - gy, cssW, cssH);
+  ctx.restore();
+  return true;
+}

@@ -8,7 +8,6 @@ import { tankModelSettled } from './tank3d';
 import { policeTruckSettled } from './policeTruck3d';
 import { machineModelSettled } from './heavyMachine3d';
 import { heliModelSettled } from './heli3d';
-import { rhinoModelSettled } from './rhino3d';
 import { getGraphicsSettings, isMaxFeatureOn, applyGraphicsPreset, updateGraphicsSettings, setMaxFeature, MAX_FEATURE_LABELS, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
 import { CHARACTER_STORIES, CRYSTALWING_FAREWELL_LINE, getPoliceThanksDialogue, CRYSTALWING_TAUNTS, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue, QUESADILLA_MINI_DEFEAT_DIALOGUE } from './characterStories';
 import { Foliage3DEngine } from './foliage3d';
@@ -35,8 +34,9 @@ import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, G
 import { RetroWaterShader } from './waterShader';
 import { consumeGpuReset, gpuStats, resetCanvasCaches } from './canvasReset';
 import { drawHeli3D, drawHeliGroundShadow, ensureHeliModel, heliModelFailed, heliModelReady, type HeliDrawResult } from './heli3d';
-import { drawRhino3D, ensureRhinoModel, rhinoFootprint, rhinoModelFailed, rhinoModelReady } from './rhino3d';
-import { ensureRhinoSprites, getRhinoStandFrame, getRhinoWalkFrame, RHINO_DRAW_SCALE, rhinoSpritesReady, type StreetRhino } from './rhinoBystander';
+import { Wildlife, type WildZone } from './wildlife';
+import { drawWindLeaf, ensureWindLeaves, windLeafKinds, windLeavesPending, windLeavesReady } from './windLeaves';
+import { drawWild3D, ensureSpecies, wildModelsSettled } from './wildlife3d';
 import { ensureGunnerSprites, getGunnerCombatFrame, getGunnerWalkFrame, GUNNER_POSE, GUNNER_SCALE, GUNNER_STRIDE_PX, gunnerSpritesReady, type GunnerFrame } from './mercenaryGunner';
 /** Which side the head is on in each lying K.O. frame as drawn unflipped: 1 = right, -1 = left. */
 /** Final Stage: plays (from the top) for each Quesadilla dialogue line, cut the moment another line shows */
@@ -87,7 +87,12 @@ interface ExtraPlayerSlot {
 }
 
 interface StreetTrash {
-  kind: 'paper' | 'can';
+  /** wind particles: 'leaf' = baked 3D leaf (95%), 'paper' = the old newspaper (5%); 'can' rolls on the ground */
+  kind: 'paper' | 'can' | 'leaf';
+  /** leaf: which of the four leaves, its tumble progress and size (px) */
+  leafKind?: number;
+  spin?: number;
+  size?: number;
   x: number;
   y: number;
   vx: number;
@@ -572,9 +577,29 @@ export class BeatEmUpEngine {
   private gibSceneKey = '';
   /** Defeated goons stay lying on the street (render only; removed from all AI / wave logic). */
   private corpses: Enemy[] = [];
-  /** True Final Stage opening street: passive 'depressed' 3D rhino bystanders (cut off at the first Quesadilla) */
-  private streetRhinos: StreetRhino[] = [];
-  private streetRhinoNextSpawnCamX = 0;
+  /** True Final Stage (Himalayas): territorial snow leopard + shy red deer stags, kept away from both boss fights */
+  private wildlife = new Wildlife({
+    cameraX: () => this.cameraX,
+    viewW: () => this.viewW,
+    viewH: () => this.viewH,
+    laneTop: () => this.laneTop,
+    laneBottom: () => this.laneBottom,
+    walkable: (x) => this.getWalkableBounds(x),
+    depthScale: (z) => this.getDepthScale(z),
+    slope: (x) => this.getGroundSlopeRad(x),
+    players: () => this.getAllPlayerEntries().map((e) => e.p),
+    enemies: () => this.enemies,
+    isBoss: (e) => this.isBossType(e.type),
+    damagePlayer: (amount, dir, p) => this.damagePlayer(amount, dir, true, p),
+    spark: (x, y, text, color) => this.spawnSpark(x, y, text, color),
+    sound: {
+      growl: () => this.sound.playLeopardGrowl(),
+      snarl: () => this.sound.playLeopardSnarl(),
+      bark: () => this.sound.playDeerBark(),
+      bellow: () => this.sound.playDeerBellow(),
+      hit: () => this.sound.playPunch(false),
+    },
+  });
   /** 3D mercenary shotgunner: guaranteed street waves, pending spawns (waiting on the bake), boss reinforcements */
   private gunnerQuotaWaves = new Set<WaveZone>();
   private gunnerPending = 0;
@@ -1939,8 +1964,7 @@ export class BeatEmUpEngine {
     this.policeSpecial = null;
     this.permanentDecals = [];
     this.corpses = [];
-    this.streetRhinos = [];
-    this.streetRhinoNextSpawnCamX = this.cameraX + 180;
+    this.wildlife.reset(this.cameraX);
     this.gunnerPending = 0;
     this.gunnerBossReinforced = false;
     this.gunnerCaveTimer = -1;
@@ -2066,7 +2090,8 @@ export class BeatEmUpEngine {
     if (stage === 1 || stage === 2 || stage === 3) void ensureKathmanduTrees(); // leafy billboard trees (normally already preloaded)
     if (stage === 5) void ensureDragonModel(); // Crystalwing circles the Two-Headed Quesadilla fight
     if (stage === 4) void ensureChickenModel(); // Final Stage Chitwan street chickens (normally already preloaded)
-    if (stage === 5) ensureRhinoModel(); // True Final Stage street bystanders (live 3D; baked sprites only as fallback)
+    if (stage === 5) this.wildlife.preload(); // True Final Stage snow leopard + red deer (live 3D)
+    if (stage === 5) ensureSpecies('snowman'); // the hidden cave's breakable 3D snowmen (streams in during the pass)
     if (stage === 2 || stage === 4) ensureTankModel(); // live 3D tank (Stage 2 ally / Stage 4 hazard)
     if (stage === 1) ensureMachineModel('excavator'); // Stage 1-1 mini-boss (replaces the roadblock car)
     if (stage === 2) ensureMachineModel('truck'); // Stage 2-1 mini-boss right before Boss Vickey
@@ -2117,7 +2142,7 @@ export class BeatEmUpEngine {
           wv.spawned = true;
           wv.cleared = true;
         }
-        this.stage5CavePhase = 'cave_fight';
+        this.stage5CavePhase = 'cave_fight'; // (snowmen placed once the stage's props are set up, below)
         this.stage5World3d.enterIcyCave(caveCamX + this.viewW * 0.5);
         this.stage5World3d.updateAndRender(0, this.cameraX, this.cameraY, 0);
         const broccoli = this.createEnemy('broccoli', caveCamX + this.viewW * 0.72, this.laneTop + 115);
@@ -2240,6 +2265,14 @@ export class BeatEmUpEngine {
         { triggerX: 10800, lockX: 10700, count: 5, spawned: false, cleared: false },
         { triggerX: 12000, lockX: 11850, count: 1, spawned: false, cleared: false, isBoss: true, bossKind: 'final' },
       ];
+      if (this.stage5CavePhase === 'cave_fight') {
+        for (const wv of this.waves) {
+          wv.spawned = true;
+          wv.cleared = true;
+        }
+        this.breakables = [];
+        this.placeCaveSnowmen(); // started straight in the hidden cave
+      }
     } else if (stage === 3) {
       this.items = [
         { id: 'item_s3_1', type: 'tea', x: 760, z: this.laneTop + 140, bobPhase: 0, ttl: 999 },
@@ -2374,9 +2407,12 @@ export class BeatEmUpEngine {
           },
         },
         {
-          ready: rhinoModelSettled, model: true,
-          warm: (c, w, h) =>
-            void drawRhino3D(c, { id: 'warm', screenX: w / 2, groundY: h * 0.75, heightPx: 200, phase: 0, standing: true, yaw: 0, pitch: 0, roll: 0, azimuth: 0, elevation: 0.25 }),
+          ready: wildModelsSettled, model: true,
+          warm: (c, w, h) => {
+            const o = { screenX: w / 2, groundY: h * 0.75, pxPerM: 66, time: 0, yaw: 0, pitch: 0, roll: 0, azimuth: 0, elevation: 0.25 };
+            void drawWild3D(c, { ...o, id: 'warm_leopard', species: 'leopard', clip: 'idle' });
+            void drawWild3D(c, { ...o, id: 'warm_deer', species: 'deer', clip: 'idle' });
+          },
         },
         {
           ready: policeTruckSettled, model: true,
@@ -4685,6 +4721,7 @@ export class BeatEmUpEngine {
       if (t >= 2.75) {
         this.stage5ChasmDropTimer = 0;
         this.stage5CavePhase = 'cave_fight';
+        this.placeCaveSnowmen();
         for (const entry of this.getAllPlayerEntries()) {
           entry.p.yOffset = 0;
           entry.p.vy = 0;
@@ -5094,7 +5131,7 @@ export class BeatEmUpEngine {
     this.updateWavesAndCamera();
     this.rescaleBossHpForPlayers();
     this.updateEnemies(dt);
-    if (this.currentStage === 5 || this.streetRhinos.length > 0) this.updateStreetRhinos(dt);
+    if (this.currentStage === 5 || this.wildlife.active) this.wildlife.update(dt, this.wildZone());
     this.updateGunnerSystem(dt);
     this.updateCiyaSystem(dt);
     if (this.currentStage === 4) this.updateTankSystem(dt);
@@ -5396,6 +5433,7 @@ export class BeatEmUpEngine {
         if (brk.hp <= 0 || brk.type === 'car') continue;
         if (brk.x >= ps.savedCamX && brk.x <= ps.savedCamX + this.viewW) {
           this.breakables.splice(bi, 1);
+          this.onPropSmashed(brk);
           if (brk.dropType !== 'none') {
             this.items.push({
               id: `brk_drop_${Date.now()}_${Math.random()}`,
@@ -5801,7 +5839,10 @@ export class BeatEmUpEngine {
           this.spawnSpark(ball.x, ball.z - 40, brk.hp <= 0 ? 'SMASH!' : 'THUD!', '#fb923c');
           if (brk.hp <= 0) {
             const wasCar = brk.type === 'car';
-            if (!wasCar) this.breakables.splice(bi, 1);
+            if (!wasCar) {
+              this.breakables.splice(bi, 1);
+              this.onPropSmashed(brk);
+            }
             p.score += wasCar ? 1500 : 150;
             if (wasCar) this.sound.playSlam();
             if (brk.dropType !== 'none') {
@@ -6156,7 +6197,6 @@ export class BeatEmUpEngine {
     p.x = Math.max(minX, Math.min(maxX, p.x));
     const pBounds = this.getWalkableBounds(p.x);
     p.z = Math.max(pBounds.minY + 12, Math.min(pBounds.maxY - 10, p.z));
-    if (this.streetRhinos.length > 0) this.blockPlayerByRhinos(p);
     if (this.currentStage === 3 && this.stage3Phase === 'elevator') {
       // Cabin walls follow the drawn perspective floor (depends on screen width): never on the side walls
       const eb = this.elevatorXBounds(p.z);
@@ -6371,7 +6411,9 @@ export class BeatEmUpEngine {
       const breakWords =
         brk.type === 'car'
           ? ['CRUNCH!', 'SMASH!', 'SHATTER!', 'CLANG!', 'BOOM!']
-          : ['SMASH!', 'CRACK!', 'PUFF!', 'KABOOM!'];
+          : brk.type === 'snowman'
+            ? ['POOF!', 'CRUNCH!', 'SPLAT!', 'BRRR!']
+            : ['SMASH!', 'CRACK!', 'PUFF!', 'KABOOM!'];
       this.spawnSpark(
         brk.x + (brk.type === 'car' ? (Math.random() - 0.5) * 70 : 0),
         brk.z - (brk.type === 'car' ? 55 : 45),
@@ -6383,6 +6425,7 @@ export class BeatEmUpEngine {
         const wasCar = brk.type === 'car';
         if (!wasCar) {
           this.breakables.splice(bi, 1);
+          this.onPropSmashed(brk);
         }
         p.score += wasCar ? 1500 : 150;
         if (wasCar) {
@@ -6406,7 +6449,7 @@ export class BeatEmUpEngine {
       }
     }
 
-    if (this.streetRhinos.length > 0) this.checkStreetRhinoHits(p, reach, isSpecial);
+    if (this.wildlife.active) this.wildlife.hitByAttack(p, reach, isSpecial);
 
     for (const en of this.enemies) {
       if (en.type === 'tank') {
@@ -12461,288 +12504,25 @@ export class BeatEmUpEngine {
     ctx.restore();
   }
 
-  // ===================== True Final Stage: 'depressed' 3D rhino street bystanders =====================
+  // ===================== True Final Stage: Himalayan wildlife (snow leopard + red deer, see wildlife.ts) =====================
 
-  /** The first Quesadilla encounter has begun (its boss wave spawned, or we are past it / in the cave). */
-  private hasMetQuesadilla(): boolean {
-    return this.stage5CavePhase !== 'outdoor' || this.waves.some((w) => w.isBoss && w.bossKind === 'mini' && w.spawned);
-  }
-
-  private updateStreetRhinos(dt: number): void {
-    const cutoff = this.currentStage !== 5 || this.hasMetQuesadilla();
-    const miniWave = this.waves.find((w) => w.isBoss && w.bossKind === 'mini');
-    const streetEnd = miniWave ? miniWave.lockX - 140 : 5100;
-
-    // ---- spawning: 1-2 every ~650-900 px of forward scroll, max 2 alive, strictly before the first Quesadilla
-    if (rhinoModelFailed()) void ensureRhinoSprites();
-    if (!cutoff && (rhinoModelReady() || rhinoSpritesReady()) && this.streetRhinos.length < 2 && this.cameraX >= this.streetRhinoNextSpawnCamX) {
-      const n = this.streetRhinos.length === 0 && Math.random() < 0.3 ? 2 : 1;
-      for (let i = 0; i < n; i++) {
-        const x = this.cameraX + this.viewW + 170 + i * 300;
-        if (x > streetEnd) break;
-        const b = this.getWalkableBounds(x);
-        const facing: 1 | -1 = Math.random() < 0.7 ? -1 : 1; // mostly ambling toward the hero
-        this.streetRhinos.push({
-          id: `street_rhino_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
-          x,
-          z: b.minY + 26 + Math.random() * Math.max(30, b.maxY - b.minY - 50),
-          facing,
-          state: 'DEPRESSED_WALK',
-          timer: 2 + Math.random() * 3,
-          phase: Math.random(),
-          timeScale: 0.55,
-          hitFlash: 0,
-          fleeFromX: x,
-          fleeDist: 250,
-          avoidZ: 0,
-        });
-      }
-      this.streetRhinoNextSpawnCamX = this.cameraX + 650 + Math.random() * 250;
-    }
-
-    const players = this.getAllPlayerEntries()
-      .map((e) => e.p)
-      .filter((pl) => pl.lives > 0);
-    for (let i = this.streetRhinos.length - 1; i >= 0; i--) {
-      const rh = this.streetRhinos[i];
-      const x0 = rh.x;
-      const z0 = rh.z;
-      if (rh.hitFlash > 0) rh.hitFlash -= dt;
-      // hard cutoff: the moment Quesadilla shows up, every rhino just strolls away and never comes back
-      if (cutoff && rh.state !== 'FLINCH' && rh.state !== 'STARTLED_FLEE' && rh.state !== 'LEAVING') {
-        rh.state = 'LEAVING';
-        rh.facing = rh.x - this.cameraX < this.viewW / 2 ? -1 : 1;
-      }
-
-      // nearest hero (for touch avoidance)
-      let near: Player | null = null;
-      let nearD = Infinity;
-      for (const pl of players) {
-        const d = Math.abs(pl.x - rh.x);
-        if (d < nearD) {
-          nearD = d;
-          near = pl;
-        }
-      }
-      const touching = !!near && nearD <= 105 && Math.abs(near.z - rh.z) <= 34;
-
-      let vx = 0;
-      switch (rh.state) {
-        case 'FLINCH':
-          rh.timer -= dt;
-          rh.timeScale = 0;
-          if (rh.timer <= 0) {
-            rh.state = 'STARTLED_FLEE';
-            rh.timeScale = 1.9;
-          }
-          break;
-        case 'STARTLED_FLEE':
-          rh.timeScale = 1.9;
-          vx = rh.facing * 230;
-          if (Math.abs(rh.x - rh.fleeFromX) >= rh.fleeDist) {
-            rh.state = cutoff ? 'LEAVING' : 'DEPRESSED_WALK';
-            rh.timer = 2 + Math.random() * 2.5;
-          }
-          break;
-        case 'LEAVING':
-          rh.timeScale = 0.55;
-          vx = rh.facing * 38;
-          break;
-        case 'AVOIDING': {
-          rh.timeScale = 0.75;
-          vx = rh.facing * 52; // gently curve on past the hero
-          const dzA = rh.avoidZ - rh.z;
-          rh.z += Math.max(-70, Math.min(70, dzA * 3)) * dt;
-          if (!near || nearD > 150 || Math.abs(near.z - rh.z) > 60) {
-            rh.state = 'DEPRESSED_WALK';
-            rh.timer = 1.5 + Math.random() * 2;
-          }
-          break;
-        }
-        case 'PAUSE':
-          rh.timeScale = 0;
-          rh.timer -= dt;
-          if (rh.timer <= 0) {
-            rh.state = 'DEPRESSED_WALK';
-            rh.timer = 2.5 + Math.random() * 3;
-          }
-          break;
-        default: {
-          // DEPRESSED_WALK
-          rh.timeScale = 0.55;
-          vx = rh.facing * 38;
-          rh.timer -= dt;
-          if (rh.timer <= 0) {
-            const r = Math.random();
-            if (r < 0.22) {
-              rh.state = 'PAUSE';
-              rh.timer = 1.2; // stop and stare at the ground
-            } else if (r < 0.36) {
-              rh.facing = rh.facing === 1 ? -1 : 1; // gently turn back
-            }
-            if (rh.state === 'DEPRESSED_WALK') rh.timer = 2.5 + Math.random() * 3;
-          }
-          // never wander into the Quesadilla arena
-          if (rh.facing === 1 && rh.x > streetEnd) rh.facing = -1;
-        }
-      }
-      // a hero walking into him: steer around towards the more open street lane (never pushes the hero)
-      if (touching && near && (rh.state === 'DEPRESSED_WALK' || rh.state === 'PAUSE')) {
-        const b = this.getWalkableBounds(rh.x);
-        const roomUp = near.z - (b.minY + 12);
-        const roomDown = b.maxY - 10 - near.z;
-        rh.avoidZ = roomUp > roomDown ? Math.max(b.minY + 14, near.z - 62) : Math.min(b.maxY - 12, near.z + 62);
-        rh.state = 'AVOIDING';
-        if (Math.abs(near.x - rh.x) < 30) rh.facing = rh.x >= near.x ? 1 : -1;
-      }
-
-      // two rhinos never walk through each other: drift apart across the lanes
-      for (const other of this.streetRhinos) {
-        if (other === rh || Math.abs(other.x - rh.x) > 250 || Math.abs(other.z - rh.z) > 46) continue;
-        rh.z += (rh.z >= other.z ? 1 : -1) * 40 * dt;
-      }
-      rh.x += vx * dt;
-      rh.phase += dt * rh.timeScale;
-      const b = this.getWalkableBounds(rh.x);
-      rh.z = Math.max(b.minY + 12, Math.min(b.maxY - 10, rh.z));
-      this.steerStreetRhino(rh, rh.x - x0, rh.z - z0, dt);
-      // gone for good once well off-screen
-      if (rh.x < this.cameraX - 480 || rh.x > this.cameraX + this.viewW + 700) this.streetRhinos.splice(i, 1);
-    }
-  }
-
-  /**
-   * 3-axis body rotation for the live 3D rhino: yaw follows the real walking direction (lane depth counts ~2.5x since
-   * the floor is foreshortened), a reversal turns through the camera instead of mirror-flipping, and the body banks into
-   * the turn.
-   */
-  private steerStreetRhino(rh: StreetRhino, mx: number, mz: number, dt: number): void {
-    const moving = Math.hypot(mx, mz) > 0.02;
-    let target = rh.facing === 1 ? 0 : Math.PI;
-    if (moving && Math.abs(mx) + Math.abs(mz) * 2.5 > 0.05) {
-      target = Math.atan2(mz * 2.5, mx);
-      if (Math.abs(mx) < 1e-3 && rh.facing === -1) target = Math.atan2(mz * 2.5, -1e-3);
-    }
-    const cur = rh.yaw ?? target;
-    let d = target - cur;
-    d = Math.atan2(Math.sin(d), Math.cos(d));
-    if (Math.abs(Math.abs(d) - Math.PI) < 0.15) d = (Math.abs(cur) > Math.PI / 2 ? -1 : 1) * (Math.PI - 0.15); // reversal: swing round through the camera (+PI/2)
-    const maxTurn = (rh.state === 'STARTLED_FLEE' || rh.state === 'FLINCH' ? 6.5 : 2.2) * dt;
-    const step = Math.max(-maxTurn, Math.min(maxTurn, d * Math.min(1, dt * 7)));
-    let yaw = cur + step;
-    yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
-    const rate = dt > 0 ? step / dt : 0;
-    rh.yawRate = (rh.yawRate ?? 0) + (rate - (rh.yawRate ?? 0)) * Math.min(1, dt * 6);
-    rh.yaw = yaw;
-    rh.roll = Math.max(-0.16, Math.min(0.16, (rh.yawRate ?? 0) * 0.07));
-  }
-
-  /** Rhinos are solid: heroes on the ground are pushed out of the (heading-aligned) body footprint. */
-  private blockPlayerByRhinos(p: Player): void {
-    const FORE = 0.4; // lane depth px per ground px
-    for (const rh of this.streetRhinos) {
-      if (p.yOffset < -95) continue; // high jump clears his back
-      const ds = this.getDepthScale(rh.z);
-      const fp = rhinoFootprint(250 * RHINO_DRAW_SCALE * ds);
-      const a = fp.halfLen + 14;
-      const bw = (24 * ds) / FORE + 10;
-      const yaw = rh.yaw ?? (rh.facing === 1 ? 0 : Math.PI);
-      const hx = Math.cos(yaw);
-      const hz = Math.sin(yaw);
-      const dx = p.x - rh.x;
-      const dz = (p.z - rh.z) / FORE;
-      const u = dx * hx + dz * hz;
-      const v = -dx * hz + dz * hx;
-      const q = (u * u) / (a * a) + (v * v) / (bw * bw);
-      if (q >= 1) continue;
-      let nu = u;
-      let nv = v;
-      if (q < 1e-6) {
-        nv = bw;
-      } else {
-        const f = 1 / Math.sqrt(q);
-        nu = u * f;
-        nv = v * f;
-      }
-      p.x = rh.x + nu * hx - nv * hz;
-      p.z = rh.z + (nu * hz + nv * hx) * FORE;
-      const b = this.getWalkableBounds(p.x);
-      p.z = Math.max(b.minY + 12, Math.min(b.maxY - 10, p.z));
-    }
-  }
-
-  /** Any hero attack (punch / kick / weapon / jump attack / special) startles a rhino: flinch, then trot off. */
-  private checkStreetRhinoHits(p: Player, reach: number, isSpecial: boolean): void {
-    for (const rh of this.streetRhinos) {
-      if (p.attackHitIds.has(rh.id) || rh.state === 'FLINCH') continue;
-      if (Math.abs(rh.z - p.z) > Z_HIT_TOLERANCE + 10 + (isSpecial ? 24 : 0)) continue;
-      const half = 120 * this.getDepthScale(rh.z); // long body: generous horizontal hurtbox
-      const dx = rh.x - p.x;
-      const inReach = isSpecial ? Math.abs(dx) <= reach + half : dx * p.facing >= -half && dx * p.facing <= reach + half;
-      if (!inReach) continue;
-      p.attackHitIds.add(rh.id);
-      rh.hitFlash = 0.22;
-      rh.state = 'FLINCH';
-      rh.timer = 0.15;
-      rh.facing = rh.x >= p.x ? 1 : -1; // turn away from the attacker
-      // never fights back: bolts all the way to the screen edge on the far side from the hero who hit him
-      const edgeX = rh.facing > 0 ? this.cameraX + this.viewW - 50 : this.cameraX + 50;
-      rh.fleeFromX = rh.x;
-      rh.fleeDist = Math.max(60, Math.abs(edgeX - rh.x));
-      this.sound.playPunch(false);
-      this.sound.playRhinoGrunt();
-      this.spawnSpark(rh.x, rh.z - 120 * this.getDepthScale(rh.z), 'SNORT!', '#e5e7eb');
-    }
-  }
-
-  private drawStreetRhino(rh: StreetRhino): void {
-    const ds3 = this.getDepthScale(rh.z);
-    const sx3 = rh.x - this.cameraX;
-    const depthT = Math.max(0, Math.min(1, (rh.z - this.laneTop) / Math.max(1, this.laneBottom - this.laneTop)));
-    const walkNod = rh.state === 'PAUSE' || rh.timeScale === 0 ? 0 : Math.sin(rh.phase * Math.PI * 4) * 0.012;
-    if (
-      drawRhino3D(this.ctx, {
-        id: rh.id,
-        screenX: sx3,
-        groundY: rh.z,
-        heightPx: 250 * RHINO_DRAW_SCALE * ds3,
-        phase: rh.phase,
-        standing: rh.state === 'PAUSE',
-        yaw: rh.yaw ?? (rh.facing === 1 ? 0 : Math.PI),
-        pitch: -this.getGroundSlopeRad(rh.x) * Math.cos(rh.yaw ?? 0) + walkNod,
-        roll: rh.roll ?? 0,
-        azimuth: -((sx3 - this.viewW / 2) / this.viewW) * 0.55,
-        elevation: ((9 + 10 * depthT) * Math.PI) / 180,
-        flash: rh.hitFlash,
-        tint: rh.hitFlash > 0 && rh.hitFlash <= 0.11,
-      })
-    )
-      return;
-    const f = rh.state === 'PAUSE' ? getRhinoStandFrame() : getRhinoWalkFrame(rh.phase);
-    if (!f) return;
-    const ctx = this.ctx;
-    const ds = this.getDepthScale(rh.z);
-    const s = RHINO_DRAW_SCALE * ds;
-    const w = f.c.width * s;
-    const h = f.c.height * s;
-    const footPad = f.footPad * s;
-    const sx = rh.x - this.cameraX;
-    // real shape shadow only (soft silhouette projected from the rhino itself)
-    drawSilhouetteShadow(ctx, f.c, sx, rh.z, w, h, {
-      facing: rh.facing,
-      yOffset: 0,
-      slopeRad: this.getGroundSlopeRad(rh.x),
-      baseAlpha: 0.38,
-      scaleY: -0.26,
-      skewX: -0.36,
-      footPadPx: footPad,
-    });
-    ctx.save();
-    ctx.translate(sx, rh.z);
-    ctx.scale(rh.facing, 1);
-    if (rh.hitFlash > 0) ctx.filter = rh.hitFlash > 0.11 ? 'brightness(2.2)' : 'sepia(1) saturate(6) hue-rotate(-50deg) brightness(1.1)';
-    ctx.drawImage(f.c, -w / 2, -h + footPad, w, h);
-    ctx.restore();
+  /** Where the animals may live right now: the open Himalayan pass and Mustang village, never near a boss fight. */
+  private wildZone(): WildZone {
+    const outdoor = this.currentStage === 5 && this.stage5CavePhase === 'outdoor';
+    const mini = this.waves.find((w) => w.isBoss && w.bossKind === 'mini');
+    const fin = this.waves.find((w) => w.isBoss && w.bossKind === 'final');
+    const miniX = mini?.lockX ?? 5300;
+    const finX = fin?.lockX ?? 11850;
+    const pastMini = !!mini?.cleared;
+    // the next boss arena ahead, and the stretch the animals may use before it
+    const bossX = pastMini ? finX : miniX;
+    const minX = pastMini ? miniX + this.viewW + 150 : 0;
+    const maxX = bossX - 520;
+    const bossLive = this.waves.some((w) => w.isBoss && w.spawned && !w.cleared) || this.enemies.some((e) => e.hp > 0 && this.isBossType(e.type));
+    const camRight = this.cameraX + this.viewW;
+    const cutoff = !outdoor || bossLive || camRight > bossX - 260 || (pastMini && fin?.spawned === true);
+    const open = !cutoff && camRight < bossX - 900 && this.cameraX + this.viewW * 0.5 >= minX;
+    return { open, cutoff, minX, maxX };
   }
 
   /** Temple monkey: baked 3D-model frames (see monkeyEnemy.ts) + a soft contact shadow. */
@@ -13489,6 +13269,10 @@ export class BeatEmUpEngine {
     for (const brk of this.breakables) {
       if (brk.hitFlash > 0) brk.hitFlash -= dt;
     }
+    for (let i = this.snowBursts.length - 1; i >= 0; i--) {
+      this.snowBursts[i].t += dt;
+      if (this.snowBursts[i].t > 1.1) this.snowBursts.splice(i, 1);
+    }
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
       it.bobPhase += dt * 4;
@@ -14076,6 +13860,7 @@ export class BeatEmUpEngine {
 
     // Permanent special-attack craters: road decal layer, under blood / shadows / fighters
     this.drawGroundDecals();
+    if (this.wildlife.active) this.wildlife.drawGround(ctx);
     this.drawCiyaGroundFx();
     this.drawNewsHeliGroundShadow();
     if (this.currentStage === 1 || this.currentStage === 2 || (this.currentStage === 3 && this.stage3Phase === 'street')) this.foliage3d.drawTreeContactShadows(ctx, this.cameraX);
@@ -14141,6 +13926,7 @@ export class BeatEmUpEngine {
     for (const brk of this.breakables) {
       drawables.push({ z: brk.z, draw: () => this.drawBreakable(brk) });
     }
+    for (const sb of this.snowBursts) drawables.push({ z: sb.z, draw: () => this.drawSnowBurst(sb) });
     if (this.player.lives > 0) {
       drawables.push({ z: this.player.z, draw: () => this.drawPlayer(this.player, this.selectedFighter, false, 'P1', '#facc15') });
     }
@@ -14166,9 +13952,9 @@ export class BeatEmUpEngine {
       if (ch.x < this.cameraX - 120 || ch.x > this.cameraX + this.viewW + 120) continue;
       drawables.push({ z: ch.z, draw: () => this.drawChicken(ch) });
     }
-    for (const rh of this.streetRhinos) {
-      if (rh.x < this.cameraX - 300 || rh.x > this.cameraX + this.viewW + 300) continue;
-      drawables.push({ z: rh.z, draw: () => this.drawStreetRhino(rh) });
+    if (this.wildlife.active) {
+      this.wildlife.setContext(this.ctx);
+      drawables.push(...this.wildlife.drawables());
     }
     for (const wk of this.tankWrecks) {
       if (wk.x < this.cameraX - 500 || wk.x > this.cameraX + this.viewW + 500) continue;
@@ -15862,6 +15648,99 @@ export class BeatEmUpEngine {
     return this.viewW * 0.5 + (worldX - camCenterX) * (camDist / (camDist - z3d));
   }
 
+  /** The hidden cave's three breakable snowmen: one at the back in the middle, one on each side (out of the centre of
+   *  the boss fight). Each soaks 4 hits and drops some food. */
+  private placeCaveSnowmen(): void {
+    this.breakables = this.breakables.filter((b) => b.type !== 'snowman');
+    this.snowBursts = [];
+    const spots: Array<{ fx: number; depth: number; drop: ItemType }> = [
+      { fx: 0.5, depth: 0.08, drop: 'momo_plate' },
+      { fx: 0.09, depth: 0.42, drop: 'tea' },
+      { fx: 0.91, depth: 0.42, drop: 'momo' },
+    ];
+    spots.forEach((sp, i) => {
+      const x = this.cameraX + this.viewW * sp.fx;
+      const b = this.getWalkableBounds(x);
+      this.breakables.push({
+        id: `cave_snowman_${i}`,
+        type: 'snowman',
+        x,
+        z: b.minY + 16 + (b.maxY - b.minY - 30) * sp.depth,
+        hp: 4,
+        maxHp: 4,
+        hitFlash: 0,
+        dropType: sp.drop,
+      });
+    });
+  }
+
+  /** smashed snowmen: a short collapse (live 3D, squashing down) + a puff of snow */
+  private snowBursts: Array<{ x: number; z: number; t: number; seed: number }> = [];
+  private onPropSmashed(brk: BreakableProp): void {
+    if (brk.type !== 'snowman') return;
+    this.snowBursts.push({ x: brk.x, z: brk.z, t: 0, seed: Math.random() * 1000 });
+    this.screenShake = Math.max(this.screenShake, 7);
+  }
+
+  private drawCaveSnowman(brk: BreakableProp, sx: number, ds: number, squash: number, alpha: number): void {
+    const ratio = brk.maxHp ? Math.max(0, brk.hp / brk.maxHp) : 1;
+    // hits make it wobble, and the more damaged it is the more it leans
+    const wob = brk.hitFlash > 0 ? Math.sin(brk.hitFlash * 70) * 0.09 : 0;
+    const lean = (1 - ratio) * 0.12 * (brk.x % 2 < 1 ? 1 : -1);
+    const ok = drawWild3D(this.ctx, {
+      id: brk.id,
+      species: 'snowman',
+      screenX: sx,
+      groundY: brk.z,
+      pxPerM: 82 * ds,
+      clip: 'idle',
+      time: 0,
+      yaw: Math.PI / 2 - ((sx - this.viewW / 2) / this.viewW) * 0.5,
+      pitch: lean + wob,
+      roll: wob * 0.5,
+      azimuth: 0,
+      elevation: ((10 + 10 * Math.max(0, Math.min(1, (brk.z - this.laneTop) / Math.max(1, this.laneBottom - this.laneTop)))) * Math.PI) / 180,
+      flash: brk.hitFlash > 0 ? brk.hitFlash : 0,
+      squash,
+      alpha,
+    });
+    if (!ok) {
+      // model still streaming in: a soft placeholder shadow so the spot isn't empty
+      const ctx = this.ctx;
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.beginPath();
+      ctx.ellipse(sx, brk.z + 3, 40 * ds, 11 * ds, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  private drawSnowBurst(sb: { x: number; z: number; t: number; seed: number }): void {
+    const ds = this.getDepthScale(sb.z);
+    const sx = sb.x - this.cameraX;
+    const k = Math.min(1, sb.t / 0.45);
+    // the snowman slumps into a heap and fades
+    if (sb.t < 0.75) {
+      const fake: BreakableProp = { id: `cave_snowman_burst_${sb.seed}`, type: 'snowman', x: sb.x, z: sb.z, hp: 0, maxHp: 4, hitFlash: 0, dropType: 'none' };
+      this.drawCaveSnowman(fake, sx, ds, k, Math.max(0, 1 - sb.t / 0.75));
+    }
+    // puff of powder snow
+    const ctx = this.ctx;
+    ctx.save();
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + sb.seed;
+      const sp = (60 + ((sb.seed * (i + 3)) % 50)) * ds;
+      const r = sp * Math.min(1, sb.t * 2.2);
+      const px = sx + Math.cos(a) * r;
+      const py = sb.z - 50 * ds + Math.sin(a) * r * 0.55 - 40 * ds * Math.sin(Math.min(1, sb.t * 1.6) * Math.PI) + sb.t * sb.t * 60 * ds;
+      ctx.globalAlpha = Math.max(0, 0.85 * (1 - sb.t / 1.1));
+      ctx.fillStyle = i % 3 === 0 ? '#dbeafe' : '#f8fafc';
+      ctx.beginPath();
+      ctx.arc(px, py, (7 + (i % 4) * 3) * ds * (1 + sb.t), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   private drawBreakable(brk: BreakableProp): void {
     const sx = this.projectGroundX(brk.x, brk.z);
     const ctx = this.ctx;
@@ -15869,6 +15748,10 @@ export class BeatEmUpEngine {
 
     if (brk.type === 'car') {
       this.drawBreakableCar(sx, brk.z, ds, brk);
+      return;
+    }
+    if (brk.type === 'snowman') {
+      this.drawCaveSnowman(brk, sx, ds, 0, 1);
       return;
     }
 
@@ -16614,7 +16497,8 @@ export class BeatEmUpEngine {
 
     for (let i = this.streetTrash.length - 1; i >= 0; i--) {
       const t = this.streetTrash[i];
-      if (t.kind === 'paper') {
+      if (t.kind === 'paper' || t.kind === 'leaf') {
+        if (t.kind === 'leaf') t.spin = (t.spin ?? 0) + (t.vrot / (Math.PI * 2)) * (isStorm ? 1.9 : 1) * dt;
         t.x += (t.vx + windSpeed) * dt;
         t.y += (t.vy + Math.sin(this.elapsed * 4.5 + i * 1.7) * (isStorm ? 46 : 22)) * dt;
         t.rot += t.vrot * (isStorm ? 1.9 : 1) * dt;
@@ -16633,13 +16517,20 @@ export class BeatEmUpEngine {
     let paperCount = 0;
     let canCount = 0;
     for (const t of this.streetTrash) {
-      if (t.kind === 'paper') paperCount++;
+      if (t.kind === 'paper' || t.kind === 'leaf') paperCount++;
       else if (t.kind === 'can') canCount++;
     }
-    if (paperCount < 8 && Math.random() < dt * (isStorm ? 2.8 : 1.5)) {
+    ensureWindLeaves();
+    // 95% of the wind particles are 3D leaves, 5% the old newspapers (all papers only if the leaves can't load)
+    const leafKinds = windLeavesReady() ? windLeafKinds() : 0;
+    const asLeaf = leafKinds > 0 && Math.random() >= 0.05;
+    if (paperCount < 8 && Math.random() < dt * (isStorm ? 2.8 : 1.5) && (asLeaf || leafKinds > 0 || !windLeavesPending())) {
       const colors = ['#f8fafc', '#f1f5f9', '#fef3c7', '#e2e8f0'];
       this.streetTrash.push({
-        kind: 'paper',
+        kind: asLeaf ? 'leaf' : 'paper',
+        leafKind: Math.floor(Math.random() * Math.max(1, leafKinds)),
+        spin: Math.random(),
+        size: 24 + Math.random() * 14,
         x: this.cameraX + this.viewW + 30 + Math.random() * 80,
         y: this.laneTop - 55 + Math.random() * (this.laneBottom - this.laneTop + 35),
         vx: -24 - Math.random() * 34,
@@ -16672,6 +16563,11 @@ export class BeatEmUpEngine {
       const sx = t.x - this.cameraX;
       if (sx < -40 || sx > this.viewW + 40) continue;
       ctx.save();
+      if (t.kind === 'leaf') {
+        ctx.restore();
+        drawWindLeaf(ctx, t.leafKind ?? 0, t.spin ?? 0, sx, t.y, t.size ?? 22);
+        continue;
+      }
       ctx.translate(sx, t.y);
       if (t.kind === 'paper') {
         ctx.rotate(t.rot);
