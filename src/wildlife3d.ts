@@ -13,10 +13,10 @@
  */
 import * as THREE from 'three';
 import { isTouchDevice } from './graphicsSettings';
-import { onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
+import { GL_IDLE_MS, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 /** 'snowman': the static breakable snowmen of the Final Stage hidden cave (no clips) */
-export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jaguar' | 'bear' | PetSpecies | 'cage' | FlockSpecies;
+export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jaguar' | 'bear' | PetSpecies | 'cage' | FlockSpecies | 'croc' | 'eagle';
 /** ambient creatures drawn in batches (drawFlock3D): street birds, Chitwan river fish */
 export type FlockSpecies = 'bird' | 'fish' | 'boa' | CreatureSpecies;
 /** the 18-creatures pack: Chitwan river / jungle and the Stage 2-2 run & gun show-off animals */
@@ -67,6 +67,9 @@ const DEFS: Record<Species, SpeciesDef> = {
   turtle: { url: '/assets/models/creature_turtle.glb', liteUrl: '/assets/models/creature_turtle_lite.glb', once: [], up: 0.2, down: 0.1, half: 0.3 },
   rabbit: { url: '/assets/models/creature_rabbit.glb', liteUrl: '/assets/models/creature_rabbit_lite.glb', once: [], up: 0.55, down: 0.08, half: 0.4 },
   crab: { url: '/assets/models/creature_crab.glb', liteUrl: '/assets/models/creature_crab_lite.glb', once: [], up: 0.12, down: 0.05, half: 0.22 },
+  // Mahanayak's pets (model units, drawn ~3x: a 3 m mugger); room below for the belly-up flip
+  eagle: { url: '/assets/models/creature_eagle.glb', liteUrl: '/assets/models/creature_eagle_lite.glb', once: ['04_Takeoff', '07_Land', '08_Attack_Dive', '10_Screech', '11_Hit', '12_Death'], up: 1, down: 1, half: 1.2 },
+  croc: { url: '/assets/models/boss_croc.glb', liteUrl: '/assets/models/boss_croc_lite.glb', once: ['07_Attack_Bite', '09_Attack_Tail_Whip', '11_Hit', '10_Roar_Hiss'], up: 0.95, down: 0.5, half: 1.75 },
   elephant: { url: '/assets/models/creature_elephant.glb', liteUrl: '/assets/models/creature_elephant_lite.glb', once: [], up: 3.8, down: 0.4, half: 3.4 },
 };
 
@@ -98,6 +101,8 @@ const data: Record<Species, SpeciesData> = {
   rabbit: { state: 'idle', template: null, clips: new Map() },
   crab: { state: 'idle', template: null, clips: new Map() },
   elephant: { state: 'idle', template: null, clips: new Map() },
+  croc: { state: 'idle', template: null, clips: new Map() },
+  eagle: { state: 'idle', template: null, clips: new Map() },
 };
 
 interface Rig {
@@ -257,6 +262,25 @@ function acquire(id: string, s: Species): Rig | null {
   if (have && have.species === s) return have;
   const d = data[s];
   if (!d.template || !cloneFn) return null;
+  // reuse a rig of this species nobody has drawn for a moment (cloning a skinned model mid-fight is a hitch)
+  const t = performance.now();
+  for (const [oid, r] of rigs) {
+    if (r.species === s && t - r.used > 1500) {
+      rigs.delete(oid);
+      for (const a of r.actions.values()) {
+        a.reset();
+        a.play();
+        a.setEffectiveWeight(0);
+      }
+      r.root.position.set(0, 0, 0);
+      r.root.rotation.set(0, 0, 0);
+      r.root.scale.set(1, 1, 1);
+      for (const w of r.wings) w.scale.setScalar(1);
+      r.used = t;
+      rigs.set(id, r);
+      return r;
+    }
+  }
   const root = cloneFn(d.template) as THREE.Group;
   const model = root.children[0].children[0];
   const mixer = new THREE.AnimationMixer(model);
@@ -294,8 +318,14 @@ function acquire(id: string, s: Species): Rig | null {
 
 /** Forget animals that have not been drawn for a while (they left / were removed). */
 function sweep(now: number): void {
+  const newest = new Map<Species, Rig>();
+  for (const rig of rigs.values()) {
+    const n = newest.get(rig.species);
+    if (!n || rig.used > n.used) newest.set(rig.species, rig);
+  }
   for (const [id, rig] of rigs) {
-    if (now - rig.used > 3000) {
+    if (newest.get(rig.species) === rig) continue;
+    if (now - rig.used > 20000) {
       rig.mixer.stopAllAction();
       rig.mixer.uncacheRoot(rig.mixer.getRoot());
       rigs.delete(id);
@@ -340,7 +370,7 @@ function getRenderer(): THREE.WebGLRenderer | null {
     idleTimer = window.setInterval(() => {
       const now = performance.now();
       sweep(now);
-      if (now - lastUse > 4000) {
+      if (now - lastUse > GL_IDLE_MS) {
         dropRenderer();
         if (idleTimer !== null) window.clearInterval(idleTimer);
         idleTimer = null;
@@ -445,6 +475,9 @@ export function drawWild3D(ctx: CanvasRenderingContext2D, o: WildDrawOpts): bool
     r.setSize(rendererW, rendererH, false);
   }
   r.setViewport(0, 0, pw, ph);
+  // clear only this picture's corner of the shared buffer (it only grows: a full clear per draw got costly)
+  r.setScissor(0, 0, pw, ph);
+  r.setScissorTest(true);
   const fovR = (FOV * Math.PI) / 180;
   const dist = cssH / k / (2 * Math.tan(fovR / 2));
   camera.aspect = cssW / cssH;
@@ -580,6 +613,9 @@ export function drawFlock3D(
     r.setSize(rendererW, rendererH, false);
   }
   r.setViewport(0, 0, pw, ph);
+  // clear only this picture's corner of the shared buffer (it only grows: a full clear per draw got costly)
+  r.setScissor(0, 0, pw, ph);
+  r.setScissorTest(true);
   flockCam.left = x0;
   flockCam.right = x0 + cssW;
   flockCam.top = -y0;
@@ -690,6 +726,8 @@ interface BoaRig {
 let boaRig: BoaRig | null = null;
 /** the frame around the snake in model units from its frame point: it only grows, so after a few frames it is fixed */
 const boaFrame = { l: -1, r: 1, t: -0.5, b: 0.5 };
+/** the frame is sized once, from the whole slither cycle, before the first picture (no growing mid-swim) */
+let boaFramePrimed = false;
 const bq2 = new THREE.Quaternion();
 const bv = new THREE.Vector3();
 const bv2 = new THREE.Vector3();
@@ -750,12 +788,32 @@ export function drawBoa3D(ctx: CanvasRenderingContext2D, o: BoaDrawOpts): { hx: 
       a.time = clipTime('boa', n, o.time);
     }
   }
-  rig.mixer.update(0);
   boaPivot.clear();
   boaPivot.add(rig.root);
   boaPivot.position.set(o.sx, -o.sy, 0);
   boaPivot.rotation.set(o.elevation, 0, 0);
   boaPivot.scale.setScalar(o.scale);
+  const act = name ? rig.actions.get(name) : undefined;
+  if (!boaFramePrimed && act && name) {
+    boaFramePrimed = true;
+    const dur = data.boa.clips.get(name)?.duration ?? 1;
+    for (let k = 0; k < 24; k++) {
+      act.time = (dur * k) / 24;
+      rig.mixer.update(0);
+      boaPivot.updateMatrixWorld(true);
+      for (const bn of chain) {
+        bn.getWorldPosition(bv);
+        const ux = (bv.x - o.sx) / o.scale;
+        const uy = (-bv.y - o.sy) / o.scale;
+        boaFrame.l = Math.min(boaFrame.l, ux - 0.7);
+        boaFrame.r = Math.max(boaFrame.r, ux + 0.7);
+        boaFrame.t = Math.min(boaFrame.t, uy - 0.7);
+        boaFrame.b = Math.max(boaFrame.b, uy + 0.7);
+      }
+    }
+    act.time = clipTime('boa', name, o.time);
+  }
+  rig.mixer.update(0);
   boaPivot.updateMatrixWorld(true);
 
   if (chain.length > NECK1 + 1 && (o.rear > 0.001 || o.look)) {
@@ -810,7 +868,8 @@ export function drawBoa3D(ctx: CanvasRenderingContext2D, o: BoaDrawOpts): { hx: 
   const y0 = Math.floor(o.sy + boaFrame.t * o.scale);
   const cssW = Math.min(2600, Math.ceil((boaFrame.r - boaFrame.l) * o.scale));
   const cssH = Math.min(1600, Math.ceil((boaFrame.b - boaFrame.t) * o.scale));
-  const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1.25 : 1.75);
+  // (a dim shape mostly under water: ~1.25 px per css px is plenty, and keeps the per-frame copy cheap)
+  const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1 : 1.25);
   const pw = Math.max(2, Math.round(cssW * pr));
   const ph = Math.max(2, Math.round(cssH * pr));
   if (pw > rendererW || ph > rendererH) {
@@ -820,6 +879,9 @@ export function drawBoa3D(ctx: CanvasRenderingContext2D, o: BoaDrawOpts): { hx: 
     r.setSize(rendererW, rendererH, false);
   }
   r.setViewport(0, 0, pw, ph);
+  // clear only this picture's corner of the shared buffer (it only grows: a full clear per draw got costly)
+  r.setScissor(0, 0, pw, ph);
+  r.setScissorTest(true);
   boaCam.left = x0;
   boaCam.right = x0 + cssW;
   boaCam.top = -y0;
@@ -850,3 +912,183 @@ export function drawBoa3D(ctx: CanvasRenderingContext2D, o: BoaDrawOpts): { hx: 
 export function creatureClipLen(s: FlockSpecies, clip: string): number {
   return data[s].clips.get(clip)?.duration ?? 0;
 }
+
+// ------------------------------------------------------------------ the jet stages' golden eagle (free 3D flight)
+export interface EagleDrawOpts {
+  id: string;
+  /** screen point of the body centre */
+  x: number;
+  y: number;
+  /** wingspan on screen, css px */
+  span: number;
+  /** direction of flight in the screen plane: 0 = right, PI/2 = down (canvas angles) */
+  heading: number;
+  /** turn about its own length: 0 = seen from the side (back up), PI/2 = back to the viewer (seen from above) */
+  roll: number;
+  clip: string;
+  time: number;
+  prevClip?: string;
+  prevTime?: number;
+  /** 0..1 crossfade from prevClip into clip */
+  blend?: number;
+  alpha?: number;
+}
+const eagleScene = new THREE.Scene();
+const eagleCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -4000, 4000);
+const eaglePivot = new THREE.Group();
+{
+  eagleScene.add(new THREE.HemisphereLight(0xfff7e8, 0x4a4036, 2.0));
+  const key = new THREE.DirectionalLight(0xffe9c4, 2.4);
+  key.position.set(-0.6, 1.2, 1.6);
+  eagleScene.add(key);
+  const rim = new THREE.DirectionalLight(0xbcd6ff, 0.9);
+  rim.position.set(0.8, -0.4, -1.2);
+  eagleScene.add(rim);
+  eagleScene.add(eaglePivot);
+}
+let eagleSpanM = 0;
+const eqA = new THREE.Quaternion();
+const eqB = new THREE.Quaternion();
+const AXIS_X = new THREE.Vector3(1, 0, 0);
+const AXIS_Z = new THREE.Vector3(0, 0, 1);
+
+/** Draw the golden eagle anywhere on screen at any attitude (rolls, loops, dives). False until its model is ready. */
+export function drawEagle3D(ctx: CanvasRenderingContext2D, o: EagleDrawOpts): boolean {
+  ensureSpecies('eagle');
+  if (data.eagle.state !== 'ready' || !data.eagle.template) return false;
+  const r = getRenderer();
+  if (!r) return false;
+  const now = performance.now();
+  lastUse = now;
+  if (!eagleSpanM) {
+    const box = new THREE.Box3().setFromObject(data.eagle.template, true);
+    const sz = box.getSize(new THREE.Vector3());
+    eagleSpanM = Math.max(0.2, sz.z, sz.x * 0.8);
+  }
+  const rig = acquire(o.id, 'eagle');
+  if (!rig) return false;
+  rig.used = now;
+  const blend = Math.max(0, Math.min(1, o.blend ?? 1));
+  for (const [n, a] of rig.actions) {
+    const main = n === o.clip;
+    const prev = !main && blend < 1 && n === o.prevClip;
+    a.enabled = main || prev;
+    a.setEffectiveWeight(main ? blend : prev ? 1 - blend : 0);
+    if (main) a.time = clipTime('eagle', n, o.time);
+    else if (prev) a.time = clipTime('eagle', n, o.prevTime ?? 0);
+    a.paused = false;
+  }
+  rig.mixer.update(0);
+  const k = o.span / eagleSpanM;
+  // the model stands on y = 0: lift it so it turns about the middle of its body
+  rig.root.position.set(0, -0.18 * eagleSpanM, 0);
+  eaglePivot.clear();
+  eaglePivot.add(rig.root);
+  eaglePivot.position.set(o.x, -o.y, 0);
+  eqA.setFromAxisAngle(AXIS_Z, -o.heading);
+  eqB.setFromAxisAngle(AXIS_X, o.roll);
+  eaglePivot.quaternion.copy(eqA).multiply(eqB);
+  eaglePivot.scale.setScalar(k);
+  eaglePivot.updateMatrixWorld(true);
+  const half = o.span * 0.78;
+  const x0 = Math.floor(o.x - half);
+  const y0 = Math.floor(o.y - half);
+  const css = Math.ceil(half * 2);
+  const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1.25 : 1.75);
+  const pw = Math.max(2, Math.round(css * pr));
+  if (pw > rendererW || pw > rendererH) {
+    rendererW = Math.max(rendererW, Math.ceil(pw / 64) * 64);
+    rendererH = Math.max(rendererH, Math.ceil(pw / 64) * 64);
+    r.setPixelRatio(1);
+    r.setSize(rendererW, rendererH, false);
+  }
+  r.setViewport(0, 0, pw, pw);
+  r.setScissor(0, 0, pw, pw);
+  r.setScissorTest(true);
+  eagleCam.left = x0;
+  eagleCam.right = x0 + css;
+  eagleCam.top = -y0;
+  eagleCam.bottom = -(y0 + css);
+  eagleCam.position.set(0, 0, 2000);
+  eagleCam.lookAt(0, 0, 0);
+  eagleCam.updateProjectionMatrix();
+  eagleCam.updateMatrixWorld();
+  r.render(eagleScene, eagleCam);
+  eaglePivot.remove(rig.root);
+  ctx.save();
+  if (o.alpha !== undefined && o.alpha < 1) ctx.globalAlpha = Math.max(0, o.alpha);
+  ctx.drawImage(r.domElement, 0, rendererH - pw, pw, pw, x0, y0, css, css);
+  ctx.restore();
+  return true;
+}
+
+// ------------------------------------------------------------------ pre-warm (no hitch when an animal first shows)
+const warmQueue: Species[] = [];
+const warmed = new Set<Species>();
+let warmTimer: number | null = null;
+let warmCtx: CanvasRenderingContext2D | null = null;
+
+/**
+ * Load these species now and, as each arrives, draw it once off screen through its real draw path: the WebGL context,
+ * shaders, textures and a posed rig are all ready before the animal ever appears (call at stage start).
+ */
+export function warmSpecies(list: Species[]): void {
+  for (const sp of list) {
+    ensureSpecies(sp);
+    if (!warmed.has(sp) && !warmQueue.includes(sp)) warmQueue.push(sp);
+  }
+  if (warmTimer === null && warmQueue.length) warmTimer = window.setInterval(warmStep, 350);
+}
+
+function warmStep(): void {
+  // one species per tick, so the work is spread out
+  let i = warmQueue.findIndex((sp) => data[sp].state !== 'loading' && data[sp].state !== 'idle');
+  if (i < 0) {
+    if (!warmQueue.length && warmTimer !== null) {
+      window.clearInterval(warmTimer);
+      warmTimer = null;
+    }
+    return;
+  }
+  const sp = warmQueue.splice(i, 1)[0];
+  if (data[sp].state !== 'ready') return; // failed: nothing to warm
+  warmed.add(sp);
+  if (!warmCtx) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 2;
+    warmCtx = c.getContext('2d');
+  }
+  const ctx = warmCtx;
+  if (!ctx) return;
+  const clip = (data[sp].clips.keys().next().value as string | undefined) ?? '';
+  const id = `warm_${sp}`;
+  try {
+    if (sp === 'boa') return; // (the titanoboa warms itself before its scene)
+    if (sp === 'eagle') {
+      drawEagle3D(ctx, { id, x: 0, y: 0, span: 120, heading: 0, roll: 0, clip, time: 0 });
+    } else if (sp === 'bird' || sp === 'fish' || sp === 'duck' || sp === 'koi' || sp === 'turtle' || sp === 'rabbit' || sp === 'crab' || sp === 'elephant') {
+      drawFlock3D(ctx, sp, [{ id, sx: 0, sy: 0, scale: 60, time: 0, yaw: 0, pitch: 0, roll: 0, clip }], { elevation: 0.3 });
+    } else {
+      drawWild3D(ctx, {
+        id, species: sp, screenX: 0, groundY: 0, pxPerM: 100, clip: clip as WildClip, time: 0,
+        yaw: 0, pitch: 0, roll: 0, azimuth: 0, elevation: 0.3,
+      });
+    }
+  } catch (err) {
+    console.warn('[wildlife3d] warm-up failed for', sp, err);
+  }
+  // the warm rig is free for the first real animal of this kind
+  const rig = rigs.get(id);
+  if (rig) rig.used = performance.now() - 1600;
+  // (and the flock pass for water creatures in the river light, which builds its own shader variants)
+  if (sp === 'fish' || sp === 'koi' || sp === 'turtle') {
+    try {
+      drawFlock3D(ctx, sp, [{ id: id + '_w', sx: 0, sy: 0, scale: 60, time: 0, yaw: 0, pitch: 0, roll: 0, clip }], { elevation: 0.3, light: 'water' });
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+// (dev builds: let the test scripts see what has loaded / warmed)
+if (import.meta.env.DEV) (window as unknown as { __wild3d: unknown }).__wild3d = { data, warmed, rigs };

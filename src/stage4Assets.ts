@@ -331,6 +331,22 @@ export function renderChitwanStage(
 
   // 2. 3D Rolling Siwalik/Churia Hills & Volumetric Clouds (or 2D fallback)
   const hillBase = Math.min(midTop - 32, topAt(cameraX) - 32, topAt(cameraX + viewW) - 32);
+  // Down the 20° bend the far hills, river and fields lean gently with the descent (eased in and out, so the
+  // horizon tilts a little while walking downhill and is level again on flat ground)
+  const camMid = cameraX + viewW * 0.5;
+  const ease = (a: number, b: number, v: number) => {
+    const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  const tiltK =
+    0.05 * ease(CHITWAN_SLOPE_START - 500, CHITWAN_SLOPE_START + 500, camMid) * (1 - ease(CHITWAN_SLOPE_END - 500, CHITWAN_SLOPE_END + 500, camMid));
+  const tilt = () => {
+    if (tiltK > 0.0005) ctx.transform(1, tiltK, 0, 1, 0, -tiltK * viewW * 0.5);
+  };
+  /** the far river must stay clear of wildlife where the bend shows it */
+  const riverAnimalsOk = (wx: number) => wx < CHITWAN_SLOPE_START - 1500 || wx > CHITWAN_SLOPE_END + 1500;
+  ctx.save();
+  tilt();
   if (chitwan3dCanvas && chitwan3dCanvas.width > 0 && chitwan3dCanvas.height > 0) {
     ctx.drawImage(chitwan3dCanvas, 0, 0, viewW, viewH);
   } else {
@@ -360,11 +376,26 @@ export function renderChitwanStage(
     ctx.fillRect(rx, hillBase + 8, shimmer, 2);
   }
   }
+  // soft banks: the hills' foot fades into the water, the water fades into the grass (no hard bands)
+  {
+    const top = ctx.createLinearGradient(0, hillBase - 5, 0, hillBase + 7);
+    top.addColorStop(0, 'rgba(54, 83, 20, 0.55)');
+    top.addColorStop(1, 'rgba(54, 83, 20, 0)');
+    ctx.fillStyle = top;
+    ctx.fillRect(-40, hillBase - 5, viewW + 80, 12);
+    const bot = ctx.createLinearGradient(0, hillBase + 9, 0, hillBase + 19);
+    bot.addColorStop(0, 'rgba(20, 83, 45, 0)');
+    bot.addColorStop(1, 'rgba(20, 83, 45, 0.9)');
+    ctx.fillStyle = bot;
+    ctx.fillRect(-40, hillBase + 9, viewW + 80, 10);
+  }
+  ctx.restore();
+  const tiltY = (x: number) => tiltK * (x - viewW * 0.5);
 
   // Continuous Green Jungle Ground under all trees, huts, tigers, & fence down to the sloped road edge
   ctx.beginPath();
-  ctx.moveTo(0, hillBase + 18);
-  ctx.lineTo(viewW + 24, hillBase + 18);
+  ctx.moveTo(0, hillBase + 18 + tiltY(0));
+  ctx.lineTo(viewW + 24, hillBase + 18 + tiltY(viewW + 24));
   for (let x = viewW + 24; x >= 0; x -= 24) {
     ctx.lineTo(x, topAt(cameraX + x) + 6);
   }
@@ -375,7 +406,7 @@ export function renderChitwanStage(
   grassGrad.addColorStop(1, '#15803d');
   ctx.fillStyle = grassGrad;
   ctx.fill();
-  drawPaddyGround(ctx, cameraX, viewW, viewH, hillBase + 18, topAt, elapsed, gfx.weatherAndShaders !== 'LOW');
+  drawPaddyGround(ctx, cameraX, viewW, viewH, hillBase + 18 + Math.max(0, tiltY(viewW)), topAt, elapsed, gfx.weatherAndShaders !== 'LOW');
 
   // 3. Chitwan Safari Lodges, Tharu Huts, Jungle Palms, Wildlife & Cheering NPCs
   const segW = 460;
@@ -486,7 +517,10 @@ export function renderChitwanStage(
       // Animated River-Bathing Asian Elephants (elephant_shower_sheet.png 1..5 staggered out of phase)
       const eFrames = animals?.elephantFrames;
       const eVar = Math.abs(s) % 3;
-      if (eFrames && eFrames.length >= 5 && (eVar === 0 || eVar === 1)) {
+      const riverOk = riverAnimalsOk(s * segW + 200);
+      if (!riverOk) {
+        // (no bathers in the far river along the bend)
+      } else if (eFrames && eFrames.length >= 5 && (eVar === 0 || eVar === 1)) {
         const bathX = sx + (eVar === 0 ? 270 : 210);
         const bathY = hillBase + 23;
         const fIdx = Math.floor(elapsed * 3.2 + Math.abs(s) * 1.7) % eFrames.length;
@@ -525,7 +559,7 @@ export function renderChitwanStage(
       }
 
       // Varied Crocodiles in Rapti River (partially submerged vs basking on shore)
-      if (animals?.croc) {
+      if (animals?.croc && riverOk) {
         const cVar = Math.abs(s) % 3;
         const cx = sx + 95 + Math.sin(elapsed * 0.6 + s) * 26;
         const cy = hillBase + (cVar === 1 ? 6 : 16);

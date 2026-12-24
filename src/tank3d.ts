@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import { isTouchDevice } from './graphicsSettings';
-import { onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
+import { GL_IDLE_MS, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 const MODEL_URL = '/assets/models/tank_challenger_optimized.glb';
 /** camera elevation: a touch steeper than the baked sprites so turret traverse reads clearly */
@@ -333,7 +333,7 @@ function getRenderer(): THREE.WebGLRenderer | null {
   }
   if (idleTimer === null) {
     idleTimer = window.setInterval(() => {
-      if (performance.now() - lastUse > 4000) {
+      if (performance.now() - lastUse > GL_IDLE_MS) {
         dropRenderer();
         if (idleTimer !== null) window.clearInterval(idleTimer);
         idleTimer = null;

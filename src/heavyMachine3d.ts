@@ -17,7 +17,7 @@
  */
 import * as THREE from 'three';
 import { isTouchDevice } from './graphicsSettings';
-import { onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
+import { GL_IDLE_MS, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 export type MachineKind = 'excavator' | 'truck';
 
@@ -458,7 +458,7 @@ function getRenderer(): THREE.WebGLRenderer | null {
   }
   if (idleTimer === null) {
     idleTimer = window.setInterval(() => {
-      if (performance.now() - lastUse > 4000) releaseMachineRenderer();
+      if (performance.now() - lastUse > GL_IDLE_MS) releaseMachineRenderer();
     }, 2000);
   }
   return renderer;

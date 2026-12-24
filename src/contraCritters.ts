@@ -8,7 +8,7 @@
 
 import type { Level } from './contraLevel';
 import { GY, WS } from './contraLevel';
-import { creatureClipLen, drawFlock3D, ensureSpecies, wildModelReady, type FlockItem } from './wildlife3d';
+import { creatureClipLen, drawFlock3D, ensureSpecies, warmSpecies, wildModelReady, type FlockItem } from './wildlife3d';
 
 const PPM = 102;
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -71,7 +71,12 @@ export class ContraCritters {
     this.list.push({ id: `cc${++this.seq}`, sp, x, y, x0, x1, dir: Math.random() < 0.5 ? 1 : -1, clip: first, t: Math.random() * 3, left: rnd(1, 4), vx: 0, size, scared: 0 });
   }
 
+  private warmed = false;
   update(dt: number, camX: number, viewW: number, heroes: Array<{ x: number; y: number }>): void {
+    if (!this.warmed) {
+      this.warmed = true;
+      warmSpecies([...new Set(this.list.map((c) => c.sp))]);
+    }
     for (const c of this.list) {
       const near = c.x > camX - 600 && c.x < camX + viewW + 600;
       if (!near) continue;

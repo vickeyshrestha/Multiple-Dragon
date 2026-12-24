@@ -15,7 +15,7 @@
  */
 import * as THREE from 'three';
 import { isTouchDevice } from './graphicsSettings';
-import { onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
+import { GL_IDLE_MS, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 const MODEL_URL = '/assets/models/stage2_2_mid.glb';
 /** world units per rig unit at depth 1 */
@@ -348,7 +348,7 @@ function getRenderer(): THREE.WebGLRenderer | null {
     rendererPx = 0;
     void buildEnv(renderer);
     idleTimer = window.setInterval(() => {
-      if (renderer && performance.now() - lastUse > 4000) dropRenderer();
+      if (renderer && performance.now() - lastUse > GL_IDLE_MS) dropRenderer();
     }, 1500);
   }
   return renderer;

@@ -1,7 +1,8 @@
 /**
  * Chitwan: the titanoboa crossing. When everyone reaches the river bottom, a ~10 m snake swims slowly across the whole
  * screen from right to left (about 25 s), almost entirely under the water: only a low ridge of its back breaks the
- * surface, the rest a huge dark shape below, with a wake and rings spreading off it. Twice it slows right down (a hiss).
+ * surface, the rest a huge dark shape below, with a wake and rings spreading off it. One slow, steady glide (no stops),
+ * hissing as it enters and again halfway.
  * The heroes stand frozen in fear and talk over the comms; when it is gone they have a short word about it. Pure
  * scenery: the snake never attacks.
  */
@@ -24,8 +25,7 @@ const MODEL_LEN = 6.6; // the model's straight length in its own units
 // the coiled body lies left of the model's centre point (model units; refined from each drawn frame)
 const BODY_MIN = -3.5;
 const BODY_MAX = -0.2;
-const TOTAL = 25; // seconds on screen
-const STARE = { rise: 1.5, hold: 2.4, fall: 1.2 };
+const TOTAL = 28; // seconds on screen, at one steady lazy pace
 
 type Phase = 'idle' | 'wait' | 'swim' | 'done';
 
@@ -36,9 +36,7 @@ export class TitanoboaCrossing {
   private z = 0;
   private v = 0;
   private animT = 0;
-  private rear = 0;
   private stareIdx = 0;
-  private stareT = -1;
   private lookAt: { x: number; z: number } | null = null;
   private rippleT = 0;
   private waitT = 0;
@@ -56,8 +54,17 @@ export class TitanoboaCrossing {
     this.phase = 'idle';
   }
 
+  private warmed = false;
   preload(): void {
     ensureSpecies('boa');
+    // once it has loaded, draw it once off screen: shaders compile and its frame is sized before the scene starts
+    if (!this.warmed && wildModelReady('boa')) {
+      this.warmed = true;
+      const c = document.createElement('canvas');
+      c.width = c.height = 2;
+      const cx = c.getContext('2d');
+      if (cx) drawBoa3D(cx, { sx: 600, sy: 500, scale: (PPM * LENGTH_M) / MODEL_LEN, time: 0, rear: 0, look: null, elevation: 0.28, waterY: 0.31 });
+    }
   }
 
   /** the heroes stand frozen while it crosses */
@@ -98,14 +105,10 @@ export class TitanoboaCrossing {
     this.x = camX + vw - this.offMin + 30;
     this.headX = this.x + this.offMin;
     const dist = vw + (this.offMax - this.offMin) + 60;
-    // two stares, each crawling at ~15% speed, inside the 25 s
-    const stareTime = 2 * (STARE.rise + STARE.hold + STARE.fall);
-    this.v = dist / (TOTAL - stareTime * 0.85);
+    this.v = dist / TOTAL;
     this.t = 0;
     this.animT = 0;
-    this.rear = 0;
     this.stareIdx = 0;
-    this.stareT = -1;
     this.phase = 'swim';
     this.host.hiss();
   }
@@ -133,33 +136,14 @@ export class TitanoboaCrossing {
     const vw = h.viewW();
     const scale = this.scale();
     const headSx = this.headX - camX;
-    // a stare when the head reaches 62% and 30% of the screen
-    if (this.stareT < 0 && this.stareIdx < 2 && headSx < vw * (this.stareIdx === 0 ? 0.62 : 0.3)) {
-      // it slows right down (the head stays under: it never rears out of the water)
-      this.stareT = 0;
-      this.stareIdx++;
-      this.lookAt = null;
+    // a second hiss as the head passes the middle (it never stops)
+    if (this.stareIdx === 0 && headSx < vw * 0.5) {
+      this.stareIdx = 1;
       h.hiss();
     }
-    let speedK = 1;
-    // (this.rear is only the slow-down envelope now)
-    if (this.stareT >= 0) {
-      this.stareT += dt;
-      const { rise, hold, fall } = STARE;
-      const st = this.stareT;
-      const ease = (u: number) => u * u * (3 - 2 * u);
-      if (st < rise) this.rear = ease(st / rise);
-      else if (st < rise + hold) this.rear = 1 + Math.sin((st - rise) * 2.2) * 0.04;
-      else if (st < rise + hold + fall) this.rear = 1 - ease((st - rise - hold) / fall);
-      else {
-        this.rear = 0;
-        this.stareT = -1;
-        this.lookAt = null;
-      }
-      speedK = 0.15 + 0.85 * (1 - Math.min(1, this.rear * 1.5));
-    }
+    const speedK = 1;
     this.x -= this.v * speedK * dt;
-    // the slither keeps pace with the glide (slow and lazy while it stares)
+    // the slither keeps pace with the glide
     this.animT += dt * Math.max(0.3, (this.v * speedK) / (0.38 * scale));
     // a wake: rings spreading off the head and from where the back breaks the surface
     this.ringT -= dt;

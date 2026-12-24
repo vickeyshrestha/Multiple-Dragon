@@ -106,3 +106,14 @@ export function consumeGpuReset(): boolean {
   glResetSeen = false;
   return hit;
 }
+
+/**
+ * How long a 3D module keeps its WebGL renderer (context, compiled shaders, uploaded textures) after its last draw.
+ * Rebuilding all of that is what made a 3D animal / vehicle / person "hitch" as it came into view after a short gap,
+ * so renderers now live through a stage. Phones and tablets get a shorter life: their browsers allow fewer live
+ * WebGL contexts at once (the oldest is lost when there are too many).
+ */
+export const GL_IDLE_MS =
+  typeof navigator !== 'undefined' && (navigator.maxTouchPoints > 1 || (typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches))
+    ? 25000
+    : 90000;

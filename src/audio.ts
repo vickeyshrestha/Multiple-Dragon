@@ -1143,6 +1143,61 @@ export class SoundEngine {
     for (let i = 0; i < 6; i++) this.sfxNoise(now + i * 0.045, 0.04, 'bandpass', 900 + Math.random() * 500, 0.9, 0.05, 0.004);
   }
 
+  /** The golden eagle's scream: a raspy, falling kee-eeer with a shrill vibrato. */
+  playEagleScreech(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dur = 0.75;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(2300, now);
+    o.frequency.linearRampToValueAtTime(2900, now + 0.08);
+    o.frequency.exponentialRampToValueAtTime(1350, now + dur);
+    const vib = ctx.createOscillator();
+    vib.frequency.value = 38;
+    const vibG = ctx.createGain();
+    vibG.gain.value = 120;
+    vib.connect(vibG);
+    vibG.connect(o.frequency);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 2600;
+    bp.Q.value = 2.2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.16, now + 0.04);
+    g.gain.setValueAtTime(0.16, now + 0.3);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    o.connect(bp);
+    bp.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    vib.start(now);
+    o.stop(now + dur + 0.05);
+    vib.stop(now + dur + 0.05);
+    this.sfxNoise(now, dur * 0.8, 'bandpass', 3200, 1.4, 0.05, 0.02);
+  }
+
+  /** Talons raking metal: a short bright scrape. */
+  playTalonSlash(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.sfxNoise(now, 0.09, 'highpass', 2400 + Math.random() * 1200, 0.8, 0.09, 0.003);
+    const o = ctx.createOscillator();
+    o.type = 'square';
+    o.frequency.setValueAtTime(1800 + Math.random() * 600, now);
+    o.frequency.exponentialRampToValueAtTime(700, now + 0.07);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.03, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.09);
+  }
+
   /** The steel crate: a ringing clang per hit, a crash of bars when it bursts open. */
   playCageHit(broken: boolean): void {
     const ctx = this.ensureCtx();

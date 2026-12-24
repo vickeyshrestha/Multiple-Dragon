@@ -36,11 +36,13 @@ import { consumeGpuReset, gpuStats, resetCanvasCaches } from './canvasReset';
 import { drawHeli3D, drawHeliGroundShadow, ensureHeliModel, heliModelFailed, heliModelReady, type HeliDrawResult } from './heli3d';
 import { Wildlife, type WildZone } from './wildlife';
 import { drawWindLeaf, ensureWindLeaves, windLeafKinds, windLeavesPending, windLeavesReady } from './windLeaves';
-import { drawWild3D, ensureSpecies, speciesSettled, wildModelsSettled } from './wildlife3d';
+import { drawWild3D, speciesSettled, warmSpecies, wildModelsSettled } from './wildlife3d';
+import { warmStageVehicles } from './warm3d';
 import { EnemyAnimalReactions, StreetPets } from './streetPets';
 import { BirdFlocks, FishSchools, type AmbientHost } from './ambient';
 import { TitanoboaCrossing } from './titanoboa';
 import { ChitwanCreatures } from './chitwanCreatures';
+import { BossCrocs } from './bossCrocs';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { ensureGunnerSprites, getGunnerCombatFrame, getGunnerWalkFrame, GUNNER_POSE, GUNNER_SCALE, GUNNER_STRIDE_PX, gunnerSpritesReady, type GunnerFrame } from './mercenaryGunner';
 /** Which side the head is on in each lying K.O. frame as drawn unflipped: 1 = right, -1 = left. */
@@ -653,6 +655,25 @@ export class BeatEmUpEngine {
     hiss: () => this.sound.playSnakeHiss(),
   });
   private boaRadio: ShmupRadio | null = null;
+  /** Mahanayak's pets Khainee & Surtee as live 3D crocodiles (can't be killed: they flip belly-up, stunned) */
+  private bossCrocs = new BossCrocs({
+    cameraX: () => this.cameraX,
+    viewW: () => this.viewW,
+    depthScale: (z) => this.getDepthScale(z),
+    bounds: (x) => this.getWalkableBounds(x),
+    players: () => this.getAllPlayerEntries().map((e) => e.p).filter((p) => p.lives > 0),
+    damagePlayer: (amount, dir, p) => this.damagePlayer(amount, dir, true, p),
+    spark: (x, y, text, color) => this.spawnSpark(x, y, text, color),
+    splash: (x, z, n) => this.spawnRiverSplash(x, z, n),
+    sound: {
+      playSlam: () => this.sound.playSlam(),
+      hit: () => this.sound.playPunch(false),
+      growl: () => this.sound.playBeastGrowl('boar'),
+    },
+    bossDown: () => this.bossCutscene?.mode === 'outro' || !!this.bossExit || this.enemies.some((e) => e.type === 'mahanayak' && e.hp <= 0),
+    bossLeaving: () => !!this.bossExit,
+    waterCover: (sx, waterY, ds, halfW, depth, moving) => this.drawWading(sx, waterY + depth, ds, halfW, depth, moving),
+  });
   /** Chitwan scenery from the creatures pack: elephants behind the fence, ducks / turtles / koi in the river */
   private creatures = new ChitwanCreatures({
     cameraX: () => this.cameraX,
@@ -2169,6 +2190,7 @@ export class BeatEmUpEngine {
     // live 3D wildlife: True Final Stage snow leopard + red deer, Stage 4 Chitwan boar / hyena / jaguar / bear
     this.wildlife.reset(this.cameraX, stage);
     this.creatures.reset(stage);
+    this.bossCrocs.reset();
     this.boa.reset();
     this.boaRadio?.destroy();
     this.boaRadio = null;
@@ -2176,14 +2198,16 @@ export class BeatEmUpEngine {
     this.sound.setMusicDuck(1);
     this.birds.reset();
     this.fish.reset();
-    if (stage !== 5) ensureSpecies('bird');
-    if (stage === 4) ensureSpecies('fish');
+    // load + warm every 3D creature this stage shows, now, so none of them hitches when it first comes into view
+    if (stage !== 5) warmSpecies(['bird']);
+    if (stage === 4) warmSpecies(['fish', 'elephant', 'duck', 'turtle', 'koi', 'croc']);
     if (stage === 4 || stage === 5) this.wildlife.preload();
-    if (stage === 5) ensureSpecies('snowman'); // the hidden cave's breakable 3D snowmen (streams in during the pass)
+    if (stage === 5) warmSpecies(['snowman']); // the hidden cave's breakable 3D snowmen (streams in during the pass)
     if (stage === 2 || stage === 4) ensureTankModel(); // live 3D tank (Stage 2 ally / Stage 4 hazard)
     if (stage === 1) ensureMachineModel('excavator'); // Stage 1-1 mini-boss (replaces the roadblock car)
     if (stage === 2) ensureMachineModel('truck'); // Stage 2-1 mini-boss right before Boss Vickey
     if (stage === 5) ensurePoliceTruckModel(); // Nepal Police ally in the first Quesadilla fight
+    warmStageVehicles(stage); // ...and draw each once off screen when loaded: no hitch when it first rolls in
     if (stage === 5) this.sound.warmVoices([QUESADILLA_VOICE]);
     setSoftShadowsByDefault(stage === 5); // open snowfield daylight: feathered silhouette shadows
     this.sound.warmVoices(['/audio/voice/airstrike.mp3', ALIEN_EXTRACT_VOICE]);
@@ -2312,10 +2336,10 @@ export class BeatEmUpEngine {
         { triggerX: 6050, lockX: 5950, count: 4, spawned: false, cleared: false },
         { triggerX: 7500, lockX: 7400, count: 5, spawned: false, cleared: false },
         { triggerX: 9000, lockX: 8900, count: 4, spawned: false, cleared: false },
-        { triggerX: 10500, lockX: 10400, count: 4, spawned: false, cleared: false },
-        { triggerX: 12000, lockX: 11900, count: 5, spawned: false, cleared: false },
-        { triggerX: 13800, lockX: 13700, count: 4, spawned: false, cleared: false },
-        { triggerX: 15600, lockX: 15500, count: 4, spawned: false, cleared: false },
+        // (the tank wave's arena stops short of the slope; no fight on the 20° bend itself)
+        { triggerX: 10200, lockX: 10100, count: 4, spawned: false, cleared: false },
+        { triggerX: 13800, lockX: 13700, count: 5, spawned: false, cleared: false },
+        { triggerX: 15600, lockX: 15500, count: 5, spawned: false, cleared: false },
         { triggerX: 17400, lockX: 17300, count: 4, spawned: false, cleared: false },
         { triggerX: 19200, lockX: 19100, count: 5, spawned: false, cleared: false },
         { triggerX: 20800, lockX: 20700, count: 5, spawned: false, cleared: false },
@@ -4859,6 +4883,7 @@ export class BeatEmUpEngine {
       this.bossCutscene.popTime += dt;
       if (this.cutsceneActor) this.cutsceneActor.animTime += dt;
       if (this.currentStage === 5) this.updateCrystalDragon(dt); // keeps circling the backdrop during the boss intro talk
+      if (this.bossCrocs.active && this.bossCutscene.mode === 'outro') this.bossCrocs.update(dt); // Khainee & Surtee stare the heroes down during the talk
       return;
     }
 
@@ -4866,6 +4891,7 @@ export class BeatEmUpEngine {
       const be = this.bossExit;
       const actor = this.cutsceneActor;
       be.timer += dt;
+      if (this.bossCrocs.active) this.bossCrocs.update(dt); // ...and follow their master out
       this.updateSparksAndItems(dt);
       if (!actor) {
         this.bossExit = null;
@@ -5240,6 +5266,7 @@ export class BeatEmUpEngine {
       this.updateRhinos(dt);
       this.updateChickens(dt);
       this.updateRiverCrocs(dt);
+      if (this.bossCrocs.active) this.bossCrocs.update(dt);
       this.updateWaterEffects(dt);
     }
     if (this.currentStage === 5) this.updateCrystalDragon(dt);
@@ -6576,6 +6603,7 @@ export class BeatEmUpEngine {
 
     if (this.wildlife.active) this.wildlife.hitByAttack(p, reach, isSpecial);
     if (this.pets.active) this.pets.hitByAttack(p, reach, isSpecial);
+    if (this.bossCrocs.active) this.bossCrocs.hitByAttack(p, reach, isSpecial);
 
     for (const en of this.enemies) {
       if (en.type === 'tank') {
@@ -13270,6 +13298,13 @@ export class BeatEmUpEngine {
   private spawnMahanayakPetCrocs(lockX: number): void {
     const minX = lockX + 120;
     const maxX = lockX + this.viewW - 120;
+    if (!this.bossCrocs.failed) {
+      // live 3D Khainee & Surtee (they hunt the heroes; see bossCrocs.ts)
+      this.riverCrocs = [];
+      this.crocHearts = [];
+      this.bossCrocs.spawn(minX, maxX);
+      return;
+    }
     const zAt = (x: number, f: number) => {
       const b = this.getWalkableBounds(x);
       return b.minY + (b.maxY - b.minY) * f;
@@ -13480,7 +13515,7 @@ export class BeatEmUpEngine {
 
   /** the first river-bottom fight waits for the titanoboa to pass */
   private boaHoldsWave(w: { triggerX: number }): boolean {
-    if (this.currentStage !== 4 || w !== this.waves[9]) return false;
+    if (this.currentStage !== 4 || (w as { lockX?: number }).lockX !== 13700) return false;
     // (only while the snake crosses: holding it through the after-talk let the heroes walk past the arena, and the
     // camera then snapped back to it)
     return !this.boa.done;
@@ -13505,7 +13540,9 @@ export class BeatEmUpEngine {
       const camYTarget = this.getWalkableBounds(Math.max(...alive.map((p) => p.x))).minY - this.laneTop;
       const settled = Math.abs(this.cameraY - camYTarget) < 6;
       const fighting = this.enemies.some((en) => en.hp > 0);
-      if (rear >= CHITWAN_SLOPE_END + 150 && settled && !fighting && !this.epilogueTimer && !this.policeSpecial) {
+      // ...and the camera wholly past the bend, so the far hills and river have settled at the river-bottom level
+      const sceneryLevel = this.cameraX >= CHITWAN_SLOPE_END + 40;
+      if (rear >= CHITWAN_SLOPE_END + 150 && settled && sceneryLevel && !fighting && !this.epilogueTimer && !this.policeSpecial) {
         if (this.boa.start()) {
           for (const p of alive) this.spawnSpark(p.x, p.z - 200 * this.getDepthScale(p.z), '!', '#facc15');
           this.boaSay('see');
@@ -13564,33 +13601,70 @@ export class BeatEmUpEngine {
    * Wading in the Rapti: the river surface (this frame's water render) is laid back over everything below the
    * knee at ~70%, so legs read as underwater and stay faintly visible; a soft ring marks the waterline.
    */
+  private wadeCanvas: HTMLCanvasElement | null = null;
   private drawWading(sx: number, footY: number, ds: number, halfW: number, kneeH: number, moving: boolean): void {
     const ctx = this.ctx;
     const bob = moving ? Math.sin(this.elapsed * 9 + sx * 0.05) * 1.5 * ds : Math.sin(this.elapsed * 2.4 + sx * 0.03) * ds;
     const top = footY - kneeH + bob;
-    const bottom = footY + 5 * ds;
-    const x0 = sx - halfW;
-    const w = halfW * 2;
-    ctx.save();
-    ctx.globalAlpha = 0.72;
-    ctx.beginPath();
-    ctx.ellipse(sx, top, halfW, 4 * ds, 0, Math.PI, 0, true); // the surface bulges a touch toward the viewer
-    ctx.lineTo(x0 + w, bottom);
-    ctx.lineTo(x0, bottom);
-    ctx.closePath();
-    ctx.clip();
+    // the water patch fades out at its sides and below the feet, so it melts into the river (no hard box)
+    const hw = halfW * 1.35;
+    const x0 = sx - hw;
+    const W = hw * 2;
+    const topY = top - 5 * ds;
+    const bottom = footY + 12 * ds;
+    const H = bottom - topY;
+    if (W < 2 || H < 2) return;
+    const K = 1.5;
+    const pw = Math.ceil(W * K);
+    const ph = Math.ceil(H * K);
+    let cvs = this.wadeCanvas;
+    if (!cvs) cvs = this.wadeCanvas = document.createElement('canvas');
+    if (cvs.width < pw || cvs.height < ph) {
+      cvs.width = Math.max(cvs.width, pw + 32);
+      cvs.height = Math.max(cvs.height, ph + 32);
+    }
+    const sc = cvs.getContext('2d');
+    if (!sc) return;
+    sc.setTransform(1, 0, 0, 1, 0, 0);
+    sc.globalCompositeOperation = 'source-over';
+    sc.clearRect(0, 0, pw + 2, ph + 2);
+    sc.setTransform(K, 0, 0, K, 0, 0);
+    sc.save();
+    sc.beginPath();
+    sc.ellipse(hw, top - topY, hw, 4 * ds, 0, Math.PI, 0, true); // the surface bulges a touch toward the viewer
+    sc.lineTo(W, H);
+    sc.lineTo(0, H);
+    sc.closePath();
+    sc.clip();
     const cv = this.waterShader.canvas;
     if (this.riverWaterOk) {
       const kx = cv.width / this.viewW;
       const ky = cv.height / this.viewH;
-      const scrTop = top - 5 * ds - this.cameraY;
-      const hgt = bottom - top + 5 * ds;
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(cv, x0 * kx, scrTop * ky, w * kx, hgt * ky, x0, top - 5 * ds, w, hgt);
+      sc.imageSmoothingEnabled = true;
+      sc.drawImage(cv, x0 * kx, (topY - this.cameraY) * ky, W * kx, H * ky, 0, 0, W, H);
     } else {
-      ctx.fillStyle = 'rgb(30, 104, 128)';
-      ctx.fillRect(x0, top - 5 * ds, w, bottom - top + 5 * ds);
+      sc.fillStyle = 'rgb(30, 104, 128)';
+      sc.fillRect(0, 0, W, H);
     }
+    sc.restore();
+    sc.globalCompositeOperation = 'destination-in';
+    const gx = sc.createLinearGradient(0, 0, W, 0);
+    gx.addColorStop(0, 'rgba(0,0,0,0)');
+    gx.addColorStop(0.27, 'rgba(0,0,0,1)');
+    gx.addColorStop(0.73, 'rgba(0,0,0,1)');
+    gx.addColorStop(1, 'rgba(0,0,0,0)');
+    sc.fillStyle = gx;
+    sc.fillRect(0, 0, W, H);
+    const gy = sc.createLinearGradient(0, 0, 0, H);
+    gy.addColorStop(0, 'rgba(0,0,0,1)');
+    gy.addColorStop(Math.max(0.05, Math.min(0.95, (footY - 1 * ds - topY) / H)), 'rgba(0,0,0,1)');
+    gy.addColorStop(1, 'rgba(0,0,0,0)');
+    sc.fillStyle = gy;
+    sc.fillRect(0, 0, W, H);
+    sc.globalCompositeOperation = 'source-over';
+    ctx.save();
+    ctx.globalAlpha = 0.72;
+    ctx.drawImage(cvs, 0, 0, pw, ph, x0, topY, W, H);
     ctx.restore();
     ctx.save();
     ctx.strokeStyle = 'rgba(224, 242, 254, 0.32)';
@@ -14255,6 +14329,7 @@ export class BeatEmUpEngine {
     }
     if (this.birds.active) drawables.push(...this.birds.drawables(this.ctx));
     if (this.boa.active) drawables.push(...this.boa.drawables(this.ctx));
+    if (this.bossCrocs.active) drawables.push(...this.bossCrocs.drawables(this.ctx));
     if (this.pets.active) {
       this.pets.setContext(this.ctx);
       drawables.push(...this.pets.drawables());

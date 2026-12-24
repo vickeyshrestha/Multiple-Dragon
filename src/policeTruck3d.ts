@@ -11,7 +11,7 @@
  */
 import * as THREE from 'three';
 import { isTouchDevice } from './graphicsSettings';
-import { onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
+import { GL_IDLE_MS, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 const MODEL_URL = '/assets/models/stage5_police_truck.glb';
 /** lane px -> 3D depth units (same perspective squash as the tank and the heavy machines) */
@@ -375,7 +375,7 @@ function getRenderer(): THREE.WebGLRenderer | null {
   }
   if (idleTimer === null) {
     idleTimer = window.setInterval(() => {
-      if (performance.now() - lastUse > 4000) releasePoliceTruckRenderer();
+      if (performance.now() - lastUse > GL_IDLE_MS) releasePoliceTruckRenderer();
     }, 2000);
   }
   return renderer;

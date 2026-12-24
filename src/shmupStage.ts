@@ -20,6 +20,7 @@ import { CineCam, JetOutro, JetShowcase, MOOD_JUNGLE, type CineTarget } from './
 import { Silhouette } from './shadowCaster';
 import { BOSS_VOICE, ShmupBossVoice } from './shmupBossVoice';
 import type { SoundEngine } from './audio';
+import { EagleAlly } from './eagleAlly';
 import type { FighterId, Player } from './types';
 
 const ALIEN_SHIP_VOICE = '/audio/voice/alien_ship.mp3';
@@ -95,7 +96,7 @@ interface Star { on: boolean; x: number; y: number; vx: number; vy: number; t: n
 interface Boom { on: boolean; x: number; y: number; size: number; t: number; dur: number; kind: 0 | 1 | 2 | 3 }
 interface Spark { on: boolean; x: number; y: number; vx: number; vy: number; life: number; max: number; c: string }
 interface RiseBall { on: boolean; x0: number; y0: number; x1: number; y1: number; d0: number; t: number; dur: number }
-type CapKind = 'P' | 'L' | 'M' | 'B';
+type CapKind = 'P' | 'L' | 'M' | 'B' | 'E';
 interface Capsule { on: boolean; x: number; y: number; vx: number; vy: number; kind: CapKind; t: number }
 type EType = 'drone' | 'interceptor' | 'gunship' | 'carrier';
 interface Enemy {
@@ -277,6 +278,26 @@ export class ShmupStage {
   private chovarPortraitUrl = '';
   private speakers = new Map<number, { name: string; portrait: string; color: string }>();
   private killCount = 0;
+  /** the golden eagle power-up: a gold E capsule now and then from a downed jet calls it in for 30 s */
+  private eagleOwner = 0;
+  private eagleNextAt = 18;
+  private eagle = new EagleAlly<Enemy>({
+    view: 'top',
+    W: () => this.W,
+    H: () => this.H,
+    u: () => this.u,
+    span: () => 128 * this.u,
+    anchor: () => {
+      const p = this.pilots[this.eagleOwner];
+      const q = p && p.state === 'fly' ? p : this.pilots.find((o) => o.state === 'fly');
+      return q ? { x: q.x, y: q.y } : null;
+    },
+    targets: () => this.enemies.filter((e) => e.on),
+    strike: (e) => this.damageEnemy(e, Math.max(4, e.max * (e.type === 'carrier' ? 0.1 : e.type === 'gunship' ? 0.16 : 0.3)), this.eagleOwner),
+    screech: () => this.hostApi.sound.playEagleScreech(),
+    slash: () => this.hostApi.sound.playTalonSlash(),
+    spark: (x, y, n, c) => this.sparkBurst(x, y, n, c, 200),
+  });
   private hudStageT = 8;
   // boss (Alienship)
   private boss = { on: false, x: 0, y: 0, w: 380, hp: 1, max: 1, t: 0, a: 0, fA: 0, fB: 0, fC: 0, flash: 0, b: 0, mode: 'enter' as 'enter' | 'fight' | 'retreat' | 'gone', elev: 62, scale: 1, alpha: 1, rt: 0 };
@@ -1086,6 +1107,11 @@ export class ShmupStage {
     else if (e.type === 'interceptor' && this.killCount % 9 === 0) this.dropCapsule(e.x, e.y);
     if (e.type === 'carrier') this.dropCapsule(e.x + 40 * this.u, e.y, 'P');
     if (e.type === 'carrier') this.bulletsToStars(e.x, e.y, 320 * this.u);
+    // now and then a downed jet drops the gold eagle capsule (never while the eagle is out or one is still floating)
+    if (this.killCount >= this.eagleNextAt && !this.eagle.active && !this.caps.some((c) => c.on && c.kind === 'E')) {
+      this.eagleNextAt = this.killCount + 45;
+      this.dropCapsule(e.x + 30 * this.u, e.y, 'E');
+    }
   }
 
   private damageBoss(dmg: number, owner: number): void {
@@ -1737,6 +1763,9 @@ export class ShmupStage {
 
     this.updatePilots(dt);
     this.updateEnemies(dt);
+    if (this.eagle.active && this.outro.on) this.eagle.reset(); // (the stage is over: it has gone)
+    if (this.eagle.active) this.eagle.update(dt);
+    else this.eagle.preload();
     this.updateMid(dt);
     this.updateBoss(dt);
     this.updateShots(dt);
@@ -1852,6 +1881,12 @@ export class ShmupStage {
   private grab(p: Pilot, kind: CapKind): void {
     this.hostApi.sound.playPowerUp();
     p.info.p.score += 1000;
+    if (kind === 'E') {
+      this.eagleOwner = p.idx;
+      this.eagle.summon();
+      this.sparkBurst(p.x, p.y, 22, '#facc15', 260);
+      return;
+    }
     if (kind === 'P') {
       if (p.laser > 0) p.laser = 0;
       else if (p.spread >= 4) p.info.p.score += 5000;
@@ -1865,7 +1900,7 @@ export class ShmupStage {
       p.bombs = Math.min(5, p.bombs + 1);
       p.shield = 5;
     }
-    this.sparkBurst(p.x, p.y, 16, { P: '#fb923c', L: '#22d3ee', M: '#a3e635', B: '#f472b6' }[kind], 220);
+    this.sparkBurst(p.x, p.y, 16, { P: '#fb923c', L: '#22d3ee', M: '#a3e635', B: '#f472b6', E: '#facc15' }[kind], 220);
   }
 
   private updateEnemies(dt: number): void {
@@ -2298,6 +2333,7 @@ export class ShmupStage {
     this.drawCapsules(ctx);
     this.drawShots(ctx);
     if (!this.show.on || this.show.released) this.drawPilots(ctx); // the showcase renders the squadron itself
+    this.eagle.draw(ctx);
     this.drawCloudLayer(ctx);
     this.drawBullets(ctx);
     this.drawStarsAndFx(ctx);
@@ -2690,7 +2726,7 @@ export class ShmupStage {
 
   private drawCapsules(ctx: CanvasRenderingContext2D): void {
     const u = this.u;
-    const colors: Record<CapKind, string> = { P: '#fb923c', L: '#22d3ee', M: '#a3e635', B: '#f472b6' };
+    const colors: Record<CapKind, string> = { P: '#fb923c', L: '#22d3ee', M: '#a3e635', B: '#f472b6', E: '#facc15' };
     for (const c of this.caps) {
       if (!c.on) continue;
       const pulse = 1 + Math.sin(c.t * 8) * 0.08;

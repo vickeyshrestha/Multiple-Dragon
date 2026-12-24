@@ -12,7 +12,7 @@
  * swings at the animal, half the time it backs away from it.
  */
 import type { Enemy, Player } from './types';
-import { drawWild3D, ensureSpecies, wildModelReady, type PetSpecies, type WildClip } from './wildlife3d';
+import { drawWild3D, warmSpecies, wildModelReady, type PetSpecies, type WildClip } from './wildlife3d';
 
 const FORE = 0.42;
 /** Saroj's standing height at depth 1 (STANDARD_HUMAN_HEIGHT) */
@@ -124,8 +124,7 @@ export class StreetPets {
       const sp = kinds[i];
       const lt = this.host.laneTop();
       const lb = this.host.laneBottom();
-      ensureSpecies(sp);
-      ensureSpecies('cage');
+      warmSpecies([sp, 'cage']);
       this.pets.push({
         id: `pet${++this.seq}`,
         sp,

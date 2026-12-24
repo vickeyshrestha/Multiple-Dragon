@@ -18,7 +18,7 @@
  * must clear out (`cutoff`: a boss fight is starting / running), and then every animal leaves and fades away.
  */
 import type { Enemy, Player } from './types';
-import { clipDuration, drawWild3D, ensureSpecies, wildModelReady, type DeerClip, type LeopardClip, type Species, type WildClip } from './wildlife3d';
+import { clipDuration, drawWild3D, warmSpecies, wildModelReady, type DeerClip, type LeopardClip, type Species, type WildClip } from './wildlife3d';
 
 /** lane depth px per ground px (the floor is foreshortened): ground distance = hypot(dx, dz / FORE) */
 const FORE = 0.42;
@@ -209,8 +209,8 @@ export class Wildlife {
   }
 
   preload(): void {
-    for (const k of this.predKinds) ensureSpecies(k);
-    if (this.preyOn) ensureSpecies('deer');
+    // load and warm them at stage start, so the first one to run in never hitches
+    warmSpecies(this.preyOn ? [...this.predKinds, 'deer'] : [...this.predKinds]);
   }
 
   // ------------------------------------------------------------------ helpers
