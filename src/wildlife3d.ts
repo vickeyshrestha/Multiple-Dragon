@@ -16,7 +16,7 @@ import { isTouchDevice, useFullModels } from './graphicsSettings';
 import { GL_IDLE_MS, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 /** 'snowman': the static breakable snowmen of the Final Stage hidden cave (no clips) */
-export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jaguar' | 'bear' | PetSpecies | 'cage' | FlockSpecies | 'croc' | 'eagle' | 'knight';
+export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jaguar' | 'bear' | PetSpecies | 'cage' | FlockSpecies | 'croc' | 'eagle' | 'knight' | 'wyrm';
 /** ambient creatures drawn in batches (drawFlock3D): street birds, Chitwan river fish */
 export type FlockSpecies = 'bird' | 'fish' | 'boa' | CreatureSpecies;
 /** the 18-creatures pack: Chitwan river / jungle and the Stage 2-2 run & gun show-off animals */
@@ -82,6 +82,16 @@ const DEFS: Record<Species, SpeciesDef> = {
     pinZ: ['km_march_forward_sword', 'km_walk_forward_sword', 'km_walk_backward', 'km_knockdown_getup', 'km_dodge_back', 'km_death_backward', 'km_attack_combo', 'km_attack_slash_sword', 'km_parry_riposte_sword'],
     pinZero: true,
   },
+  wyrm: {
+    url: '/assets/models/western_wyrm.glb',
+    liteUrl: '/assets/models/western_wyrm_lite.glb',
+    once: ['02_Cliff_Call'],
+    up: 7.2,
+    down: 0.5,
+    half: 7.2,
+    pinZ: ['04_Shore_Patrol'],
+    pinZero: true,
+  },
   elephant: { url: '/assets/models/creature_elephant.glb', liteUrl: '/assets/models/creature_elephant_lite.glb', once: [], up: 3.8, down: 0.4, half: 3.4 },
 };
 
@@ -116,6 +126,7 @@ const data: Record<Species, SpeciesData> = {
   croc: { state: 'idle', template: null, clips: new Map() },
   eagle: { state: 'idle', template: null, clips: new Map() },
   knight: { state: 'idle', template: null, clips: new Map() },
+  wyrm: { state: 'idle', template: null, clips: new Map() },
 };
 
 interface Rig {
@@ -310,7 +321,7 @@ function acquire(id: string, s: Species): Rig | null {
   }
   let rootBone: THREE.Object3D | null = null;
   model.traverse((o) => {
-    if (!rootBone && o.name === 'root') rootBone = o;
+    if (!rootBone && (o.name === 'root' || o.name === 'Root')) rootBone = o;
   });
   const pinRest = new Map<string, number>();
   for (const name of DEFS[s].pinZ ?? []) {
