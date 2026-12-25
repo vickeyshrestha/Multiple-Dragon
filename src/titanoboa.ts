@@ -7,7 +7,7 @@
  * scenery: the snake never attacks.
  */
 
-import { drawBoa3D, ensureSpecies, wildModelReady, wildModelsFailed } from './wildlife3d';
+import { drawBoa3D, ensureSpecies, releaseBoa3D, wildModelReady, wildModelsFailed } from './wildlife3d';
 
 export interface BoaHost {
   cameraX(): number;
@@ -52,6 +52,8 @@ export class TitanoboaCrossing {
 
   reset(): void {
     this.phase = 'idle';
+    this.warmed = false;
+    releaseBoa3D(); // (its own renderer: freed between stages, warmed again by preload)
   }
 
   private warmed = false;
@@ -163,6 +165,7 @@ export class TitanoboaCrossing {
     this.headX -= this.v * speedK * dt;
     if (this.x + this.offMax < camX - 20) {
       this.phase = 'done';
+      releaseBoa3D(); // the crossing is over: free its renderer
       return true;
     }
     return false;

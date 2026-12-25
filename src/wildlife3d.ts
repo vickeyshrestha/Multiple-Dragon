@@ -708,8 +708,75 @@ export interface BoaDrawOpts {
 const boaScene = new THREE.Scene();
 const boaCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -4000, 4000);
 const boaPivot = new THREE.Group();
-const boaUnder = new THREE.MeshBasicMaterial({ color: 0x122f2a, transparent: true, opacity: 0.6, depthWrite: false });
-const boaPlane = new THREE.Plane();
+/**
+ * The boa has its own small renderer (not the shared one: copying that big shared buffer every frame was costly, and the
+ * old two-pass draw, a clipped dim silhouette then the clipped skin, now and then lost its first pass for a frame, which
+ * flickered). One pass: its skin shader turns everything under the river surface into the dim water-green silhouette.
+ */
+let boaRenderer: THREE.WebGLRenderer | null = null;
+let boaRW = 0;
+let boaRH = 0;
+const boaWater = { n: { value: new THREE.Vector3(0, 1, 0) }, d: { value: 0 }, col: { value: new THREE.Vector3(0x12 / 255, 0x2f / 255, 0x2a / 255) } }; // (raw screen colour: it is written after the colour conversion)
+let boaMatsDone = false;
+
+function getBoaRenderer(): THREE.WebGLRenderer | null {
+  if (boaRenderer && boaRenderer.getContext().isContextLost()) releaseBoa3D();
+  if (!boaRenderer) {
+    try {
+      const canvas = document.createElement('canvas');
+      boaRenderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !isTouchDevice(), powerPreference: 'high-performance' });
+      boaRenderer.setClearColor(0x000000, 0);
+      boaRenderer.outputColorSpace = THREE.SRGBColorSpace;
+      boaRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+      boaRenderer.toneMappingExposure = 1.12;
+      boaRenderer.setPixelRatio(1);
+      boaRW = boaRH = 0;
+    } catch {
+      boaRenderer = null;
+      return null;
+    }
+  }
+  return boaRenderer;
+}
+
+/** free the boa's own renderer (the scene is over); the next draw makes a new one */
+export function releaseBoa3D(): void {
+  if (boaRenderer) {
+    boaRenderer.dispose();
+    boaRenderer.forceContextLoss();
+  }
+  boaRenderer = null;
+  boaRW = boaRH = 0;
+}
+
+/** the boa's skin shader: below the river surface plane (world space) it draws as the dim see-through silhouette */
+function prepBoaMaterials(root: THREE.Object3D): void {
+  if (boaMatsDone) return;
+  boaMatsDone = true;
+  const seen = new Set<THREE.Material>();
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+      if (seen.has(mat)) continue;
+      seen.add(mat);
+      mat.transparent = true;
+      mat.onBeforeCompile = (sh) => {
+        sh.uniforms.uWaterN = boaWater.n;
+        sh.uniforms.uWaterD = boaWater.d;
+        sh.uniforms.uWaterCol = boaWater.col;
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vBoaW;')
+          .replace('#include <skinning_vertex>', '#include <skinning_vertex>\nvBoaW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vBoaW;\nuniform vec3 uWaterN;\nuniform float uWaterD;\nuniform vec3 uWaterCol;')
+          .replace('#include <dithering_fragment>', '#include <dithering_fragment>\nif (dot(vBoaW, uWaterN) < uWaterD) gl_FragColor = vec4(uWaterCol, 0.6);');
+      };
+      mat.customProgramCacheKey = () => 'boa-water';
+      mat.needsUpdate = true;
+    }
+  });
+}
 {
   boaScene.add(new THREE.HemisphereLight(0xf1f7ff, 0x3b4a3c, 1.7));
   const key = new THREE.DirectionalLight(0xfff0d8, 2.4);
@@ -752,13 +819,13 @@ function rotateBoneWorld(b: THREE.Object3D, rw: THREE.Quaternion): void {
 export function drawBoa3D(ctx: CanvasRenderingContext2D, o: BoaDrawOpts): { hx: number; hy: number; minX: number; maxX: number; pts: Array<{ x: number; y: number }> } | null {
   ensureSpecies('boa');
   if (data.boa.state !== 'ready') return null;
-  const r = getRenderer();
+  const r = getBoaRenderer();
   if (!r) return null;
   const now = performance.now();
-  lastUse = now;
   const rig = acquire('titanoboa', 'boa');
   if (!rig) return null;
   rig.used = now;
+  prepBoaMaterials(rig.root);
   if (!boaRig || boaRig.rig !== rig) {
     const bones: THREE.Object3D[] = [];
     rig.root.traverse((n) => {
@@ -872,16 +939,13 @@ export function drawBoa3D(ctx: CanvasRenderingContext2D, o: BoaDrawOpts): { hx: 
   const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1 : 1.25);
   const pw = Math.max(2, Math.round(cssW * pr));
   const ph = Math.max(2, Math.round(cssH * pr));
-  if (pw > rendererW || ph > rendererH) {
-    rendererW = Math.max(rendererW, Math.ceil(pw / 64) * 64);
-    rendererH = Math.max(rendererH, Math.ceil(ph / 64) * 64);
-    r.setPixelRatio(1);
-    r.setSize(rendererW, rendererH, false);
+  if (pw > boaRW || ph > boaRH) {
+    // (sized once in practice: the frame is primed from the whole slither cycle)
+    boaRW = Math.max(boaRW, Math.ceil(pw / 32) * 32);
+    boaRH = Math.max(boaRH, Math.ceil(ph / 32) * 32);
+    r.setSize(boaRW, boaRH, false);
   }
   r.setViewport(0, 0, pw, ph);
-  // clear only this picture's corner of the shared buffer (it only grows: a full clear per draw got costly)
-  r.setScissor(0, 0, pw, ph);
-  r.setScissorTest(true);
   boaCam.left = x0;
   boaCam.right = x0 + cssW;
   boaCam.top = -y0;
@@ -890,21 +954,14 @@ export function drawBoa3D(ctx: CanvasRenderingContext2D, o: BoaDrawOpts): { hx: 
   boaCam.lookAt(0, 0, 0);
   boaCam.updateProjectionMatrix();
   boaCam.updateMatrixWorld();
-  // the river surface: below it only a dim green silhouette shows through the water, above it the real skin
+  // the river surface plane (world space): below it the skin shader draws the dim silhouette, above it the real skin
   const up = UPV.clone().applyQuaternion(boaPivot.quaternion);
   const wpt = boaPivot.localToWorld(new THREE.Vector3(0, o.waterY, 0));
-  boaPlane.setFromNormalAndCoplanarPoint(up.clone().negate(), wpt);
-  r.clippingPlanes = [boaPlane];
-  boaScene.overrideMaterial = boaUnder;
+  boaWater.n.value.copy(up);
+  boaWater.d.value = up.dot(wpt);
   r.render(boaScene, boaCam);
-  boaScene.overrideMaterial = null;
-  boaPlane.setFromNormalAndCoplanarPoint(up, wpt);
-  r.autoClear = false;
-  r.render(boaScene, boaCam);
-  r.autoClear = true;
-  r.clippingPlanes = [];
   boaPivot.remove(rig.root);
-  ctx.drawImage(r.domElement, 0, rendererH - ph, pw, ph, x0, y0, cssW, cssH);
+  ctx.drawImage(r.domElement, 0, boaRH - ph, pw, ph, x0, y0, cssW, cssH);
   return { hx: head.x, hy: -head.y, minX: x0, maxX: x0 + cssW, pts };
 }
 
