@@ -16,7 +16,7 @@ import { isTouchDevice, useFullModels } from './graphicsSettings';
 import { GL_IDLE_MS, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 /** 'snowman': the static breakable snowmen of the Final Stage hidden cave (no clips) */
-export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jaguar' | 'bear' | PetSpecies | 'cage' | FlockSpecies | 'croc' | 'eagle' | 'knight' | 'wyrm';
+export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jaguar' | 'bear' | PetSpecies | 'cage' | FlockSpecies | 'croc' | 'eagle';
 /** ambient creatures drawn in batches (drawFlock3D): street birds, Chitwan river fish */
 export type FlockSpecies = 'bird' | 'fish' | 'boa' | CreatureSpecies;
 /** the 18-creatures pack: Chitwan river / jungle and the Stage 2-2 run & gun show-off animals */
@@ -41,8 +41,6 @@ interface SpeciesDef {
   half: number;
   /** clips whose own forward drift of the 'root' bone is cancelled (the game moves the animal instead) */
   pinZ?: string[];
-  /** pin those clips' root at z = 0 (not at the clip's first frame) */
-  pinZero?: boolean;
 }
 
 const DEFS: Record<Species, SpeciesDef> = {
@@ -72,26 +70,6 @@ const DEFS: Record<Species, SpeciesDef> = {
   // Mahanayak's pets (model units, drawn ~3x: a 3 m mugger); room below for the belly-up flip
   eagle: { url: '/assets/models/creature_eagle.glb', liteUrl: '/assets/models/creature_eagle_lite.glb', once: ['04_Takeoff', '07_Land', '08_Attack_Dive', '10_Screech', '11_Hit', '12_Death'], up: 1, down: 1, half: 1.2 },
   croc: { url: '/assets/models/boss_croc.glb', liteUrl: '/assets/models/boss_croc_lite.glb', once: ['07_Attack_Bite', '09_Attack_Tail_Whip', '11_Hit', '10_Roar_Hiss'], up: 0.95, down: 0.5, half: 1.75 },
-  knight: {
-    url: '/assets/models/knight.glb',
-    liteUrl: '/assets/models/knight_lite.glb',
-    once: ['km_kneel_oath', 'km_knockdown_getup', 'km_battle_cry', 'km_hit_front', 'km_block', 'km_taunt', 'km_attack_slash_sword', 'km_attack_overhead', 'km_spin_slash', 'km_attack_combo', 'km_parry_riposte_sword', 'km_death_backward', 'km_dodge_back'],
-    up: 2.35,
-    down: 0.3,
-    half: 1.7,
-    pinZ: ['km_march_forward_sword', 'km_walk_forward_sword', 'km_walk_backward', 'km_knockdown_getup', 'km_dodge_back', 'km_death_backward', 'km_attack_combo', 'km_attack_slash_sword', 'km_parry_riposte_sword'],
-    pinZero: true,
-  },
-  wyrm: {
-    url: '/assets/models/western_wyrm.glb',
-    liteUrl: '/assets/models/western_wyrm_lite.glb',
-    once: ['02_Cliff_Call'],
-    up: 7.2,
-    down: 0.5,
-    half: 7.2,
-    pinZ: ['04_Shore_Patrol'],
-    pinZero: true,
-  },
   elephant: { url: '/assets/models/creature_elephant.glb', liteUrl: '/assets/models/creature_elephant_lite.glb', once: [], up: 3.8, down: 0.4, half: 3.4 },
 };
 
@@ -125,8 +103,6 @@ const data: Record<Species, SpeciesData> = {
   elephant: { state: 'idle', template: null, clips: new Map() },
   croc: { state: 'idle', template: null, clips: new Map() },
   eagle: { state: 'idle', template: null, clips: new Map() },
-  knight: { state: 'idle', template: null, clips: new Map() },
-  wyrm: { state: 'idle', template: null, clips: new Map() },
 };
 
 interface Rig {
@@ -321,13 +297,13 @@ function acquire(id: string, s: Species): Rig | null {
   }
   let rootBone: THREE.Object3D | null = null;
   model.traverse((o) => {
-    if (!rootBone && (o.name === 'root' || o.name === 'Root')) rootBone = o;
+    if (!rootBone && o.name === 'root') rootBone = o;
   });
   const pinRest = new Map<string, number>();
   for (const name of DEFS[s].pinZ ?? []) {
     const clip = d.clips.get(name);
     const track = clip?.tracks.find((t) => t.name === 'root.position');
-    if (track) pinRest.set(name, DEFS[s].pinZero ? 0 : track.values[2]);
+    if (track) pinRest.set(name, track.values[2]);
   }
   const wings: THREE.Object3D[] = [];
   if (s === 'bird') {

@@ -43,8 +43,6 @@ import { BirdFlocks, FishSchools, type AmbientHost } from './ambient';
 import { TitanoboaCrossing } from './titanoboa';
 import { ChitwanCreatures } from './chitwanCreatures';
 import { BossCrocs } from './bossCrocs';
-import { KnightBoss } from './knightBoss';
-import { WyrmBoss } from './wyrmBoss';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { ensureGunnerSprites, getGunnerCombatFrame, getGunnerWalkFrame, GUNNER_POSE, GUNNER_SCALE, GUNNER_STRIDE_PX, gunnerSpritesReady, type GunnerFrame } from './mercenaryGunner';
 /** Which side the head is on in each lying K.O. frame as drawn unflipped: 1 = right, -1 = left. */
@@ -676,45 +674,6 @@ export class BeatEmUpEngine {
     bossLeaving: () => !!this.bossExit,
     waterCover: (sx, waterY, ds, halfW, depth, moving) => this.drawWading(sx, waterY + depth, ds, halfW, depth, moving),
   });
-  /** Stage 3-1 street mini-boss: the 3D Black Knight marches in after the two street fights; the elevator waits for him */
-  private knight = new KnightBoss({
-    cameraX: () => this.cameraX,
-    viewW: () => this.viewW,
-    depthScale: (z) => this.getDepthScale(z),
-    bounds: (x) => this.getWalkableBounds(x),
-    players: () => this.getAllPlayerEntries().map((e) => e.p).filter((p) => p.lives > 0),
-    damagePlayer: (amount, dir, p, knockdown) => this.damagePlayer(amount, dir, knockdown, p),
-    spark: (x, y, text, color) => this.spawnSpark(x, y, text, color),
-    sound: {
-      slash: () => this.sound.playKhukuriSlash(),
-      clang: () => this.sound.playMetalClang(0, 0.12),
-      hit: () => this.sound.playPunch(false),
-      roar: () => this.sound.playBossRoar(),
-      whoosh: () => this.sound.playWhoosh(),
-    },
-    shake: (n) => (this.screenShake = Math.max(this.screenShake, n)),
-  });
-  /** Final Stage opener: the 3D Western Wyrm blocks the Himalayan pass a few steps in (the first fight waits for it) */
-  private wyrm = new WyrmBoss({
-    cameraX: () => this.cameraX,
-    viewW: () => this.viewW,
-    depthScale: (z) => this.getDepthScale(z),
-    bounds: (x) => this.getWalkableBounds(x),
-    players: () => this.getAllPlayerEntries().map((e) => e.p).filter((p) => p.lives > 0),
-    damagePlayer: (amount, dir, p, knockdown) => this.damagePlayer(amount, dir, knockdown, p),
-    spark: (x, y, text, color) => this.spawnSpark(x, y, text, color),
-    sound: {
-      roar: () => this.sound.playBossRoar(),
-      hit: () => this.sound.playPunch(false),
-      breath: () => this.sound.playBreathSweep(true, 1.3),
-      gust: () => this.sound.playDragonWings(1, 0.3),
-      slam: () => this.sound.playSlam(),
-    },
-    shake: (n) => (this.screenShake = Math.max(this.screenShake, n)),
-  });
-  private wyrmWait = 0;
-  /** seconds the knight has been due while his model was still loading (he is skipped if it never comes) */
-  private knightWait = 0;
   /** Chitwan scenery from the creatures pack: elephants behind the fence, ducks / turtles / koi in the river */
   private creatures = new ChitwanCreatures({
     cameraX: () => this.cameraX,
@@ -2232,10 +2191,6 @@ export class BeatEmUpEngine {
     this.wildlife.reset(this.cameraX, stage);
     this.creatures.reset(stage);
     this.bossCrocs.reset();
-    this.knight.reset();
-    this.knightWait = 0;
-    this.wyrm.reset();
-    this.wyrmWait = 0;
     this.boa.reset();
     this.boaRadio?.destroy();
     this.boaRadio = null;
@@ -2247,8 +2202,7 @@ export class BeatEmUpEngine {
     if (stage !== 5) warmSpecies(['bird']);
     if (stage === 4) warmSpecies(['fish', 'elephant', 'duck', 'turtle', 'koi', 'croc']);
     if (stage === 4 || stage === 5) this.wildlife.preload();
-    if (stage === 3) warmSpecies(['knight']); // the street mini-boss (drawn once off screen, so his entrance does not hitch)
-    if (stage === 5) warmSpecies(['wyrm', 'snowman']); // the pass's opening Western Wyrm, then the hidden cave's 3D snowmen // the hidden cave's breakable 3D snowmen (streams in during the pass)
+    if (stage === 5) warmSpecies(['snowman']); // the hidden cave's breakable 3D snowmen (streams in during the pass)
     if (stage === 2 || stage === 4) ensureTankModel(); // live 3D tank (Stage 2 ally / Stage 4 hazard)
     if (stage === 1) ensureMachineModel('excavator'); // Stage 1-1 mini-boss (replaces the roadblock car)
     if (stage === 2) ensureMachineModel('truck'); // Stage 2-1 mini-boss right before Boss Vickey
@@ -5306,7 +5260,6 @@ export class BeatEmUpEngine {
       }
     }
     if (this.currentStage === 3) {
-      this.updateStage3Knight(dt);
       this.updateStage3ElevatorFlow(dt);
     }
     if (this.currentStage === 4) {
@@ -5316,10 +5269,7 @@ export class BeatEmUpEngine {
       if (this.bossCrocs.active) this.bossCrocs.update(dt);
       this.updateWaterEffects(dt);
     }
-    if (this.currentStage === 5) {
-      this.updateStage5Wyrm(dt);
-      this.updateCrystalDragon(dt);
-    }
+    if (this.currentStage === 5) this.updateCrystalDragon(dt);
     this.updateKtmHazard(dt);
     this.updateWavesAndCamera();
     this.rescaleBossHpForPlayers();
@@ -6654,8 +6604,6 @@ export class BeatEmUpEngine {
     if (this.wildlife.active) this.wildlife.hitByAttack(p, reach, isSpecial);
     if (this.pets.active) this.pets.hitByAttack(p, reach, isSpecial);
     if (this.bossCrocs.active) this.bossCrocs.hitByAttack(p, reach, isSpecial);
-    if (this.knight.active) this.knight.hitByAttack(p, reach, isSpecial);
-    if (this.wyrm.active) this.wyrm.hitByAttack(p, reach, isSpecial);
 
     for (const en of this.enemies) {
       if (en.type === 'tank') {
@@ -7079,13 +7027,12 @@ export class BeatEmUpEngine {
     const allowBacktrackStage3Street =
       this.currentStage === 3 &&
       this.stage3Phase === 'street' &&
-      this.stage3StreetCleared();
+      Boolean(this.waves[0]?.cleared && this.waves[1]?.cleared);
     const maxCamForTrailing =
       alivePlayers.length > 1 && !allowBacktrackStage3Street
         ? Math.max(minCam, minPlayerX - 48)
         : maxCam;
-    const wyrmCam = this.wyrm.active ? this.wyrm.lockCam + 40 : Infinity; // the pass is blocked while the Western Wyrm fights
-    const desiredCam = Math.max(minCam, Math.min(maxCam, maxCamForTrailing, wyrmCam, leadX - this.viewW * 0.36));
+    const desiredCam = Math.max(minCam, Math.min(maxCam, maxCamForTrailing, leadX - this.viewW * 0.36));
     const targetCam = allowBacktrackStage3Street ? desiredCam : Math.max(this.cameraX, desiredCam);
     this.cameraX += (targetCam - this.cameraX) * 0.14;
     if (this.currentStage === 4) {
@@ -7100,63 +7047,17 @@ export class BeatEmUpEngine {
     // co-op: a fight (whose arena pans the camera to its lock point) only starts once the REARMOST living player
     // reaches it, so the camera never jumps ahead and drags the players behind with the screen's left edge
     const triggerX = alivePlayers.length > 1 && !allowBacktrackStage3Street ? minPlayerX : leadX;
-    const nextWave = this.waves.find((w) => !w.spawned && triggerX >= w.triggerX && !(this.pets.active && this.pets.holdsWave(w, triggerX)) && !this.boaHoldsWave(w) && !this.wyrmHoldsWave(w));
+    const nextWave = this.waves.find((w) => !w.spawned && triggerX >= w.triggerX && !(this.pets.active && this.pets.holdsWave(w, triggerX)) && !this.boaHoldsWave(w));
     if (nextWave) {
       nextWave.spawned = true;
       this.spawnWaveEnemies(nextWave);
     }
   }
 
-  /** the Final Stage's first fight waits until the Western Wyrm is beaten (or skipped: its model could not load) */
-  private wyrmHoldsWave(w: WaveZone): boolean {
-    return this.currentStage === 5 && w === this.waves[0] && this.stage5CavePhase !== 'cave_fight' && !(this.wyrm.defeated || this.wyrm.failed || this.wyrmWait > 12);
-  }
-
-  /** a few steps into the Himalayan pass the Western Wyrm stalks in from the right */
-  private updateStage5Wyrm(dt: number): void {
-    if (this.wyrm.active) {
-      this.wyrm.update(dt);
-      return;
-    }
-    if (this.wyrm.defeated || this.wyrm.failed || this.stage5CavePhase === 'cave_fight' || this.waves[0]?.spawned) return;
-    if (this.stageIntroCutscene) return;
-    const lead = Math.max(...this.getAllPlayerEntries().filter((e) => e.p.lives > 0).map((e) => e.p.x), -Infinity);
-    if (lead < 240) return;
-    this.wyrm.preload();
-    if (!this.wyrm.ready) {
-      this.wyrmWait += dt; // (still streaming in: after 12 s the stage goes on without it)
-      return;
-    }
-    if (this.wyrmWait > 12) return;
-    this.wyrm.spawn(this.getAllPlayerEntries().filter((e) => e.p.lives > 0).length);
-  }
-
-  /** Stage 3-1 street: both fights won AND the Black Knight beaten (or skipped: his model could not load) */
-  private stage3StreetCleared(): boolean {
-    return Boolean(this.waves[0]?.cleared && this.waves[1]?.cleared) && (this.knight.defeated || this.knight.failed || this.knightWait > 12);
-  }
-
-  /** once the two street fights are won the Black Knight marches in alone from the right */
-  private updateStage3Knight(dt: number): void {
-    if (this.stage3Phase !== 'street') return;
-    if (this.knight.active) {
-      this.knight.update(dt);
-      return;
-    }
-    if (this.knight.defeated || this.knight.failed || !this.waves[0]?.cleared || !this.waves[1]?.cleared) return;
-    this.knight.preload();
-    if (!this.knight.ready) {
-      this.knightWait += dt; // (still streaming in: give it a moment; after 12 s the elevator opens without him)
-      return;
-    }
-    if (this.knightWait > 12) return;
-    this.knight.spawn(this.getAllPlayerEntries().filter((e) => e.p.lives > 0).length);
-  }
-
   private updateStage3ElevatorFlow(dt: number): void {
     const el = this.stage3Elevator;
     if (this.stage3Phase === 'street') {
-      const streetCleared = this.stage3StreetCleared();
+      const streetCleared = Boolean(this.waves[0]?.cleared && this.waves[1]?.cleared);
       if (streetCleared && el.mode === 'none') {
         el.doorOpen = Math.min(1, el.doorOpen + dt * 1.4);
         const doorCenterX = 850;
@@ -14222,7 +14123,7 @@ export class BeatEmUpEngine {
             this.laneTop,
             this.laneBottom,
             this.stage3Elevator.doorOpen,
-            this.stage3StreetCleared() && this.stage3Elevator.mode === 'none'
+            Boolean(this.waves[0]?.cleared && this.waves[1]?.cleared) && this.stage3Elevator.mode === 'none'
           );
           this.drawLakeshoreWater();
         } else if (activePhase === 'elevator') {
@@ -14429,8 +14330,6 @@ export class BeatEmUpEngine {
     if (this.birds.active) drawables.push(...this.birds.drawables(this.ctx));
     if (this.boa.active) drawables.push(...this.boa.drawables(this.ctx));
     if (this.bossCrocs.active) drawables.push(...this.bossCrocs.drawables(this.ctx));
-    if (this.knight.active) drawables.push(...this.knight.drawables(this.ctx));
-    if (this.wyrm.active) drawables.push(...this.wyrm.drawables(this.ctx));
     if (this.pets.active) {
       this.pets.setContext(this.ctx);
       drawables.push(...this.pets.drawables());
@@ -17614,7 +17513,7 @@ export class BeatEmUpEngine {
     const stage3DoorOpen =
       this.currentStage === 3 &&
       this.stage3Phase === 'street' &&
-      this.stage3StreetCleared() &&
+      Boolean(this.waves[0]?.cleared && this.waves[1]?.cleared) &&
       this.stage3Elevator.mode === 'none' &&
       this.stage3Elevator.doorOpen > 0.35;
     const stage3ElevPhase = this.currentStage === 3 && this.stage3Phase === 'elevator';
