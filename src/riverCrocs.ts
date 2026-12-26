@@ -270,6 +270,10 @@ export class RiverCrocs extends CrocPack<Own, WildCroc, RiverCrocHost> {
   }
 }
 
+/** the last picture of each small one in the far river: a new one every 1/12 s is plenty at that size */
+const farPics = new Map<number, { c: HTMLCanvasElement; t: number }>();
+const FAR_SHARP = 1.5;
+
 /** One of the small ones in the far river behind the fence: it swims lazy rounds, half under. False = 3D not available. */
 export function drawFarCroc(ctx: CanvasRenderingContext2D, sx: number, sy: number, lengthPx: number, n: number, time: number): boolean {
   ensureSpecies('croc');
@@ -278,13 +282,24 @@ export function drawFarCroc(ctx: CanvasRenderingContext2D, sx: number, sy: numbe
   const x = sx + Math.cos(a) * 46;
   const y = sy + Math.sin(a) * 3;
   const yaw = Math.atan2(Math.cos(a) * spin, -Math.sin(a) * spin);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(x - lengthPx, y - lengthPx, lengthPx * 2, lengthPx); // (nothing shows below the waterline)
-  ctx.clip();
-  const ok = drawFlock3D(ctx, 'croc', [{ id: `farcroc${n}`, sx: x, sy: y, scale: lengthPx / 4.4, time: time + n * 0.7, yaw, pitch: 0, roll: 0, lift: -0.16, clip: n % 3 ? 'Swim2' : 'Swim1' }], { elevation: 0.2 });
-  ctx.restore();
-  if (!ok) return false;
+  let pic = farPics.get(n);
+  if (!pic) {
+    if (farPics.size >= 6) farPics.delete(farPics.keys().next().value as number); // (only a few are ever on screen)
+    pic = { c: document.createElement('canvas'), t: -1 };
+    pic.c.width = lengthPx * 2 * FAR_SHARP;
+    pic.c.height = lengthPx * FAR_SHARP; // (nothing shows below the waterline)
+    farPics.set(n, pic);
+  }
+  if (pic.t < 0 || time - pic.t >= 1 / 12 || time < pic.t) {
+    const pc = pic.c.getContext('2d');
+    if (!pc) return false;
+    pc.setTransform(1, 0, 0, 1, 0, 0);
+    pc.clearRect(0, 0, pic.c.width, pic.c.height);
+    pc.scale(FAR_SHARP, FAR_SHARP);
+    if (!drawFlock3D(pc, 'croc', [{ id: `farcroc${n}`, sx: lengthPx, sy: lengthPx, scale: lengthPx / 4.4, time: time + n * 0.7, yaw, pitch: 0, roll: 0, lift: -0.16, clip: n % 3 ? 'Swim2' : 'Swim1' }], { elevation: 0.2 })) return false;
+    pic.t = time;
+  }
+  ctx.drawImage(pic.c, x - lengthPx, y - lengthPx, lengthPx * 2, lengthPx);
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
   ctx.lineWidth = 1.2;
   ctx.beginPath();

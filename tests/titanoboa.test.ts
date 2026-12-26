@@ -122,9 +122,9 @@ describe('Chitwan titanoboa', () => {
 
   it('sends the fish, turtles, koi and ducks fleeing off the screen before it reaches them', () => {
     const { boa } = crossing([]);
-    const common = { cameraX: () => CAM, cameraY: () => 0, viewW: () => VIEW, depthScale: () => 1, bounds, movers: () => [], threat: () => boa.threat };
+    const common = { cameraX: () => CAM, viewW: () => VIEW, depthScale: () => 1, bounds, movers: () => [], threat: () => boa.threat };
     const fish = new FishSchools({ ...common, birdsAllowed: () => false, fishSpan: () => ({ minX: 12000, maxX: 21600 }), chirp: () => {} });
-    const animals = new ChitwanCreatures({ ...common, river: { x0: 12000, x1: 21600 }, land: { x0: 900, x1: 8000 }, waterCover: () => {} });
+    const animals = new ChitwanCreatures({ ...common, river: { x0: 12000, x1: 21600 }, waterCover: () => {} });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const swimmers = (): any[] => (animals as any).swimmers;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

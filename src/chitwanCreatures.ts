@@ -1,7 +1,5 @@
 /**
  * Chitwan's 3D creatures from the 18-creatures pack (scenery only, never in the fight):
- *  - African elephants: a few, far apart, on the riverbank strip behind the safari fence (dry land only). They breathe,
- *    forage, drink, stroll a little and sometimes trumpet, at the scale of the background villagers.
  *  - Ducks: small families paddling near the far bank of the river; they dabble and preen, and paddle off quickly when
  *    anyone wades close.
  *  - Turtles and koi: swimming slowly under the river surface, drifting away from people.
@@ -11,7 +9,6 @@ import { creatureClipLen, drawFlock3D, ensureSpecies, wildModelReady, type Creat
 
 export interface CreatureHost {
   cameraX(): number;
-  cameraY(): number;
   viewW(): number;
   depthScale(z: number): number;
   bounds(x: number): { minY: number; maxY: number };
@@ -20,8 +17,6 @@ export interface CreatureHost {
   river: { x0: number; x1: number };
   /** the titanoboa, while it is crossing the river: everything in the water flees from it */
   threat(): { headX: number; tailX: number; z: number } | null;
-  /** the dry land (x range) behind whose fence the elephants walk */
-  land: { x0: number; x1: number };
   /** lay the river surface over a floating body below its waterline */
   waterCover(sx: number, waterY: number, ds: number, halfW: number, depth: number, moving: boolean): void;
 }
@@ -29,20 +24,6 @@ export interface CreatureHost {
 const PPM = 105;
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const pick = <T>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
-
-// ------------------------------------------------------------------ elephants
-interface Elephant {
-  id: string;
-  home: number;
-  x: number;
-  dir: 1 | -1;
-  clip: string;
-  t: number;
-  left: number;
-  yaw: number;
-}
-const ELE_PPM = 38; // the background strip's scale, kept a bit under true size so the elephants never dominate (its villagers are ~82 px)
-const ELE_REST = ['01_Breathe', '03_Forage', '07_Drink', '01_Breathe', '03_Forage'];
 
 // ------------------------------------------------------------------ ducks
 interface Duck {
@@ -90,7 +71,6 @@ interface Swimmer {
 const FLEE_DIST = 460;
 
 export class ChitwanCreatures {
-  private elephants: Elephant[] = [];
   private families: DuckFamily[] = [];
   private swimmers: Swimmer[] = [];
   private seq = 0;
@@ -99,17 +79,11 @@ export class ChitwanCreatures {
   constructor(private host: CreatureHost) {}
 
   reset(stage: number): void {
-    this.elephants = [];
     this.families = [];
     this.swimmers = [];
     this.on = stage === 4;
     if (!this.on) return;
     const h = this.host;
-    // three elephants, far apart, on the dry land's riverbank strip
-    for (const fx of [0.16, 0.5, 0.84]) {
-      const home = h.land.x0 + (h.land.x1 - h.land.x0) * fx + rnd(-300, 300);
-      this.elephants.push({ id: `ele${++this.seq}`, home, x: home, dir: Math.random() < 0.5 ? 1 : -1, clip: pick(ELE_REST), t: Math.random() * 4, left: rnd(4, 9), yaw: 0 });
-    }
     // two duck families on the river, near the far bank
     for (const fx of [0.12, 0.5]) {
       const home = h.river.x0 + (h.river.x1 - h.river.x0) * fx + rnd(200, 600);
@@ -156,13 +130,11 @@ export class ChitwanCreatures {
     const camX = h.cameraX();
     const vw = h.viewW();
     // load each kind only when it is about to show
-    if (this.elephants.some((e) => this.near(e.x, 900))) ensureSpecies('elephant');
     if (camX + vw > h.river.x0 - 1600) {
       ensureSpecies('duck');
       ensureSpecies('turtle');
       ensureSpecies('koi');
     }
-    for (const e of this.elephants) this.updateElephant(e, dt);
     const movers = h.movers();
     const threat = h.threat();
     for (const f of this.families) {
@@ -213,33 +185,6 @@ export class ChitwanCreatures {
     s.speed += (Math.abs(s.flee) - s.speed) * Math.min(1, dt * 4);
     s.x += Math.cos(s.yaw) * s.speed * dt;
     s.z = Math.max(b.minY + 25, Math.min(b.maxY - 12, s.z + Math.sin(s.yaw) * s.speed * 0.45 * dt));
-  }
-
-  private updateElephant(e: Elephant, dt: number): void {
-    e.t += dt;
-    e.left -= dt;
-    if (e.clip === '02_Walk') {
-      e.x += e.dir * 26 * dt;
-      if (Math.abs(e.x - e.home) > 170) e.dir = (e.x > e.home ? -1 : 1) as 1 | -1;
-      e.yaw += ((e.dir > 0 ? 0 : Math.PI) - e.yaw) * Math.min(1, dt * 2);
-    }
-    if (e.left > 0) return;
-    // daily routine: mostly calm (breathe / forage / drink), a short stroll now and then, a rare trumpet
-    const r = Math.random();
-    if (e.clip !== '02_Walk' && r < 0.35) {
-      e.clip = '02_Walk';
-      e.dir = Math.abs(e.x - e.home) > 90 ? ((e.x > e.home ? -1 : 1) as 1 | -1) : Math.random() < 0.5 ? 1 : -1;
-      e.left = rnd(4, 7);
-    } else if (r < 0.45) {
-      e.clip = '04_Trumpet';
-      e.left = creatureClipLen('elephant', '04_Trumpet') || 4;
-    } else {
-      e.clip = pick(ELE_REST);
-      e.left = (creatureClipLen('elephant', e.clip) || 5) * (1 + Math.floor(Math.random() * 2));
-      // turn a little toward the viewer while standing
-      e.yaw = (e.dir > 0 ? 0 : Math.PI) + (e.dir > 0 ? 0.45 : -0.45);
-    }
-    e.t = 0;
   }
 
   private updateFamily(f: DuckFamily, dt: number, movers: Array<{ x: number; z: number }>): void {
@@ -346,26 +291,6 @@ export class ChitwanCreatures {
     }
     s.x = nx;
     s.z = nz;
-  }
-
-  /** the elephants, drawn by the stage between the background strip and the safari fence (screen space) */
-  drawBehindFence(ctx: CanvasRenderingContext2D): void {
-    if (!this.on || !wildModelReady('elephant')) return;
-    const h = this.host;
-    const camX = h.cameraX();
-    const camY = h.cameraY();
-    const items: FlockItem[] = [];
-    for (const e of this.elephants) {
-      if (!this.near(e.x, 260)) continue;
-      const sx = e.x - camX;
-      const gy = h.bounds(e.x).minY - 15 - camY;
-      ctx.fillStyle = 'rgba(0,0,0,0.24)';
-      ctx.beginPath();
-      ctx.ellipse(sx, gy, 1.7 * ELE_PPM, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      items.push({ id: e.id, sx, sy: gy, scale: ELE_PPM, time: e.t, yaw: e.yaw, pitch: 0, roll: 0, clip: e.clip });
-    }
-    drawFlock3D(ctx, 'elephant', items, { elevation: 0.1 });
   }
 
   /** ground layer (under everyone): turtles and koi under the surface, then the floating ducks */

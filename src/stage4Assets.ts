@@ -286,8 +286,6 @@ export function renderChitwanStage(
   chitwan3dCanvas?: HTMLCanvasElement | null,
   sunOcclusion = 0,
   renderRoad3D?: (() => void) | null,
-  /** extra background life drawn just before the safari fence (screen space): the 3D elephants */
-  behindFence?: (() => void) | null
 ): void {
   ctx.save();
   const topAt = (wx: number) => getChitwanWalkableBounds(wx, laneTop, laneBottom).minY - cameraY;
@@ -678,8 +676,6 @@ export function renderChitwanStage(
       ctx.restore();
     }
   }
-
-  behindFence?.();
 
   // Wooden Safari Fence following sloped road top edge
   ctx.strokeStyle = '#78350f';

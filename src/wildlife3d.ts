@@ -20,7 +20,7 @@ export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jagua
 /** ambient creatures drawn in batches (drawFlock3D): street birds, Chitwan river fish */
 export type FlockSpecies = 'bird' | 'fish' | 'boarherd' | 'croc' | CreatureSpecies;
 /** the 18-creatures pack: Chitwan river / jungle and the Stage 2-2 run & gun show-off animals */
-export type CreatureSpecies = 'duck' | 'koi' | 'turtle' | 'rabbit' | 'crab' | 'elephant';
+export type CreatureSpecies = 'duck' | 'koi' | 'turtle' | 'rabbit' | 'crab';
 /** Stage 1-1 / 2-1 caged street animals (freed by the heroes, they help fight) and their steel cage (static, no clips) */
 export type PetSpecies = 'labrador' | 'golden' | 'badger' | 'dachshund' | 'mainecoon';
 export type PetClip = 'eat' | 'wag-tail' | 'sniff' | 'stretch' | 'act-cute' | 'sleep';
@@ -43,6 +43,8 @@ interface SpeciesDef {
   pinZ?: string[];
 }
 
+/** raise it whenever an animal's file changes: browsers keep the old one for a day or more otherwise */
+const MODELS_VERSION = 2;
 const DEFS: Record<Species, SpeciesDef> = {
   leopard: { url: '/assets/models/snow_leopard.glb', liteUrl: '/assets/models/snow_leopard_lite.glb', once: ['pounce'], up: 2.7, down: 0.8, half: 2.5 },
   snowman: { url: '/assets/models/cave_snowman.glb', liteUrl: '/assets/models/cave_snowman_lite.glb', once: [], up: 2.2, down: 0.6, half: 1.3 },
@@ -74,7 +76,6 @@ const DEFS: Record<Species, SpeciesDef> = {
   // Mahanayak's pets: a 4.4 m alligator (room above for rearing up, below for facing the viewer)
   eagle: { url: '/assets/models/creature_eagle.glb', liteUrl: '/assets/models/creature_eagle_lite.glb', once: ['04_Takeoff', '07_Land', '08_Attack_Dive', '10_Screech', '11_Hit', '12_Death'], up: 1, down: 1, half: 1.2 },
   croc: { url: '/assets/models/boss_gator.glb', liteUrl: '/assets/models/boss_gator_lite.glb', once: ['Attack1', 'Roll', 'Death', 'Turn_Left', 'Turn_Right'], up: 2.6, down: 1.9, half: 3.4 },
-  elephant: { url: '/assets/models/creature_elephant.glb', liteUrl: '/assets/models/creature_elephant_lite.glb', once: [], up: 3.8, down: 0.4, half: 3.4 },
   // Chitwan's mid-boss, a scorpion robot (see ironStalker.ts): every clip begins and ends in the same stance
   stalker: { url: '/assets/models/boss_stalker.glb', liteUrl: '/assets/models/boss_stalker_lite.glb', once: ['Attack', 'Slash', 'Hit', 'Death', 'Turn_Left', 'Turn_Right'], up: 4.9, down: 3.1, half: 5.5 },
 };
@@ -107,7 +108,6 @@ const data: Record<Species, SpeciesData> = {
   turtle: { state: 'idle', template: null, clips: new Map() },
   rabbit: { state: 'idle', template: null, clips: new Map() },
   crab: { state: 'idle', template: null, clips: new Map() },
-  elephant: { state: 'idle', template: null, clips: new Map() },
   croc: { state: 'idle', template: null, clips: new Map() },
   eagle: { state: 'idle', template: null, clips: new Map() },
   stalker: { state: 'idle', template: null, clips: new Map() },
@@ -217,7 +217,7 @@ async function loadSpecies(s: Species): Promise<void> {
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
   const def = DEFS[s];
-  const gltf = await loader.loadAsync(useFullModels() && !isTouchDevice() ? def.url : def.liteUrl);
+  const gltf = await loader.loadAsync(`${useFullModels() && !isTouchDevice() ? def.url : def.liteUrl}?v=${MODELS_VERSION}`);
   const d = data[s];
   for (const c of gltf.animations) d.clips.set(c.name, c);
   const model = gltf.scene;
@@ -896,7 +896,7 @@ function warmStep(): void {
   try {
     if (sp === 'eagle') {
       drawEagle3D(ctx, { id, x: 0, y: 0, span: 120, heading: 0, roll: 0, clip, time: 0 });
-    } else if (sp === 'bird' || sp === 'fish' || sp === 'duck' || sp === 'koi' || sp === 'turtle' || sp === 'rabbit' || sp === 'crab' || sp === 'elephant' || sp === 'boarherd') {
+    } else if (sp === 'bird' || sp === 'fish' || sp === 'duck' || sp === 'koi' || sp === 'turtle' || sp === 'rabbit' || sp === 'crab' || sp === 'boarherd') {
       drawFlock3D(ctx, sp, [{ id, sx: 0, sy: 0, scale: 60, time: 0, yaw: 0, pitch: 0, roll: 0, clip }], { elevation: 0.3 });
     } else {
       drawWild3D(ctx, {

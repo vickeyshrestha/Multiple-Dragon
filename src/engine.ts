@@ -711,10 +711,9 @@ export class BeatEmUpEngine {
       en.vx = dir * 240;
     },
   });
-  /** Chitwan scenery from the creatures pack: elephants behind the fence, ducks / turtles / koi in the river */
+  /** Chitwan scenery from the creatures pack: ducks / turtles / koi in the river */
   private creatures = new ChitwanCreatures({
     cameraX: () => this.cameraX,
-    cameraY: () => this.cameraY,
     viewW: () => this.viewW,
     depthScale: (z) => this.getDepthScale(z),
     bounds: (x) => this.getWalkableBounds(x),
@@ -725,7 +724,6 @@ export class BeatEmUpEngine {
     ],
     river: { x0: CHITWAN_SLOPE_END + 100, x1: 21600 },
     threat: () => this.boa.threat,
-    land: { x0: 900, x1: CHITWAN_SLOPE_START - 400 },
     waterCover: (sx, waterY, ds, halfW, depth, moving) => this.drawWading(sx, waterY + depth, ds, halfW, depth, moving),
   });
   private fish = new FishSchools(this.ambientHost);
@@ -2317,7 +2315,7 @@ export class BeatEmUpEngine {
     this.fish.reset();
     // load + warm every 3D creature this stage shows, now, so none of them hitches when it first comes into view
     if (stage !== 5) warmSpecies(['bird']);
-    if (stage === 4) warmSpecies(['fish', 'elephant', 'duck', 'turtle', 'koi', 'croc']);
+    if (stage === 4) warmSpecies(['fish', 'duck', 'turtle', 'koi', 'croc', 'bear', 'wagon']);
     if (stage === 4 || stage === 5) this.wildlife.preload();
     if (stage === 5) warmSpecies(['snowman']); // the hidden cave's breakable 3D snowmen (streams in during the pass)
     if (stage === 2) ensureTankModel(); // live 3D tank (the police ally)
@@ -13678,7 +13676,7 @@ export class BeatEmUpEngine {
         {
           tiger: this.sprites.get('props/tiger.png'),
           croc: this.sprites.get('props/crocodile.png'),
-          croc3d: (sx, sy, len, n) => drawFarCroc(ctx, sx, sy, len, n, this.elapsed),
+          croc3d: (sx, sy, len, n) => sx < -160 || sx > this.viewW + 160 || drawFarCroc(ctx, sx, sy, len, n, this.elapsed),
           elephant: this.sprites.get('props/elephant.png'),
           tigerFrames,
           elephantFrames,
@@ -13694,8 +13692,7 @@ export class BeatEmUpEngine {
         this.cameraY,
         this.chitwan3d?.canvas,
         this.chitwan3d?.getSunOcclusion() ?? 0,
-        () => this.chitwan3d?.renderRoad(this.cameraX, this.cameraY, this.elapsed),
-        () => this.creatures.drawBehindFence(ctx)
+        () => this.chitwan3d?.renderRoad(this.cameraX, this.cameraY, this.elapsed)
       );
       // Retro 320x180 WebGL GLSL Riverfront Water Shader (Zone 2 diagonal flood -> full Zone 3 Riverfront boss arena)
       if (this.cameraX + this.viewW > CHITWAN_SLOPE_START) {
@@ -13976,7 +13973,7 @@ export class BeatEmUpEngine {
     }
 
     if (this.currentStage !== 5 && (this.currentStage !== 3 || this.stage3Phase === 'street') && !this.epilogueTimer && this.foliage3d.canvas.width > 0 && this.foliage3d.canvas.height > 0) {
-      ctx.drawImage(this.foliage3d.canvas, 0, 0, this.viewW, this.viewH);
+      this.foliage3d.drawLayer(ctx, this.cameraX);
       this.foliage3d.drawLeaves2D(ctx, this.cameraX); // Stage 1: pooled falling leaves from the billboard trees
     }
     if (this.currentStage !== 3 && !this.epilogueTimer) {

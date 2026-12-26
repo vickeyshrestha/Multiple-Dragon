@@ -117,8 +117,13 @@ interface Leaf2D {
   fade: number;
 }
 
-/** pictures in Chitwan's painted wind loop */
-const FILM_FRAMES = 30;
+/** pictures in Chitwan's painted wind loop, painted a row at a time (a phone's GPU never holds the whole sheet) */
+const FILM_FRAMES = 24;
+const FILM_COLS = 6;
+const FILM_CELL_H = 320;
+/** Chitwan's painted curb flowers and wind streaks: picture size in game px, and how much sharper they are painted */
+const FLOWER_CELL = { w: 40, h: 56, foot: 4, cols: 8, sharp: 2 };
+const STREAK_CELL = { w: 200, h: 120, sharp: 1.5 };
 const LEAF_POOL = 20;
 const LEAF_COLORS = ['#5E8C31', '#7BA03F', '#C89B3C', '#B5651D'];
 
@@ -179,6 +184,9 @@ export class Foliage3DEngine {
   private live: { studio: TreeStudio; sheet: TreeSheet; trees: Array<{ yaw: number; phase: number; tint: THREE.Color }> } | null = null;
   /** Chitwan's background trees: the whole wind loop painted once, no polygons at all afterwards */
   private film: TreeSheet | null = null;
+  /** ... and its flowers and wind streaks: with these three, the 3D layer rests for the whole stage */
+  private paintedFlowers: HTMLCanvasElement | null = null;
+  private paintedStreaks: HTMLCanvasElement | null = null;
   /** screen y of the ground at a world x, where the road isn't level (Chitwan's slope) */
   public groundAt: ((worldX: number) => number) | null = null;
   private flowerBatches: FlowerBatch[] = [];
@@ -266,7 +274,7 @@ export class Foliage3DEngine {
   }
 
   public applyGraphicsSettings(): void {
-    if (!this.renderer) return;
+    if (!this.renderer || this.film) return; // (painted: nothing left to render)
     this.renderer.setPixelRatio(webglPixelRatio());
     this.renderer.setSize(this.viewW, this.viewH, false);
   }
@@ -284,7 +292,7 @@ export class Foliage3DEngine {
     this.camera.aspect = viewW / viewH;
     this.camera.updateProjectionMatrix();
 
-    if (this.renderer) {
+    if (this.renderer && !(this.film && !changed)) {
       this.renderer.setPixelRatio(webglPixelRatio());
       this.renderer.setSize(viewW, viewH, false);
     }
@@ -309,7 +317,12 @@ export class Foliage3DEngine {
     this.batch = null;
     this.live?.studio.dispose();
     this.live = null;
+    if (this.film && this.renderer) {
+      this.renderer.setPixelRatio(webglPixelRatio()); // (Chitwan had switched this layer off)
+      this.renderer.setSize(this.viewW, this.viewH, false);
+    }
     this.film = null;
+    this.paintedFlowers = null;
     this.windTrees = [];
     for (const l of this.leafPool) l.active = false;
     for (const f of this.flowers) this.scene.remove(f.root);
@@ -594,8 +607,6 @@ export class Foliage3DEngine {
   }
 
   private buildWindTrees(treePositions: number[], m: WindTreeModel, kind: TreeKind): void {
-    this.batch = new WindTreeBatch(m, treePositions.length);
-    this.scene.add(...this.batch.meshes);
     const base = kind === 'chitwan' ? 290 : 335;
     this.windTrees = treePositions.map((x, i) => {
       const height = base + ((i * 37) % 3) * 32; // towering over the heroes (~180 px)
@@ -603,6 +614,12 @@ export class Foliage3DEngine {
     });
     const r = this.renderer;
     if (!r) return;
+    if (kind === 'chitwan') {
+      this.paintChitwan(r, m);
+      return;
+    }
+    this.batch = new WindTreeBatch(m, treePositions.length);
+    this.scene.add(...this.batch.meshes);
     const light = { sky: 0xffffff, sun: 0xffffff, amb: 1.4, key: 1.6 };
     const w0 = treeWind.uWind.value;
     const l0 = treeWind.uLoop.value;
@@ -620,22 +637,144 @@ export class Foliage3DEngine {
       return c;
     });
     four.dispose();
-    if (kind === 'chitwan') {
-      const n = FILM_FRAMES;
-      const st = new TreeStudio(m, n, { sky: 0xfef3c7, sun: 0xfffbeb, amb: 1.2, key: 1.7 });
-      const live = this.paint(st, 6, 250, Array.from({ length: n }, (_, i) => ({ yaw: yaws[0], phase: i / n, tint: TREE_TINTS[3] })), 1);
-      const c = document.createElement('canvas');
-      c.width = live.canvas.width;
-      c.height = live.canvas.height;
-      c.getContext('2d')?.drawImage(live.canvas, 0, 0);
-      this.film = { ...live, canvas: c };
-      st.dispose();
-    }
     treeWind.uWind.value = w0;
     treeWind.uLoop.value = l0;
     treeWind.uWindT.value = t0;
     r.setPixelRatio(webglPixelRatio());
     r.setSize(this.viewW, this.viewH, false);
+  }
+
+  /**
+   * Chitwan has so much 3D on screen that its roadside costs no polygons at all while playing: the trees' wind loop,
+   * the curb flowers and the wind streaks are painted once, then only pictures are drawn and this 3D layer rests.
+   */
+  private paintChitwan(r: THREE.WebGLRenderer, m: WindTreeModel): void {
+    const saved = [treeWind.uWind.value, treeWind.uLoop.value, treeWind.uWindT.value];
+    treeWind.uWind.value = 0.4;
+    treeWind.uLoop.value = treeWind.uWindT.value = 0;
+    const st = new TreeStudio(m, FILM_COLS, { sky: 0xfef3c7, sun: 0xfffbeb, amb: 1.2, key: 1.7 });
+    const film = document.createElement('canvas');
+    let sheet: TreeSheet | null = null;
+    for (let i = 0; i < FILM_FRAMES; i += FILM_COLS) {
+      const row = this.paint(st, FILM_COLS, FILM_CELL_H, Array.from({ length: FILM_COLS }, (_, k) => ({ yaw: TREE_YAWS.chitwan[0], phase: (i + k) / FILM_FRAMES, tint: TREE_TINTS[3] })), 1);
+      if (!sheet) {
+        film.width = row.canvas.width;
+        film.height = (row.canvas.height * FILM_FRAMES) / FILM_COLS;
+        sheet = { ...row, canvas: film, count: FILM_FRAMES };
+      }
+      film.getContext('2d')?.drawImage(row.canvas, 0, (i / FILM_COLS) * row.cellH);
+    }
+    st.dispose();
+    [treeWind.uWind.value, treeWind.uLoop.value, treeWind.uWindT.value] = saved;
+
+    const F = FLOWER_CELL;
+    const scene = new THREE.Scene();
+    scene.add(this.ambLight.clone(), this.dirLight.clone());
+    const rows = Math.ceil(this.flowers.length / F.cols);
+    this.flowers.forEach((fl, i) => {
+      this.scene.remove(fl.root);
+      const g = new THREE.Group();
+      g.position.set(((i % F.cols) + 0.5) * F.w, -(Math.floor(i / F.cols) + 1) * F.h + F.foot, 0);
+      fl.stem.rotation.set(0, 0, 0);
+      g.add(fl.stem);
+      scene.add(g);
+    });
+    this.paintedFlowers = this.snap(r, scene, F.cols * F.w, rows * F.h, F.sharp);
+    scene.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose();
+    });
+
+    if (!this.paintedStreaks) {
+      const S = STREAK_CELL;
+      const sky = new THREE.Scene();
+      const white = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      this.streakGeos.forEach((g, i) => {
+        const q = new THREE.Mesh(g, white);
+        q.position.set((i + 0.4) * S.w, -S.h / 2, 0);
+        sky.add(q);
+      });
+      this.paintedStreaks = this.snap(r, sky, S.w * this.streakGeos.length, S.h, S.sharp);
+      white.dispose();
+    }
+
+    // the GPU can have its memory back: the pictures are all this stage needs
+    for (const p of m.parts) {
+      p.geometry.dispose();
+      (p.material as THREE.MeshLambertMaterial).map?.dispose();
+    }
+    r.setPixelRatio(1);
+    r.setSize(2, 2, false);
+    this.film = sheet;
+  }
+
+  /** one picture of a flat little scene (x to the right, y down from 0) */
+  private snap(r: THREE.WebGLRenderer, scene: THREE.Scene, w: number, h: number, sharp: number): HTMLCanvasElement {
+    r.setPixelRatio(1);
+    r.setSize(w * sharp, h * sharp, false);
+    const cam = new THREE.OrthographicCamera(0, w, 0, -h, 0.1, 2000);
+    cam.position.z = 1000;
+    r.render(scene, cam);
+    const c = document.createElement('canvas');
+    c.width = this.canvas.width;
+    c.height = this.canvas.height;
+    c.getContext('2d')?.drawImage(this.canvas, 0, 0);
+    return c;
+  }
+
+  /** put the roadside plants and the wind streaks on the game canvas */
+  public drawLayer(ctx: CanvasRenderingContext2D, cameraX: number): void {
+    if (!this.film) {
+      ctx.drawImage(this.canvas, 0, 0, this.viewW, this.viewH);
+      return;
+    }
+    const mid = this.viewW / 2;
+    const sc = this.camDist / (this.camDist + 16);
+    const wind = treeWind.uWind.value;
+    ctx.save();
+    for (let i = 0; i < this.windTrees.length; i++) {
+      const b = this.windTrees[i];
+      if (!b.visible) continue;
+      const at = ((treeWind.uLoop.value + b.phase) % 1) * FILM_FRAMES;
+      const f = Math.floor(at) % FILM_FRAMES;
+      // the crown leans and rocks with the weather (the breeze itself is in the pictures)
+      const lean = treeWind.uWindDir.value * (wind * (0.035 + 0.02 * Math.sin(this.elapsed * 1.6 + b.phase * 6.283)) - 0.012);
+      ctx.save();
+      ctx.transform(1, 0, -lean, 1, this.screenX(b.worldX, cameraX), b.baseScreenY);
+      if (i % 2) ctx.scale(-1, 1);
+      drawTreeCell(ctx, this.film, f, 0, 0, b.height * sc);
+      // the next picture fades in over it: these trees are big, and would be seen to tick
+      ctx.globalAlpha = at - Math.floor(at);
+      drawTreeCell(ctx, this.film, (f + 1) % FILM_FRAMES, 0, 0, b.height * sc);
+      ctx.restore();
+    }
+    if (this.paintedFlowers) {
+      const F = FLOWER_CELL;
+      this.flowers.forEach((fl, i) => {
+        if (!fl.root.visible) return;
+        const drop = this.viewH / 2 - fl.root.position.y - this.laneTop;
+        const y = (this.groundAt ? this.groundAt(fl.worldX) : this.laneTop) + drop;
+        ctx.save();
+        ctx.translate(fl.worldX - cameraX, y);
+        ctx.rotate(-fl.stem.rotation.z);
+        ctx.drawImage(this.paintedFlowers!, (i % F.cols) * F.w * F.sharp, Math.floor(i / F.cols) * F.h * F.sharp, F.w * F.sharp, F.h * F.sharp, -F.w / 2, F.foot - F.h, F.w, F.h);
+        ctx.restore();
+      });
+    }
+    if (this.paintedStreaks) {
+      const S = STREAK_CELL;
+      for (const st of this.streaks) {
+        const p = st.mesh.position;
+        const k = this.camDist / (this.camDist - p.z);
+        const i = this.streakGeos.indexOf(st.mesh.geometry as THREE.TubeGeometry);
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, st.material.opacity);
+        ctx.translate(mid + (p.x - cameraX - mid) * k, this.viewH / 2 - p.y * k);
+        ctx.scale(st.mesh.scale.x * k, st.mesh.scale.y * k);
+        ctx.drawImage(this.paintedStreaks, i * S.w * S.sharp, 0, S.w * S.sharp, S.h * S.sharp, -0.4 * S.w, -S.h / 2, S.w, S.h);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
   }
 
   /** a grid of tree pictures on this engine's own canvas (use it in the same frame) */
@@ -980,17 +1119,17 @@ export class Foliage3DEngine {
     }
 
     // the animated trees: those on screen go to the front of the batch
-    if (this.batch) {
+    if (this.windTrees.length > 0) {
       let n = 0;
-      const yaws = TREE_YAWS[this.activeStage === 4 ? 'chitwan' : 'street'];
       for (let i = 0; i < this.windTrees.length; i++) {
         const b = this.windTrees[i];
         b.visible = b.worldX > cameraX - 60 - b.half * 2 && b.worldX < cameraX + this.viewW + 60 + b.half * 2;
         if (!b.visible) continue;
         if (this.groundAt) b.baseScreenY = this.groundAt(b.worldX) + 14;
-        this.batch.set(n++, { x: b.worldX, y: this.toThreeY(b.baseScreenY), z: -16, height: b.height, yaw: yaws[b.side], phase: b.phase, tint: TREE_TINTS[(i * 3) % 4] });
+        this.batch?.set(n, { x: b.worldX, y: this.toThreeY(b.baseScreenY), z: -16, height: b.height, yaw: TREE_YAWS.street[b.side], phase: b.phase, tint: TREE_TINTS[(i * 3) % 4] });
+        n++;
       }
-      this.batch.show(n);
+      this.batch?.show(n);
       this.updateLeaves2D(dt, cameraX, n > 0, windDir);
     }
 
@@ -1040,6 +1179,6 @@ export class Foliage3DEngine {
       st.material.opacity = Math.sin(p * Math.PI) * (isStorm ? 0.44 : 0.24);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    if (!this.film) this.renderer.render(this.scene, this.camera);
   }
 }
