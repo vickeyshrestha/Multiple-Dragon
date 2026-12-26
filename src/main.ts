@@ -1367,7 +1367,7 @@ function renderCreditsScreen(onDone: () => void, skipLabel = 'SKIP ▶'): void {
         <div class="credits-role">LEAD KATHMANDU TRAFFIC CONSULTANT</div>
         <div class="credits-name">VICKEY SHRESTHA (STILL STUCK AT KOTESHWOR SINCE 2024)</div>
 
-        <div class="credits-role">TANK DRIVER</div>
+        <div class="credits-role">ROBOT SCORPION PILOT</div>
         <div class="credits-name">VICKEY SHRESTHA (NO LICENSE)</div>
 
         <div class="credits-role">RHINO WRANGLER</div>

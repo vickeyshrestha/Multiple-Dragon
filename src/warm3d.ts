@@ -51,7 +51,7 @@ function add(job: Job): void {
 
 /** queue the warm-ups for this stage's live 3D vehicles (their models are loaded by the stage setup) */
 export function warmStageVehicles(stage: number): void {
-  if (stage === 2 || stage === 4) {
+  if (stage === 2) {
     add({
       settled: tankModelSettled,
       ready: tankModelReady,

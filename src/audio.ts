@@ -1442,6 +1442,69 @@ export class SoundEngine {
     if (Math.random() < 0.6) this.sfxNoise(now + 0.08, 0.05, 'bandpass', 1500, 3, 0.07 * v, 0.003); // track links
   }
 
+  /** One steel foot of the robot mid-boss coming down on the road. */
+  playStalkerStep(v = 0.5): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.sfxNoise(now, 0.07, 'lowpass', 260, 1.2, 0.3 * v, 0.002);
+    this.sfxNoise(now + 0.015, 0.04, 'bandpass', 2100 + Math.random() * 700, 5, 0.12 * v, 0.002);
+    this.sfxNoise(now + 0.11, 0.035, 'bandpass', 1500 + Math.random() * 500, 5, 0.08 * v, 0.002);
+  }
+
+  /** Its servos winding up for a blow. */
+  playStalkerWhirr(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(110, now);
+    o.frequency.exponentialRampToValueAtTime(430, now + 0.45);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1300;
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.07, now + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
+    o.connect(lp);
+    lp.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.52);
+  }
+
+  /** Its cry: tearing metal over a low growl. */
+  playStalkerScreech(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.sfxNoise(now, 0.7, 'bandpass', 2600, 6, 0.28, 0.04);
+    for (const [f0, f1, v] of [[920, 380, 0.07], [1370, 610, 0.05], [95, 52, 0.22]]) {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      const lfo = ctx.createOscillator();
+      const depth = ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f0, now);
+      o.frequency.exponentialRampToValueAtTime(f1, now + 0.75);
+      lfo.frequency.value = 34;
+      depth.gain.value = f0 * 0.12;
+      lfo.connect(depth);
+      depth.connect(o.frequency);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(v, now + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.8);
+      o.connect(g);
+      g.connect(ctx.destination);
+      o.start(now);
+      o.stop(now + 0.82);
+      lfo.start(now);
+      lfo.stop(now + 0.82);
+    }
+  }
+
   /** Targeting lock-on blip (higher pitch = closer to firing). */
   playLockOnBeep(urgency = 0): void {
     const ctx = this.ensureCtx();

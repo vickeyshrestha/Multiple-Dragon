@@ -38,29 +38,8 @@ export type EnemyType =
   | 'bhim'
   | 'monkey'
   | 'gunner'
-  | 'tank'
+  | 'stalker'
   | 'machine';
-
-/** Stage 4 armored tank hazard (live 3D turret / barrel state). */
-export interface TankBrain {
-  /** chassis heading: 0 = facing screen-right, PI = screen-left (eases through a pivot turn) */
-  heading: number;
-  headingTarget: number;
-  aimYaw: number;
-  pitch: number;
-  recoil: number;
-  /** seconds the target has stayed behind the tank (pivot-turn trigger) */
-  behindT: number;
-  /** next lock-on beep (seconds into the telegraph) */
-  beepAt: number;
-  rumbleT: number;
-  crushCd: Record<string, number>;
-  /** current drive velocity (px/s) for crush / vibration */
-  vx: number;
-  cruise: number;
-  /** muzzle from the last 3D draw: world x + height above the tank's ground line */
-  muzzle?: { x: number; h: number };
-}
 
 /** Stage 1-1 / 2-1 live-3D heavy-machinery mini-boss (wheeled excavator / big utility truck). */
 export interface MachineBrain {
@@ -223,7 +202,6 @@ export interface Enemy extends Fighter {
   ciyaSlamCd?: number;
   ciyaHit?: boolean;
   ciyaStride?: number;
-  tank?: TankBrain;
   machine?: MachineBrain;
   /** bosses / mini-bosses: the player count their HP pool was scaled for (re-scaled when someone drops in) */
   hpPlayers?: number;

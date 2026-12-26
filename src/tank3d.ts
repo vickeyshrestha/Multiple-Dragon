@@ -30,7 +30,6 @@ export interface TankRig {
   barrelSlide: THREE.Object3D;
   /** barrel tip in barrelSlide-local coordinates */
   muzzleLocal: THREE.Vector3;
-  wreck: boolean;
 }
 
 export interface TankDrawOpts {
@@ -265,39 +264,14 @@ export function acquireTankRig(): TankRig | null {
   const barrelPivot = root.getObjectByName('tankBarrelPivot')!;
   const barrelSlide = root.getObjectByName('tankBarrelSlide')!;
   const mz = (template.getObjectByName('tankBarrelSlide')!.userData.muzzle as number[]) ?? [0, 0, 0];
-  return { root, turret, barrelPivot, barrelSlide, muzzleLocal: new THREE.Vector3(mz[0], mz[1], mz[2]), wreck: false };
+  return { root, turret, barrelPivot, barrelSlide, muzzleLocal: new THREE.Vector3(mz[0], mz[1], mz[2]) };
 }
 
 export function releaseTankRig(rig: TankRig): void {
-  if (rig.wreck) return; // charred materials are per-instance: let them go
   rig.turret.rotation.set(0, 0, 0);
   rig.barrelPivot.rotation.set(0, 0, 0);
   rig.barrelSlide.position.set(0, 0, 0);
   if (pool.length < 3) pool.push(rig);
-}
-
-/** Burnt-out hulk: per-instance blackened materials. */
-export function charTankRig(rig: TankRig): void {
-  if (rig.wreck) return;
-  rig.wreck = true;
-  const cache = new Map<THREE.Material, THREE.Material>();
-  rig.root.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh) return;
-    const swap = (mat: THREE.Material) => {
-      let c = cache.get(mat);
-      if (!c) {
-        c = mat.clone();
-        const s = c as THREE.MeshStandardMaterial;
-        if (s.color) s.color.setRGB(0.2, 0.17, 0.15);
-        if ('roughness' in s) s.roughness = 1;
-        if ('metalness' in s) s.metalness = 0.15;
-        cache.set(mat, c);
-      }
-      return c;
-    };
-    m.material = Array.isArray(m.material) ? m.material.map(swap) : swap(m.material);
-  });
 }
 
 function dropRenderer(): void {

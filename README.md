@@ -1,6 +1,6 @@
 # Injured Dragons
 
-**Injured Dragons** is a 2.5D arcade beat-'em-up set across iconic locations in Nepal—from the bustling streets of Kathmandu and rainy Lakeside Pokhara to the 8-floor elevator of Ciya Cafe and the wild rivers of Chitwan. Built in the spirit of 1990s arcade brawlers, up to **4 players** can team up locally on one PC to battle waves of street thugs, maroon-kurta clones, armored tanks, and larger-than-life bosses.
+**Injured Dragons** is a 2.5D arcade beat-'em-up set across iconic locations in Nepal—from the bustling streets of Kathmandu and rainy Lakeside Pokhara to the 8-floor elevator of Ciya Cafe and the wild rivers of Chitwan. Built in the spirit of 1990s arcade brawlers, up to **4 players** can team up locally on one PC to battle waves of street thugs, maroon-kurta clones, robot scorpions, and larger-than-life bosses.
 
 ---
 

@@ -87,7 +87,7 @@ interface Body {
   alpha: number;
   /** set once it is leaving for good: the screen side it runs out of (never fades out in view) */
   exitDir?: 1 | -1;
-  /** a tank shelled it: it is bolting off screen */
+  /** a mid-boss drove it off: it is bolting off screen */
   shelled?: boolean;
   /** rearing up 0..1 (paw maul: nose-up pitch, hind feet kept planted) and the slam-down dip (negative) */
   rear?: number;
@@ -159,7 +159,7 @@ export interface WildZone {
   /** world x range animals may roam in */
   minX: number;
   maxX: number;
-  /** a tank / machine mini-boss is out: it shells any predator still around (x of the machine), which bolts away */
+  /** a robot / machine mini-boss is out: it deals with any predator still around (x of the machine), which bolts away */
   shellFrom?: { x: number; blast(x: number, z: number): void };
 }
 
