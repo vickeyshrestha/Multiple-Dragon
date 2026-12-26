@@ -17629,6 +17629,8 @@ export class BeatEmUpEngine {
           ? 'HERE COMES THE TRUE FINAL BOSS - BROCCOLI'
           : this.currentStage === 2
             ? 'HERE COMES THE BOSS - VICKEY TWIN CLONE'
+            : this.currentStage === 4
+            ? 'HERE COMES THE BOSS - MAHANAYAK'
             : 'HERE COMES THE BOSS - VICKEY SHRESTHA';
       ctx.fillText(bannerTitle, w / 2, h * 0.28 + 50);
       ctx.textAlign = 'left';
