@@ -14,7 +14,7 @@ import { Foliage3DEngine } from './foliage3d';
 import { chickenModelReady, drawChicken3D, ensureChickenModel, type ChickenKind } from './chicken3d';
 import { dragonModelReady, ensureDragonModel, renderDragon, unprojectDragonPoint, type DragonAnim, type DragonFrame } from './crystalDragon3d';
 import { ensureWindTree } from './windTree';
-import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
+import { brandLabel, ControllerBrand, detectControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
 import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank } from './sprites';
 import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
 import { getNarayanhitiPalaceLayer, pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, renderPokharaBackdrop, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
@@ -2132,7 +2132,7 @@ export class BeatEmUpEngine {
     if (this.p1Device === 'any' && this.menuLastPadIndex !== null) {
       const mp = navigator.getGamepads?.()[this.menuLastPadIndex];
       if (mp && mp.connected) {
-        this.p1ActiveBrand = /sony|playstation|dualsense|dualshock|054c/i.test(mp.id) ? 'playstation' : 'xbox';
+        this.p1ActiveBrand = detectControllerBrand(mp.id);
         this.p1ActivePadIndex = this.menuLastPadIndex;
       }
     }
@@ -2950,7 +2950,7 @@ export class BeatEmUpEngine {
       const p1Cont = !this.paused ? this.slotContinues.get(this.player) : undefined;
       if (p1Cont && p1Cont.phase !== 'game_over') {
         if (p1Cont.phase === 'countdown') {
-          if (g.startPressed || g.jumpPressed || g.punchPressed) {
+          if (g.startPressed || g.confirmPressed || g.jumpPressed || g.punchPressed) {
             p1Cont.phase = 'hero_select';
             this.sound.playGoChime();
             return;
@@ -2969,7 +2969,7 @@ export class BeatEmUpEngine {
             p1Cont.navDir = 0;
             p1Cont.navTime = 0;
           }
-          if (g.startPressed || g.jumpPressed || g.punchPressed) {
+          if (g.startPressed || g.confirmPressed || g.jumpPressed || g.punchPressed) {
             this.confirmSlotContinue(this.player);
             return;
           }
@@ -3000,8 +3000,8 @@ export class BeatEmUpEngine {
             this.sound.playWhoosh();
           }
           this.pauseConfirmNavHeld = nav;
-          if (g.jumpPressed) this.resolvePauseConfirm(this.pauseConfirm.sel === 0);
-          else if (g.specialPressed) this.resolvePauseConfirm(false);
+          if (g.confirmPressed) this.resolvePauseConfirm(this.pauseConfirm.sel === 0);
+          else if (g.backPressed) this.resolvePauseConfirm(false);
           return;
         }
         if (this.pauseAssignMode) {
@@ -3024,11 +3024,11 @@ export class BeatEmUpEngine {
           } else if (g.mx === 0) {
             this.pauseNavXHeld = false;
           }
-          if (g.specialPressed) {
+          if (g.backPressed) {
             this.pauseOptionsBack();
             return;
           }
-          if (g.jumpPressed) {
+          if (g.confirmPressed) {
             const curRow = rows[this.pauseAssignIdx];
             if (curRow) this.activatePauseOptionRow(curRow.id, 1);
             return;
@@ -3045,11 +3045,11 @@ export class BeatEmUpEngine {
         } else {
           this.pauseNavDir = 0;
         }
-        if (g.specialPressed) {
+        if (g.backPressed) {
           this.paused = false;
           return;
         }
-        if (g.jumpPressed) {
+        if (g.confirmPressed) {
           if (this.pauseMenuIdx === 0) {
             this.paused = false;
           } else if (this.pauseMenuIdx === 1) {
@@ -3102,7 +3102,7 @@ export class BeatEmUpEngine {
           continue;
         }
         if (slotCont.phase === 'countdown') {
-          if (raw.startPressed || raw.jumpPressed || raw.punchPressed) {
+          if (raw.startPressed || raw.confirmPressed || raw.jumpPressed || raw.punchPressed) {
             slotCont.phase = 'hero_select';
             this.sound.playGoChime();
             continue;
@@ -3121,7 +3121,7 @@ export class BeatEmUpEngine {
             slotCont.navDir = 0;
             slotCont.navTime = 0;
           }
-          if (raw.startPressed || raw.jumpPressed || raw.punchPressed) {
+          if (raw.startPressed || raw.confirmPressed || raw.jumpPressed || raw.punchPressed) {
             this.confirmSlotContinue(slot.player);
             continue;
           }
@@ -3173,11 +3173,11 @@ export class BeatEmUpEngine {
         pj.navDirY = 0;
         pj.nextNavTime = 0;
       }
-      if (raw.jumpPressed || raw.startPressed || raw.punchPressed) {
+      if (raw.confirmPressed || raw.startPressed || raw.punchPressed) {
         this.confirmPendingJoin(pj);
         continue;
       }
-      if (raw.specialPressed) {
+      if (raw.backPressed) {
         this.pendingJoins = this.pendingJoins.filter((item) => item !== pj);
         continue;
       }
@@ -17006,7 +17006,7 @@ export class BeatEmUpEngine {
         const devLabel =
           brand === 'keyboard' || padIdx < 0
             ? 'KB'
-            : padShortName(padIdx) ?? (brand === 'playstation' ? 'PS' : 'XBOX');
+            : padShortName(padIdx) ?? brandLabel(brand);
         ctx.fillStyle = '#94a3b8';
         ctx.textAlign = 'right';
         ctx.fillText(devLabel, cx + cardW - 8, 68);
@@ -17083,7 +17083,7 @@ export class BeatEmUpEngine {
         if (this.p1ActiveBrand === 'keyboard') {
           ctx.fillText('P1 KB: Z X C A', 22, 111);
         } else {
-          ctx.fillText(this.p1ActiveBrand === 'playstation' ? 'P1 PS:' : 'P1 XBOX:', 22, 111);
+          ctx.fillText(`P1 ${brandLabel(this.p1ActiveBrand)}:`, 22, 111);
           drawGamepadButtonIcon(ctx, 134, 106, this.p1ActiveBrand, 'punch', 11);
           drawGamepadButtonIcon(ctx, 162, 106, this.p1ActiveBrand, 'kick', 11);
           drawGamepadButtonIcon(ctx, 190, 106, this.p1ActiveBrand, 'jump', 11);
@@ -17157,7 +17157,7 @@ export class BeatEmUpEngine {
         if (this.p2ActiveBrand === 'keyboard') {
           ctx.fillText('P2 KB: Z X C A', w - 292, 111);
         } else {
-          ctx.fillText(this.p2ActiveBrand === 'playstation' ? 'P2 PS:' : 'P2 XBOX:', w - 292, 111);
+          ctx.fillText(`P2 ${brandLabel(this.p2ActiveBrand)}:`, w - 292, 111);
           drawGamepadButtonIcon(ctx, w - 180, 106, this.p2ActiveBrand, 'punch', 11);
           drawGamepadButtonIcon(ctx, w - 152, 106, this.p2ActiveBrand, 'kick', 11);
           drawGamepadButtonIcon(ctx, w - 124, 106, this.p2ActiveBrand, 'jump', 11);

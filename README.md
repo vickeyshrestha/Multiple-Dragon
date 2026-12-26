@@ -44,13 +44,14 @@ Every hero features a 4-panel animated comic prologue, custom stage dialogue, an
 | Pause / Filter Menu | `P` or `Esc` |
 | Mute / Unmute Audio | `M` |
 
-### Controllers (Xbox, PlayStation DualSense / DualShock, Generic USB/Bluetooth)
+### Controllers (Xbox, PlayStation DualSense / DualShock, Nintendo Switch Pro, Generic USB/Bluetooth)
 - **Move**: Left Analog Stick or D-Pad
-- **Punch**: `X` (Xbox) / `□` (PS)
-- **Kick**: `Y` (Xbox) / `△` (PS)
-- **Jump / Confirm**: `A` (Xbox) / `✕` (PS)
-- **Police Special / Back**: `B` (Xbox) / `○` (PS)
-- **Pause / Join Game**: `Start` / `Options`
+- **Punch**: `X` (Xbox) / `□` (PS) / `Y` (Switch)
+- **Kick**: `Y` (Xbox) / `△` (PS) / `X` (Switch)
+- **Jump**: `A` (Xbox) / `✕` (PS) / `B` (Switch)
+- **Police Special**: `B` (Xbox) / `○` (PS) / `A` (Switch)
+- **Menus**: confirm with `A` (Xbox) / `✕` (PS) / `A` (Switch); go back with `B` (Xbox) / `○` (PS) / `B` (Switch)
+- **Pause / Join Game**: `Start` / `Options` / `+` (Switch)
 
 ### Mobile
 - Virtual 8-way Saturn-style D-Pad + **PUNCH**, **KICK**, **JUMP**, **SPECIAL**, and **Pause (`II`)** buttons.

@@ -10,7 +10,7 @@ import { DEFAULT_PRESET, applyGraphicsPreset, isIPhone, getGraphicsSettings, MAX
 import { CHARACTER_STORIES, CharacterStory } from './characterStories';
 import pkg from '../package.json';
 import { BeatEmUpEngine, PLAYER_MAX_HP } from './engine';
-import { DeviceChoice, getConnectedGamepads, padHardwareName, pollGamepad } from './gamepad';
+import { DeviceChoice, getConnectedGamepads, getNintendoFlip, setNintendoFlip, padHardwareName, pollGamepad } from './gamepad';
 import { SpriteBank } from './sprites';
 import { focusGraphicsPreview, mountGraphicsPreview, type PreviewFeature } from './graphicsPreview';
 import { GamePersistence, getStoredPlayerName, setStoredPlayerName } from './supabaseClient';
@@ -1221,7 +1221,7 @@ function renderOptionsScreen(_from2PMenu = false): void {
         : pads
             .map(
               (gp) =>
-                `<span style="color:${gp.brand === 'playstation' ? '#38bdf8' : '#4ade80'};margin-right:10px;">[${gp.index + 1}] ${escapeHtml(gp.name.toUpperCase())}</span>`
+                `<span style="color:${gp.brand === 'playstation' ? '#38bdf8' : gp.brand === 'nintendo' ? '#f87171' : '#4ade80'};margin-right:10px;">[${gp.index + 1}] ${escapeHtml(gp.name.toUpperCase())}</span>`
             )
             .join('');
     const padOpt = (i: number, sel: DeviceChoice): string => {
@@ -1244,6 +1244,19 @@ function renderOptionsScreen(_from2PMenu = false): void {
         <div style="color:#facc15;font-weight:700;margin-bottom:4px;">CONTROLLERS DETECTED:</div>
         <div>${padSummary}</div>
       </div>` +
+      (pads.some((gp) => gp.brand === 'nintendo') || getNintendoFlip()
+        ? optCard(
+            '#f87171',
+            `<div style="${OPT_ROW}">
+              <span style="color:#f87171;font-weight:700;">SWITCH PAD A/B + X/Y:</span>
+              <select id="opt-nin-flip" style="${OPT_SELECT}">
+                <option value="0" ${getNintendoFlip() ? '' : 'selected'}>AUTOMATIC</option>
+                <option value="1" ${getNintendoFlip() ? 'selected' : ''}>SWAPPED (IF THEY FEEL REVERSED)</option>
+              </select>
+            </div>`,
+            12
+          )
+        : '') +
       (isPc
         ? optCard(
             '#38bdf8',
@@ -1378,6 +1391,7 @@ function renderOptionsScreen(_from2PMenu = false): void {
   document.getElementById('opt-p3-dev')?.addEventListener('change', (e) => assignSlot(3, (e.target as HTMLSelectElement).value as DeviceChoice));
   document.getElementById('opt-p4-dev')?.addEventListener('change', (e) => assignSlot(4, (e.target as HTMLSelectElement).value as DeviceChoice));
 
+  document.getElementById('opt-nin-flip')?.addEventListener('change', (e) => setNintendoFlip((e.target as HTMLSelectElement).value === '1'));
   document.getElementById('opt-refresh-pads')?.addEventListener('click', () => {
     renderOptionsScreen(false);
   });
@@ -3347,10 +3361,10 @@ async function boot(): Promise<void> {
           }
 
           // A / Cross or Start launches fight as selected character
-          if (g.startPressed || g.jumpPressed) {
+          if (g.startPressed || g.confirmPressed) {
             sound.resumeIfNeeded();
             document.getElementById('btn-start')?.click();
-          } else if (g.specialPressed) {
+          } else if (g.backPressed) {
             // B / Circle goes back
             document.getElementById('btn-back-menu')?.click();
           }
@@ -3396,7 +3410,7 @@ async function boot(): Promise<void> {
         }
 
         // Start or A/Cross confirms / skips credits & prologue
-        if (g.startPressed || g.jumpPressed) {
+        if (g.startPressed || g.confirmPressed) {
           sound.resumeIfNeeded();
           const specialScreenBtn =
             document.getElementById('press-enter-bg') ||
@@ -3418,7 +3432,7 @@ async function boot(): Promise<void> {
               }
             }
           }
-        } else if (g.specialPressed) {
+        } else if (g.backPressed) {
           const backBtn =
             document.getElementById('opt-back') ||
             document.getElementById('btn-online-back') ||

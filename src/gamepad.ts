@@ -1,4 +1,4 @@
-export type ControllerBrand = 'xbox' | 'playstation';
+export type ControllerBrand = 'xbox' | 'playstation' | 'nintendo';
 export type DeviceChoice = 'any' | 'keyboard' | 'gamepad0' | 'gamepad1' | 'gamepad2' | 'gamepad3';
 
 export interface GamepadInput {
@@ -12,6 +12,9 @@ export interface GamepadInput {
   jumpPressed: boolean;
   specialPressed: boolean;
   startPressed: boolean;
+  /** menus: yes / back. The bottom and right buttons, except on Nintendo pads where A (right) is yes and B is back */
+  confirmPressed: boolean;
+  backPressed: boolean;
   anyActive: boolean;
   /** an attack button (X / Square, B / Circle or RB) is being held: Stage 3-1 charge beam */
   fireHeld?: boolean;
@@ -62,6 +65,7 @@ export function controllerDisplayName(id: string): string {
     }
     if (vid === '057e') {
       if (pid === '2009') return 'Nintendo Switch Pro Controller';
+      if (pid === '2069') return 'Nintendo Switch 2 Pro Controller';
       if (pid === '2006') return 'Nintendo Joy-Con (L)';
       if (pid === '2007') return 'Nintendo Joy-Con (R)';
       if (pid === '200e') return 'Nintendo Joy-Con Pair';
@@ -110,7 +114,7 @@ export function controllerShortName(id: string): string {
   if (n.startsWith('Xbox 360')) return 'XBOX 360';
   if (n.startsWith('Xbox')) return 'XBOX';
   if (n.includes('Joy-Con')) return 'JOY-CON';
-  if (n.startsWith('Nintendo')) return 'SWITCH PRO';
+  if (n.startsWith('Nintendo')) return n.includes('Pro') ? 'SWITCH PRO' : 'SWITCH';
   if (n.startsWith('Generic')) return 'GENERIC';
   return n.split(' ')[0].toUpperCase().slice(0, 11);
 }
@@ -131,10 +135,60 @@ export function detectControllerBrand(id: string): ControllerBrand {
   if (/xbox|045e|microsoft|xinput/i.test(id)) {
     return 'xbox';
   }
+  if (parseVidPid(id)?.vid === '057e' || /nintendo|joy-?con|switch|pro controller/i.test(id)) {
+    return 'nintendo';
+  }
   if (/sony|playstation|dualsense|dualshock|ps4|ps5|wireless controller|054c/i.test(id)) {
     return 'playstation';
   }
   return 'xbox';
+}
+
+/** HUD label for a pad brand. */
+export function brandLabel(brand: ControllerBrand): string {
+  return brand === 'playstation' ? 'PS' : brand === 'nintendo' ? 'SWITCH' : 'XBOX';
+}
+
+const NINTENDO_FLIP_KEY = 'nintendoFlipButtons';
+let nintendoFlip: boolean | null = null;
+/** Options > Controllers: a Nintendo pad whose A/B and X/Y still come out swapped can be flipped by hand */
+export function getNintendoFlip(): boolean {
+  if (nintendoFlip === null) {
+    try {
+      nintendoFlip = localStorage.getItem(NINTENDO_FLIP_KEY) === '1';
+    } catch {
+      nintendoFlip = false;
+    }
+  }
+  return nintendoFlip;
+}
+export function setNintendoFlip(on: boolean): void {
+  nintendoFlip = on;
+  try {
+    localStorage.setItem(NINTENDO_FLIP_KEY, on ? '1' : '0');
+  } catch {
+    // private mode: it lasts until the page closes
+  }
+}
+
+/**
+ * Nintendo pads into the standard places (0 bottom = B, 1 right = A, 2 left = Y, 3 top = X). Chrome, Edge and Electron
+ * already do that. Unmapped, the pad's own report has the faces, shoulders, - and + in the right places, but Home and
+ * Capture sit where the D-pad belongs (which is a hat axis there). Safari passes on Apple's names, and Apple's
+ * "button A" is the one with the A printed on it, i.e. the right-hand one: both pairs come out swapped.
+ */
+function nintendoButtons(gp: Gamepad, raw: boolean[]): boolean[] {
+  const std = raw.slice();
+  if (gp.mapping !== 'standard' && raw.length < 17) {
+    for (let i = 12; i < 17; i++) std[i] = false;
+    std[16] = !!raw[12];
+  }
+  const safari = /extended gamepad$/i.test(gp.id.trim());
+  if (safari !== getNintendoFlip()) {
+    [std[0], std[1]] = [std[1], std[0]];
+    [std[2], std[3]] = [std[3], std[2]];
+  }
+  return std;
 }
 
 export function getConnectedGamepads(): Array<{ index: number; id: string; brand: ControllerBrand; name: string }> {
@@ -157,6 +211,7 @@ export function getConnectedGamepads(): Array<{ index: number; id: string; brand
  * the Y action, Y did nothing and Menu could not pause.
  */
 function toStandardButtons(gp: Gamepad, raw: boolean[]): boolean[] {
+  if (detectControllerBrand(gp.id) === 'nintendo') return nintendoButtons(gp, raw);
   if (gp.mapping === 'standard' || !/xbox|045e|microsoft/i.test(gp.id) || raw.length < 12) return raw;
   const b = (i: number) => !!raw[i];
   const std: boolean[] = new Array(17).fill(false);
@@ -188,6 +243,8 @@ export function pollGamepad(index: number): GamepadInput {
     jumpPressed: false,
     specialPressed: false,
     startPressed: false,
+    confirmPressed: false,
+    backPressed: false,
     anyActive: false,
   };
   if (typeof navigator === 'undefined' || !navigator.getGamepads) return empty;
@@ -239,18 +296,22 @@ export function pollGamepad(index: number): GamepadInput {
     }
   }
 
-  const punchPressed = justPressed(2); // Xbox X / PS Square
-  const kickPressed = justPressed(3);  // Xbox Y / PS Triangle
-  const jumpPressed = justPressed(0);  // Xbox A / PS Cross
-  const specialPressed = justPressed(1) || justPressed(5); // Xbox B / PS Circle / RB
-  const startPressed = justPressed(9) || justPressed(16); // Menu / Options / Guide
+  const brand = detectControllerBrand(gp.id);
+  const punchPressed = justPressed(2); // Xbox X / PS Square / Switch Y
+  const kickPressed = justPressed(3);  // Xbox Y / PS Triangle / Switch X
+  const jumpPressed = justPressed(0);  // Xbox A / PS Cross / Switch B
+  const specialPressed = justPressed(1) || justPressed(5); // Xbox B / PS Circle / Switch A / RB
+  const startPressed = justPressed(9) || justPressed(16); // Menu / Options / + / Guide
+  const nintendo = brand === 'nintendo';
+  const confirmPressed = nintendo ? justPressed(1) : jumpPressed;
+  const backPressed = nintendo ? jumpPressed || justPressed(5) : specialPressed;
 
   const anyBtn = cur.some(Boolean);
   const anyActive = anyBtn || mx !== 0 || mz !== 0;
 
   const res: GamepadInput = {
     connected: true,
-    brand: detectControllerBrand(gp.id),
+    brand,
     name: controllerDisplayName(gp.id),
     mx,
     mz,
@@ -259,6 +320,8 @@ export function pollGamepad(index: number): GamepadInput {
     jumpPressed,
     specialPressed,
     startPressed,
+    confirmPressed,
+    backPressed,
     anyActive,
     fireHeld: Boolean(cur[2] || cur[1] || cur[5]),
   };
@@ -287,7 +350,15 @@ export function drawGamepadButtonIcon(
     special: { bg: '#ef4444', label: '○' },
   };
 
-  const cfg = brand === 'playstation' ? psMap[action] : xboxMap[action];
+  // the Pro Controller's four buttons are all black: white letters, by their place on the pad
+  const switchMap: Record<typeof action, { bg: string; label: string }> = {
+    punch: { bg: '#27272a', label: 'Y' },
+    kick: { bg: '#27272a', label: 'X' },
+    jump: { bg: '#27272a', label: 'B' },
+    special: { bg: '#27272a', label: 'A' },
+  };
+
+  const cfg = (brand === 'playstation' ? psMap : brand === 'nintendo' ? switchMap : xboxMap)[action];
   ctx.save();
   ctx.fillStyle = brand === 'playstation' ? '#1e293b' : cfg.bg;
   ctx.beginPath();
