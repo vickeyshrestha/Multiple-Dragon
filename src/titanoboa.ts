@@ -4,8 +4,9 @@
  * breaking the surface, the rest a dark shape below. Every part of the body follows the winding path the head took, at
  * one steady pace. It hisses as it enters and again halfway.
  *
- * It never attacks, but it is solid: heroes in its way are shoved aside. They stand frozen in fear and talk over the
- * comms; when it is gone they have a short word about it. Fish, turtles, koi and ducks flee from it (see `threat`).
+ * First the heroes freeze, back off to a spot by the banks that the snake never touches, and a herd of wild boars runs
+ * past in a panic (boarStampede.ts). Then it comes. It never attacks, but it is solid: anyone still in its way (a friend
+ * joining in the middle of the scene) is shoved aside. The heroes stand frozen in fear and talk over the comms; when it is gone they have a short word about it. Fish, turtles, koi and ducks flee from it (see `threat`).
  */
 
 import { drawSnake3D, ensureSnake, GROUND_TILT, releaseSnake3D, snakeFailed, snakeReady, type Spine } from './titanoboa3d';
@@ -19,6 +20,10 @@ export interface BoaHost {
   players(): Array<{ x: number; z: number }>;
   ripple(x: number, z: number, big: boolean): void;
   hiss(): void;
+  /** the snake comes into view */
+  arrive(): void;
+  /** the boars that run from it, just ahead of it */
+  herd: { readonly ready: boolean; readonly failed: boolean; readonly passed: boolean; start(laneZ: number): void };
   /** it bumped into a hero */
   bump(x: number, z: number): void;
 }
@@ -38,11 +43,18 @@ const POINTS = 97;
 const TOTAL = 30; // seconds from nose in to tail out
 const WAVE_LEN = 640; // px between two bends of its path
 const WAVE_AMP = 34; // px either side of the lane
+const HUMP_MID = 0.84; // how deep the middle of its body swims, and how far it rises and sinks from there (body radii)
+const HUMP_AMP = 0.52;
 const HERO_R = 10; // half the room a hero's feet take (px of depth)
 const SOLID = 0.6; // how much of the drawn body's half height is solid (a hero in front of it covers the rest)
 const RISE = Math.sqrt(1 - GROUND_TILT * GROUND_TILT); // px up the screen per px of height
 
-type Phase = 'idle' | 'wait' | 'swim' | 'done';
+const RUMBLE = 1.4; // seconds the ground shakes before the boars come into view
+const STEP_SPEED = 165; // px / s the heroes back off at
+const STAND_GAP = 66; // px between two heroes on the same bank
+
+/** 'clear': the heroes back off; 'herd': the boars run past */
+type Phase = 'idle' | 'wait' | 'clear' | 'herd' | 'swim' | 'done';
 
 export class TitanoboaCrossing {
   phase: Phase = 'idle';
@@ -61,6 +73,9 @@ export class TitanoboaCrossing {
   private touched = new Map<object, number>();
   /** world x / z and height of the body, nose first (rebuilt every update) */
   private spine: Spine = { x: new Float32Array(POINTS), z: new Float32Array(POINTS), h: new Float32Array(POINTS), length: 1 };
+  /** where each hero stands while it passes, and who is still walking there */
+  private spots = new Map<object, { x: number; z: number }>();
+  private stepping = new Set<object>();
   private screenX = new Float32Array(POINTS);
   private warmed = false;
 
@@ -71,6 +86,8 @@ export class TitanoboaCrossing {
     this.warmed = false;
     this.rings = [];
     this.touched.clear();
+    this.spots.clear();
+    this.stepping.clear();
     releaseSnake3D(); // (its own renderer: freed between stages, warmed again by preload)
   }
 
@@ -90,7 +107,7 @@ export class TitanoboaCrossing {
 
   /** the heroes stand frozen while it crosses */
   get active(): boolean {
-    return this.phase === 'wait' || this.phase === 'swim';
+    return this.phase !== 'idle' && this.phase !== 'done';
   }
 
   get done(): boolean {
@@ -101,9 +118,9 @@ export class TitanoboaCrossing {
     return this.phase === 'swim' ? { headX: this.headX, tailX: this.spine.x[POINTS - 1], z: this.laneZ } : null;
   }
 
-  /** the snake is pushing this hero aside right now */
-  isShoving(p: object): boolean {
-    return this.phase === 'swim' && this.t - (this.touched.get(p) ?? -9) < 0.15;
+  /** this hero is on the move: backing off to a safe spot, or pushed aside by the snake */
+  isMoving(p: object): boolean {
+    return this.stepping.has(p) || this.phase === 'swim' && this.t - (this.touched.get(p) ?? -9) < 0.15;
   }
 
   /** begin: returns false when the model can never show (load failed), so the caller just skips the scene */
@@ -138,8 +155,58 @@ export class TitanoboaCrossing {
     this.hissed = false;
     this.rings = [];
     this.touched.clear();
+    this.stepping.clear();
     this.phase = 'swim';
+    this.host.arrive();
     this.host.hiss();
+  }
+
+  /** pick everyone's spot: the nearer bank, clear of the snake however deep or high its body passes there */
+  private planSpots(): void {
+    const h = this.host;
+    const lo = h.cameraX() + 70;
+    const hi = h.cameraX() + h.viewW() - 70;
+    const R = this.spine.length * RADIUS;
+    const room = R * SOLID + HERO_R + 5;
+    const far = (x: number) => Math.min(this.pathZ(x) + R * 0.05 * RISE - room, this.laneZ - 72);
+    const near = (x: number) => Math.max(this.pathZ(x) + R * (HUMP_MID + HUMP_AMP) * RISE + room, this.laneZ + 124);
+    const banks: Array<Array<{ p: { x: number; z: number }; x: number }>> = [[], []];
+    for (const p of h.players()) {
+      const b = h.bounds(p.x);
+      const x = Math.max(lo, Math.min(hi, p.x));
+      const f = far(x) >= b.minY ? Math.abs(p.z - far(x)) : Infinity;
+      const n = near(x) <= b.maxY ? Math.abs(p.z - near(x)) : Infinity;
+      banks[n < f ? 1 : 0].push({ p, x });
+    }
+    banks.forEach((bank, side) => {
+      bank.sort((a, b) => a.x - b.x);
+      for (let i = 1; i < bank.length; i++) bank[i].x = Math.max(bank[i].x, bank[i - 1].x + STAND_GAP);
+      for (let i = bank.length - 1; i >= 0; i--) bank[i].x = Math.min(bank[i].x, i === bank.length - 1 ? hi : bank[i + 1].x - STAND_GAP);
+      for (const { p, x } of bank) {
+        const b = h.bounds(x);
+        // (already further out than needed: stay there)
+        const z = side ? Math.max(p.z, near(x)) : Math.min(p.z, far(x));
+        this.spots.set(p, { x, z: Math.max(b.minY, Math.min(b.maxY, z)) });
+      }
+    });
+  }
+
+  /** walk everyone to their spot; true when all have arrived */
+  private stepAside(dt: number): boolean {
+    this.stepping.clear();
+    for (const p of this.host.players()) {
+      const s = this.spots.get(p);
+      if (!s) continue;
+      const dx = s.x - p.x;
+      const dz = s.z - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 0.5) continue;
+      const u = Math.min(1, (STEP_SPEED * dt) / d);
+      p.x += dx * u;
+      p.z += dz * u;
+      if (u < 1) this.stepping.add(p);
+    }
+    return this.stepping.size === 0;
   }
 
   /** the winding path is fixed in the river: the body slides along it, so no part of it ever skids sideways */
@@ -162,7 +229,7 @@ export class TitanoboaCrossing {
       sp.x[i] = x;
       sp.z[i] = this.pathZ(x);
       // humps of the back rise out of the water and sink again, drifting slowly along the body; the head rides high
-      const body = R * (-0.84 + 0.52 * Math.sin(s * Math.PI * 2 * 3.4 - 1.9 - this.t * 0.55));
+      const body = R * (-HUMP_MID + HUMP_AMP * Math.sin(s * Math.PI * 2 * 3.4 - 1.9 - this.t * 0.55));
       const head = R * (-0.12 + 0.07 * Math.sin(this.t * 1.3));
       const w = Math.min(1, Math.max(0, (s - 0.05) / 0.09));
       sp.h[i] = head + (body - head) * w * w * (3 - 2 * w);
@@ -213,13 +280,34 @@ export class TitanoboaCrossing {
   update(dt: number): boolean {
     const h = this.host;
     if (this.phase === 'wait') {
-      // a few seconds for the model to arrive, else skip the scene
+      // a few seconds for the models to arrive, else skip the scene (or just the boars)
       this.waitT += dt;
-      if (snakeReady()) this.begin();
+      const herd = h.herd;
+      if (snakeReady() && (herd.ready || herd.failed || this.waitT > 4)) {
+        this.place();
+        this.spots.clear();
+        this.planSpots();
+        this.phase = 'clear';
+        this.waitT = 0;
+      }
       else if (this.waitT > 6 || snakeFailed()) {
         this.phase = 'done';
         return true;
       }
+      return false;
+    }
+    if (this.phase === 'clear') {
+      this.waitT += dt;
+      if (!this.stepAside(dt)) return false;
+      if (!h.herd.ready) this.begin();
+      else if (this.waitT >= RUMBLE) {
+        this.phase = 'herd';
+        h.herd.start(this.laneZ);
+      }
+      return false;
+    }
+    if (this.phase === 'herd') {
+      if (h.herd.passed) this.begin();
       return false;
     }
     if (this.phase !== 'swim') return false;

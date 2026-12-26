@@ -1258,6 +1258,20 @@ export class SoundEngine {
     this.sfxNoise(now, v.dur * 0.9, 'lowpass', v.cut * 0.8, 0.8, v.peak * 0.45, 0.05);
   }
 
+  /** A herd at full gallop through shallow water: a low rumble that swells and fades, with hooves and splashes on top. */
+  playStampede(dur: number): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.sfxNoise(now, dur, 'lowpass', 95, 0.8, 0.5, dur * 0.45);
+    for (let t = 0.4; t < dur - 0.3; t += 0.06 + Math.random() * 0.07) {
+      const swell = Math.sin((Math.PI * t) / dur) ** 1.5;
+      if (swell < 0.08) continue;
+      this.sfxNoise(now + t, 0.09, 'lowpass', 150 + Math.random() * 120, 1.2, 0.3 * swell, 0.004);
+      if (Math.random() < 0.35) this.sfxNoise(now + t, 0.16, 'bandpass', 1100 + Math.random() * 900, 0.7, 0.07 * swell, 0.012);
+    }
+  }
+
   /** Chitwan predators' attack: a short, sharp roar / squeal / bark. */
   playBeastAttack(kind: 'jaguar' | 'boar' | 'hyena' | 'bear'): void {
     const ctx = this.ensureCtx();

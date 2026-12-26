@@ -9,7 +9,16 @@ vi.mock('../src/titanoboa3d', () => ({
   drawSnake3D: () => true,
 }));
 
+vi.mock('../src/wildlife3d', async (orig) => ({
+  ...(await orig<typeof import('../src/wildlife3d')>()),
+  ensureSpecies: () => {},
+  warmSpecies: () => {},
+  wildModelReady: () => true,
+  drawFlock3D: () => true,
+}));
+
 import { FishSchools } from '../src/ambient';
+import { BoarStampede } from '../src/boarStampede';
 import { ChitwanCreatures } from '../src/chitwanCreatures';
 import { TitanoboaCrossing } from '../src/titanoboa';
 
@@ -21,10 +30,11 @@ const bounds = () => ({ minY: 1040, maxY: 1290 });
 function crossing(players: Array<{ x: number; z: number }>) {
   const bump = vi.fn();
   const boa = new TitanoboaCrossing({
-    cameraX: () => CAM, viewW: () => VIEW, depthScale: () => 1, bounds, players: () => players, ripple: () => {}, hiss: () => {}, bump,
+    cameraX: () => CAM, viewW: () => VIEW, depthScale: () => 1, bounds, players: () => players, ripple: () => {}, hiss: () => {}, bump, arrive: () => {},
+    herd: { ready: false, failed: true, passed: true, start: () => {} }, // (no boars unless a test brings them)
   });
   boa.start();
-  boa.update(DT);
+  while (boa.phase !== 'swim') boa.update(DT);
   return { boa, bump };
 }
 
@@ -45,8 +55,49 @@ describe('Chitwan titanoboa', () => {
     expect(boa.active).toBe(false);
   });
 
-  it('shoves heroes out of its way, smoothly and inside the river', () => {
+  it('has the heroes back off first, so it never touches one of them', () => {
+    const before = heroes.map((h) => ({ ...h }));
     const { boa, bump } = crossing(heroes);
+    expect(heroes.some((h, i) => Math.abs(h.z - before[i].z) > 20)).toBe(true);
+    const spots = heroes.map((h) => ({ ...h }));
+    while (!boa.done) {
+      boa.update(DT);
+      for (const h of heroes) expect(boa.isMoving(h)).toBe(false);
+    }
+    expect(heroes).toEqual(spots);
+    expect(bump).not.toHaveBeenCalled();
+  });
+
+  it('sends the boars past before the snake shows, and they run nobody over', () => {
+    const team = [
+      { x: CAM + 240, z: 1150 },
+      { x: CAM + 420, z: 1110 },
+      { x: CAM + 640, z: 1240 },
+      { x: CAM + 700, z: 1165 },
+    ];
+    const view = { cameraX: () => CAM, viewW: () => VIEW, depthScale: () => 1, players: () => team };
+    const herd = new BoarStampede({ ...view, splash: () => {}, wade: () => {}, squeal: () => {} });
+    const boa = new TitanoboaCrossing({ ...view, bounds, ripple: () => {}, hiss: () => {}, bump: () => {}, arrive: () => {}, herd });
+    boa.start();
+    let most = 0;
+    let frames = 0;
+    while (boa.phase !== 'swim') {
+      expect(frames++).toBeLessThan(60 * 12);
+      herd.update(DT);
+      boa.update(DT);
+      most = Math.max(most, herd.movers().length);
+      if (herd.active) expect(team.some((p) => boa.isMoving(p))).toBe(false); // everyone is out of the way by then
+      for (const b of herd.movers()) for (const p of team) if (Math.abs(b.x - p.x) < 60) expect(Math.abs(b.z - p.z)).toBeGreaterThan(24);
+    }
+    expect(most).toBe(15);
+    for (let i = 0; i < 60 * 4; i++) herd.update(DT);
+    expect(herd.active).toBe(false);
+  });
+
+  it('shoves aside heroes who are still in its way, smoothly and inside the river', () => {
+    const late: typeof heroes = [];
+    const { boa, bump } = crossing(late);
+    late.push(...heroes); // (they joined after it had come)
     const from = heroes.map((h) => h.z);
     let biggestStep = 0;
     while (!boa.done) {

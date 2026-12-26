@@ -18,7 +18,7 @@ import { GL_IDLE_MS, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from '
 /** 'snowman': the static breakable snowmen of the Final Stage hidden cave (no clips) */
 export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jaguar' | 'bear' | PetSpecies | 'cage' | FlockSpecies | 'croc' | 'eagle';
 /** ambient creatures drawn in batches (drawFlock3D): street birds, Chitwan river fish */
-export type FlockSpecies = 'bird' | 'fish' | CreatureSpecies;
+export type FlockSpecies = 'bird' | 'fish' | 'boarherd' | CreatureSpecies;
 /** the 18-creatures pack: Chitwan river / jungle and the Stage 2-2 run & gun show-off animals */
 export type CreatureSpecies = 'duck' | 'koi' | 'turtle' | 'rabbit' | 'crab' | 'elephant';
 /** Stage 1-1 / 2-1 caged street animals (freed by the heroes, they help fight) and their steel cage (static, no clips) */
@@ -47,6 +47,8 @@ const DEFS: Record<Species, SpeciesDef> = {
   leopard: { url: '/assets/models/snow_leopard.glb', liteUrl: '/assets/models/snow_leopard_lite.glb', once: ['pounce'], up: 2.7, down: 0.8, half: 2.5 },
   snowman: { url: '/assets/models/cave_snowman.glb', liteUrl: '/assets/models/cave_snowman_lite.glb', once: [], up: 2.2, down: 0.6, half: 1.3 },
   boar: { url: '/assets/models/wild_boar.glb', liteUrl: '/assets/models/wild_boar_lite.glb', once: ['death'], up: 2.0, down: 0.7, half: 1.9 },
+  // the same boar, 7k triangles and its run only: 15 at once in the stampede
+  boarherd: { url: '/assets/models/boar_herd.glb', liteUrl: '/assets/models/boar_herd.glb', once: [], up: 1.6, down: 0.4, half: 1.3 },
   hyena: { url: '/assets/models/striped_hyena.glb', liteUrl: '/assets/models/striped_hyena_lite.glb', once: ['death'], up: 2.0, down: 0.7, half: 1.8 },
   jaguar: { url: '/assets/models/jaguar.glb', liteUrl: '/assets/models/jaguar_lite.glb', once: ['pounce', 'lie-down'], up: 2.8, down: 0.8, half: 2.4, pinZ: ['pounce'] },
   bear: { url: '/assets/models/grizzly_bear.glb', liteUrl: '/assets/models/grizzly_bear_lite.glb', once: ['lie-down'], up: 2.6, down: 0.8, half: 2.4 },
@@ -82,6 +84,7 @@ const data: Record<Species, SpeciesData> = {
   deer: { state: 'idle', template: null, clips: new Map() },
   snowman: { state: 'idle', template: null, clips: new Map() },
   boar: { state: 'idle', template: null, clips: new Map() },
+  boarherd: { state: 'idle', template: null, clips: new Map() },
   hyena: { state: 'idle', template: null, clips: new Map() },
   jaguar: { state: 'idle', template: null, clips: new Map() },
   bear: { state: 'idle', template: null, clips: new Map() },
@@ -842,7 +845,7 @@ function warmStep(): void {
   try {
     if (sp === 'eagle') {
       drawEagle3D(ctx, { id, x: 0, y: 0, span: 120, heading: 0, roll: 0, clip, time: 0 });
-    } else if (sp === 'bird' || sp === 'fish' || sp === 'duck' || sp === 'koi' || sp === 'turtle' || sp === 'rabbit' || sp === 'crab' || sp === 'elephant') {
+    } else if (sp === 'bird' || sp === 'fish' || sp === 'duck' || sp === 'koi' || sp === 'turtle' || sp === 'rabbit' || sp === 'crab' || sp === 'elephant' || sp === 'boarherd') {
       drawFlock3D(ctx, sp, [{ id, sx: 0, sy: 0, scale: 60, time: 0, yaw: 0, pitch: 0, roll: 0, clip }], { elevation: 0.3 });
     } else {
       drawWild3D(ctx, {
