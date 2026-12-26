@@ -132,6 +132,30 @@ function drawPointingHand(ctx: CanvasRenderingContext2D, k: number): void {
   ctx.stroke();
 }
 
+/** "FREE ME" with a finger prodding down at (x, y), a cage's top, in the style of the GO arrow; the words stay on screen */
+export function drawFreeMeSign(ctx: CanvasRenderingContext2D, x: number, y: number, vw: number): void {
+  const now = performance.now() / 1000;
+  const size = vw < 760 ? 13 : 16;
+  const half = size * 3.7;
+  const tip = y - 8 - Math.abs(Math.sin(now * 4.2)) * 9;
+  ctx.save();
+  ctx.translate(x, tip);
+  drawPointingHand(ctx, size / 16);
+  ctx.restore();
+  ctx.save();
+  ctx.font = `${size}px "Press Start 2P", monospace`;
+  ctx.textAlign = 'center';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = '#b91c1c';
+  ctx.fillStyle = Math.floor(now * 5) % 2 ? '#facc15' : '#fff7c2';
+  const tx = Math.max(half + 8, Math.min(vw - half - 8, x));
+  const ty = tip - 44 * (size / 16);
+  ctx.strokeText('FREE ME', tx, ty);
+  ctx.fillText('FREE ME', tx, ty);
+  ctx.restore();
+}
+
 export class StreetPets {
   private pets: Pet[] = [];
   private ctx: CanvasRenderingContext2D | null = null;
@@ -573,36 +597,11 @@ export class StreetPets {
     });
   }
 
-  /** "FREE ME" with a finger pointing down at every closed cage, in the style of the GO arrow */
   private drawSigns(): void {
-    const ctx = this.ctx;
-    if (!ctx) return;
-    const vw = this.host.viewW();
-    const now = performance.now() / 1000;
+    if (!this.ctx) return;
     for (const p of this.pets) {
       if (p.state !== 'caged' || !this.onScreen(p.x, 60) || !wildModelReady('cage') || !wildModelReady(p.sp)) continue;
-      const ds = this.host.depthScale(p.z);
-      const size = vw < 760 ? 13 : 16;
-      const half = size * 3.7;
-      const x = p.x - this.host.cameraX();
-      // the finger stays over the cage and prods at it; the words keep inside the screen
-      const tip = p.z - this.cageHeightPx(p) * ds * 1.22 - 8 - Math.abs(Math.sin(now * 4.2)) * 9;
-      ctx.save();
-      ctx.translate(x, tip);
-      drawPointingHand(ctx, size / 16);
-      ctx.restore();
-      ctx.save();
-      ctx.font = `${size}px "Press Start 2P", monospace`;
-      ctx.textAlign = 'center';
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = '#b91c1c';
-      ctx.fillStyle = Math.floor(now * 5) % 2 ? '#facc15' : '#fff7c2';
-      const tx = Math.max(half + 8, Math.min(vw - half - 8, x));
-      const ty = tip - 44 * (size / 16);
-      ctx.strokeText('FREE ME', tx, ty);
-      ctx.fillText('FREE ME', tx, ty);
-      ctx.restore();
+      drawFreeMeSign(this.ctx, p.x - this.host.cameraX(), p.z - this.cageHeightPx(p) * this.host.depthScale(p.z) * 1.22, this.host.viewW());
     }
   }
 

@@ -41,6 +41,7 @@ import { drawWindLeaf, ensureWindLeaves, windLeafKinds, windLeavesPending, windL
 import { drawWild3D, speciesSettled, warmSpecies, wildModelsSettled } from './wildlife3d';
 import { warmStageVehicles } from './warm3d';
 import { EnemyAnimalReactions, StreetPets } from './streetPets';
+import { BearCages } from './bearCages';
 import { BirdFlocks, FishSchools, type AmbientHost } from './ambient';
 import { BoarStampede } from './boarStampede';
 import { TitanoboaCrossing } from './titanoboa';
@@ -632,6 +633,18 @@ export class BeatEmUpEngine {
       cage: (broken) => this.sound.playCageHit(broken),
       hit: () => this.sound.playPunch(false),
     },
+  });
+  /** Stage 4: bears in circus wagons; let out, they attack anyone */
+  private bearCages = new BearCages({
+    cameraX: () => this.cameraX,
+    viewW: () => this.viewW,
+    laneTop: () => this.laneTop,
+    laneBottom: () => this.laneBottom,
+    depthScale: (z) => this.getDepthScale(z),
+    players: () => this.getAllPlayerEntries().map((e) => e.p),
+    spark: (x, y, text, color) => this.spawnSpark(x, y, text, color),
+    release: (x, z, yaw, floor) => this.wildlife.release('bear', x, z, yaw, floor),
+    sound: { cage: (broken) => this.sound.playCageHit(broken), growl: () => this.sound.playBeastGrowl('bear') },
   });
   /** decoration: street birds that peck and fly off, Chitwan river fish (see ambient.ts) */
   private ambientHost: AmbientHost = {
@@ -2540,6 +2553,7 @@ export class BeatEmUpEngine {
     }
     // caged street animals in two or three of the street waves still ahead (Stage 1-1 / 2-1 only)
     this.pets.reset(stage, this.waves);
+    this.bearCages.reset(stage, this.waves, CHITWAN_SLOPE_START); // Chitwan: the caged bears
     const machineWave = this.waves.find((w) => w.machine);
     this.machineParked =
       machineWave && !machineWave.cleared ? { kind: machineWave.machine!, x: STAGE1_ROADBLOCK_X, z: (this.laneTop + this.laneBottom) * 0.5 } : null;
@@ -2613,9 +2627,9 @@ export class BeatEmUpEngine {
     if (stage === 1 || stage === 2 || stage === 3 || stage === 5) steps.push(promiseStep(ensureGunnerSprites()));
     if (stage === 4) {
       steps.push({
-        ready: () => speciesSettled(['boar', 'hyena', 'jaguar', 'bear']), model: true,
+        ready: () => speciesSettled(['boar', 'hyena', 'jaguar', 'bear', 'wagon']), model: true,
         warm: (c, w, h) => {
-          for (const sp of ['boar', 'hyena', 'jaguar', 'bear'] as const) {
+          for (const sp of ['boar', 'hyena', 'jaguar', 'bear', 'wagon'] as const) {
             void drawWild3D(c, { id: `warm_${sp}`, species: sp, screenX: w / 2, groundY: h * 0.75, pxPerM: 66, clip: 'idle', time: 0, yaw: 0, pitch: 0, roll: 0, azimuth: 0, elevation: 0.25 });
           }
         },
@@ -5397,6 +5411,7 @@ export class BeatEmUpEngine {
     this.updateEnemies(dt);
     if (this.currentStage === 4 || this.currentStage === 5 || this.wildlife.active) this.wildlife.update(dt, this.wildZone());
     if (this.pets.active) this.pets.update(dt);
+    if (this.bearCages.active) this.bearCages.update(dt);
     if (!this.epilogueTimer) {
       this.birds.update(dt);
       this.fish.update(dt);
@@ -6725,6 +6740,7 @@ export class BeatEmUpEngine {
 
     if (this.wildlife.active) this.wildlife.hitByAttack(p, reach, isSpecial);
     if (this.pets.active) this.pets.hitByAttack(p, reach, isSpecial);
+    if (this.bearCages.active) this.bearCages.hitByAttack(p, reach, isSpecial); // (after the wildlife: the last hit on the bars never hits the bear)
     if (this.bossCrocs.active) this.bossCrocs.hitByAttack(p, reach, isSpecial);
     if (this.wildCrocs.active) this.wildCrocs.hitByAttack(p, reach, isSpecial);
 
@@ -14094,6 +14110,10 @@ export class BeatEmUpEngine {
     if (this.pets.active) {
       this.pets.setContext(this.ctx);
       drawables.push(...this.pets.drawables());
+    }
+    if (this.bearCages.active) {
+      this.bearCages.setContext(this.ctx);
+      drawables.push(...this.bearCages.drawables());
     }
     if (this.wildlife.active) {
       this.wildlife.setContext(this.ctx);

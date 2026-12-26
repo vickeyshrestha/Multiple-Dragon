@@ -2,6 +2,7 @@
  * Live 3D wildlife (wildlife3d.ts draws them; this file is their behaviour):
  * - True Final Stage (Himalayas): a territorial snow leopard and shy red deer stags (they replaced the street rhinos)
  * - Stage 4 (Chitwan): wild boar, striped hyena, jaguar and grizzly bear, each with its own territory circle
+ *   (the bears start locked up in circus wagons, bearCages.ts, and only join in once the heroes let them out)
  * Every predator runs the same territorial brain with its own numbers (PRED below): its circle, speeds, which clips
  * it rests / warns / attacks with, how hard it hits and how many hits drive it off (boar / hyena can be killed).
  *
@@ -54,7 +55,7 @@ const PRED: Record<PredSpecies, PredDef> = {
   jaguar: { territory: 340, walk: 70, run: 340, rest: ['idle', 'lie-down'], alert: { clip: 'idle', rate: 0.6, time: 0.5 }, attack: { kind: 'maul', range: 150, hind: 0.5 }, damage: 20, hits: 6, word: 'MAULED!', body: 95, size: 1.35 },
   boar: { territory: 300, walk: 60, run: 300, rest: ['idle', 'sniff'], alert: { clip: 'idle', rate: 1.6, time: 0.55 }, attack: { kind: 'ram', speed: 620, time: 0.55, range: 180 }, damage: 16, hits: 5, death: 'death', word: 'GORED!', body: 74, size: 1.35 },
   hyena: { territory: 310, walk: 66, run: 320, rest: ['idle', 'alert'], alert: { clip: 'alert', rate: 1.2, time: 0.6 }, attack: { kind: 'ram', speed: 580, time: 0.48, range: 160 }, damage: 12, hits: 4, death: 'death', word: 'BITTEN!', body: 73, size: 1.45 },
-  bear: { territory: 380, walk: 58, run: 280, rest: ['idle', 'lie-down'], alert: { clip: 'roar', rate: 1, time: 1.15 }, attack: { kind: 'maul', range: 175, hind: 0.6 }, damage: 26, hits: 9, word: 'MAULED!', body: 128, size: 1.5 },
+  bear: { territory: 380, walk: 58, run: 280, rest: ['idle', 'lie-down'], alert: { clip: 'roar', rate: 1, time: 1.15 }, attack: { kind: 'maul', range: 175, hind: 0.6 }, damage: 26, hits: 18, word: 'MAULED!', body: 128, size: 1.5 },
 };
 /** px per metre at depth scale 1 (heroes are ~1.75 m) */
 const PX_PER_M = 66;
@@ -91,12 +92,14 @@ interface Body {
   shelled?: boolean;
   /** rearing up 0..1 (paw maul: nose-up pitch, hind feet kept planted) and the slam-down dip (negative) */
   rear?: number;
+  /** height above the ground (m) while it jumps down out of its wagon */
+  drop?: number;
   /** last frame's motion, for steering */
   mx: number;
   mz: number;
 }
 
-type LeopardState = 'arrive' | 'roam' | 'prowl' | 'idle' | 'sit' | 'alert' | 'maul' | 'charge' | 'pounce' | 'ram' | 'recover' | 'return' | 'stalk' | 'hunt' | 'feed' | 'flinch' | 'leave' | 'dead';
+type LeopardState = 'arrive' | 'freed' | 'roam' | 'prowl' | 'idle' | 'sit' | 'alert' | 'maul' | 'charge' | 'pounce' | 'ram' | 'recover' | 'return' | 'stalk' | 'hunt' | 'feed' | 'flinch' | 'leave' | 'dead';
 type Target = { kind: 'player'; p: Player } | { kind: 'enemy'; e: Enemy } | { kind: 'deer'; d: Deer };
 
 /** any territorial predator (the snow leopard was the first) */
@@ -190,7 +193,7 @@ export class Wildlife {
     this.nextDeerCam = cameraX + 60;
     this.nextLeopardCam = cameraX + 420;
     if (stage === 4) {
-      this.predKinds = ['boar', 'hyena', 'jaguar', 'bear'];
+      this.predKinds = ['boar', 'hyena', 'jaguar'];
       this.maxPred = 2;
       this.preyOn = false;
     } else {
@@ -346,6 +349,30 @@ export class Wildlife {
     }
   }
 
+  /** A bear breaks out of its wagon (its floor `floor` metres up): it leaps down, roars, and then nobody is safe. */
+  release(sp: PredSpecies, x: number, z: number, yaw: number, floor: number): void {
+    const b = this.newBody(sp, x, z, 'run', yaw);
+    const goalZ = this.clampZ(x, z + 58);
+    this.leopards.push({
+      ...b,
+      sp,
+      state: 'freed',
+      drop: floor,
+      homeX: x,
+      homeZ: goalZ,
+      goalX: x,
+      goalZ,
+      target: null,
+      cooldown: 0,
+      hitsTaken: 0,
+      lungeVx: floor,
+      lungeVz: goalZ - z,
+      struck: false,
+      ring: 0,
+      growlCd: 0,
+    });
+  }
+
   // ------------------------------------------------------------------ update
   update(dt: number, zone: WildZone): void {
     if (!zone.cutoff) this.spawn(zone);
@@ -484,8 +511,9 @@ export class Wildlife {
       l.timer = 4;
     }
     if (l.state === 'leave' && !l.exitDir) l.exitDir = this.nearSide(l.x);
+    if (l.drop && l.state !== 'freed') l.drop = Math.max(0, l.drop - dt * 6);
     const def = this.def(l);
-    const fighting = l.state === 'alert' || l.state === 'charge' || l.state === 'pounce' || l.state === 'ram' || l.state === 'maul' || l.state === 'recover';
+    const fighting = l.state === 'freed' || l.state === 'alert' || l.state === 'charge' || l.state === 'pounce' || l.state === 'ram' || l.state === 'maul' || l.state === 'recover';
     if (l.state !== 'maul' && l.rear) l.rear *= Math.max(0, 1 - dt * 10);
     // territory: anyone walking in (heroes / enemies) gets attacked (not while leaving, eating or already busy)
     // (arriving ones too: it attacks the moment it comes in, never strolls to a spot first)
@@ -498,6 +526,28 @@ export class Wildlife {
     l.ring += (want - l.ring) * Math.min(1, dt * 4);
 
     switch (l.state) {
+      case 'freed': {
+        // the leap down out of the wagon (0.5 s), then a long roar: a fair warning to get clear
+        l.timer += dt;
+        const u = Math.min(1, l.timer / 0.5);
+        l.drop = Math.max(0, l.lungeVx * (1 - u * u) + Math.sin(u * Math.PI) * 0.3);
+        l.z = l.goalZ - l.lungeVz * (1 - u);
+        if (u < 1) this.setClip(l, 'run', 0.9);
+        else {
+          l.drop = 0;
+          this.setClip(l, def.alert.clip, def.alert.rate);
+          if (l.growlCd <= 0) {
+            this.host.sound.growl(l.sp);
+            l.growlCd = 3;
+          }
+        }
+        if (l.timer >= 0.5 + def.alert.time) {
+          l.lungeVx = l.lungeVz = 0;
+          l.state = 'idle';
+          l.timer = 0.2;
+        }
+        break;
+      }
       case 'arrive': {
         if (this.tryProwl(l, zone)) break;
         this.setClip(l, 'walk', 1);
@@ -768,7 +818,7 @@ export class Wildlife {
     l.z = this.clampZ(l.x, l.z);
     l.mx = (l.x - x0) / Math.max(dt, 1e-4);
     l.mz = (l.z - z0) / Math.max(dt, 1e-4);
-    if (l.state === 'alert' || l.state === 'idle' || l.state === 'sit' || l.state === 'feed' || l.state === 'flinch' || l.state === 'recover' || l.state === 'dead') {
+    if (l.state === 'freed' || l.state === 'alert' || l.state === 'idle' || l.state === 'sit' || l.state === 'feed' || l.state === 'flinch' || l.state === 'recover' || l.state === 'dead') {
       l.mx = l.mz = 0;
       if (l.state !== 'alert') l.face = l.yaw;
     }
@@ -1082,7 +1132,7 @@ export class Wildlife {
   targets(): Array<{ id: string; x: number; z: number; hit(fromX: number): void }> {
     const out: Array<{ id: string; x: number; z: number; hit(fromX: number): void }> = [];
     for (const l of this.leopards) {
-      if (l.state === 'leave' || l.state === 'dead' || l.state === 'arrive' || l.alpha < 0.8) continue;
+      if (l.state === 'leave' || l.state === 'dead' || l.state === 'arrive' || l.state === 'freed' || l.alpha < 0.8) continue;
       out.push({
         id: l.id,
         x: l.x,
@@ -1133,7 +1183,7 @@ export class Wildlife {
       return isSpecial ? Math.abs(dx) <= reach + half : dx * p.facing >= -half && dx * p.facing <= reach + half;
     };
     for (const l of this.leopards) {
-      if (l.state === 'leave' || l.state === 'dead' || l.state === 'flinch' || p.attackHitIds.has(l.id)) continue;
+      if (l.state === 'leave' || l.state === 'dead' || l.state === 'flinch' || l.state === 'freed' || p.attackHitIds.has(l.id)) continue;
       const def = this.def(l);
       if (!inReach(l.x, l.z, def.body * this.host.depthScale(l.z))) continue;
       p.attackHitIds.add(l.id);
@@ -1230,7 +1280,7 @@ export class Wildlife {
       alpha: b.alpha,
       lift: species in PRED && PRED[species as PredSpecies].attack.kind === 'maul' && (b.rear ?? 0) > 0
         ? Math.sin((b.rear ?? 0) * 0.72) * (PRED[species as PredSpecies].attack as { hind: number }).hind
-        : 0,
+        : (b.drop ?? 0),
     });
   }
 

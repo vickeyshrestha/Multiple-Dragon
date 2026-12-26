@@ -16,7 +16,7 @@ import { isTouchDevice, useFullModels } from './graphicsSettings';
 import { glIdleMs, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 /** 'snowman': the static breakable snowmen of the Final Stage hidden cave (no clips) */
-export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jaguar' | 'bear' | PetSpecies | 'cage' | FlockSpecies | 'croc' | 'eagle' | 'stalker';
+export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jaguar' | 'bear' | PetSpecies | 'cage' | 'wagon' | FlockSpecies | 'croc' | 'eagle' | 'stalker';
 /** ambient creatures drawn in batches (drawFlock3D): street birds, Chitwan river fish */
 export type FlockSpecies = 'bird' | 'fish' | 'boarherd' | 'croc' | CreatureSpecies;
 /** the 18-creatures pack: Chitwan river / jungle and the Stage 2-2 run & gun show-off animals */
@@ -58,6 +58,8 @@ const DEFS: Record<Species, SpeciesDef> = {
   badger: { url: '/assets/models/pet_badger.glb', liteUrl: '/assets/models/pet_badger_lite.glb', once: [], up: 0.75, down: 0.3, half: 0.7 },
   dachshund: { url: '/assets/models/pet_dachshund.glb', liteUrl: '/assets/models/pet_dachshund_lite.glb', once: [], up: 0.75, down: 0.3, half: 0.6 },
   mainecoon: { url: '/assets/models/pet_mainecoon.glb', liteUrl: '/assets/models/pet_mainecoon_lite.glb', once: [], up: 1.1, down: 0.4, half: 0.75 },
+  // Chitwan's circus wagon with a bear in it (static, in four parts: base, back, front, roof)
+  wagon: { url: '/assets/models/bear_wagon.glb', liteUrl: '/assets/models/bear_wagon.glb', once: [], up: 3.4, down: 0.9, half: 3.2 },
   // a wire box 1 m each way: `stretch` makes it the size of the animal in it
   cage: { url: '/assets/models/box_cage.glb', liteUrl: '/assets/models/box_cage.glb', once: [], up: 1.6, down: 0.6, half: 1.2 },
   // (metres of the raw model: the callers scale them to life size)
@@ -97,6 +99,7 @@ const data: Record<Species, SpeciesData> = {
   dachshund: { state: 'idle', template: null, clips: new Map() },
   mainecoon: { state: 'idle', template: null, clips: new Map() },
   cage: { state: 'idle', template: null, clips: new Map() },
+  wagon: { state: 'idle', template: null, clips: new Map() },
   bird: { state: 'idle', template: null, clips: new Map() },
   fish: { state: 'idle', template: null, clips: new Map() },
   duck: { state: 'idle', template: null, clips: new Map() },
@@ -214,7 +217,7 @@ async function loadSpecies(s: Species): Promise<void> {
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
   const def = DEFS[s];
-  const gltf = await loader.loadAsync(useFullModels() ? def.url : def.liteUrl);
+  const gltf = await loader.loadAsync(useFullModels() && !isTouchDevice() ? def.url : def.liteUrl);
   const d = data[s];
   for (const c of gltf.animations) d.clips.set(c.name, c);
   const model = gltf.scene;
@@ -247,6 +250,15 @@ async function loadSpecies(s: Species): Promise<void> {
         plate.emissiveIntensity = 2.2;
         m.receiveShadow = true;
       }
+      if (s === 'wagon') {
+        // old, slightly rusty steel (as full metal it would be black: there is nothing here to reflect); set, not
+        // multiplied, as its parts share their materials
+        const mat = m.material as THREE.MeshStandardMaterial;
+        mat.color.set(mat.name === 'Steel' ? 0x5d544d : mat.name === 'Material.004' ? 0x4d443e : 0x2b2622);
+        mat.metalness = 0.25;
+        mat.roughness = 0.6;
+        m.receiveShadow = true;
+      }
       if (s === 'cage') {
         // black steel, but lit well enough to stand out from the street at night
         const mat = m.material as THREE.MeshStandardMaterial;
@@ -266,8 +278,8 @@ async function loadSpecies(s: Species): Promise<void> {
   holder.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(holder, true);
   const c = box.getCenter(new THREE.Vector3());
-  // (the robot's own middle: its turns on the spot go round that point)
-  if (s !== 'stalker') holder.position.set(-c.x, -box.min.y, -c.z);
+  // (the robot's own middle: its turns on the spot go round that point; the wagon's cage, not its drawbar)
+  if (s !== 'stalker' && s !== 'wagon') holder.position.set(-c.x, -box.min.y, -c.z);
   const root = new THREE.Group();
   root.add(holder);
   d.template = root;
@@ -426,8 +438,12 @@ export interface WildDrawOpts {
   alpha?: number;
   /** cage: width, height and depth in metres */
   stretch?: [number, number, number];
-  /** cage: only its far or its near half, so the animal can be drawn in between */
-  part?: 'back' | 'front';
+  /** cage / wagon: only these named parts of it, so the animal can be drawn between the far and the near bars */
+  part?: string | string[];
+  /** false = no shadow on the ground (default: all but a cage's near half) */
+  shadow?: boolean;
+  /** use the picture frame (so the exact camera) of another species: a bear inside its wagon */
+  frame?: Species;
   /** 0..1 collapse (a smashed snowman slumps down and spreads) */
   squash?: number;
   /** raise the body (metres): keeps the hind feet on the ground while a cat rears up (big pitch) */
@@ -439,6 +455,8 @@ function clipTime(s: Species, clip: string, t: number): number {
   if (DEFS[s].once.includes(clip)) return Math.max(0, Math.min(dur - 1e-4, t));
   return ((t % dur) + dur) % dur;
 }
+
+const PARTS = ['base', 'back', 'front', 'roof'];
 
 /** Pose, render and composite one animal. Returns false when 3D is unavailable (the caller draws nothing). */
 export function drawWild3D(ctx: CanvasRenderingContext2D, o: WildDrawOpts): boolean {
@@ -485,13 +503,13 @@ export function drawWild3D(ctx: CanvasRenderingContext2D, o: WildDrawOpts): bool
   if (o.stretch) rig.root.scale.multiply(tmpV.fromArray(o.stretch));
   if (o.part) {
     rig.root.traverse((q) => {
-      if (q.name === 'back' || q.name === 'front') q.visible = q.name === o.part;
+      if (PARTS.includes(q.name)) q.visible = q.name === o.part || (Array.isArray(o.part) && o.part.includes(q.name));
     });
   }
   rig.root.updateMatrixWorld(true);
 
   // ---- framing (1 unit = 1 metre) ----
-  const def = DEFS[o.species];
+  const def = DEFS[o.frame ?? o.species];
   const k = o.pxPerM;
   const cssW = Math.ceil(def.half * 2 * k);
   const above = def.up * k;
@@ -545,7 +563,7 @@ export function drawWild3D(ctx: CanvasRenderingContext2D, o: WildDrawOpts): bool
   shadowGround.updateMatrixWorld();
 
   scene.add(rig.root);
-  shadowGround.visible = o.part !== 'front'; // (its shadow would lie over the animal)
+  shadowGround.visible = o.shadow ?? o.part !== 'front'; // (its shadow would lie over the animal)
   r.render(scene, camera);
   shadowGround.visible = true;
   scene.remove(rig.root);
