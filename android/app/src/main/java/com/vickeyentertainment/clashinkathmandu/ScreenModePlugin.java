@@ -30,12 +30,12 @@ public class ScreenModePlugin extends Plugin {
                 );
                 Window window = activity.getWindow();
                 WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());
+                // stays edge-to-edge in both modes (MainActivity): Capacitor's SystemBars applies the safe-area insets
+                WindowCompat.setDecorFitsSystemWindows(window, false);
                 if (enabled) {
-                    WindowCompat.setDecorFitsSystemWindows(window, false);
                     controller.hide(WindowInsetsCompat.Type.systemBars());
                     controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
                 } else {
-                    WindowCompat.setDecorFitsSystemWindows(window, true);
                     controller.show(WindowInsetsCompat.Type.systemBars());
                 }
                 JSObject ret = new JSObject();

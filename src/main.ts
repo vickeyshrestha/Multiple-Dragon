@@ -14,6 +14,8 @@ import { SpriteBank } from './sprites';
 import { focusGraphicsPreview, mountGraphicsPreview, type PreviewFeature } from './graphicsPreview';
 import { GamePersistence, getStoredPlayerName, setStoredPlayerName } from './supabaseClient';
 import { FighterId, HighScoreRow, SavedSession } from './types';
+import { loadLocalStageSave, saveLocalStageProgress } from './stageSave';
+import { isNewerVersion } from './version';
 import { DomTalkingPortrait } from './talkingPortrait';
 
 interface DesktopUpdatePayload {
@@ -86,19 +88,6 @@ type GraphicsFilter = 'none' | 'scanlines' | 'trinitron';
 const GFX_STORAGE_KEY = 'clash_graphics_filter';
 let availableUpdateVersion: string | null = null;
 const CURRENT_APP_VERSION = pkg.version;
-
-function isNewerVersion(latestRaw: string, currentRaw: string): boolean {
-  const clean = (v: string) => v.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-  const a = clean(latestRaw);
-  const b = clean(currentRaw);
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    const av = a[i] ?? 0;
-    const bv = b[i] ?? 0;
-    if (av > bv) return true;
-    if (av < bv) return false;
-  }
-  return false;
-}
 
 let userInitiatedUpdateCheck = false;
 
@@ -402,47 +391,6 @@ let devOneHitMode: 0 | 1 | 2 = 0;
 let devInfBombsJet = false;
 let devInfBombsRun = false;
 
-const STAGE_SAVE_KEY = 'cik_stage_save_v1';
-interface LocalStageSave {
-  unlockedStage: 1 | 2 | 3 | 4 | 5;
-  /** the stage the player was last in (Continue resumes exactly here) */
-  lastStage: 1 | 2 | 3 | 4 | 5;
-  fighter?: FighterId;
-}
-
-function loadLocalStageSave(): LocalStageSave {
-  try {
-    const raw = localStorage.getItem(STAGE_SAVE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<LocalStageSave>;
-      const u = Number(parsed.unlockedStage);
-      const l = Number(parsed.lastStage);
-      const unlockedStage = (u >= 1 && u <= 5 ? u : 1) as 1 | 2 | 3 | 4 | 5;
-      const lastStage = (l >= 1 && l <= unlockedStage ? l : unlockedStage) as 1 | 2 | 3 | 4 | 5;
-      const f = parsed.fighter;
-      const fighter = f === 'saroj' || f === 'kiran' || f === 'striker' || f === 'khukuri' ? f : undefined;
-      return { unlockedStage, lastStage, fighter };
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return { unlockedStage: 1, lastStage: 1 };
-}
-
-function saveLocalStageProgress(stage: 1 | 2 | 3 | 4 | 5): void {
-  const cur = loadLocalStageSave();
-  const next: LocalStageSave = {
-    unlockedStage: Math.max(cur.unlockedStage, stage) as 1 | 2 | 3 | 4 | 5,
-    lastStage: stage,
-    fighter: selectedFighter,
-  };
-  try {
-    localStorage.setItem(STAGE_SAVE_KEY, JSON.stringify(next));
-  } catch {
-    // ignore storage errors
-  }
-}
-
 function buildExtraConfigs(): Array<{ fighter: FighterId; device: DeviceChoice }> {
   const all: Array<{ fighter: FighterId; device: DeviceChoice }> = [
     { fighter: p2SelectedFighter, device: p2DeviceChoice },
@@ -486,7 +434,7 @@ const engine = new BeatEmUpEngine(canvas, sprites, sound, persistence, {
   },
   onStageReached: (stage) => {
     if (stage >= 2) {
-      saveLocalStageProgress(stage);
+      saveLocalStageProgress(stage, selectedFighter);
     }
   },
 });

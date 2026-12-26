@@ -1,6 +1,6 @@
 # Injured Dragons
 
-**Injured Dragons** is a 2.5D arcade beat-'em-up set across iconic locations in Nepal—from the bustling streets of Kathmandu and rainy Lakeside Pokhara to the 8-floor elevator of Ciya Cafe and the wild rivers of Chitwan. Built in the spirit of 1990s arcade brawlers, up to **4 players** can team up locally or online to battle waves of street thugs, maroon-kurta clones, armored tanks, and larger-than-life bosses.
+**Injured Dragons** is a 2.5D arcade beat-'em-up set across iconic locations in Nepal—from the bustling streets of Kathmandu and rainy Lakeside Pokhara to the 8-floor elevator of Ciya Cafe and the wild rivers of Chitwan. Built in the spirit of 1990s arcade brawlers, up to **4 players** can team up locally on one PC to battle waves of street thugs, maroon-kurta clones, armored tanks, and larger-than-life bosses.
 
 ---
 
@@ -28,11 +28,6 @@ Every hero features a 4-panel animated comic prologue, custom stage dialogue, an
 - **Story Mode (1P + Drop-In 2P–4P Local Co-op on PC)**
   - Start as Player 1; up to 3 additional local players (`P2`, `P3`, `P4`) can press **Start** at any time to pick an unused hero with **Up / Down** and jump straight into the brawl.
   - Controllers and the single keyboard unit are automatically assigned across `P1`–`P4` with no duplicate heroes allowed.
-- **Online Multiplayer *(Experimental)***
-  - Supports **4 players** with **no room code required**—host an open match and it appears immediately in the live **Open Matches** list, with mid-game drop-in and **Quick Match**.
-  - **Desktop Cross-Play**: Windows (`.exe`), macOS (`.dmg`), and Desktop Web Browsers play together in the shared Desktop server pool.
-  - **Mobile Matchmaking**: Mobile browsers connect to their own dedicated mobile server pool.
-  - Story progression and boss cutscenes follow the **Host's** character.
 
 ---
 
@@ -97,7 +92,7 @@ The game renders live 3D (WebGL 2 / three.js) on top of 2D sprites, so the **GPU
 |---|---|---|
 | **Windows** | Windows 10 64-bit, dual-core CPU, 4 GB RAM, Intel HD 620 / Vega 8 class GPU, ~600 MB disk | Windows 10/11 64-bit, quad-core CPU, 8 GB RAM, GTX 1050 / RX 560 / Iris Xe or better |
 | **macOS** | macOS 12 Monterey, Intel or Apple Silicon, 4 GB RAM, ~600 MB disk | Apple Silicon (M1 or newer), 8 GB RAM |
-| **Android (APK)** | Android 7.0 (API 24), 3 GB RAM, Adreno 610 / Mali-G52 class GPU, up-to-date Android System WebView, ~400 MB storage | Android 10+, 6 GB RAM, Snapdragon 7-series / Dimensity 900 or better |
+| **Android (APK)** | Android 8.0 (API 26), 3 GB RAM, Adreno 610 / Mali-G52 class GPU, up-to-date Android System WebView, ~400 MB storage | Android 10+, 6 GB RAM, Snapdragon 7-series / Dimensity 900 or better |
 | **Browser** | Latest Chrome, Edge, Firefox or Safari 16+ with hardware acceleration on; same hardware as the platform rows above | Chrome or Edge on desktop |
 
 - **Browser (Vercel):** nothing is installed, but the first load downloads ~200 MB of art and audio (cached after that), so a steady connection helps. Vercel only hosts the files; your own device does all the work.
@@ -109,7 +104,7 @@ The game renders live 3D (WebGL 2 / three.js) on top of 2D sprites, so the **GPU
 ## Local Development
 
 ### Prerequisites
-- Node.js 20+
+- Node.js 24.15+
 - npm
 
 ### Scripts
@@ -122,6 +117,9 @@ npm run dev
 
 # Type-check and build production web bundle
 npm run build
+
+# Run the automated tests (test:watch re-runs them as you edit)
+npm test
 
 # Run desktop app locally with Electron
 npm run electron:start
