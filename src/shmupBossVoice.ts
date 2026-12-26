@@ -1,7 +1,7 @@
 import type { SoundEngine } from './audio';
 
 /**
- * Voice lines for a shmup boss (Stage 1-2 mid-boss Chovar ko Putali, Stage 3-1 boss Udney Momo):
+ * Voice lines for a shmup boss (Stage 1-2 mid-boss Chovar ko Giddha, Stage 3-1 boss Udney Momo):
  * - the intro line plays (loud) the moment the boss shows up, always first;
  * - while the fight is on, a random taunt (never the same one twice in a row) plays every so often;
  * - lines never overlap, and at least `gap` seconds pass between the end of one line and the start of the next.

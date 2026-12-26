@@ -1,6 +1,7 @@
 /**
  * Bakes the downloaded alligator (alligator.glb, 4096 px textures, Draco) into the game's Khainee & Surtee model:
  * all 19 clips with short names, resampled; smaller textures; meshopt compression.
+ * The Stage 1-2 vulture (boss_vulture 2048 px, _lite 1024 px) is made with it too, from vulture.glb.
  *   node make_boss_gator.mjs <alligator.glb> <out.glb> <texture px>   (needs @gltf-transform/*, draco3dgltf, meshoptimizer, sharp)
  */
 import { NodeIO } from '@gltf-transform/core';

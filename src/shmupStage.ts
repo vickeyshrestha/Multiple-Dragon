@@ -5,7 +5,7 @@
  * - P1 flies the live 3D fighter (fighterJet3d), P2-P4 the chroma-keyed 2x4 sprite-sheet jets (8 frames each)
  * - auto-fire vulcan (1 -> 3 -> 5 -> 7 way), plasma laser, homing missiles, Giga bombs / shields from capsules
  * - ~3 minutes of escalating waves (drones, twin-wing interceptors, gunships, mini-carriers) with readable patterns
- * - mid-boss CHOVAR KO PUTALI (live 3D mushroom dragon) that dives below / rises through the jets' flight plane
+ * - mid-boss CHOVAR KO GIDDHA (live 3D giant vulture) that dives below / rises through the jets' flight plane
  * - Alienship boss (live 3D UFO) that, at 25% HP, freezes every bullet into stars and rockets toward the lens
  * - Star Fox-style radio chatter (shmupRadio) on a timeline
  * Everything is pooled (bullets, shots, stars, particles) so a dense screen costs no allocations per frame.
@@ -14,7 +14,7 @@ import { drawJet3D, ensureJetModel, JET_PAINT, jetModelSettled } from './fighter
 import { ShmupLoader } from './shmupLoader';
 import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 import { drawUfo3D, ensureUfoModel, ufo3dBroken, ufoModelSettled, ufoPortraitCanvas } from './ufo3d';
-import { chovarPortrait, chovarProject, chovarSettled, chovarUnproject, ensureChovarModel, planeDepth, renderChovar, type ChovarFrame } from './chovarDragon3d';
+import { ClipMix, clipLength, ensureVultureModel, planeDepth, renderVulture, vulturePortrait, vultureProject, vultureSettled, vultureUnproject, type VultureClip, type VultureFrame } from './vulture3d';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { CineCam, JetOutro, JetShowcase, MOOD_JUNGLE, type CineTarget } from './shmupCinematic';
 import { Silhouette } from './shadowCaster';
@@ -85,7 +85,7 @@ export function ensureShmupAssets(): void {
   for (const j of ASSETS.jets) img(j);
   ensureJetModel();
   ensureUfoModel();
-  ensureChovarModel();
+  ensureVultureModel();
 }
 
 // ---------------------------------------------------------------- pooled entities
@@ -95,7 +95,10 @@ interface Missile { on: boolean; x: number; y: number; vx: number; vy: number; o
 interface Star { on: boolean; x: number; y: number; vx: number; vy: number; t: number; val: number }
 interface Boom { on: boolean; x: number; y: number; size: number; t: number; dur: number; kind: 0 | 1 | 2 | 3 }
 interface Spark { on: boolean; x: number; y: number; vx: number; vy: number; life: number; max: number; c: string }
-interface RiseBall { on: boolean; x0: number; y0: number; x1: number; y1: number; d0: number; t: number; dur: number }
+/** a loose feather (only for show) */
+interface Plume { on: boolean; x: number; y: number; vx: number; vy: number; a: number; va: number; t: number; life: number; k: number }
+/** a blast of wind off the wings */
+interface Gust { on: boolean; x: number; y: number; ang: number; t: number }
 type CapKind = 'P' | 'L' | 'M' | 'B' | 'E';
 interface Capsule { on: boolean; x: number; y: number; vx: number; vy: number; kind: CapKind; t: number }
 type EType = 'drone' | 'interceptor' | 'gunship' | 'carrier';
@@ -137,7 +140,7 @@ interface Pilot {
   laserHitY: number;
 }
 
-// enemy bullet palette (Giga Wing-style readable colours); 5 = fire
+// enemy bullet palette (Giga Wing-style readable colours); 5 = fire, FEATHER = the vulture's feathers
 const BULLET_COLORS: Array<[string, string]> = [
   ['#ff4fd8', '#ffd1f5'],
   ['#22d3ee', '#d6fbff'],
@@ -146,6 +149,8 @@ const BULLET_COLORS: Array<[string, string]> = [
   ['#a855f7', '#efe2ff'],
   ['#ff6a1a', '#fff1c4'],
 ];
+/** bullet kind drawn as a razor feather */
+const FEATHER = BULLET_COLORS.length;
 
 /** Giga Wing sheet frame per enemy class, and its on-screen width as a multiple of the hit radius */
 const ENEMY_FRAME: Record<'drone' | 'interceptor' | 'gunship' | 'carrier', number> = { drone: 0, interceptor: 1, gunship: 2, carrier: 3 };
@@ -161,7 +166,7 @@ const ALL_FIGHTERS: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
 const WING_COLORS = ['#facc15', '#38bdf8', '#f472b6', '#4ade80'];
 
 // ------------------------------------------------------------------ radio script
-type Who = 1 | 2 | 3 | 4 | 'ALIEN' | 'CHOVAR';
+type Who = 1 | 2 | 3 | 4 | 'ALIEN' | 'GIDDHA';
 const S1: Array<[Who, string]> = [
   [1, 'Target acquired! Keep eyes on that giant circular Alienship!'],
   [2, 'We’re really pursuing an outer-space vessel? In Nepal? In this Economy?!'],
@@ -218,13 +223,21 @@ const S7: Array<[Who, string]> = [
   [4, 'Next stop, Pokhara Lakeside! Let’s meet the contact!'],
 ];
 const S_MID_IN: Array<[Who, string]> = [
-  ['CHOVAR', "GRRRAAAH! Who dares buzz over Chovar gorge?! I'll roast you tin birds like sekuwa!"],
-  [1, "A flying mushroom dragon?! That's Chovar ko Putali! Stay out of his fire!"],
-  [4, "He keeps diving under the clouds! We can only hit him when he climbs up to our altitude!"],
+  ['GIDDHA', "SKRAAAWK! Fresh tin birds over Chovar gorge! I'll pick your wings clean like Dashain khasi!"],
+  [1, "That vulture is bigger than a BUS! It's Chovar ko Giddha! Careful, his feathers cut like khukuris!"],
+  [4, 'He climbs above us before he dives! When that ring locks onto you, MOVE!'],
 ];
-const S_MID_DOWN: Array<[Who, string]> = [[3, 'Chovar ko Putali is spiralling down into the gorge! Mushroom soup tonight, boys!']];
+const S_MID_FEAST: Array<[Who, string]> = [[2, "Is he... EATING that alien ship?! Shoot him while his beak is full!"]];
+const S_MID_RAGE: Array<[Who, string]> = [['GIDDHA', 'SKREEEEE! Now you have made me HUNGRY!']];
+const S_MID_DOWN: Array<[Who, string]> = [[3, 'Chovar ko Giddha is spiralling down into the gorge! No more free lunch for him, boys!']];
 
-type MidMode = 'enter' | 'stalk' | 'rise' | 'breath' | 'slamWarn' | 'slam' | 'sink' | 'strafe' | 'die' | 'flee';
+/**
+ * enter: up out of the gorge, screeching into the lens; stalk: hovers over the jets, a volley of feathers on every wing
+ * beat; gust: rears up and beats a storm at them; strafe: glides across, barrel-rolling, raining feathers; diveWarn /
+ * dive / recover: up past the lens, then talons first onto the locked ring; feast: lands on an alien wreck and eats it
+ * (the time to hit him); rage: at half health; die: over on his back, down into the gorge
+ */
+type MidMode = 'enter' | 'stalk' | 'climb' | 'gust' | 'strafe' | 'diveWarn' | 'dive' | 'recover' | 'feast' | 'rage' | 'die';
 
 // ------------------------------------------------------------------ the stage
 export class ShmupStage {
@@ -250,13 +263,11 @@ export class ShmupStage {
   private radio: ShmupRadio;
   private pilots: Pilot[] = [];
   private bullets = pool<Bullet>(1100, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, r: 6, c: 0, ax: 0, ay: 0, life: 0, grow: 0 }));
-  private fire = pool<Bullet>(320, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, r: 8, c: 5, ax: 0, ay: 0, life: 0, grow: 0 }));
   private shots = pool<Shot>(520, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, dmg: 1, owner: 0, kind: 0 }));
   private missiles = pool<Missile>(72, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, owner: 0, life: 0 }));
   private stars = pool<Star>(800, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, t: 0, val: 50 }));
   private booms = pool<Boom>(90, () => ({ on: false, x: 0, y: 0, size: 60, t: 0, dur: 0.6, kind: 0 }));
   private sparks = pool<Spark>(360, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, c: '#fff' }));
-  private rise = pool<RiseBall>(40, () => ({ on: false, x0: 0, y0: 0, x1: 0, y1: 0, d0: 30, t: 0, dur: 1 }));
   private caps = pool<Capsule>(16, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, kind: 'P' as CapKind, t: 0 }));
   private enemies = pool<Enemy>(64, () => ({
     on: false, type: 'drone' as EType, x: 0, y: 0, vx: 0, vy: 0, hp: 1, max: 1, r: 20, t: 0, sx: 0, sy: 0, a: 0, b: 0, side: 1,
@@ -275,7 +286,7 @@ export class ShmupStage {
   private lastPX = 0;
   private lastPY = 0;
   private alienPortrait = '';
-  private chovarPortraitUrl = '';
+  private vulturePortraitUrl = '';
   private speakers = new Map<number, { name: string; portrait: string; color: string }>();
   private killCount = 0;
   /** the golden eagle power-up: a gold E capsule now and then from a downed jet calls it in for 10 s */
@@ -311,12 +322,23 @@ export class ShmupStage {
   private bossShadowOn = false;
   private midShadow = new Silhouette(0.22);
   private enemyShadows: Silhouette[] = [];
-  // mid-boss (Chovar ko Putali): world units, depth = distance below the lens
+  // mid-boss (Chovar ko Giddha): world units, depth = distance below the lens
   private mid = {
     on: false, mode: 'enter' as MidMode,
     t: 0, life: 0, x: 0, y: 0, depth: 60, vx: 0, vy: 0, vd: 0, heading: 0, roll: 0, pitch: 0, hp: 1, max: 1, hurt: 0,
-    cycle: 0, fireT: 0, tx: 0, ty: 0, td: 0, aimSX: 0, aimSY: 0, strafeDir: 1, spinV: 0, frame: null as ChovarFrame | null, defeated: false, roarT: 0,
+    cycle: 0, fireT: 0, tx: 0, ty: 0, td: 0, aimSX: 0, aimSY: 0, strafeDir: 1, spinV: 0, frame: null as VultureFrame | null, defeated: false, roarT: 0,
+    /** wing beats so far, dives left in a row, extra roll of a barrel roll, half-health rage done, feast steps done */
+    beat: 0, dives: 0, spin: 0, raged: false, step: 0, taunt: 'BR_Idle3' as VultureClip,
   };
+  private midMix = new ClipMix();
+  /** the alien wreck he feasts on */
+  private wreck = { on: false, x: 0, y: 0, vy: 0, rot: 0 };
+  private plumes = pool<Plume>(90, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, a: 0, va: 0, t: 0, life: 1, k: 1 }));
+  private gusts = pool<Gust>(6, () => ({ on: false, x: 0, y: 0, ang: 0, t: 0 }));
+  private featherSprite: HTMLCanvasElement | null = null;
+  private plumeSprite: HTMLCanvasElement | null = null;
+  /** seconds of slow motion left (real time) */
+  private slowT = 0;
   /** pre-stage 3D jet showcase (jungle mist) and the boss / mini-boss intro camera */
   private show = new JetShowcase('top', MOOD_JUNGLE, 8.5);
   private outro = new JetOutro('top', MOOD_JUNGLE);
@@ -327,7 +349,7 @@ export class ShmupStage {
     this.dragging = false;
   };
 
-  /** Chovar ko Putali's voice lines ("No Mercy" on arrival, random taunts while fighting, 8 s+ apart) */
+  /** Chovar ko Giddha's voice lines ("No Mercy" on arrival, random taunts while fighting, 8 s+ apart) */
   private midVoice: ShmupBossVoice | null = null;
   /** Alienship fight: the alien's voice, repeating with 6 s of quiet between plays */
   private alienVoiceT = 6;
@@ -392,12 +414,12 @@ export class ShmupStage {
       },
       { ready: ufoModelSettled, model: true, warm: (c: CanvasRenderingContext2D, w: number, h: number) => drawUfo3D(c, { key: 'warm', x: w / 2, y: h / 2, width: w * 0.5, time: 0, viewH: h, beam: 1 }) },
       {
-        ready: chovarSettled,
+        ready: vultureSettled,
         model: true,
         warm: (_c: CanvasRenderingContext2D, w: number, h: number) => {
           const d = planeDepth(w, h);
-          const pt = chovarUnproject(w / 2, h / 2, d, w, h);
-          renderChovar(w, h, 0, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0, flapRate: 1, flapAmp: 0.48, glide: 0, hurt: 1 });
+          const pt = vultureUnproject(w / 2, h / 2, d, w, h);
+renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0, mix: new ClipMix(), hurt: 1 });
         },
       },
     ];
@@ -602,6 +624,8 @@ export class ShmupStage {
       return c;
     };
     this.orbs = BULLET_COLORS.map(([a, b]) => mkOrb(a, b));
+    this.featherSprite = this.mkFeather(true);
+    this.plumeSprite = this.mkFeather(false);
     // exhaust flame (additive)
     {
       const c = document.createElement('canvas');
@@ -737,7 +761,7 @@ export class ShmupStage {
       this.gunship(0.5, 'B');
     });
     ev(92, () => this.swarm(10));
-    ev(98, () => this.startMidBoss()); // waves pause while Chovar ko Putali is in the air
+    ev(98, () => this.startMidBoss()); // waves pause while Chovar ko Giddha is in the air
     ev(100, () => this.vDrones(0.5, 7));
     ev(104, () => {
       this.gunship(0.22, 'P');
@@ -800,8 +824,8 @@ export class ShmupStage {
     return list.map(([who, text]) => {
       if (who === 'ALIEN')
         return { tag: 'ALIEN', name: 'ALIENSHIP', portrait: this.alienPortrait || '/sprites/boss_alien_dead.png', color: '#fb7185', text, hostile: true };
-      if (who === 'CHOVAR')
-        return { tag: 'BOSS', name: 'CHOVAR KO PUTALI', portrait: this.chovarPortraitUrl || '/sprites/boss_alien_dead.png', color: '#fb923c', text, hostile: true };
+      if (who === 'GIDDHA')
+        return { tag: 'BOSS', name: 'CHOVAR KO GIDDHA', portrait: this.vulturePortraitUrl || '/sprites/boss_alien_dead.png', color: '#fb923c', text, hostile: true };
       const s = this.speakers.get(who);
       return { tag: `P${who}`, name: s?.name ?? `P${who}`, portrait: s?.portrait ?? '/portraits/saroj.jpg', color: s?.color ?? '#facc15', text };
     });
@@ -950,15 +974,12 @@ export class ShmupStage {
   }
 
   private bulletsToStars(cx?: number, cy?: number, rad?: number): void {
-    for (const arr of [this.bullets, this.fire]) {
-      for (const b of arr) {
-        if (!b.on) continue;
-        if (rad !== undefined && cx !== undefined && cy !== undefined && (b.x - cx) ** 2 + (b.y - cy) ** 2 > rad * rad) continue;
-        b.on = false;
-        this.star(b.x, b.y, 50);
-      }
+    for (const b of this.bullets) {
+      if (!b.on) continue;
+      if (rad !== undefined && cx !== undefined && cy !== undefined && (b.x - cx) ** 2 + (b.y - cy) ** 2 > rad * rad) continue;
+      b.on = false;
+      this.star(b.x, b.y, 50);
     }
-    for (const r of this.rise) r.on = false;
   }
 
   private star(x: number, y: number, val: number): void {
@@ -1133,9 +1154,10 @@ export class ShmupStage {
 
   private damageMid(dmg: number, owner: number): void {
     const m = this.mid;
-    if (!m.on || m.defeated || m.mode === 'enter' || m.mode === 'die' || m.mode === 'flee') return;
+    if (!m.on || m.defeated || m.mode === 'enter' || m.mode === 'rage' || m.mode === 'die') return;
     m.hp -= dmg;
     m.hurt = 0.12;
+    if (m.frame && R() < dmg * 0.04) this.shed(m.frame.bodyX, m.frame.bodyY, 1, 150);
     const p = this.pilots[owner];
     if (p) p.info.p.score += Math.round(dmg * 5);
     if (m.hp <= 0) this.killMid();
@@ -1160,29 +1182,33 @@ export class ShmupStage {
     if (p.idx === 0) this.boom(p.x, p.y, 120 * this.u, 1, 0.6);
   }
 
-  // ------------------------------------------------------------ mid-boss: CHOVAR KO PUTALI
+  // ------------------------------------------------------------ mid-boss: CHOVAR KO GIDDHA
   private startMidBoss(): void {
     const m = this.mid;
     const pd = planeDepth(this.W, this.H);
     Object.assign(m, {
-      on: true, mode: 'enter', t: 0, life: 0, x: 0, y: -6, depth: pd * 4.5, vx: 0, vy: 0, vd: 0, heading: 0, roll: 0, pitch: 0.4,
-      hp: 1560 * this.hpScale, max: 1560 * this.hpScale, // 2400 - 35% hurt: 0, cycle: 0, fireT: 1, defeated: false, roarT: 0.6,
+      on: true, mode: 'enter', t: 0, life: 0, x: 0, y: -6, depth: pd * 2.9, vx: 0, vy: 0, vd: 0, heading: 0, roll: 0, pitch: 0,
+      hp: 1560 * this.hpScale, max: 1560 * this.hpScale, // 2400 - 35%
+      hurt: 0, cycle: 0, fireT: 1, defeated: false, roarT: 0.4,
+      beat: 0, dives: 0, spin: 0, raged: false, step: 0,
     });
     this.phase = 'midboss';
     this.phaseT = 0;
     this.show.skip(); // (dev jumps straight to a boss: never stay in the showcase)
-    // his face (dutch tilt) -> whip to P1's jet, rolled the other way -> the two-shot -> settle into gameplay
-    this.cine.start(4.0, [
-      { until: 1.5, target: () => this.midFaceTarget(1.95, 0.07) },
-      { until: 2.5, target: () => this.leadCineTarget(2.2, -0.08) },
-      { until: 3.3, target: () => this.squadCineTarget(1.28, 0.02) },
+    this.midMix = new ClipMix();
+    this.midMix.play('Fly_Gliding', { fade: 0.05 });
+    // following him up out of the gorge -> his face as he screeches -> whip to P1's jet -> the squadron -> gameplay
+    this.cine.start(5.1, [
+      { until: 1.4, target: () => this.midCineTarget(1.5) },
+      { until: 3.2, target: () => this.midFaceTarget(2.1, 0.07) },
+      { until: 4, target: () => this.leadCineTarget(2.2, -0.08) },
+      { until: 4.5, target: () => this.squadCineTarget(1.28, 0.02) },
     ], this.W, this.H);
-    const url = chovarPortrait();
-    if (url) this.chovarPortraitUrl = url;
+    const url = vulturePortrait();
+    if (url) this.vulturePortraitUrl = url;
     this.radio.play(this.lines(S_MID_IN));
     this.midVoice?.start(); // "No Mercy!" first, loud, the moment he shows up
-    this.hostApi.sound.playBossRoar();
-    this.hostApi.sound.playDragonWings(4, 0.5);
+    this.hostApi.sound.playDragonWings(5, 0.5);
   }
 
   private killMid(): void {
@@ -1191,7 +1217,13 @@ export class ShmupStage {
     this.midVoice?.stop();
     m.mode = 'die';
     m.t = 0;
-    m.spinV = 3.2;
+    m.spinV = 0;
+    m.spin = 0;
+    this.midMix.play('Death', { from: 0.35, once: true, fade: 0.15 });
+    this.breakWreck();
+    // the last hit in slow motion, the camera on him as he goes over backwards
+    this.slowT = 1.1;
+    this.cine.start(2.3, [{ until: 1.7, target: () => this.midCineTarget(1.75) }], this.W, this.H);
     for (const p of this.pilots) p.info.p.score += 20000 / this.pilots.length;
     const f = m.frame;
     const bx = f ? f.bodyX : this.W / 2;
@@ -1201,12 +1233,46 @@ export class ShmupStage {
     this.flash = 0.35;
     this.bulletsToStars();
     for (let i = 0; i < 40; i++) this.star(bx + (R() - 0.5) * 200 * this.u, by + (R() - 0.5) * 120 * this.u, 200);
+    this.shed(bx, by, 45, 260);
     this.dropCapsule(bx - 50 * this.u, by, 'M');
     this.dropCapsule(bx + 50 * this.u, by, 'P');
-    this.hostApi.sound.playBossRoar();
+    this.hostApi.sound.playVultureScreech(true);
     this.hostApi.sound.playBigExplosion(1);
     this.hostApi.sound.playShmupBoom(true);
     this.radio.play(this.lines(S_MID_DOWN));
+  }
+
+  /** a few loose feathers fly off */
+  private shed(x: number, y: number, n: number, spd: number): void {
+    for (let i = 0; i < n; i++) {
+      const p = take(this.plumes);
+      if (!p) return;
+      const a = R() * TAU;
+      const v = spd * this.u * (0.3 + R() * 0.7);
+      Object.assign(p, { on: true, x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, a: R() * TAU, va: (R() - 0.5) * 7, t: 0, life: 1.4 + R() * 1.6, k: 0.6 + R() * 0.7 });
+    }
+  }
+
+  private breakWreck(): void {
+    const k = this.wreck;
+    if (!k.on) return;
+    k.on = false;
+    this.boom(k.x, k.y, 230 * this.u, 3, 0.5);
+    this.boom(k.x + 50 * this.u, k.y - 20 * this.u, 150 * this.u, 1, 0.8);
+    this.sparkBurst(k.x, k.y, 30, '#c4b5fd', 340);
+    this.shake = Math.max(this.shake, 12);
+    this.hostApi.sound.playShmupBoom(true);
+  }
+
+  /** he screeches: a ripple through the air */
+  private screech(): void {
+    const f = this.mid.frame;
+    this.hostApi.sound.playVultureScreech();
+    if (f) {
+      this.boom(f.mouthX, f.mouthY, 210 * this.u, 2, 0.55);
+      this.later(0.16, () => this.boom(f.mouthX, f.mouthY, 300 * this.u, 2, 0.6));
+    }
+    this.shake = Math.max(this.shake, 9);
   }
 
   private updateMid(dt: number): void {
@@ -1215,6 +1281,7 @@ export class ShmupStage {
     const W = this.W;
     const H = this.H;
     const u = this.u;
+    const mix = this.midMix;
     const pd = planeDepth(W, H);
     m.t += dt;
     m.life += dt;
@@ -1224,229 +1291,375 @@ export class ShmupStage {
       if (m.roarT <= 0) this.hostApi.sound.playDragonFlyby();
     }
     const target = this.nearestPilot(W / 2, H * 0.7);
-    const tw = target ? chovarUnproject(target.x, target.y, pd, W, H) : { x: 0, y: -2 };
-    const worldAt = (sx: number, sy: number, depth: number) => chovarUnproject(sx, sy, depth, W, H);
+    const tx = target ? target.x : W / 2;
+    const ty = target ? target.y : H * 0.75;
+    const f = m.frame;
+    const worldAt = (sx: number, sy: number, depth: number) => vultureUnproject(sx, sy, depth, W, H);
+    const goal = (sx: number, sy: number, depth: number) => {
+      const w = worldAt(sx, sy, depth);
+      m.tx = w.x;
+      m.ty = w.y;
+      m.td = depth;
+    };
+    const rage = m.raged ? 1 : 0;
     let maxSpd = 9;
     let steer = 2.2;
+    /** where he looks: at the jets, along his flight, or (feasting) straight down the screen */
+    let face: 'target' | 'flight' | 'front' = 'target';
+    /** how far he rears up toward the lens (null = nose follows the climb / dive) */
+    let rear: number | null = null;
     const go = (mode: MidMode) => {
       m.mode = mode;
       m.t = 0;
+      m.step = 0;
+      m.spin = 0;
+      m.beat = Math.floor(mix.time / clipLength(mix.clip) - 0.3);
     };
+    /** once, when this mode's clock passes `at` */
+    const cue = (n: number, at: number): boolean => {
+      if (m.step !== n || m.t < at) return false;
+      m.step++;
+      return true;
+    };
+    /** true on every downstroke of the wings */
+    const downbeat = (): boolean => {
+      const b = Math.floor(mix.time / clipLength(mix.clip) - 0.3);
+      if (b === m.beat) return false;
+      m.beat = b;
+      return true;
+    };
+    const lockOn = () => {
+      m.aimSX = tx;
+      m.aimSY = ty;
+    };
+    // half dead: he breaks off whatever he is doing (never in mid-dive or at the table)
+    if (!m.raged && m.hp < m.max * 0.5 && (m.mode === 'stalk' || m.mode === 'gust' || m.mode === 'climb')) {
+      go('rage');
+      m.raged = true;
+      this.bulletsToStars();
+      this.slowT = 0.5;
+      this.radio.play(this.lines(S_MID_RAGE));
+      this.cine.start(2.5, [
+        { until: 1.7, target: () => this.midFaceTarget(2, -0.07) },
+        { until: 2.2, target: () => this.squadCineTarget(1.2, 0.02) },
+      ], W, H);
+    }
     switch (m.mode) {
       case 'enter': {
-        // climbs out of the gorge in a wide spiral, roaring
-        const a = m.t * 1.3;
-        const w = worldAt(W / 2 + Math.cos(a) * W * 0.18, H * 0.3 + Math.sin(a) * H * 0.08, pd);
-        m.tx = w.x;
-        m.ty = w.y;
-        m.td = pd; // climbs straight up to the jets' altitude
-        maxSpd = 9;
-        if (m.t > 2.6) go('stalk');
+        // a wide spiral up out of the gorge on still wings, a few hard beats, then up on his tail, screeching
+        const a = m.t * 2.1;
+        if (m.t < 1.5) {
+          goal(W / 2 + Math.cos(a) * W * 0.2, H * 0.4 + Math.sin(a) * H * 0.12, pd * 1.25);
+          face = 'flight';
+          maxSpd = 16;
+          if (m.t > 0.7) mix.play('Fly_Up', { rate: 1.35, fade: 0.4 });
+        } else {
+          goal(W / 2, H * 0.32, pd * 0.8);
+          rear = 1.05;
+          steer = 3.2;
+          if (cue(0, 1.5)) mix.play('Flying', { rate: 1.3, fade: 0.4 });
+          if (cue(1, 2)) this.screech();
+          if (downbeat() && f) this.shed(f.bodyX, f.bodyY, 5, 220);
+        }
+        if (m.t > 4.6) go('stalk');
         break;
       }
       case 'stalk': {
-        // hovers AT the jets' altitude in the upper sky (shootable), weaving over the target and spitting fireballs
+        // hovers AT the jets' altitude in the upper sky (shootable), weaving over the target: every downstroke throws
+        // feathers, from the breast and from the wing tips in turn
         const a = m.life * 0.9;
-        const sx = clamp((target ? target.x : W / 2) + Math.cos(a) * W * 0.18, W * 0.15, W * 0.85);
-        const w = worldAt(sx, H * (0.24 + this.skyTop) + Math.sin(a * 1.3) * H * 0.06, pd);
-        m.tx = w.x;
-        m.ty = w.y;
-        m.td = pd;
-        m.fireT -= dt;
-        if (m.fireT <= 0 && m.frame && target) {
-          m.fireT = 0.95 - 0.3 * (1 - m.hp / m.max);
-          if (m.cycle % 2 === 0) this.fan(m.frame.mouthX, m.frame.mouthY, 3 + Math.round(2 * (1 - m.hp / m.max)), 0.5, 210, 5, undefined, 8);
-          else this.ring(m.frame.mouthX, m.frame.mouthY, 10, 150, 5, R() * TAU, 7);
+        goal(clamp(tx + Math.cos(a) * W * 0.18, W * 0.17, W * 0.83), H * (0.25 + this.skyTop) + Math.sin(a * 1.3) * H * 0.05, pd);
+        rear = 0.3;
+        mix.play('Flying', { rate: 1.3 + 0.35 * rage, fade: 0.4 });
+        if (downbeat() && f && target && m.t > 0.4) {
+          const lost = 1 - m.hp / m.max;
+          if (m.beat % 2 === 0) this.fan(f.bodyX, f.bodyY, 4 + Math.round(3 * lost), 0.6, 220, FEATHER, undefined, 7);
+          else for (const w of f.wings) this.fan(w.x, w.y, 2 + rage, 0.24, 240, FEATHER, undefined, 7);
+          this.shed(f.bodyX, f.bodyY, 2, 160);
+          this.hostApi.sound.playDragonWings(1);
         }
-        if (m.t > (m.cycle % 3 === 0 ? 4.5 : 3.2)) {
-          const order: MidMode[] = ['rise', 'strafe', 'slamWarn', 'rise', 'strafe'];
+        if (m.t > (m.cycle % 3 === 0 ? 4.4 : 3.2)) {
+          const order: MidMode[] = ['climb', 'diveWarn', 'feast', 'strafe', 'climb', 'diveWarn', 'strafe'];
           go(order[m.cycle % order.length]);
           m.cycle++;
-          if ((m.mode as MidMode) === 'slamWarn' && target) {
-            m.aimSX = target.x;
-            m.aimSY = target.y;
+          const next = m.mode as MidMode;
+          if (next === 'diveWarn') {
+            m.dives = 1 + rage;
+            lockOn();
           }
-          if ((m.mode as MidMode) === 'strafe') {
-            m.strafeDir = R() < 0.5 ? 1 : -1;
-            const w0 = worldAt(m.strafeDir > 0 ? -W * 0.15 : W * 1.15, H * 0.24, pd);
-            m.x = w0.x;
-            m.y = w0.y;
-            m.depth = pd * 1.1;
+          if (next === 'strafe') m.strafeDir = m.x > 0 ? 1 : -1;
+          if (next === 'feast') {
+            Object.assign(this.wreck, { on: true, x: W * (tx < W / 2 ? 0.6 : 0.4), y: -H * 0.25, vy: 0, rot: R() * TAU });
+            m.taunt = (['Idle_ScratchL', 'Idle_ScratchR', 'BR_Idle_ScratchL', 'BR_Idle_ScratchR', 'BR_Idle3', 'Idle3', 'BR_Sitting', 'Sitting', 'BR_Idle1', 'BR_Idle2', 'Idle1', 'Idle2'] as VultureClip[])[Math.floor(R() * 12)];
           }
         }
         break;
       }
-      case 'rise': {
-        // climbs up beside the target to the flight plane, then hovers and breathes
-        const side = target && target.x < W / 2 ? 1 : -1;
-        const w = worldAt(clamp((target ? target.x : W / 2) + side * W * 0.28, W * 0.18, W * 0.82), H * 0.26, pd);
-        m.tx = w.x;
-        m.ty = w.y;
-        m.td = pd;
+      case 'climb': {
+        // up beside the target, winding up
+        goal(clamp(tx + (tx < W / 2 ? 1 : -1) * W * 0.12, W * 0.25, W * 0.75), H * (0.25 + this.skyTop * 0.6), pd * 0.9);
+        rear = 0.75;
         maxSpd = 12;
         steer = 3;
-        if (m.t > 1.6) {
-          go('breath');
-          this.hostApi.sound.playBossRoar();
-          this.hostApi.sound.playBreathSweep(false, 2.4);
+        mix.play('Fly_Up', { rate: 0.9, fade: 0.35 });
+        if (m.t > 1.1) {
+          go('gust');
+          this.screech();
         }
         break;
       }
-      case 'breath': {
+      case 'gust': {
+        // reared right up, he beats a storm at them: every stroke is a wall of feathers with one gap, and wind that
+        // shoves the jets back
         m.tx = m.x;
         m.ty = m.y;
-        m.td = pd;
+        m.td = pd * 0.9;
         maxSpd = 2;
-        if (m.frame && m.t < 2.5) {
-          m.fireT -= dt;
-          while (m.fireT <= 0) {
-            m.fireT += 1 / 70;
-            const f = take(this.fire);
-            if (!f) break;
-            const a = Math.atan2(m.frame.dirY, m.frame.dirX) + (R() - 0.5) * 0.36;
-            const v = (360 + R() * 120) * u;
-            f.on = true;
-            f.x = m.frame.mouthX;
-            f.y = m.frame.mouthY;
-            f.vx = Math.cos(a) * v;
-            f.vy = Math.sin(a) * v;
-            f.r = 7 * u;
-            f.grow = 24 * u;
-            f.life = 0;
-            f.c = 5;
-          }
+        rear = 1;
+        mix.play('Fly_Up', { rate: 1.15 + 0.2 * rage, fade: 0.2 });
+        if (downbeat() && f && m.t < 3.4) {
+          const ang = this.aimAt(f.bodyX, f.bodyY);
+          const n = 13 + 2 * rage;
+          const gap = 2 + Math.floor(R() * (n - 5));
+          for (let i = 0; i < n; i++) if (i < gap || i > gap + 2) this.bullet(f.bodyX, f.bodyY, ang + (i / (n - 1) - 0.5) * 2, 215, FEATHER, 7);
+          const g = take(this.gusts);
+          if (g) Object.assign(g, { on: true, x: f.bodyX, y: f.bodyY, ang, t: 0 });
+          this.shed(f.bodyX, f.bodyY, 6, 300);
+          this.hostApi.sound.playDragonWings(1);
+          this.shake = Math.max(this.shake, 6);
         }
-        if (m.t > 3.1) go('stalk');
-        break;
-      }
-      case 'slamWarn': {
-        // swings up behind the lens (huge, blurred past the corner), then commits
-        const w = worldAt(m.aimSX < W / 2 ? W * 1.05 : -W * 0.05, -H * 0.1, pd * 0.32);
-        m.tx = w.x;
-        m.ty = w.y;
-        m.td = pd * 0.3;
-        maxSpd = 16;
-        steer = 3.5;
-        if (target && m.t < 0.8) {
-          m.aimSX += (target.x - m.aimSX) * Math.min(1, dt * 5);
-          m.aimSY += (target.y - m.aimSY) * Math.min(1, dt * 5);
-        }
-        if (m.t > 1.25) {
-          go('slam');
-          this.hostApi.sound.playDragonFlyby();
-        }
-        break;
-      }
-      case 'slam': {
-        // dives from beside the lens straight down onto the locked reticle
-        const w = worldAt(m.aimSX, m.aimSY, pd);
-        m.tx = w.x;
-        m.ty = w.y;
-        m.td = pd * 1.02;
-        maxSpd = 30;
-        steer = 6;
-        if (m.depth >= pd * 0.92 && m.t > 0.3) {
-          // impact on the flight plane: shockwave + contact
-          this.shake = Math.max(this.shake, 16);
-          this.ring(m.aimSX, m.aimSY, 18 + Math.round(6 * this.diff), 170, 5, R() * TAU, 7);
-          this.boom(m.aimSX, m.aimSY, 200 * u, 2, 0.6);
-          this.hostApi.sound.playSlam();
-          go('sink');
-        }
-        if (m.t > 1.4) go('sink');
-        break;
-      }
-      case 'sink': {
-        m.td = pd * 1.5;
-        m.tx = m.x + m.vx * 0.3;
-        m.ty = m.y + m.vy * 0.3;
-        maxSpd = 12;
-        if (m.t > 0.7) go('stalk'); // short dip after the slam, then straight back up to the jets
-        if ((m.mode as MidMode) === 'slamWarn' && target) {
-          m.aimSX = target.x;
-          m.aimSY = target.y;
-        }
+        for (const p of this.pilots) if (p.state === 'fly') p.y = Math.min(Math.max(p.y, H * 0.9), p.y + 70 * u * dt);
+        if (m.t > 3.7) go('stalk');
         break;
       }
       case 'strafe': {
-        // sweeps across at the jets' altitude, spitting aimed fireballs
-        const w = worldAt(m.strafeDir > 0 ? W * 1.25 : -W * 0.25, H * 0.24 + Math.sin(m.t * 2) * H * 0.06, pd);
+        // slides off one side, then sweeps across on still wings, over in a barrel roll, raining feathers
+        const d = m.strafeDir;
+        face = 'flight';
+        if (m.t < 1) {
+          goal(d > 0 ? W * 1.3 : -W * 0.3, H * 0.12, pd);
+          maxSpd = 17;
+          mix.play('Flying', { rate: 1.7, fade: 0.3 });
+          break;
+        }
+        const k = m.t - 1;
+        goal(d > 0 ? -W * 0.4 : W * 1.4, H * (0.2 + this.skyTop) + Math.sin(k * 2.2) * H * 0.08, pd * 0.92);
+        maxSpd = 10.5 + 2 * rage;
+        steer = 2.8;
+        mix.play('Fly_Gliding', { fade: 0.35 });
+        const u2 = clamp((k - 1.15) / 0.95, 0, 1);
+        m.spin = -d * TAU * u2 * u2 * (3 - 2 * u2);
+        if (cue(0, 2.15)) this.hostApi.sound.playDragonFlyby();
+        m.fireT -= dt;
+        if (m.fireT <= 0 && f && f.bodyX > 0 && f.bodyX < W) {
+          m.fireT = 0.2 - 0.04 * rage;
+          const w = f.wings[Math.floor(R() * 2)];
+          this.bullet(w.x, w.y, Math.PI / 2 + (R() - 0.5) * 0.5, 150 + R() * 60, FEATHER, 7);
+          this.shed(w.x, w.y, 1, 90);
+        }
+        if (k > 1 && f && (d > 0 ? f.bodyX < -W * 0.12 : f.bodyX > W * 1.12)) go('stalk');
+        else if (k > 5) go('stalk');
+        break;
+      }
+      case 'diveWarn': {
+        // hard beats up past the lens (huge, past the corner), the ring still following its target
+        goal(m.aimSX < W / 2 ? W * 0.95 : W * 0.05, H * 0.02, pd * 0.34);
+        maxSpd = 17;
+        steer = 3.6;
+        rear = 0.5;
+        mix.play('Fly_Up', { rate: 1.6, fade: 0.25 });
+        if (target && m.t < 0.85) {
+          m.aimSX += (tx - m.aimSX) * Math.min(1, dt * 5);
+          m.aimSY += (ty - m.aimSY) * Math.min(1, dt * 5);
+        }
+        if (m.t > 1.25) {
+          go('dive');
+          mix.play('Fly_Diving', { fade: 0.18 });
+          this.hostApi.sound.playDragonFlyby();
+          this.hostApi.sound.playVultureScreech();
+        }
+        break;
+      }
+      case 'dive': {
+        // wings back, from beside the lens straight down onto the locked ring
+        goal(m.aimSX, m.aimSY, pd * 1.02);
+        face = 'flight';
+        maxSpd = 30;
+        steer = 6;
+        if ((m.depth >= pd * 0.92 && m.t > 0.3) || m.t > 1.4) {
+          this.shake = Math.max(this.shake, 16);
+          this.ring(m.aimSX, m.aimSY, 18 + Math.round(6 * this.diff), 170, FEATHER, R() * TAU, 7);
+          this.boom(m.aimSX, m.aimSY, 200 * u, 2, 0.6);
+          this.shed(m.aimSX, m.aimSY, 14, 320);
+          this.hostApi.sound.playSlam();
+          this.hostApi.sound.playTalonSlash();
+          go('recover');
+          mix.play('Fly_TakeOff', { from: 0.35, rate: 1.5, once: true, fade: 0.22 });
+        }
+        break;
+      }
+      case 'recover': {
+        // a wing-thrashing climb back out; angry, he goes straight up for another one
+        const w = worldAt(clamp(m.aimSX, W * 0.2, W * 0.8), H * 0.28, pd);
         m.tx = w.x;
         m.ty = w.y;
-        m.td = pd;
-        maxSpd = 9.5;
-        steer = 2.6;
-        m.fireT -= dt;
-        if (m.fireT <= 0 && m.frame && m.frame.mouthX > 0 && m.frame.mouthX < W) {
-          m.fireT = 0.42;
-          this.fan(m.frame.mouthX, m.frame.mouthY, 3, 0.4, 230, 5, undefined, 8);
+        m.td = pd * 1.05;
+        maxSpd = 11;
+        if (m.t > 0.9) mix.play('Flying', { rate: 1.5, fade: 0.35 });
+        if (m.t > 1.2) {
+          m.dives--;
+          if (m.dives > 0) {
+            go('diveWarn');
+            lockOn();
+          } else go('stalk');
         }
-        if (m.t > 3.6) go('stalk');
+        break;
+      }
+      case 'feast': {
+        const k = this.wreck;
+        // the wreck drifts in from the top, smoking; he sweeps in and lands on it
+        const home = H * (0.42 + this.skyTop * 0.6);
+        if (m.t < 10.6) {
+          k.y += (home - k.y) * Math.min(1, dt * 1.7);
+          k.x += Math.sin(m.life * 0.8) * 10 * u * dt;
+        }
+        k.rot += dt * 0.12;
+        if (R() < dt * 5) this.sparkBurst(k.x + (R() - 0.5) * 180 * u, k.y + (R() - 0.5) * 70 * u, 3, '#c4b5fd', 120);
+        const depth = pd * 0.76;
+        const here = vultureProject(m.x, m.y, m.depth, W, H);
+        const legs = f && m.t > 1.6 && m.t < 10.8 ? f.feet.y - here.sy : 60 * u;
+        const steps = clamp((m.t - 3.7) / 0.8, 0, 1) * 34 * u;
+        goal(k.x, Math.max(H * 0.17, k.y - 26 * u + steps - legs), depth);
+        maxSpd = 12;
+        steer = 4;
+        face = 'front';
+        rear = m.t < 1.3 ? 0.4 : 0.85;
+        const hungry = m.t > 5.9 && m.t < 9;
+        if (cue(0, 0)) {
+          mix.play('Fly_Gliding', { fade: 0.4 });
+          this.radio.play(this.lines(S_MID_FEAST));
+        } else if (cue(1, 1.3)) mix.play('Fly_Landing', { from: 1.35, rate: 1.1, once: true, fade: 0.35 });
+        else if (cue(2, 3)) {
+          this.shake = Math.max(this.shake, 6);
+          mix.play(tx > k.x ? 'Turn_Left' : 'Turn_Right', { once: true, rate: 1.4, fade: 0.25 });
+        } else if (cue(3, 3.7)) mix.play(rage ? 'Walk2' : 'Walk1', { fade: 0.25 }); // a few steps down to the meat
+        else if (cue(4, 4.5)) mix.play(rage ? 'Idle_Angry' : m.taunt, { once: true, from: 0.4, fade: 0.35 });
+        else if (cue(5, 5.6)) mix.play('Eating', { rate: 1.25, fade: 0.35, from: 0 });
+        else if (cue(6, 9)) {
+          mix.play('Attack', { once: true, rate: 1.25, fade: 0.2 });
+        } else if (cue(7, 9.7)) {
+          this.screech();
+          if (f) this.ring(f.mouthX, f.mouthY, 20 + 6 * rage, 165, FEATHER, R() * TAU, 7);
+        } else if (cue(8, 10.6)) mix.play('Fly_TakeOff', { from: 0.3, rate: 1.4, once: true, fade: 0.2 });
+        else if (cue(9, 11.1)) {
+          this.breakWreck();
+          this.dropCapsule(k.x, k.y);
+        }
+        // tearing off scrap and flinging it over his shoulder
+        m.fireT -= dt;
+        if (hungry && f && m.fireT <= 0) {
+          m.fireT = 0.72 - 0.17 * rage;
+          for (let i = 0; i < 3; i++) {
+            const b = this.bullet(f.mouthX, f.mouthY, -Math.PI / 2 + (R() - 0.5) * 2.1, 170 + R() * 80, 4, 8);
+            if (b) b.ay = 210 * u;
+          }
+          this.sparkBurst(f.mouthX, f.mouthY, 8, '#c4b5fd', 220);
+          this.hostApi.sound.playTalonSlash();
+        }
+        if (m.t > 11.9) go('stalk');
+        break;
+      }
+      case 'rage': {
+        // right up to the lens, wings flared, screaming
+        goal(W / 2, H * 0.36, pd * 0.62);
+        maxSpd = 14;
+        steer = 4;
+        rear = 1.1;
+        if (cue(0, 0)) mix.play('Fly_Up', { rate: 1.3, fade: 0.25 });
+        else if (cue(1, 0.6)) {
+          this.screech();
+          if (f) this.shed(f.bodyX, f.bodyY, 24, 330);
+        } else if (cue(2, 1.5)) this.screech();
+        if (m.t > 2.4) {
+          go('diveWarn');
+          m.dives = 2;
+          lockOn();
+        }
         break;
       }
       case 'die': {
-        m.td = m.depth + 30;
+        // thrown over on his back, then down into the gorge, turning slowly, feathers everywhere
+        m.td = m.depth + (m.t < 0.8 ? 0 : 30);
         m.tx = m.x;
-        m.ty = m.y - 2;
-        maxSpd = 20;
+        m.ty = m.y - (m.t < 0.8 ? 0 : 2);
+        maxSpd = m.t < 0.8 ? 3 : 18;
+        m.spinV += ((m.t < 0.7 ? 0 : 3.4) - m.spinV) * Math.min(1, dt * 2);
         m.heading += m.spinV * dt;
-        if (R() < dt * 9 && m.frame) this.boom(m.frame.bodyX + (R() - 0.5) * m.frame.spanPx * 0.4, m.frame.bodyY + (R() - 0.5) * m.frame.spanPx * 0.2, 90 * u * (pd / m.depth), 0, 0.5);
-        if (m.t > 3.2) {
-          if (m.frame) this.boom(m.frame.bodyX, m.frame.bodyY, 160 * u * (pd / m.depth), 1, 0.9);
+        if (m.t > 2.2) mix.play('Dead', { fade: 0.4 });
+        if (f && R() < dt * 14) this.shed(f.bodyX, f.bodyY, 1, 130);
+        if (m.t > 0.8 && R() < dt * 6 && f) this.boom(f.bodyX + (R() - 0.5) * f.spanPx * 0.4, f.bodyY + (R() - 0.5) * f.spanPx * 0.2, 90 * u * (pd / m.depth), 0, 0.5);
+        if (m.t > 3.8) {
+          if (f) this.boom(f.bodyX, f.bodyY, 160 * u * (pd / m.depth), 1, 0.9);
           this.hostApi.sound.playShmupBoom(true);
-          m.on = false;
-          this.endMid();
-        }
-        break;
-      }
-      case 'flee': {
-        m.td = pd * 6;
-        m.tx = m.x;
-        m.ty = m.y + 4;
-        maxSpd = 14;
-        if (m.t > 2.6) {
-          m.on = false;
           this.endMid();
         }
         break;
       }
     }
-    // no escape: Chovar ko Putali stays in the fight until the squadron brings him down (the waves wait for him)
+    mix.update(dt);
+    // no escape: Chovar ko Giddha stays in the fight until the squadron brings him down (the waves wait for him)
     // steering (world units / s)
-    const dx = m.tx - m.x;
-    const dy = m.ty - m.y;
-    const dd = m.td - m.depth;
     const k = Math.min(1, dt * steer);
-    m.vx += (clamp(dx * 1.6, -maxSpd, maxSpd) - m.vx) * k;
-    m.vy += (clamp(dy * 1.6, -maxSpd, maxSpd) - m.vy) * k;
-    m.vd += (clamp(dd * 1.8, -maxSpd * 2.2, maxSpd * 2.2) - m.vd) * k;
+    m.vx += (clamp((m.tx - m.x) * 1.6, -maxSpd, maxSpd) - m.vx) * k;
+    m.vy += (clamp((m.ty - m.y) * 1.6, -maxSpd, maxSpd) - m.vy) * k;
+    m.vd += (clamp((m.td - m.depth) * 1.8, -maxSpd * 2.2, maxSpd * 2.2) - m.vd) * k;
     m.x += m.vx * dt;
     m.y += m.vy * dt;
     m.depth = Math.max(pd * 0.22, m.depth + m.vd * dt);
-    // heading follows the screen-space velocity (breathing: turns toward the target instead)
-    let wantH = m.heading;
-    if (m.mode === 'breath' && target) {
-      const tdx = tw.x - m.x;
-      const tdy = tw.y - m.y;
-      wantH = Math.atan2(-tdx, tdy) + Math.sin(m.t * 2.2) * 0.35; // sweeping the flame
-    } else if (Math.hypot(m.vx, m.vy) > 0.8) {
-      wantH = Math.atan2(-m.vx, m.vy);
-    }
     if (m.mode !== 'die') {
-      let dh = wantH - m.heading;
-      while (dh > Math.PI) dh -= TAU;
-      while (dh < -Math.PI) dh += TAU;
-      const turn = clamp(dh, -dt * 3.2, dt * 3.2);
+      // hovering he keeps his eyes on the jets, travelling he points the way he flies
+      let wantH = Math.PI;
+      if (face === 'flight') wantH = Math.hypot(m.vx, m.vy) > 0.8 ? Math.atan2(-m.vx, m.vy) : m.heading;
+      else if (face === 'target') {
+        const p = vultureProject(m.x, m.y, m.depth, W, H);
+        wantH = Math.PI + clamp(Math.atan2(p.sx - tx, Math.max(60 * u, ty - p.sy)), -0.6, 0.6) * -1;
+      }
+      const dh = Math.atan2(Math.sin(wantH - m.heading), Math.cos(wantH - m.heading));
+      const turn = clamp(dh * Math.min(1, dt * 5), -dt * 3.6, dt * 3.6);
       m.heading += turn;
-      m.roll += (clamp(-(turn / Math.max(dt, 1e-3)) * 0.32, -0.75, 0.75) - m.roll) * Math.min(1, dt * 4);
+      // into the turn when flying, into the drift when hovering
+      const bank = face === 'flight' ? -(turn / Math.max(dt, 1e-3)) * 0.34 : m.mode === 'feast' && m.t > 1.6 ? 0 : m.vx * 0.055;
+      m.roll += (clamp(bank, -0.8, 0.8) - m.roll) * Math.min(1, dt * 4);
     }
-    m.pitch += (clamp(-m.vd * 0.07, -0.85, 0.9) - m.pitch) * Math.min(1, dt * 3);
-    // contact + bullets: only while it is at the jets' altitude
-    if (m.frame && this.midInPlane() && m.mode !== 'die' && m.mode !== 'flee') {
-      const rr = m.frame.spanPx * 0.16;
+    const wantP = m.mode === 'die' ? 0 : rear ?? clamp(-m.vd * 0.07, -0.95, 0.9);
+    m.pitch += (wantP - m.pitch) * Math.min(1, dt * 3.4);
+    // contact: only while he is at the jets' altitude
+    if (m.frame && this.midInPlane() && m.mode !== 'die' && m.mode !== 'enter' && m.mode !== 'rage') {
+      const rr = m.frame.spanPx * 0.15;
       for (const p of this.pilots) {
         if ((p.x - m.frame.bodyX) ** 2 + (p.y - m.frame.bodyY) ** 2 < (rr + 10 * u) ** 2) this.hitPilot(p);
       }
+    }
+  }
+
+  private updatePlumes(dt: number): void {
+    for (const p of this.plumes) {
+      if (!p.on) continue;
+      p.t += dt;
+      if (p.t > p.life) {
+        p.on = false;
+        continue;
+      }
+      // caught by the air, then rocking down with the wind of the flight
+      const drag = 1 - Math.min(1, dt * 2.2);
+      p.vx *= drag;
+      p.vy = p.vy * drag + 95 * this.u * dt;
+      p.x += (p.vx + Math.sin(p.t * 4 + p.k * 9) * 26 * this.u) * dt;
+      p.y += p.vy * dt;
+      p.a += p.va * dt;
+    }
+    for (const g of this.gusts) {
+      if (g.on && (g.t += dt) > 0.75) g.on = false;
     }
   }
 
@@ -1454,11 +1667,11 @@ export class ShmupStage {
   private midCineTarget(zoom: number): CineTarget | null {
     const m = this.mid;
     if (!m.on) return null;
-    const p = chovarProject(m.x, m.y, m.depth, this.W, this.H);
+    const p = vultureProject(m.x, m.y, m.depth, this.W, this.H);
     return { x: p.sx, y: p.sy, zoom };
   }
 
-  /** Chovar ko Putali's face (his mouth on the 3D frame), else his body */
+  /** Chovar ko Giddha's face (his beak on the 3D frame), else his body */
   private midFaceTarget(zoom: number, roll: number): CineTarget | null {
     const f = this.mid.frame;
     if (this.mid.on && f) return { x: f.mouthX * 0.7 + f.bodyX * 0.3, y: f.mouthY * 0.7 + f.bodyY * 0.3, zoom, roll };
@@ -1487,6 +1700,7 @@ export class ShmupStage {
 
   private endMid(): void {
     this.mid.on = false;
+    this.wreck.on = false;
     if (this.phase === 'midboss') this.phase = 'flight';
   }
 
@@ -1673,6 +1887,10 @@ export class ShmupStage {
     const W = this.W;
     const H = this.H;
     const u = this.u;
+    if (this.slowT > 0) {
+      this.slowT -= dt;
+      dt *= this.slowT > 0.25 ? 0.3 : 0.3 + 0.7 * (1 - Math.max(0, this.slowT) / 0.25);
+    }
     this.time += dt;
     this.midVoice?.update(dt, this.phase === 'midboss' && this.mid.on && !this.mid.defeated);
     if (this.phase === 'boss' && this.boss.on && this.boss.mode === 'fight') {
@@ -2060,7 +2278,7 @@ export class ShmupStage {
     const H = this.H;
     const pd = planeDepth(W, H);
     const mid = this.mid;
-    const midHit = mid.on && mid.frame && this.midInPlane() && mid.mode !== 'die' && mid.mode !== 'flee';
+    const midHit = mid.on && mid.frame && this.midInPlane() && mid.mode !== 'die';
     const midR = mid.frame ? mid.frame.spanPx * 0.22 : 0;
     const b = this.boss;
     const bossHit = b.on && b.mode === 'fight';
@@ -2225,39 +2443,7 @@ export class ShmupStage {
       }
     }
     this.liveBullets = live;
-    // dragon fire: grows and fades
-    for (const f of this.fire) {
-      if (!f.on) continue;
-      f.life += dt;
-      f.x += f.vx * dt;
-      f.y += f.vy * dt;
-      f.vx *= 1 - Math.min(1, dt * 0.9);
-      f.vy *= 1 - Math.min(1, dt * 0.9);
-      f.r += f.grow * dt;
-      if (f.life > 1.15 || f.x < -60 || f.x > W + 60 || f.y < -60 || f.y > H + 60) {
-        f.on = false;
-        continue;
-      }
-      if (f.life < 0.95) {
-        for (const p of this.pilots) {
-          if (p.state !== 'fly' || p.invuln > 0 || p.shield > 0) continue;
-          const rr = hitR + f.r * 0.5;
-          if ((p.x - f.x) ** 2 + (p.y - f.y) ** 2 < rr * rr) this.hitPilot(p);
-        }
-      }
-    }
-    // fireballs climbing from the deep dragon: harmless until they reach the jets' altitude, then burst
-    for (const r of this.rise) {
-      if (!r.on) continue;
-      r.t += dt;
-      if (r.t >= r.dur) {
-        r.on = false;
-        if (this.combatOn()) {
-          this.ring(r.x1, r.y1, 8, 140, 5, R() * TAU, 7);
-          this.boom(r.x1, r.y1, 70 * u, 2, 0.4);
-        }
-      }
-    }
+    this.updatePlumes(dt);
   }
 
   private updateFx(dt: number): void {
@@ -2321,32 +2507,35 @@ export class ShmupStage {
     this.drawBackground(ctx);
     const pd = planeDepth(W, H);
     const m = this.mid;
-    let midFrame: ChovarFrame | null = null;
+    let midFrame: VultureFrame | null = null;
     if (m.on) {
-      midFrame = renderChovar(W, H, 1 / 60, {
-        x: m.x, y: m.y, depth: m.depth, heading: m.heading, pitch: m.pitch, roll: m.roll,
-        flapRate: m.mode === 'breath' ? 0.7 : m.vd < -2 ? 1.6 : m.vd > 3 ? 0.5 : 1,
-        flapAmp: m.mode === 'breath' ? 0.32 : m.vd < -2 ? 0.62 : 0.48,
-        glide: m.vd > 3 || m.mode === 'slam' ? 1 : 0,
+      // the body rises a touch on every downstroke
+      const flap = this.midMix.clip === 'Flying' || this.midMix.clip === 'Fly_Up' ? -Math.cos((this.midMix.time / clipLength(this.midMix.clip)) * TAU) * 0.14 : 0;
+      midFrame = renderVulture(W, H, {
+        x: m.x, y: m.y + flap, depth: m.depth, heading: m.heading, pitch: m.pitch, roll: m.roll + m.spin, mix: this.midMix,
         hurt: m.hurt > 0 && Math.floor(this.time * 16) % 2 === 0 ? 1 : 0, // flickers, so a steady laser doesn't paint him solid red
       });
       m.frame = midFrame;
     }
-    if (midFrame && m.depth >= pd) this.drawMid(ctx, midFrame, pd);
+    const far = m.depth >= pd && m.mode !== 'feast';
+    if (midFrame && far) this.drawMid(ctx, midFrame, pd);
     this.drawGroundFog(ctx);
     this.drawGroundShadows(ctx, midFrame, pd); // over the haze: under it they washed out to nothing
-    this.drawRiseBalls(ctx, pd);
     this.drawEnemies(ctx);
     this.drawBoss(ctx);
+    // feasting he sits on the wreck, under the jets' shots and the bullets
+    this.drawWreck(ctx);
+    if (midFrame && m.mode === 'feast') this.drawMid(ctx, midFrame, pd);
     this.drawCapsules(ctx);
     this.drawShots(ctx);
     if (!this.show.on || this.show.released) this.drawPilots(ctx); // the showcase renders the squadron itself
     this.eagle.draw(ctx);
     this.drawCloudLayer(ctx);
+    this.drawPlumes(ctx);
     this.drawBullets(ctx);
     this.drawStarsAndFx(ctx);
-    if (midFrame && m.depth < pd) this.drawMid(ctx, midFrame, pd);
-    if (m.on && m.mode === 'slamWarn') this.drawReticle(ctx, m.aimSX, m.aimSY, m.t);
+    if (midFrame && !far && m.mode !== 'feast') this.drawMid(ctx, midFrame, pd);
+    if (m.on && (m.mode === 'diveWarn' || m.mode === 'dive')) this.drawReticle(ctx, m.aimSX, m.aimSY, m.t);
     ctx.restore();
     this.cine.drawBars(ctx, W, H);
     if (this.show.on) {
@@ -2401,7 +2590,7 @@ export class ShmupStage {
   }
 
   /**
-   * Low ground haze drifting over the jungle, under the jets' altitude: anything diving deep (Chovar ko Putali)
+   * Low ground haze drifting over the jungle, under the jets' altitude: anything diving deep (Chovar ko Giddha)
    * fades into it. One small cached noise-blob texture (1/4 res, seamless), stretched over the screen twice with
    * different drifts: a handful of drawImage calls a frame.
    */
@@ -2483,10 +2672,10 @@ export class ShmupStage {
   }
 
   /**
-   * Stencil shadows on the jungle far below: every jet, enemy craft, the alien ship and Chovar ko Putali cast their
+   * Stencil shadows on the jungle far below: every jet, enemy craft, the alien ship and Chovar ko Giddha cast their
    * true silhouette, offset right and a little down along the low sun (so even jets at the bottom edge keep theirs on screen), shrunk by the drop to the terrain.
    */
-  private drawGroundShadows(ctx: CanvasRenderingContext2D, midFrame: ChovarFrame | null, pd: number): void {
+  private drawGroundShadows(ctx: CanvasRenderingContext2D, midFrame: VultureFrame | null, pd: number): void {
     const u = this.u;
     const dx = 128 * u;
     const dy = 62 * u;
@@ -2497,7 +2686,7 @@ export class ShmupStage {
       const terrain = pd * 6;
       const near = clamp(m.depth / terrain, 0, 1); // 1 = skimming the canopy: the shadow tucks in under him
       this.midShadow.capture(midFrame.canvas, 0, 0, midFrame.srcW, midFrame.srcH, this.W, this.H);
-      const mp = chovarProject(m.x, m.y, m.depth, this.W, this.H);
+      const mp = vultureProject(m.x, m.y, m.depth, this.W, this.H);
       const k = K + (1 - K) * near;
       const ox = mp.sx + dx * 1.4 * (1 - near);
       const oy = mp.sy + dy * 1.4 * (1 - near);
@@ -2533,13 +2722,131 @@ export class ShmupStage {
     }
   }
 
-  private drawMid(ctx: CanvasRenderingContext2D, f: ChovarFrame, pd: number): void {
+  private drawMid(ctx: CanvasRenderingContext2D, f: VultureFrame, pd: number): void {
     const m = this.mid;
     ctx.save();
     // diving below the jets he melts into the ground haze (the 3D fog tints him, this fades him out)
     const sink = clamp((m.depth - pd * 1.15) / (pd * 2.6), 0, 1);
     if (sink > 0) ctx.globalAlpha = 1 - 0.82 * sink * sink * (3 - 2 * sink);
+    // at full speed he drags a blur behind him
+    if (m.mode === 'dive' || m.mode === 'strafe' || (m.mode === 'diveWarn' && m.t > 0.3)) {
+      const a = ctx.globalAlpha;
+      for (let k = 3; k >= 1; k--) {
+        const q = vultureProject(m.x - m.vx * 0.022 * k, m.y - m.vy * 0.022 * k, Math.max(pd * 0.2, m.depth - m.vd * 0.022 * k), this.W, this.H);
+        const p = vultureProject(m.x, m.y, m.depth, this.W, this.H);
+        const z = q.pxPerUnit / p.pxPerUnit;
+        ctx.globalAlpha = a * (0.26 - k * 0.06);
+        ctx.drawImage(f.canvas, 0, 0, f.srcW, f.srcH, q.sx - p.sx * z, q.sy - p.sy * z, this.W * z, this.H * z);
+      }
+      ctx.globalAlpha = a;
+    }
     ctx.drawImage(f.canvas, 0, 0, f.srcW, f.srcH, 0, 0, this.W, this.H);
+    ctx.restore();
+  }
+
+  /** a feather, quill to the left: `sharp` = the glowing-edged ones that cut, else a plain loose one */
+  private mkFeather(sharp: boolean): HTMLCanvasElement {
+    const c = document.createElement('canvas');
+    c.width = 96;
+    c.height = 32;
+    const g = c.getContext('2d');
+    if (!g) return c;
+    const vane = () => {
+      g.beginPath();
+      g.moveTo(16, 16);
+      g.quadraticCurveTo(44, 3, 90, 15);
+      g.quadraticCurveTo(48, 31, 16, 16);
+      g.closePath();
+    };
+    if (sharp) {
+      g.shadowColor = '#ff8a1f';
+      g.shadowBlur = 9;
+      g.fillStyle = '#ffb45a';
+      vane();
+      g.fill();
+      g.fill();
+      g.shadowBlur = 0;
+      g.lineWidth = 3;
+      g.strokeStyle = '#fff3cf';
+      vane();
+      g.stroke();
+    }
+    const gr = g.createLinearGradient(16, 0, 90, 0);
+    gr.addColorStop(0, '#8b6a48');
+    gr.addColorStop(0.55, '#4c3626');
+    gr.addColorStop(1, '#1d1512');
+    g.fillStyle = gr;
+    vane();
+    g.fill();
+    g.strokeStyle = sharp ? '#ffe0a3' : '#c9ad87';
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.moveTo(5, 17);
+    g.quadraticCurveTo(48, 14, 86, 15.5);
+    g.stroke();
+    return c;
+  }
+
+  private drawFeather(ctx: CanvasRenderingContext2D, spr: HTMLCanvasElement, x: number, y: number, a: number, len: number): void {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    ctx.save();
+    ctx.transform(c, s, -s, c, x, y);
+    ctx.drawImage(spr, -len * 0.55, -len / 6, len, len / 3);
+    ctx.restore();
+  }
+
+  /** loose feathers and the wind off his wings (for show: neither hurts) */
+  private drawPlumes(ctx: CanvasRenderingContext2D): void {
+    const u = this.u;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const g of this.gusts) {
+      if (!g.on) continue;
+      const k = g.t / 0.75;
+      for (let i = 0; i < 3; i++) {
+        const r = (90 + k * 620 - i * 46) * u;
+        if (r < 40 * u) continue;
+        ctx.strokeStyle = `rgba(235, 245, 255, ${(0.3 * (1 - k) * (1 - i * 0.25)).toFixed(3)})`;
+        ctx.lineWidth = (12 - i * 3) * u * (1 - k * 0.6);
+        ctx.beginPath();
+        ctx.arc(g.x, g.y, r, g.ang - 0.75 + i * 0.12, g.ang + 0.75 - i * 0.12);
+        ctx.stroke();
+      }
+    }
+    if (this.plumeSprite) {
+      for (const p of this.plumes) {
+        if (!p.on) continue;
+        ctx.globalAlpha = 0.75 * Math.min(1, (p.life - p.t) * 2);
+        // turning over as it falls: it narrows and widens
+        this.drawFeather(ctx, this.plumeSprite, p.x, p.y, p.a, 40 * u * p.k * (0.55 + 0.45 * Math.abs(Math.cos(p.t * 3 + p.k * 5))));
+      }
+    }
+    ctx.restore();
+  }
+
+  /** the alien wreck he feasts on: the saucer-carrier, dark and tilted, burning */
+  private drawWreck(ctx: CanvasRenderingContext2D): void {
+    const k = this.wreck;
+    const spr = this.enemyFrames[ENEMY_FRAME.carrier];
+    if (!k.on || !spr) return;
+    const u = this.u;
+    const w = 330 * u;
+    ctx.save();
+    ctx.translate(k.x, k.y);
+    ctx.scale(1, 0.6);
+    ctx.rotate(k.rot);
+    ctx.drawImage(spr, -w / 2, (-w / 2) * (spr.height / spr.width), w, w * (spr.height / spr.width));
+    ctx.restore();
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 5; i++) {
+      const a = i * 1.9;
+      const f = 0.5 + 0.5 * Math.sin(this.time * (9 + i) + i * 2);
+      const s = (34 + 22 * f) * u;
+      ctx.globalAlpha = 0.35 + 0.3 * f;
+      ctx.drawImage(this.orbs[5], k.x + Math.cos(a) * 110 * u - s / 2, k.y + Math.sin(a) * 52 * u - s / 2 - 8 * u, s, s);
+    }
     ctx.restore();
   }
 
@@ -2564,31 +2871,6 @@ export class ShmupStage {
     ctx.textAlign = 'center';
     ctx.fillText('INCOMING!', x, y - r - 10 * u);
     ctx.restore();
-  }
-
-  private drawRiseBalls(ctx: CanvasRenderingContext2D, pd: number): void {
-    const orb = this.orbs[5];
-    for (const r of this.rise) {
-      if (!r.on) continue;
-      const k = r.t / r.dur;
-      const depth = r.d0 + (pd - r.d0) * k;
-      const x = r.x0 + (r.x1 - r.x0) * k;
-      const y = r.y0 + (r.y1 - r.y0) * k;
-      const size = 34 * this.u * (pd / depth) * (1 + 0.5 * Math.sin(r.t * 30) * 0.2);
-      ctx.save();
-      ctx.globalAlpha = 0.5 + 0.5 * k;
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.drawImage(orb, x - size, y - size, size * 2, size * 2);
-      ctx.restore();
-      // landing marker on the flight plane
-      ctx.save();
-      ctx.strokeStyle = `rgba(255,120,40,${0.25 + 0.5 * k})`;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(r.x1, r.y1, 26 * this.u * (1.2 - k * 0.6), 0, TAU);
-      ctx.stroke();
-      ctx.restore();
-    }
   }
 
   private drawEnemies(ctx: CanvasRenderingContext2D): void {
@@ -2912,20 +3194,13 @@ export class ShmupStage {
   private drawBullets(ctx: CanvasRenderingContext2D): void {
     for (const b of this.bullets) {
       if (!b.on) continue;
+      if (b.c === FEATHER) {
+        if (this.featherSprite) this.drawFeather(ctx, this.featherSprite, b.x, b.y, Math.atan2(b.vy, b.vx), b.r * 7);
+        continue;
+      }
       const s = b.r * 2.6;
       ctx.drawImage(this.orbs[b.c], b.x - s / 2, b.y - s / 2, s, s);
     }
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const orb = this.orbs[5];
-    for (const f of this.fire) {
-      if (!f.on) continue;
-      const k = f.life / 1.15;
-      ctx.globalAlpha = Math.max(0, 1 - k * k);
-      const s = f.r * 2.4;
-      ctx.drawImage(orb, f.x - s / 2, f.y - s / 2, s, s);
-    }
-    ctx.restore();
   }
 
   private drawStarsAndFx(ctx: CanvasRenderingContext2D): void {
@@ -3048,7 +3323,7 @@ export class ShmupStage {
       ctx.fillText(`JET x${p.info.p.lives}`, x + colW - 6, y + 31 * u);
     });
     // boss / mid-boss bars, else flight progress
-    // portrait: a wider bar so long boss names (CHOVAR KO PUTALI  (OUT OF REACH)) fit over it
+    // portrait: a wider bar so long boss names (CHOVAR KO GIDDHA  (OUT OF REACH)) fit over it
     const barW = this.skyTop > 0 ? Math.min(W * 0.84, 560 * u) : Math.min(W * 0.5, 560 * u);
     const bx = (W - barW) / 2;
     // portrait: below the HUD boxes (and below the radio box when it has no dock and sits up top)
@@ -3074,8 +3349,8 @@ export class ShmupStage {
       // the 25% retreat threshold
       ctx.fillStyle = '#facc15';
       ctx.fillRect(bx + barW * 0.25 - 1, by + 6 * u, 2, 13 * u);
-    } else if (this.mid.on && !this.mid.defeated && this.mid.mode !== 'flee') {
-      bar(this.midInPlane() ? 'CHOVAR KO PUTALI' : 'CHOVAR KO PUTALI  (OUT OF REACH)', this.mid.hp / this.mid.max, '#fb923c');
+    } else if (this.mid.on && !this.mid.defeated) {
+      bar(this.midInPlane() ? 'CHOVAR KO GIDDHA' : 'CHOVAR KO GIDDHA  (OUT OF REACH)', this.mid.hp / this.mid.max, '#fb923c');
     } else if (this.combatOn()) {
       ctx.fillStyle = 'rgba(2,6,23,0.55)';
       ctx.fillRect(bx, by + 8 * u, barW, 5 * u);

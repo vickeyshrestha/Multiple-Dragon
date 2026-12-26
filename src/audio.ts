@@ -1143,6 +1143,45 @@ export class SoundEngine {
     for (let i = 0; i < 6; i++) this.sfxNoise(now + i * 0.045, 0.04, 'bandpass', 900 + Math.random() * 500, 0.9, 0.05, 0.004);
   }
 
+  /** The giant vulture: a harsh, broken scream over a deep rasp; dying, it falls away. */
+  playVultureScreech(dying = false): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dur = dying ? 2 : 1.25;
+    for (const [f0, f1, peak] of [[1250, dying ? 330 : 820, 0.16], [410, dying ? 95 : 240, 0.2]] as const) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f0 * 0.7, now);
+      o.frequency.linearRampToValueAtTime(f0, now + 0.12);
+      o.frequency.exponentialRampToValueAtTime(f1, now + dur);
+      const rasp = ctx.createOscillator();
+      rasp.type = 'square';
+      rasp.frequency.value = 27;
+      const raspG = ctx.createGain();
+      raspG.gain.value = f0 * 0.09;
+      rasp.connect(raspG);
+      raspG.connect(o.frequency);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = f0 * 1.6;
+      bp.Q.value = 0.8;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(peak, now + 0.05);
+      g.gain.setValueAtTime(peak, now + dur * 0.55);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      o.connect(bp);
+      bp.connect(g);
+      g.connect(ctx.destination);
+      o.start(now);
+      rasp.start(now);
+      o.stop(now + dur + 0.05);
+      rasp.stop(now + dur + 0.05);
+    }
+    this.sfxNoise(now, dur * 0.8, 'bandpass', 1900, 0.8, 0.13, 0.03);
+  }
+
   /** The golden eagle's scream: a raspy, falling kee-eeer with a shrill vibrato. */
   playEagleScreech(): void {
     const ctx = this.ensureCtx();
