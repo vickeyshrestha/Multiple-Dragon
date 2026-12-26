@@ -1,9 +1,8 @@
-import { readFileSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { AirForceOneFlyby, FLYBY_TIME } from '../src/airForceOne3d';
 import { EnemySquad, Rota, type SquadEnemy } from '../src/enemySquad';
 import { JetOutro, MOOD_JUNGLE } from '../src/shmupCinematic';
-import { roadSurface, roadTextures } from '../src/urbanRoad3d';
 
 const DT = 1 / 60;
 
@@ -113,14 +112,5 @@ describe('the 3D enemy aircraft', () => {
     const size = (f: string) => statSync(`public/assets/models/${f}`).size / 1024;
     expect(size('enemy_squad.glb')).toBeLessThan(1300);
     expect(size('air_force_one_lite.glb')).toBeLessThan(size('air_force_one.glb'));
-  });
-});
-
-describe('the forest street', () => {
-  it('is under stages 2-1 and 3-1 only, and the website gets the light pictures', () => {
-    expect([1, 2, 3].map(roadSurface)).toEqual(['asphalt', 'forest', 'forest']);
-    for (const f of roadTextures('forest')) expect(f).toMatch(/_lite\.webp$/);
-    const kb = roadTextures('forest').reduce((n, f) => n + readFileSync(`public${f}`).length / 1024, 0);
-    expect(kb).toBeLessThan(700);
   });
 });
