@@ -5,7 +5,7 @@
  * Plain 2D users (cutscene cliff, paddy field) read the same decoded images through getPreloadedImage().
  */
 import * as THREE from 'three';
-import { ensureKathmanduTrees } from './kathmanduTrees';
+import { ensureWindTree } from './windTree';
 import { ensureStreetMusicians } from './streetMusicians';
 import { ensureKathmanduFlowers } from './kathmanduFlowers';
 import { ensureChickenModel } from './chicken3d';
@@ -87,8 +87,8 @@ function loadOne(url: string): Promise<HTMLImageElement | null> {
 export function preloadStageTextures(stage: number, timeoutMs = 12000): Promise<void> {
   const list = STAGE_TEXTURES[stage] ?? [];
   const jobs: Promise<unknown>[] = list.map(loadOne);
-  if (stage === 1 || stage === 2 || stage === 3) jobs.push(ensureKathmanduTrees(), ensureKathmanduFlowers()); // street trees + flowers ready before the stage appears
-  if (stage === 4) jobs.push(ensureChickenModel()); // Chitwan street chickens
+  if (stage === 1 || stage === 2 || stage === 3) jobs.push(ensureWindTree('street'), ensureKathmanduFlowers()); // street trees + flowers ready before the stage appears
+  if (stage === 4) jobs.push(ensureChickenModel(), ensureWindTree('chitwan')); // Chitwan street chickens
   if (stage === 1 || stage === 2) jobs.push(ensureStreetMusicians()); // background street musicians
   const all = Promise.all(jobs).then(() => undefined);
   return Promise.race([all, new Promise<void>((r) => setTimeout(r, timeoutMs))]);

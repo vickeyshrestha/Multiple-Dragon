@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { webglPixelRatio, isAppleMobile } from './graphicsSettings';
 import { drawSilhouetteShadow } from './sprites';
 import { ensureKathmanduFlowers, getKathmanduFlowerVariants, type FlowerVariant } from './kathmanduFlowers';
-import { ensureKathmanduTrees, getKathmanduTreeVariants, pickTreeVariant, treeWind, type TreeVariant } from './kathmanduTrees';
+import { blowTrees, CELL_BOTTOM, CELL_TOP, ensureWindTree, getWindTree, TREE_TINTS, TREE_YAWS, treeWind, TreeStudio, WindTreeBatch, type TreeKind, type WindTreeModel } from './windTree';
 
 /**
  * Performance: bake every static mesh under `group` (not under one of the `animated` sub-groups) into ONE mesh per
@@ -63,16 +63,31 @@ interface TreeNode {
   height: number;
 }
 
-/** Stage 1 billboard tree from kathmandu_trees.glb */
-interface BillboardTree {
-  root: THREE.Object3D;
+/** one animated tree along the road (all of them drawn by one WindTreeBatch) */
+interface WindTree {
   worldX: number;
   baseScreenY: number;
   height: number;
-  width: number;
-  seed: number;
-  variant: TreeVariant;
-  flip: 1 | -1;
+  /** half its crown's width, px */
+  half: number;
+  side: number;
+  phase: number;
+  visible: boolean;
+}
+
+/** pictures of trees in a grid on one canvas; `at(i)` = where picture i is */
+export interface TreeSheet {
+  canvas: HTMLCanvasElement;
+  count: number;
+  cols: number;
+  cellW: number;
+  cellH: number;
+}
+/** draw picture `i` of a sheet with its trunk standing at (x, y), the tree `height` px tall */
+export function drawTreeCell(ctx: CanvasRenderingContext2D, sh: TreeSheet, i: number, x: number, y: number, height: number): void {
+  const h = height * (CELL_TOP + CELL_BOTTOM);
+  const w = (h * sh.cellW) / sh.cellH;
+  ctx.drawImage(sh.canvas, (i % sh.cols) * sh.cellW, Math.floor(i / sh.cols) * sh.cellH, sh.cellW, sh.cellH, x - w / 2, y - height * CELL_TOP, w, h);
 }
 
 /** Stage 1 instanced flower (one slot in its variant's InstancedMeshes) */
@@ -102,6 +117,8 @@ interface Leaf2D {
   fade: number;
 }
 
+/** pictures in Chitwan's painted wind loop */
+const FILM_FRAMES = 30;
 const LEAF_POOL = 20;
 const LEAF_COLORS = ['#5E8C31', '#7BA03F', '#C89B3C', '#B5651D'];
 
@@ -154,7 +171,16 @@ export class Foliage3DEngine {
   private dirLight: THREE.DirectionalLight;
   private ambLight: THREE.AmbientLight;
   private trees: TreeNode[] = [];
-  private billboards: BillboardTree[] = [];
+  private windTrees: WindTree[] = [];
+  private batch: WindTreeBatch | null = null;
+  /** one still picture of each side of the tree: its shadow on the street */
+  private sides: HTMLCanvasElement[] = [];
+  /** Stage 2-2: live pictures of a few trees, for its 2D scenery */
+  private live: { studio: TreeStudio; sheet: TreeSheet; trees: Array<{ yaw: number; phase: number; tint: THREE.Color }> } | null = null;
+  /** Chitwan's background trees: the whole wind loop painted once, no polygons at all afterwards */
+  private film: TreeSheet | null = null;
+  /** screen y of the ground at a world x, where the road isn't level (Chitwan's slope) */
+  public groundAt: ((worldX: number) => number) | null = null;
   private flowerBatches: FlowerBatch[] = [];
   private flowerTmp = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(0, 0, 0, 'ZXY'), p: new THREE.Vector3(), s: new THREE.Vector3() };
   private leafPool: Leaf2D[] = Array.from({ length: LEAF_POOL }, () => ({ active: false, x: 0, y: 0, groundY: 0, seed: 0, size: 5, color: LEAF_COLORS[0], rest: 0, fade: 1 }));
@@ -257,6 +283,7 @@ export class Foliage3DEngine {
     this.camera.updateProjectionMatrix();
 
     if (this.renderer) {
+      this.renderer.setPixelRatio(webglPixelRatio());
       this.renderer.setSize(viewW, viewH, false);
     }
     if (changed && this.activeStage !== 5) {
@@ -276,8 +303,12 @@ export class Foliage3DEngine {
 
   private clearAll(): void {
     for (const t of this.trees) this.scene.remove(t.root);
-    for (const b of this.billboards) this.scene.remove(b.root);
-    this.billboards = [];
+    this.batch?.dispose();
+    this.batch = null;
+    this.live?.studio.dispose();
+    this.live = null;
+    this.film = null;
+    this.windTrees = [];
     for (const l of this.leafPool) l.active = false;
     for (const f of this.flowers) this.scene.remove(f.root);
     for (const fb of this.flowerBatches) for (const m of fb.meshes) {
@@ -350,24 +381,18 @@ export class Foliage3DEngine {
           ? [0x22c55e, 0x16a34a, 0x65a30d]
           : [0x16a34a, 0x22c55e, 0x4d7c0f];
 
-    const kathmanduSet = stage === 1 || stage === 2 || stage === 3;
-    if (kathmanduSet) {
-      // Kathmandu, Pokhara & the Stage 3 street: lush leafy billboard trees from the pack (procedural trees only if the pack cannot load)
-      const ready = getKathmanduTreeVariants();
-      if (ready) this.buildBillboardTrees(treePositions, ready);
-      else
-        void ensureKathmanduTrees().then((list) => {
-          if (this.activeStage !== stage) return;
-          if (list) {
-            this.buildBillboardTrees(treePositions, list);
-          } else {
-            this.buildProceduralTrees(treePositions, leafPalette);
-          }
-        });
-    } else {
-      this.buildProceduralTrees(treePositions, leafPalette);
-    }
+    // the animated tree (the built-in ones only if its model cannot load)
+    const kind: TreeKind = stage === 4 ? 'chitwan' : 'street';
+    const ready = getWindTree(kind);
+    if (ready) this.buildWindTrees(treePositions, ready, kind);
+    else
+      void ensureWindTree(kind).then((m) => {
+        if (this.activeStage !== stage || this.windTrees.length > 0 || this.trees.length > 0) return;
+        if (m) this.buildWindTrees(treePositions, m, kind);
+        else this.buildProceduralTrees(treePositions, leafPalette);
+      });
 
+    const kathmanduSet = stage === 1 || stage === 2 || stage === 3;
     if (kathmanduSet) {
       // the colourful Kathmandu flower set, same curb clusters as before
       const ready = getKathmanduFlowerVariants();
@@ -445,14 +470,14 @@ export class Foliage3DEngine {
     this.leaf2dTimer -= dt;
     if (anyVisible && alive < target && this.leaf2dTimer <= 0) {
       this.leaf2dTimer = (0.12 + Math.random() * 0.18) / (0.7 + this.wind);
-      const vis = this.billboards.filter((b) => b.root.visible);
+      const vis = this.windTrees.filter((b) => b.visible);
       const free = this.leafPool.find((l) => !l.active);
       if (vis.length && free) {
         const b = vis[Math.floor(Math.random() * vis.length)];
         const sc = this.camDist / (this.camDist + 16);
         // spawn inside the canopy box: top ~95 % .. ~40 % of the tree height, across ~70 % of its width
         free.active = true;
-        free.x = b.worldX + (Math.random() - 0.5) * b.width * 0.7;
+        free.x = b.worldX + (Math.random() - 0.5) * b.half * 1.4;
         free.y = b.baseScreenY - b.height * sc * (0.4 + Math.random() * 0.55);
         free.groundY = this.laneTop + 6 + Math.random() * Math.max(30, (this.laneBottom - this.laneTop) * 0.55);
         free.seed = Math.random() * 6.283;
@@ -484,7 +509,7 @@ export class Foliage3DEngine {
 
   /** Draw the pooled leaves onto the game canvas (right after the foliage layer is composited). */
   public drawLeaves2D(ctx: CanvasRenderingContext2D, cameraX: number): void {
-    if (this.billboards.length === 0) return;
+    if (this.windTrees.length === 0) return;
     for (const l of this.leafPool) {
       if (!l.active) continue;
       const x = this.screenX(l.x, cameraX);
@@ -521,29 +546,28 @@ export class Foliage3DEngine {
    */
   public drawTreeContactShadows(ctx: CanvasRenderingContext2D, cameraX: number): void {
     const sc = this.camDist / (this.camDist + 16);
-    for (const b of this.billboards) {
-      if (!b.root.visible) continue;
+    for (const b of this.windTrees) {
+      if (!b.visible) continue;
       const x = this.screenX(b.worldX, cameraX);
-      const img = b.variant.shadowImg;
+      const img = this.sides[b.side];
       if (img) {
-        const drawH = b.height * sc;
-        const drawW = b.width * sc;
-        // sway: rotation.z moves the crown sideways by -sin(rz) * h; shear the projected shadow by the same amount at its tip
-        const shear = -Math.sin(b.root.rotation.z) / 0.28;
+        const drawH = b.height * sc * (CELL_TOP + CELL_BOTTOM);
+        // the shadow sways along: sheared by what the wind moves the crown
+        const shear = (treeWind.uWindDir.value * treeWind.uWind.value * (0.035 + 0.02 * Math.sin(this.elapsed * 1.6 + b.phase * 6.283))) / 0.28;
         ctx.save();
         ctx.translate(x, b.baseScreenY);
-        ctx.transform(1, 0, shear, 1, 0, 0);
+        ctx.transform(1, 0, -shear, 1, 0, 0);
         ctx.translate(-x, -b.baseScreenY);
-        drawSilhouetteShadow(ctx, img, x, b.baseScreenY, drawW, drawH, {
-          facing: (b.variant.mirrored ? -b.flip : b.flip) as 1 | -1,
+        drawSilhouetteShadow(ctx, img, x, b.baseScreenY, (drawH * img.width) / img.height, drawH, {
+          facing: 1,
           baseAlpha: 0.46,
           scaleY: -0.28,
           skewX: -0.36,
-          footPadPx: b.variant.padBottom * drawH,
+          footPadPx: b.height * sc * CELL_BOTTOM,
         });
         ctx.restore();
       }
-      const rx = Math.max(22, b.width * 0.1);
+      const rx = Math.max(22, b.half * 0.2);
       ctx.save();
       const g = ctx.createRadialGradient(x, b.baseScreenY, 2, x, b.baseScreenY, rx);
       g.addColorStop(0, 'rgba(8, 8, 10, 0.42)');
@@ -567,25 +591,95 @@ export class Foliage3DEngine {
     }
   }
 
-  /** Same world positions & depth as the old Stage 1 trees, now cloned leafy billboard variants. */
-  private buildBillboardTrees(treePositions: number[], list: TreeVariant[]): void {
-    for (const b of this.billboards) this.scene.remove(b.root);
-    this.billboards = [];
-    let prev: TreeVariant | null = null;
-    for (let i = 0; i < treePositions.length; i++) {
-      const v = pickTreeVariant(list, i, prev);
-      prev = v;
-      const height = 350 + ((i * 37) % 3) * 36; // street trees towering over the heroes (~180 px); cards have empty margins
-      const root = v.object.clone();
-      const flip = i % 2 === 0 ? 1 : -1; // mirror every other tree for variety
-      root.scale.set(height * flip * (0.94 + ((i * 13) % 5) * 0.03), height, height);
-      root.rotation.y = (((i * 7) % 5) - 2) * 0.05; // subtle turn so neighbours do not look stamped
-      const baseScreenY = this.laneTop + 14;
-      // sink the card by its empty bottom margin so the trunk base (not the card edge) stands on the street
-      root.position.set(treePositions[i], this.toThreeY(baseScreenY) - v.padBottom * height, -16);
-      this.scene.add(root);
-      this.billboards.push({ root, worldX: treePositions[i], baseScreenY, height, width: height * v.aspect * Math.abs(root.scale.x / height), seed: i * 1.37 + 0.4, variant: v, flip });
+  private buildWindTrees(treePositions: number[], m: WindTreeModel, kind: TreeKind): void {
+    this.batch = new WindTreeBatch(m, treePositions.length);
+    this.scene.add(...this.batch.meshes);
+    const base = kind === 'chitwan' ? 290 : 335;
+    this.windTrees = treePositions.map((x, i) => {
+      const height = base + ((i * 37) % 3) * 32; // towering over the heroes (~180 px)
+      return { worldX: x, baseScreenY: this.laneTop + 14, height, half: height * m.crown, side: i % 4, phase: (i * 0.382) % 1, visible: false };
+    });
+    const r = this.renderer;
+    if (!r) return;
+    const light = { sky: 0xffffff, sun: 0xffffff, amb: 1.4, key: 1.6 };
+    const w0 = treeWind.uWind.value;
+    const l0 = treeWind.uLoop.value;
+    const t0 = treeWind.uWindT.value;
+    treeWind.uWind.value = 0.4;
+    treeWind.uLoop.value = treeWind.uWindT.value = 0;
+    const yaws = TREE_YAWS[kind];
+    const four = new TreeStudio(m, 4, light);
+    const sh = this.paint(four, 4, 200, yaws.map((yaw) => ({ yaw, phase: 0, tint: TREE_TINTS[0] })), 1);
+    this.sides = yaws.map((_, i) => {
+      const c = document.createElement('canvas');
+      c.width = Math.floor(sh.cellW);
+      c.height = Math.floor(sh.cellH);
+      c.getContext('2d')?.drawImage(sh.canvas, i * sh.cellW, 0, sh.cellW, sh.cellH, 0, 0, c.width, c.height);
+      return c;
+    });
+    four.dispose();
+    if (kind === 'chitwan') {
+      const n = FILM_FRAMES;
+      const st = new TreeStudio(m, n, { sky: 0xfef3c7, sun: 0xfffbeb, amb: 1.2, key: 1.7 });
+      const live = this.paint(st, 6, 250, Array.from({ length: n }, (_, i) => ({ yaw: yaws[0], phase: i / n, tint: TREE_TINTS[3] })), 1);
+      const c = document.createElement('canvas');
+      c.width = live.canvas.width;
+      c.height = live.canvas.height;
+      c.getContext('2d')?.drawImage(live.canvas, 0, 0);
+      this.film = { ...live, canvas: c };
+      st.dispose();
     }
+    treeWind.uWind.value = w0;
+    treeWind.uLoop.value = l0;
+    treeWind.uWindT.value = t0;
+    r.setPixelRatio(webglPixelRatio());
+    r.setSize(this.viewW, this.viewH, false);
+  }
+
+  /** a grid of tree pictures on this engine's own canvas (use it in the same frame) */
+  private paint(studio: TreeStudio, cols: number, cellH: number, trees: Array<{ yaw: number; phase: number; tint: THREE.Color }>, ratio: number): TreeSheet {
+    const r = this.renderer!;
+    const ch = Math.round(cellH * ratio);
+    const cw = Math.round(ch * studio.cellAspect);
+    const W = cw * cols;
+    const H = ch * Math.ceil(trees.length / cols);
+    if (this.canvas.width !== W || this.canvas.height !== H) {
+      r.setPixelRatio(1);
+      r.setSize(W, H, false);
+    }
+    studio.shoot(r, cols, trees);
+    return { canvas: this.canvas, count: trees.length, cols, cellW: cw, cellH: ch };
+  }
+
+  /** Stage 2-2 (its street has no use for this canvas meanwhile): four live trees, the last two darker for the back row */
+  public liveSheet(dt: number, treePx: number): TreeSheet | null {
+    const m = getWindTree('street');
+    if (!this.renderer || !m || this.isContextLost()) return null;
+    if (!this.live) {
+      const back = new THREE.Color(0.36, 0.52, 0.4);
+      this.live = {
+        studio: new TreeStudio(m, 4, { sky: 0xb9ccff, sun: 0xdce6ff, amb: 0.95, key: 1.25 }),
+        sheet: { canvas: this.canvas, count: 4, cols: 2, cellW: 1, cellH: 1 },
+        trees: TREE_YAWS.street.map((yaw, i) => ({ yaw, phase: i * 0.29, tint: i < 2 ? new THREE.Color(0.8, 1.1, 0.6) : back })),
+      };
+    }
+    this.wind += (1.05 - this.wind) * Math.min(1, dt * 1.6);
+    blowTrees(dt, this.wind, -1);
+    this.live.sheet = this.paint(this.live.studio, 2, Math.min(560, Math.max(200, treePx)), this.live.trees, 1);
+    return this.live.sheet;
+  }
+
+  /** Chitwan's background tree number `n` at (x, y): false while the film isn't there */
+  public drawFilmTree(ctx: CanvasRenderingContext2D, x: number, y: number, height: number, n: number): boolean {
+    if (!this.film) return false;
+    const at = ((((this.elapsed * 0.3 + n * 0.37) % 1) + 1) % 1) * FILM_FRAMES;
+    ctx.save();
+    ctx.translate(x, y);
+    if (n % 4 === 0) ctx.scale(-1, 1);
+    ctx.rotate(Math.sin(this.elapsed * 0.9 + n) * 0.008);
+    drawTreeCell(ctx, this.film, Math.floor(at) % FILM_FRAMES, 0, 0, height);
+    ctx.restore();
+    return true;
   }
 
   private create3DTree(worldX: number, screenY: number, height: number, leafColor: number, phase: number): TreeNode {
@@ -828,9 +922,7 @@ export class Foliage3DEngine {
     // wind by weather: gentle sunny breeze, breezier when cloudy/snowing, hard thunderstorm gusts (lightning = gust)
     const windTarget = isStorm || weather === 'rain' ? 1.05 + (lightningActive ? 0.45 : 0) : weather === 'cloudy' ? 0.55 : weather === 'snow' ? 0.48 : 0.3;
     this.wind += (windTarget - this.wind) * Math.min(1, dt * 1.6);
-    treeWind.uWindT.value = this.elapsed;
-    treeWind.uWind.value = this.wind;
-    treeWind.uWindDir.value = isStorm ? -1 : 1;
+    blowTrees(dt, this.wind, isStorm ? -1 : 1);
 
     // Wind direction (-1 left or +1 right during calm breeze; strong right/left storm gusts during rain/thunder)
     const windDir = isStorm ? -1 : 1;
@@ -886,17 +978,20 @@ export class Foliage3DEngine {
       fl.stem.rotation.x = Math.cos(this.elapsed * 2.1 + fl.phase) * (isStorm ? 0.12 : 0.03);
     }
 
-    // Stage 1 billboard trees: cull, staggered breeze sway about the trunk base, pooled 2D leaves from visible canopies
-    let anyBillboard = false;
-    for (const b of this.billboards) {
-      const inView = !(b.worldX < cameraX - 220 - b.width * 0.5 || b.worldX > cameraX + this.viewW + 220 + b.width * 0.5);
-      b.root.visible = inView;
-      if (!inView) continue;
-      anyBillboard = true;
-      // gentle whole-tree rock (the canopy bend & leaf flutter come from the wind vertex shader)
-      b.root.rotation.z = Math.sin(this.elapsed * (1.1 + this.wind * 1.6) + b.seed) * (0.006 + this.wind * 0.012);
+    // the animated trees: those on screen go to the front of the batch
+    if (this.batch) {
+      let n = 0;
+      const yaws = TREE_YAWS[this.activeStage === 4 ? 'chitwan' : 'street'];
+      for (let i = 0; i < this.windTrees.length; i++) {
+        const b = this.windTrees[i];
+        b.visible = b.worldX > cameraX - 60 - b.half * 2 && b.worldX < cameraX + this.viewW + 60 + b.half * 2;
+        if (!b.visible) continue;
+        if (this.groundAt) b.baseScreenY = this.groundAt(b.worldX) + 14;
+        this.batch.set(n++, { x: b.worldX, y: this.toThreeY(b.baseScreenY), z: -16, height: b.height, yaw: yaws[b.side], phase: b.phase, tint: TREE_TINTS[(i * 3) % 4] });
+      }
+      this.batch.show(n);
+      this.updateLeaves2D(dt, cameraX, n > 0, windDir);
     }
-    if (this.billboards.length > 0) this.updateLeaves2D(dt, cameraX, anyBillboard, windDir);
 
     // Drop VERY few leaves from visible trees, drifting in wind direction
     this.leafSpawnTimer -= dt;

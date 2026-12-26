@@ -13,7 +13,7 @@ import { CHARACTER_STORIES, CRYSTALWING_FAREWELL_LINE, getPoliceThanksDialogue, 
 import { Foliage3DEngine } from './foliage3d';
 import { chickenModelReady, drawChicken3D, ensureChickenModel, type ChickenKind } from './chicken3d';
 import { dragonModelReady, ensureDragonModel, renderDragon, unprojectDragonPoint, type DragonAnim, type DragonFrame } from './crystalDragon3d';
-import { ensureKathmanduTrees } from './kathmanduTrees';
+import { ensureWindTree } from './windTree';
 import { ControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
 import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank } from './sprites';
 import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
@@ -2253,10 +2253,12 @@ export class BeatEmUpEngine {
     this.foliage3d.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     this.stage5World3d?.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
     this.mountains123?.resize(this.viewW, this.viewH, this.laneTop);
+    this.setTreeGround();
     this.foliage3d.configureStage(stage);
     if (stage === 1) void ensureMonkeySprites();
     if (stage === 1) ensureHeliModel(); // Stage 1 boss: live 3D Nepal News chopper
-    if (stage === 1 || stage === 2 || stage === 3) void ensureKathmanduTrees(); // leafy billboard trees (normally already preloaded)
+    if (stage === 1 || stage === 2 || stage === 3) void ensureWindTree('street'); // animated trees (normally already preloaded)
+    if (stage === 4) void ensureWindTree('chitwan');
     if (stage === 5) void ensureDragonModel(); // Crystalwing circles the Two-Headed Quesadilla fight
     if (stage === 4) void ensureChickenModel(); // Final Stage Chitwan street chickens (normally already preloaded)
     // live 3D wildlife: True Final Stage snow leopard + red deer, Stage 4 Chitwan boar / hyena / jaguar / bear
@@ -2539,6 +2541,11 @@ export class BeatEmUpEngine {
     this.rafId = requestAnimationFrame((ts) => this.loop(ts));
   }
 
+  /** Chitwan's roadside trees stand on the road's edge down the slope too */
+  private setTreeGround(): void {
+    this.foliage3d.groundAt = this.currentStage === 4 ? (x) => this.getWalkableBounds(x).minY - this.cameraY : null;
+  }
+
   /** LOADING screen held at every stage start until the stage's real assets are in: stage textures, every sprite
    *  uploaded to the GPU, each 3D model the stage uses loaded and drawn once offscreen (shader programs compiled),
    *  the Final Stage's icy cave pre-built, then two full frames rendered behind the loading screen. */
@@ -2725,6 +2732,7 @@ export class BeatEmUpEngine {
         renderPokharaBackdrop(ctx, camX, this.elapsed, this.viewW, this.viewH, this.laneTop, this.mountains123?.canvas);
         this.weather.drawBackgroundWeather(ctx);
       },
+      windTrees: (dt: number, treePx: number) => this.foliage3d.liveSheet(dt, treePx),
       pokharaForeground: (ctx: CanvasRenderingContext2D) => this.weather.drawForegroundWeather(ctx),
       pokharaRaining: () => this.weather.preset === 'rain',
       buttons: (slotIdx: number) => {
@@ -7630,6 +7638,7 @@ export class BeatEmUpEngine {
     const stage = this.currentStage;
     this.foliage3d = new Foliage3DEngine();
     this.foliage3d.resize(this.viewW, this.viewH, this.laneTop, this.laneBottom);
+    this.setTreeGround();
     this.foliage3d.configureStage(stage as 1 | 2 | 3 | 4 | 5);
     this.waterShader = new RetroWaterShader();
     this.distantWaterShader = new RetroWaterShader();
@@ -13626,6 +13635,7 @@ export class BeatEmUpEngine {
           tigerFrames,
           elephantFrames,
           banyanTree: this.sprites.get('chitwan/tree_banyan.png'),
+          windTree: (x, y, h, n) => this.foliage3d.drawFilmTree(this.ctx, x, y, h, n),
           palmTree: this.sprites.get('chitwan/tree_palm.png'),
           tharuManFrames: loadFrames('tharu_man', 4),
           tharuWomanBasketFrames: loadFrames('tharu_woman_basket', 4),

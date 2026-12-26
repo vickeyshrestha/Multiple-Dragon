@@ -273,6 +273,8 @@ export function renderChitwanStage(
     tigerFrames?: HTMLImageElement[];
     elephantFrames?: HTMLImageElement[];
     banyanTree?: HTMLImageElement;
+    /** the animated tree in the banyan's place (false = not loaded: draw the picture) */
+    windTree?: (x: number, y: number, height: number, n: number) => boolean;
     palmTree?: HTMLImageElement;
     tharuManFrames?: HTMLImageElement[];
     tharuWomanBasketFrames?: HTMLImageElement[];
@@ -426,7 +428,9 @@ export function renderChitwanStage(
     const treeX = sx + 60;
     const isBanyan = Math.abs(s) % 2 === 0;
     const treeImg = isBanyan ? animals?.banyanTree : animals?.palmTree;
-    if (treeImg) {
+    if (isBanyan && animals?.windTree?.(treeX, treeTop + 4, 235, Math.abs(s))) {
+      // (drawn, falling leaves come from the roadside trees)
+    } else if (treeImg) {
       const targetH = isBanyan ? 195 : 210;
       const targetW = (treeImg.width / treeImg.height) * targetH;
       const windSway = Math.sin(elapsed * 1.45 + s * 1.3) * 0.024;

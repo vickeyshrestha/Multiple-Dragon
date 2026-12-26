@@ -25,6 +25,7 @@ import { ensureSoldierFrames, soldierFrames, soldierFramesSettled } from './sold
 import { bridgeArt, bridgeArtSettled, ensureBridgeArt } from './bridge3d';
 import { ensureKrampusModel, KRAMPUS_BOX, KRAMPUS_CLIP_LEN, KRAMPUS_CY, krampusSettled, renderKrampus, type KrampusClip, type KrampusPose } from './krampus3d';
 import { ensureGolemModel, GOLEM_BOX, GOLEM_CLIP_LEN, GOLEM_CY, GOLEM_H, golemSettled, renderGolem, type GolemClip, type GolemPose } from './stoneGolem3d';
+import { drawTreeCell, type TreeSheet } from './foliage3d';
 import type { ShmupHost, ShmupPilotInfo } from './shmupStage';
 import type { FighterId } from './types';
 
@@ -37,6 +38,8 @@ export interface ContraHost extends ShmupHost {
   pokharaLaneTop(): number;
   /** draw Stage 2-1's night Pokhara backdrop (sky traffic, moonlit 3D range, Phewa lake, rain / clouds behind) in host view px */
   pokharaBackdrop(ctx: CanvasRenderingContext2D, cameraX: number): void;
+  /** a sheet of live animated trees (0, 1 for the front, 2, 3 darker for the back row), or null while not available */
+  windTrees(dt: number, treePx: number): TreeSheet | null;
   /** Stage 2-1's foreground weather (rain streaks, wind-blown leaves) in host view px */
   pokharaForeground(ctx: CanvasRenderingContext2D): void;
   /** is it raining in the shared Pokhara weather (drives the rain splash rings) */
@@ -3794,6 +3797,10 @@ export class ContraStage {
     return n;
   }
 
+  /** this frame's animated trees */
+  private trees: TreeSheet | null = null;
+  private treesAt = 0;
+
   private drawBackdrop(ctx: CanvasRenderingContext2D, sx: number, sy: number): void {
     const k = this.k;
     const W = this.W;
@@ -3833,7 +3840,11 @@ export class ContraStage {
     };
     if (z === 3 || (z === 2 && blend < 1)) tileLayer(this.night(L.ruins), 0.45, GY - 420 + 10, z === 3 ? blend : 0);
     const T = terrainArt();
-    if (T) {
+    const now = performance.now() / 1000;
+    this.trees = this.hostApi.windTrees(clamp(now - this.treesAt, 0, 0.05), 400 * k * Math.min(2, ctx.getTransform().a || 1));
+    this.treesAt = now;
+    const trees = this.trees;
+    if (T || trees) {
       // a back row of darker moonlit palms at 0.6 parallax (deterministic, no tiling seams)
       const par = 0.6;
       const step = 460;
@@ -3841,11 +3852,16 @@ export class ContraStage {
       const wl = (this.camX * par) - 300;
       const wr = (this.camX * par) + this.VW + 300;
       ctx.globalAlpha = z === 3 ? 0.75 : 1;
-      ctx.filter = 'brightness(0.62)';
+      if (!trees) ctx.filter = 'brightness(0.62)';
       for (let i = Math.floor(wl / step); i * step < wr; i++) {
         const hsh = ContraStage.hash(i * 1.913 + 7);
-        const im = hsh > 0.5 ? T.palm2 : T.palm;
         if (hsh < 0.3) continue;
+        if (trees) {
+          const tx = (i * step + hsh * 140 - this.camX * par) * k + sx * par;
+          drawTreeCell(ctx, trees, hsh > 0.62 ? 2 : 3, tx, base + hsh * 14 * k, (215 + hsh * 80) * k);
+          continue;
+        }
+        const im = hsh > 0.5 ? T!.palm2 : T!.palm;
         const h = (170 + hsh * 80) * k;
         const w = (h * im.width) / im.height;
         const x = (i * step + hsh * 140 - this.camX * par) * k + sx * par;
@@ -3876,7 +3892,7 @@ export class ContraStage {
     const camL = this.camX - 60;
     const camR = this.camX + this.VW + 60;
     const T = terrainArt();
-    if (T) this.drawPalms(ctx, T, camL, camR);
+    if (T || this.trees) this.drawPalms(ctx, T, camL, camR);
     this.drawPlats(ctx, camL, camR);
     if (T) this.drawUnderbrush(ctx, T, camL, camR, false);
     this.critters.drawGround(ctx, camL, camR);
@@ -4055,8 +4071,8 @@ export class ContraStage {
     return v - Math.floor(v);
   }
 
-  /** world-locked wet palms standing on the ground segments, behind the actors (moonlit) */
-  private drawPalms(ctx: CanvasRenderingContext2D, T: TerrainArt, camL: number, camR: number): void {
+  /** world-locked trees (palms until they have loaded) standing on the ground segments, behind the actors (moonlit) */
+  private drawPalms(ctx: CanvasRenderingContext2D, T: TerrainArt | null, camL: number, camR: number): void {
     for (const p of this.level.plats) {
       if (!p.alive || !p.ground || p.kind === 'floor' || p.x1 < camL - 400 || p.x0 > camR + 400) continue;
       const step = 680;
@@ -4065,6 +4081,11 @@ export class ContraStage {
         if (hsh < 0.35) continue;
         const px = x + (hsh - 0.5) * 220;
         if (px < camL - 250 || px > camR + 250 || px < p.x0 + 40 || px > p.x1 - 40) continue;
+        if (this.trees) {
+          drawTreeCell(ctx, this.trees, hsh > 0.66 ? 1 : 0, px, p.y + 8, 300 + hsh * 90);
+          continue;
+        }
+        if (!T) return;
         const im = hsh > 0.58 ? T.palm2 : T.palm;
         const h = 270 + hsh * 90;
         const w = (h * im.width) / im.height;
