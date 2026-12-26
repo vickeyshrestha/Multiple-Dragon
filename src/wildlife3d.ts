@@ -68,9 +68,9 @@ const DEFS: Record<Species, SpeciesDef> = {
   turtle: { url: '/assets/models/creature_turtle.glb', liteUrl: '/assets/models/creature_turtle_lite.glb', once: [], up: 0.2, down: 0.1, half: 0.3 },
   rabbit: { url: '/assets/models/creature_rabbit.glb', liteUrl: '/assets/models/creature_rabbit_lite.glb', once: [], up: 0.55, down: 0.08, half: 0.4 },
   crab: { url: '/assets/models/creature_crab.glb', liteUrl: '/assets/models/creature_crab_lite.glb', once: [], up: 0.12, down: 0.05, half: 0.22 },
-  // Mahanayak's pets (model units, drawn ~3x: a 3 m mugger); room below for the belly-up flip
+  // Mahanayak's pets: a 4.4 m alligator (room above for rearing up, below for facing the viewer)
   eagle: { url: '/assets/models/creature_eagle.glb', liteUrl: '/assets/models/creature_eagle_lite.glb', once: ['04_Takeoff', '07_Land', '08_Attack_Dive', '10_Screech', '11_Hit', '12_Death'], up: 1, down: 1, half: 1.2 },
-  croc: { url: '/assets/models/boss_croc.glb', liteUrl: '/assets/models/boss_croc_lite.glb', once: ['07_Attack_Bite', '09_Attack_Tail_Whip', '11_Hit', '10_Roar_Hiss'], up: 0.95, down: 0.5, half: 1.75 },
+  croc: { url: '/assets/models/boss_gator.glb', liteUrl: '/assets/models/boss_gator_lite.glb', once: ['Attack1', 'Roll', 'Death', 'Turn_Left', 'Turn_Right'], up: 2.6, down: 1.9, half: 3.4 },
   elephant: { url: '/assets/models/creature_elephant.glb', liteUrl: '/assets/models/creature_elephant_lite.glb', once: [], up: 3.8, down: 0.4, half: 3.4 },
 };
 
@@ -228,6 +228,13 @@ async function loadSpecies(s: Species): Promise<void> {
       m.castShadow = true;
       m.receiveShadow = false;
       m.frustumCulled = false; // skinned: the bind-pose bounds don't follow leaps
+      if (s === 'croc') {
+        // wet hide, not metal (there is no environment map to reflect)
+        const hide = m.material as THREE.MeshStandardMaterial;
+        hide.metalness = 0;
+        hide.roughness = 0.55;
+        hide.color.setScalar(1.25);
+      }
       if (s === 'cage') {
         // untextured steel: with no environment map a very metallic surface renders almost black, so it is drawn as
         // brushed galvanised steel lit by the scene's lights instead
@@ -396,6 +403,8 @@ export interface WildDrawOpts {
   prevClip?: WildClip;
   prevTime?: number;
   blend?: number;
+  /** any number of clips mixed together (weights add up to 1): replaces clip / prevClip / blend */
+  layers?: Array<{ clip: string; time: number; weight: number }>;
   /** heading: 0 = facing screen-right, PI = screen-left, +PI/2 = straight at the camera */
   yaw: number;
   pitch: number;
@@ -436,7 +445,11 @@ export function drawWild3D(ctx: CanvasRenderingContext2D, o: WildDrawOpts): bool
   for (const [name, a] of rig.actions) {
     let w = 0;
     let t = 0;
-    if (name === o.clip) {
+    if (o.layers) {
+      const l = o.layers.find((q) => q.clip === name);
+      w = l?.weight ?? 0;
+      t = l?.time ?? 0;
+    } else if (name === o.clip) {
       w = blend;
       t = o.time;
     } else if (name === o.prevClip && blend < 1) {

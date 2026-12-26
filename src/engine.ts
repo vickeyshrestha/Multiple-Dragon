@@ -689,9 +689,11 @@ export class BeatEmUpEngine {
       hit: () => this.sound.playPunch(false),
       growl: () => this.sound.playBeastGrowl('boar'),
     },
+    master: () => this.enemies.find((e) => e.type === 'mahanayak') ?? null,
+    talking: () => this.bossIntroPending || this.bossCutscene?.mode === 'intro',
     bossDown: () => this.bossCutscene?.mode === 'outro' || !!this.bossExit || this.enemies.some((e) => e.type === 'mahanayak' && e.hp <= 0),
     bossLeaving: () => !!this.bossExit,
-    waterCover: (sx, waterY, ds, halfW, depth, moving) => this.drawWading(sx, waterY + depth, ds, halfW, depth, moving),
+    waterCover: (sx, waterY, ds, halfW, depth, moving) => this.drawWading(sx, waterY + depth, ds, halfW, depth, moving, false),
   });
   /** Chitwan scenery from the creatures pack: elephants behind the fence, ducks / turtles / koi in the river */
   private creatures = new ChitwanCreatures({
@@ -4906,7 +4908,8 @@ export class BeatEmUpEngine {
       this.bossCutscene.popTime += dt;
       if (this.cutsceneActor) this.cutsceneActor.animTime += dt;
       if (this.currentStage === 5) this.updateCrystalDragon(dt); // keeps circling the backdrop during the boss intro talk
-      if (this.bossCrocs.active && this.bossCutscene.mode === 'outro') this.bossCrocs.update(dt); // Khainee & Surtee stare the heroes down during the talk
+      // Khainee & Surtee wait at their master's sides during his talk, and stare the heroes down during the last one
+      if (this.bossCrocs.active && (this.bossCutscene.mode === 'intro' || this.bossCutscene.mode === 'outro')) this.bossCrocs.update(dt);
       return;
     }
 
@@ -5289,7 +5292,7 @@ export class BeatEmUpEngine {
     if (this.currentStage === 4) {
       this.updateRhinos(dt);
       this.updateChickens(dt);
-      this.updateRiverCrocs(dt);
+      if (!this.bossIntroPending) this.updateRiverCrocs(dt); // (his 2D pets wait for the talk to end, too)
       if (this.bossCrocs.active) this.bossCrocs.update(dt);
       this.updateWaterEffects(dt);
     }
@@ -13635,7 +13638,7 @@ export class BeatEmUpEngine {
    * knee at ~70%, so legs read as underwater and stay faintly visible; a soft ring marks the waterline.
    */
   private wadeCanvas: HTMLCanvasElement | null = null;
-  private drawWading(sx: number, footY: number, ds: number, halfW: number, kneeH: number, moving: boolean): void {
+  private drawWading(sx: number, footY: number, ds: number, halfW: number, kneeH: number, moving: boolean, ring = true): void {
     const ctx = this.ctx;
     const bob = moving ? Math.sin(this.elapsed * 9 + sx * 0.05) * 1.5 * ds : Math.sin(this.elapsed * 2.4 + sx * 0.03) * ds;
     const top = footY - kneeH + bob;
@@ -13699,6 +13702,7 @@ export class BeatEmUpEngine {
     ctx.globalAlpha = 0.72;
     ctx.drawImage(cvs, 0, 0, pw, ph, x0, topY, W, H);
     ctx.restore();
+    if (!ring) return;
     ctx.save();
     ctx.strokeStyle = 'rgba(224, 242, 254, 0.32)';
     ctx.lineWidth = 1.5;
