@@ -58,7 +58,8 @@ const DEFS: Record<Species, SpeciesDef> = {
   badger: { url: '/assets/models/pet_badger.glb', liteUrl: '/assets/models/pet_badger_lite.glb', once: [], up: 0.75, down: 0.3, half: 0.7 },
   dachshund: { url: '/assets/models/pet_dachshund.glb', liteUrl: '/assets/models/pet_dachshund_lite.glb', once: [], up: 0.75, down: 0.3, half: 0.6 },
   mainecoon: { url: '/assets/models/pet_mainecoon.glb', liteUrl: '/assets/models/pet_mainecoon_lite.glb', once: [], up: 1.1, down: 0.4, half: 0.75 },
-  cage: { url: '/assets/models/street_cage.glb', liteUrl: '/assets/models/street_cage.glb', once: [], up: 1.35, down: 0.45, half: 1.15 },
+  // a wire box 1 m each way: `stretch` makes it the size of the animal in it
+  cage: { url: '/assets/models/box_cage.glb', liteUrl: '/assets/models/box_cage.glb', once: [], up: 1.6, down: 0.6, half: 1.2 },
   // (metres of the raw model: the callers scale them to life size)
   bird: { url: '/assets/models/ambient_birds.glb', liteUrl: '/assets/models/ambient_birds.glb', once: [], up: 0.3, down: 0.3, half: 0.3 },
   fish: { url: '/assets/models/ambient_fish.glb', liteUrl: '/assets/models/ambient_fish.glb', once: [], up: 1.2, down: 1.2, half: 1.3 },
@@ -247,17 +248,12 @@ async function loadSpecies(s: Species): Promise<void> {
         m.receiveShadow = true;
       }
       if (s === 'cage') {
-        // untextured steel: with no environment map a very metallic surface renders almost black, so it is drawn as
-        // brushed galvanised steel lit by the scene's lights instead
-        const mats = Array.isArray(m.material) ? m.material : [m.material];
-        for (const mat of mats) {
-          const sm = mat as THREE.MeshStandardMaterial;
-          if (sm.isMeshStandardMaterial) {
-            sm.color.setRGB(0.62, 0.64, 0.66);
-            sm.metalness = 0.35;
-            sm.roughness = 0.38;
-          }
-        }
+        // black steel, but lit well enough to stand out from the street at night
+        const mat = m.material as THREE.MeshStandardMaterial;
+        const wire = mat.name === 'wire';
+        mat.color.setScalar(wire ? 0.42 : 0.17);
+        mat.metalness = 0.3;
+        mat.roughness = 0.35;
         m.receiveShadow = true;
       }
     }
@@ -428,6 +424,10 @@ export interface WildDrawOpts {
   tint?: boolean;
   /** 0..1 fade (leaving / spawning at the screen edge) */
   alpha?: number;
+  /** cage: width, height and depth in metres */
+  stretch?: [number, number, number];
+  /** cage: only its far or its near half, so the animal can be drawn in between */
+  part?: 'back' | 'front';
   /** 0..1 collapse (a smashed snowman slumps down and spreads) */
   squash?: number;
   /** raise the body (metres): keeps the hind feet on the ground while a cat rears up (big pitch) */
@@ -482,6 +482,12 @@ export function drawWild3D(ctx: CanvasRenderingContext2D, o: WildDrawOpts): bool
   rig.root.position.y = o.lift ?? 0;
   const sq = Math.max(0, Math.min(1, o.squash ?? 0));
   rig.root.scale.set(1 + sq * 0.45, Math.max(0.05, 1 - sq * 0.9), 1 + sq * 0.45);
+  if (o.stretch) rig.root.scale.multiply(tmpV.fromArray(o.stretch));
+  if (o.part) {
+    rig.root.traverse((q) => {
+      if (q.name === 'back' || q.name === 'front') q.visible = q.name === o.part;
+    });
+  }
   rig.root.updateMatrixWorld(true);
 
   // ---- framing (1 unit = 1 metre) ----
@@ -539,7 +545,9 @@ export function drawWild3D(ctx: CanvasRenderingContext2D, o: WildDrawOpts): bool
   shadowGround.updateMatrixWorld();
 
   scene.add(rig.root);
+  shadowGround.visible = o.part !== 'front'; // (its shadow would lie over the animal)
   r.render(scene, camera);
+  shadowGround.visible = true;
   scene.remove(rig.root);
 
   // place the frame so the ground point lands exactly on (screenX, groundY)

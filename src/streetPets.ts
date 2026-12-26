@@ -1,7 +1,7 @@
 /**
  * Stage 1-1 (Kathmandu) / Stage 2-1 (Pokhara) caged street animals.
  *
- * A couple of the street waves hide a steel crate (live 3D, sized to the animal inside) holding a rescued animal: a
+ * A couple of the street waves hide a wire cage (live 3D, sized to the animal inside) holding a rescued animal: a
  * labrador, a golden retriever or a badger (half Saroj's height), or a dachshund or a maine coon (60% of that). The
  * heroes smash the crate open (a few hits) and the animal joins the fight: it runs at the goons of that area and
  * bites / claws them (lunging, procedural: the models only have walk / run / idle-type clips). Once that batch of
@@ -38,9 +38,6 @@ const PETS: Record<PetSpecies, PetDef> = {
   mainecoon: { heightPx: SMALL, modelH: 0.697, lenM: 1.0, rest: ['idle', 'act-cute', 'sleep'], words: ['SCRATCH!', 'HISS!', 'SWIPE!'], voice: 'meow', dmg: 6 },
 };
 const ALL: PetSpecies[] = ['labrador', 'golden', 'badger', 'dachshund', 'mainecoon'];
-/** the crate model's height and width (m) */
-const CAGE_H = 0.906;
-const CAGE_W = 1.15;
 
 export interface PetWave {
   lockX: number;
@@ -95,6 +92,44 @@ interface Pet {
   restT: number;
   voiceCd: number;
   exitDir: 1 | -1;
+}
+
+/** a cartoon hand with its index finger pointing down, the fingertip at (0, 0), about 38 px tall */
+function drawPointingHand(ctx: CanvasRenderingContext2D, k: number): void {
+  ctx.scale(k, k);
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  // the finger
+  ctx.moveTo(-4.5, -20);
+  ctx.lineTo(-4.5, -4.5);
+  ctx.arc(0, -4.5, 4.5, Math.PI, 0, true);
+  ctx.lineTo(4.5, -14);
+  // three curled fingers
+  ctx.arc(8, -14, 3.5, Math.PI, 0, true);
+  ctx.arc(14.5, -15.5, 3.2, Math.PI, 0, true);
+  // the back of the hand and the wrist
+  ctx.lineTo(17.7, -27);
+  ctx.quadraticCurveTo(17, -33, 12, -35);
+  ctx.lineTo(-1, -35);
+  // the thumb
+  ctx.quadraticCurveTo(-7, -33, -11.5, -25);
+  ctx.quadraticCurveTo(-13.5, -20.5, -10, -19.5);
+  ctx.quadraticCurveTo(-7.5, -19.5, -4.5, -24);
+  ctx.closePath();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#b91c1c';
+  ctx.stroke();
+  ctx.fillStyle = '#facc15';
+  ctx.fill();
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = '#7c2d12';
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(4.5, -14);
+  ctx.lineTo(4.5, -22);
+  ctx.moveTo(11.4, -15);
+  ctx.lineTo(11.4, -22);
+  ctx.stroke();
 }
 
 export class StreetPets {
@@ -392,7 +427,7 @@ export class StreetPets {
     for (const p of this.pets) {
       if (p.state !== 'caged' || h.attackHitIds.has(p.id)) continue;
       const ds = this.host.depthScale(p.z);
-      const half = (PETS[p.sp].lenM * this.ppm(p) * 0.6 + 10) * ds;
+      const half = (this.cageSize(p)[0] * this.ppm(p) * 0.55 + 10) * ds;
       if (Math.abs(p.z - h.z) > 46 + (isSpecial ? 24 : 0)) continue;
       const dx = p.x - h.x;
       const inReach = isSpecial ? Math.abs(dx) <= reach + half : dx * h.facing >= -half && dx * h.facing <= reach + half;
@@ -454,14 +489,14 @@ export class StreetPets {
     return d.heightPx / d.modelH;
   }
 
-  /** the crate's own pixels per metre: tall enough for the animal's head, long enough for its body */
-  private cagePpm(p: Pet): number {
+  /** the cage's width, height and depth (m, on the animal's own scale): room for its head and its whole length */
+  private cageSize(p: Pet): [number, number, number] {
     const d = PETS[p.sp];
-    return Math.max((d.heightPx * 1.38) / CAGE_H, (d.lenM * this.ppm(p) * 1.08) / CAGE_W);
+    return [d.lenM * 0.98, Math.max(d.modelH * 1.3, d.lenM * 0.62), d.lenM * 1.02];
   }
 
   private cageHeightPx(p: Pet): number {
-    return this.cagePpm(p) * CAGE_H;
+    return this.cageSize(p)[1] * this.ppm(p);
   }
 
   setContext(ctx: CanvasRenderingContext2D): void {
@@ -474,6 +509,8 @@ export class StreetPets {
       if (!this.onScreen(p.x, 260)) continue;
       out.push({ z: p.z, draw: () => this.drawPet(p) });
     }
+    // the signs are never hidden behind fighters
+    if (this.pets.some((p) => p.state === 'caged' && this.onScreen(p.x, 60))) out.push({ z: 99998, draw: () => this.drawSigns() });
     if (this.bits.length) out.push({ z: 99999, draw: () => this.drawBits() });
     return out;
   }
@@ -488,6 +525,8 @@ export class StreetPets {
     const depthT = Math.max(0, Math.min(1, (p.z - lt) / Math.max(1, this.host.laneBottom() - lt)));
     const az = -((sx - vw / 2) / vw) * 0.55;
     const el = ((9 + 10 * depthT) * Math.PI) / 180;
+    const caged = wildModelReady('cage') && (p.cageBroke === 0 || p.cageBroke < 0.35);
+    if (caged) this.drawCage(ctx, p, 'back', sx, ds, az, el);
     drawWild3D(ctx, {
       id: p.id,
       species: p.sp,
@@ -507,26 +546,63 @@ export class StreetPets {
       flash: p.hitFlash,
       tint: p.hitFlash > 0 && p.hitFlash <= 0.11,
     });
-    // the crate over it (bars in front); it rattles when hit and slumps / fades as it bursts
-    if (wildModelReady('cage') && (p.cageBroke === 0 || p.cageBroke < 0.35)) {
-      const shake = Math.sin(performance.now() / 22) * p.cageShake * 4;
-      const burst = p.cageBroke > 0 ? p.cageBroke / 0.35 : 0;
-      drawWild3D(ctx, {
-        id: p.id + '_cage',
-        species: 'cage',
-        screenX: sx + shake,
-        groundY: p.z + 2,
-        pxPerM: this.cagePpm(p) * ds,
-        clip: 'idle',
-        time: 0,
-        yaw: 0.06,
-        pitch: 0,
-        roll: shake * 0.01,
-        azimuth: az,
-        elevation: el,
-        alpha: 1 - burst,
-        squash: burst * 0.8,
-      });
+    if (caged) this.drawCage(ctx, p, 'front', sx, ds, az, el);
+  }
+
+  /** half of the cage; it rattles when hit and slumps / fades as it bursts */
+  private drawCage(ctx: CanvasRenderingContext2D, p: Pet, part: 'back' | 'front', sx: number, ds: number, az: number, el: number): void {
+    const shake = Math.sin(performance.now() / 22) * p.cageShake * 4;
+    const burst = p.cageBroke > 0 ? p.cageBroke / 0.35 : 0;
+    drawWild3D(ctx, {
+      id: `${p.id}_cage`,
+      species: 'cage',
+      screenX: sx + shake,
+      groundY: p.z + 2,
+      pxPerM: this.ppm(p) * ds,
+      clip: 'idle',
+      time: 0,
+      yaw: 0.12,
+      pitch: 0,
+      roll: shake * 0.01,
+      azimuth: az,
+      elevation: el,
+      stretch: this.cageSize(p),
+      part,
+      alpha: 1 - burst,
+      squash: burst * 0.8,
+    });
+  }
+
+  /** "FREE ME" with a finger pointing down at every closed cage, in the style of the GO arrow */
+  private drawSigns(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const vw = this.host.viewW();
+    const now = performance.now() / 1000;
+    for (const p of this.pets) {
+      if (p.state !== 'caged' || !this.onScreen(p.x, 60) || !wildModelReady('cage') || !wildModelReady(p.sp)) continue;
+      const ds = this.host.depthScale(p.z);
+      const size = vw < 760 ? 13 : 16;
+      const half = size * 3.7;
+      const x = p.x - this.host.cameraX();
+      // the finger stays over the cage and prods at it; the words keep inside the screen
+      const tip = p.z - this.cageHeightPx(p) * ds * 1.22 - 8 - Math.abs(Math.sin(now * 4.2)) * 9;
+      ctx.save();
+      ctx.translate(x, tip);
+      drawPointingHand(ctx, size / 16);
+      ctx.restore();
+      ctx.save();
+      ctx.font = `${size}px "Press Start 2P", monospace`;
+      ctx.textAlign = 'center';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#b91c1c';
+      ctx.fillStyle = Math.floor(now * 5) % 2 ? '#facc15' : '#fff7c2';
+      const tx = Math.max(half + 8, Math.min(vw - half - 8, x));
+      const ty = tip - 44 * (size / 16);
+      ctx.strokeText('FREE ME', tx, ty);
+      ctx.fillText('FREE ME', tx, ty);
+      ctx.restore();
     }
   }
 
@@ -538,7 +614,7 @@ export class StreetPets {
     ctx.lineCap = 'round';
     for (const b of this.bits) {
       ctx.globalAlpha = Math.min(1, b.life * 2);
-      ctx.strokeStyle = '#d4d8dd';
+      ctx.strokeStyle = '#8b929c';
       ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.moveTo(b.x - cx - Math.cos(b.rot) * b.len * 0.5, b.y - Math.sin(b.rot) * b.len * 0.5);
