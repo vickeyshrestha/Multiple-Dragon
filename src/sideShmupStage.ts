@@ -8,6 +8,7 @@
  * - auto-fire to the right; capsules [P] twin -> triple -> 5-way spread, [L] piercing wave-laser, [O] rotating shield
  *   orb pods, [M] homing wingman missiles; hold the fire button to charge the piercing Pulstar plasma beam
  * - ~2.6 minutes over a photographic, seamlessly looping Himalaya panorama (photoPanorama: 7 stitched aerial pans), with scout / needle / gunship / spiked-saucer squads
+ * - mid-boss PIRO ACHAR, a fire-breathing dragon asleep on a thundercloud (live 3D, emberDragon3d; the fight: emberFight)
  * - UDNEY MOMO, the flying momo dragon (live 3D, sanctumDragon3d): laser sweep, plasma barrages and a depth-dive body slam
  * - Star Fox-style radio chatter; on touch devices the radio has its own comms dock under the play area
  * Everything is pooled (bullets, shots, stars, particles) so a dense screen costs no allocations per frame.
@@ -16,6 +17,8 @@ import { drawJetSide3D, ensureJetModel, JET_PAINT, jetModelSettled } from './fig
 import { ShmupLoader } from './shmupLoader';
 import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 import { ensureSanctumModel, renderSanctum, sanctumPlaneDepth, sanctumSettled, sanctumPortrait, sanctumUnproject, type SanctumFrame } from './sanctumDragon3d';
+import { EmberFight, type EmberCue } from './emberFight';
+import { emberPortrait, emberSettled, ensureEmberModel, releaseEmber } from './emberDragon3d';
 import { drawPanorama, ensurePanorama, panoramaSettled, wispLayer } from './photoPanorama';
 import { BOSS_VOICE, ShmupBossVoice } from './shmupBossVoice';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
@@ -62,6 +65,7 @@ export function ensureSideShmupAssets(): void {
   img(ASSETS.enemies);
   for (const j of ASSETS.jets) img(j);
   ensureJetModel();
+  ensureEmberModel();
   ensureSanctumModel();
   void ensurePanorama(); // Stage 3-1 photo panorama: load + stitch once, in the background
 }
@@ -141,7 +145,7 @@ const ALL_FIGHTERS: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
 const WING_COLORS = ['#facc15', '#38bdf8', '#f472b6', '#4ade80'];
 
 // ------------------------------------------------------------------ radio script
-type Who = 1 | 2 | 3 | 4 | 'DRAGON';
+type Who = 1 | 2 | 3 | 4 | 'DRAGON' | 'EMBER';
 const S1: Array<[Who, string]> = [
   [1, "Ciya Cafe's chiya was perfect, but that Alienship slipped away again! Jets back in the air, squad!"],
   [2, 'Wait... you parked FOUR fighter jets behind a tea shop in Pokhara?!'],
@@ -191,6 +195,24 @@ const S_DRAGON_DOWN: Array<[Who, string]> = [
   [1, "Then we land there. I'll tell the rangers the jets are a 'wildlife survey team'. Nobody questions a survey team!"],
   [2, "Next stop, Chitwan! Let's end this!"],
 ];
+
+const S_EMBER: Record<EmberCue, Array<[Who, string]>> = {
+  asleep: [[3, 'Uh... squad? There is a DRAGON asleep on that cloud. Nobody touch the horn.']],
+  wake: [
+    ['EMBER', 'WHO WOKE PIRO ACHAR?! I WAS HAVING THE BEST DREAM!'],
+    [2, 'Piro Achar?! The spiciest thing in the Terai! Stay out of his fire!'],
+  ],
+  perch: [[1, "He's landing for a rest? In the middle of a FIGHT? I respect that. Shoot him!"]],
+  fakeDead: [
+    [3, 'We got him! He is... wait. Is he dead?'],
+    [4, 'His tail is twitching. He is FAKING it! My brother does this on school days!'],
+  ],
+  rage: [['EMBER', 'FINE! NOW YOU GET THE EXTRA HOT!']],
+  down: [
+    [2, 'Piro Achar is down! Straight into the sal forest!'],
+    [1, 'Too much spice, not enough wing. Eyes open, the trail goes on!'],
+  ],
+};
 
 type DragonMode = 'enter' | 'hover' | 'laserWarn' | 'laser' | 'barrage' | 'diveOut' | 'laneWarn' | 'slam' | 'return' | 'die' | 'gone';
 
@@ -274,6 +296,38 @@ export class SideShmupStage {
     spiral: 0, laserA0: 0, laserA1: 0, laserAng: 0, laneY: 0, tx: 0, ty: 0, jaw: 0, glow: 0, roll: 0, pitch: 0, yaw: 0,
     frame: null as SanctumFrame | null, halfSaid: false, lastBeam: -1, dieT: 0, boomT: 0, reinforceT: 14,
   };
+  // mid-boss (Piro Achar)
+  private emberPortraitUrl = '';
+  private emberBeam = -1;
+  private ember = new EmberFight({
+    W: () => this.W,
+    H: () => this.H,
+    u: () => this.u,
+    bandY: (f) => this.bandY(f),
+    nearest: (x, y) => this.nearestPilot(x, y),
+    jets: () => this.pilots.filter((p) => p.state === 'fly' && p.invuln <= 0),
+    hit: (j) => this.hitPilot(j as Pilot),
+    bullet: (x, y, a, v, c, rr) => void this.bullet(x, y, a, v, c, rr),
+    fan: (x, y, n, sp, v, c, a, rr) => this.fan(x, y, n, sp, v, c, a, rr),
+    ring: (x, y, n, v, c, o, rr) => this.ring(x, y, n, v, c, o, rr),
+    clearBullets: () => this.bulletsToStars(),
+    boom: (x, y, s, k, d) => this.boom(x, y, s, k, d),
+    sparks: (x, y, n, c, v) => this.sparkBurst(x, y, n, c, v),
+    shake: (v) => {
+      this.shake = Math.max(this.shake, v);
+    },
+    flash: (v) => {
+      this.flash = Math.max(this.flash, v);
+    },
+    fog: () => this.skyColors().fog,
+    say: (cue) => {
+      // (what is happening now comes before whatever the squad was still chatting about)
+      this.radio.dropQueued();
+      if (cue === 'asleep' || cue === 'fakeDead') this.radio.cut();
+      this.radio.play(this.lines(S_EMBER[cue]));
+    },
+    sound: () => this.hostApi.sound,
+  });
   private onPointerDown = (e: PointerEvent) => this.pointerDown(e);
   private onPointerMove = (e: PointerEvent) => this.pointerMove(e);
   private onPointerUp = () => {
@@ -338,6 +392,7 @@ export class SideShmupStage {
           this.show.warm(c, w, h, this.u);
         },
       },
+      { ready: emberSettled, model: true, warm: (c: CanvasRenderingContext2D) => this.ember.warm(c) },
       {
         ready: sanctumSettled,
         model: true,
@@ -389,6 +444,7 @@ export class SideShmupStage {
   private onGpuReset = () => {
     this.buildSprites();
     this.enemyFrames = [];
+    this.ember.resetPictures();
   };
 
   destroy(): void {
@@ -397,6 +453,7 @@ export class SideShmupStage {
     this.outro.reset();
     this.cine.reset(); // the jets' showcase emphasis never outlives the stage
     this.radio.destroy();
+    releaseEmber();
     this.hostApi.canvas.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
@@ -664,6 +721,7 @@ export class SideShmupStage {
       this.scoutSquad(0.78, 6, 0.08);
     });
     ev(82, () => this.saucer('M'));
+    ev(91, () => this.startEmber()); // (the wave clock waits until he is beaten)
     ev(94, () => this.scoutV(0.5, 9));
     ev(99, () => {
       this.needles(2);
@@ -722,6 +780,8 @@ export class SideShmupStage {
     return list.map(([who, text]) => {
       if (who === 'DRAGON')
         return { tag: 'BOSS', name: 'UDNEY MOMO', portrait: this.dragonPortraitUrl || '/sprites/boss_alien_dead.png', color: '#f472b6', text, hostile: true };
+      if (who === 'EMBER')
+        return { tag: 'BOSS', name: 'PIRO ACHAR', portrait: this.emberPortraitUrl || '/sprites/boss_alien_dead.png', color: '#fb923c', text, hostile: true };
       const s = this.speakers.get(who);
       return { tag: `P${who}`, name: s?.name ?? `P${who}`, portrait: s?.portrait ?? '/portraits/saroj.jpg', color: s?.color ?? '#facc15', text };
     });
@@ -1154,6 +1214,49 @@ export class SideShmupStage {
     return { x: Math.max(x / fly.length, this.W * 0.2), y: y / fly.length, zoom, roll };
   }
 
+  // ------------------------------------------------------------ the mid-boss: PIRO ACHAR
+  private startEmber(): void {
+    // anything still flying about is scared off by the thunder
+    for (const e of this.enemies) if (e.on) this.damageEnemy(e, 9999, 0);
+    this.bulletsToStars();
+    const url = emberPortrait();
+    if (url) this.emberPortraitUrl = url;
+    this.ember.start(1900 * (1 + 0.5 * (this.pilots.length - 1)));
+    this.emberBeam = -1;
+    const face = (zoom: number, roll: number): CineTarget | null => {
+      const f = this.ember.frame;
+      return f ? { x: Math.min(f.mouthX * 0.5 + f.chestX * 0.5, this.W * 0.86), y: f.mouthY * 0.6 + f.chestY * 0.4, zoom, roll } : null;
+    };
+    // the sleeping dragon -> the squadron slows down beside him -> his face as he wakes and roars
+    this.cine.start(6, [
+      { until: 1.9, target: () => face(1.7, 0.04) },
+      { until: 2.9, target: () => this.squadCineTarget(1.5, -0.05) },
+      { until: 5.7, target: () => face(1.55, 0.05) },
+    ], this.W, this.H);
+    this.hostApi.sound.playShmupMusic(true);
+  }
+
+  private damageEmber(dmg: number, owner: number): void {
+    if (!this.ember.exposed) return;
+    const p = this.pilots[owner];
+    if (p) p.info.p.score += Math.round(dmg * 5);
+    if (!this.ember.damage(dmg)) return;
+    for (const q of this.pilots) q.info.p.score += 20000 / this.pilots.length;
+    const { x, y } = this.ember;
+    for (let i = 0; i < 40; i++) this.star(x + (R() - 0.5) * 260 * this.u, y + (R() - 0.5) * 120 * this.u, 200);
+    this.dropCapsule(x - 60 * this.u, y - 30 * this.u, 'M');
+    this.dropCapsule(x - 20 * this.u, y + 30 * this.u, 'P');
+  }
+
+  private updateEmber(dt: number): void {
+    if (!this.ember.on) return;
+    this.ember.update(dt);
+    if (this.ember.on) return;
+    // gone: its graphics memory back before Udney Momo needs it
+    releaseEmber();
+    if (this.phase === 'flight') this.hostApi.sound.playShmupMusic(false);
+  }
+
   private startDragon(): void {
     const d = this.dragon;
     const hp = 3800 * (1 + 0.5 * (this.pilots.length - 1));
@@ -1513,7 +1616,7 @@ export class SideShmupStage {
     }
     if (!this.show.on || this.show.released) this.phaseT += dt; // the intro waits for the showcase
     this.cine.update(dt, this.W, this.H);
-    if (this.phase === 'flight' && this.waveClock < STAGE_LEN) this.waveClock += dt;
+    if (this.phase === 'flight' && this.waveClock < STAGE_LEN && !this.ember.on) this.waveClock += dt;
     this.fadeIn = Math.max(0, this.fadeIn - dt * 1.2);
     this.flash = Math.max(0, this.flash - dt * 1.6);
     this.shake = Math.max(0, this.shake - dt * 30);
@@ -1567,6 +1670,7 @@ export class SideShmupStage {
       this.eagleReadyAt = this.time + 180;
     }
     else this.eagle.preload();
+    this.updateEmber(dt);
     this.updateDragon(dt);
     this.updateShots(dt);
     this.updateBullets(dt);
@@ -1805,6 +1909,7 @@ export class SideShmupStage {
     const W = this.W;
     const H = this.H;
     const dHit = this.dragonInPlane();
+    const eHit = this.ember.exposed;
     for (const s of this.shots) {
       if (!s.on) continue;
       s.t += dt;
@@ -1832,6 +1937,19 @@ export class SideShmupStage {
         }
       }
       if (!s.on) continue;
+      if (eHit && this.ember.hits(s.x, s.y, s.kind === 1 ? s.r * 0.5 : 4 * u)) {
+        if (s.kind === 1) {
+          if (this.emberBeam < s.id) {
+            this.emberBeam = s.id;
+            this.damageEmber(s.dmg, s.owner);
+          }
+        } else {
+          this.damageEmber(s.dmg, s.owner);
+          s.on = false;
+          this.sparkBurst(s.x, s.y, 2, '#fdba74', 140);
+        }
+        continue;
+      }
       if (dHit && this.hitsDragon(s.x, s.y, s.kind === 1 ? s.r * 0.5 : 4 * u)) {
         if (s.kind === 1) {
           if (this.dragon.lastBeam < s.id) {
@@ -1868,6 +1986,11 @@ export class SideShmupStage {
           this.star(bl.x, bl.y, 50);
         }
       }
+      if (eHit && this.emberBeam < b.id && this.ember.hits(b.x, b.y, b.r * 0.6)) {
+        this.emberBeam = b.id;
+        this.damageEmber(b.dmg, b.owner);
+        this.boom(b.x, b.y, b.r * 3, 2, 0.4);
+      }
       if (dHit && this.dragon.lastBeam < b.id && this.hitsDragon(b.x, b.y, b.r * 0.6)) {
         this.dragon.lastBeam = b.id;
         this.damageDragon(b.dmg, b.owner);
@@ -1875,7 +1998,7 @@ export class SideShmupStage {
       }
     }
     // homing wingman missiles
-    const df = this.dragon.frame;
+    const df = eHit ? this.ember.frame : this.dragon.frame;
     for (const m of this.missiles) {
       if (!m.on) continue;
       m.life += dt;
@@ -1891,7 +2014,7 @@ export class SideShmupStage {
           ty = e.y;
         }
       }
-      if (dHit && df) {
+      if ((dHit || eHit) && df) {
         const dd = (df.chestX - m.x) ** 2 + (df.chestY - m.y) ** 2;
         if (dd < best) {
           tx = df.chestX;
@@ -1921,6 +2044,11 @@ export class SideShmupStage {
           m.on = false;
           break;
         }
+      }
+      if (m.on && eHit && this.ember.hits(m.x, m.y, 4 * u)) {
+        this.damageEmber(4, m.owner);
+        this.boom(m.x, m.y, 40 * u, 0, 0.35);
+        m.on = false;
       }
       if (m.on && dHit && this.hitsDragon(m.x, m.y, 4 * u)) {
         this.damageDragon(4, m.owner);
@@ -2035,6 +2163,8 @@ export class SideShmupStage {
     if (this.shake > 0) ctx.translate((R() - 0.5) * this.shake, (R() - 0.5) * this.shake);
     this.cine.apply(ctx, W, H); // boss-intro camera (identity in gameplay)
     this.drawBackground(ctx);
+    const em = this.ember.on && this.ember.render();
+    if (em && this.ember.behind) this.ember.draw(ctx);
     const d = this.dragon;
     let frame: SanctumFrame | null = null;
     if (d.on) {
@@ -2056,6 +2186,7 @@ export class SideShmupStage {
     this.drawForeground(ctx);
     if (d.on && d.mode === 'laneWarn') this.drawLane(ctx);
     this.drawEnemies(ctx);
+    if (em && !this.ember.behind) this.ember.draw(ctx);
     if (frame && d.depthK < 0.35) {
       ctx.drawImage(frame.canvas, 0, 0, frame.srcW, frame.srcH, 0, 0, W, H);
       if (d.glow > 0.05) this.drawMouthGlow(ctx, frame);
@@ -2569,6 +2700,18 @@ export class SideShmupStage {
       ctx.textAlign = 'center';
       ctx.font = `${Math.round(7 * u)}px "Press Start 2P", monospace`;
       ctx.fillText(this.dragonInPlane() || d.mode === 'enter' ? 'UDNEY MOMO' : 'UDNEY MOMO  (OUT OF REACH)', W / 2, by - 1);
+    } else if (this.ember.on && this.ember.mode !== 'die') {
+      const e = this.ember;
+      ctx.fillStyle = 'rgba(2,6,23,0.7)';
+      ctx.fillRect(bx - 4, by - 4, barW + 8, 24 * u);
+      ctx.fillStyle = '#431407';
+      ctx.fillRect(bx, by + 8 * u, barW, 9 * u);
+      ctx.fillStyle = e.raged ? '#ef4444' : '#fb923c';
+      ctx.fillRect(bx, by + 8 * u, barW * (e.mode === 'enter' ? clamp(e.t / 5, 0, 1) * (e.hp / e.max) : clamp(e.hp / e.max, 0, 1)), 9 * u);
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.font = `${Math.round(7 * u)}px "Press Start 2P", monospace`;
+      ctx.fillText(e.behind ? 'PIRO ACHAR  (OUT OF REACH)' : 'PIRO ACHAR', W / 2, by - 1);
     } else if (this.combatOn() && !this.portrait) {
       ctx.fillStyle = 'rgba(2,6,23,0.55)';
       ctx.fillRect(bx, by + 8 * u, barW, 5 * u);
