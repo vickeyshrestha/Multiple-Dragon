@@ -13,6 +13,7 @@
  * - Star Fox-style radio chatter; on touch devices the radio has its own comms dock under the play area
  * Everything is pooled (bullets, shots, stars, particles) so a dense screen costs no allocations per frame.
  */
+import { FarBirds } from './farBirds';
 import { drawJetSide3D, ensureJetModel, JET_PAINT, jetModelSettled } from './fighterJet3d';
 import { ShmupLoader } from './shmupLoader';
 import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
@@ -78,6 +79,7 @@ export function ensureSideShmupAssets(): void {
 /** panorama scroll (fraction of the flight scroll) and the faster cirrus layer above it */
 const PANO_SCROLL = 0.22;
 const WISP_SCROLL = 0.34;
+const BIRD_SCROLL = 0.25; // a little nearer than the mountains
 const STAGE_LEN = 159; // 212 s - 25%
 const PATTERN_DENSITY = 0.6;
 const BULLET_SPEED = 0.85;
@@ -295,7 +297,7 @@ export class SideShmupStage {
   private lastPY = 0;
   private dragonPortraitUrl = '';
   private speakers = new Map<number, { name: string; portrait: string; color: string }>();
-  // painted parallax backdrop (rebuilt only when the view size changes)
+  private birds = new FarBirds(); // migrating flocks far behind the fight
   // boss
   private dragon = {
     on: false, mode: 'enter' as DragonMode, t: 0, x: 0, y: 0, depthK: 1, hp: 1, max: 1, hurt: 0, cycle: 0, fireT: 0, fireT2: 0,
@@ -1657,6 +1659,7 @@ export class SideShmupStage {
     this.scrollSpeed += (want - this.scrollSpeed) * Math.min(1, dt * 1.2);
     const scrollPx = this.scrollSpeed * this.u * dt;
     this.scroll += scrollPx;
+    if (!this.show.on || this.show.released) this.birds.update(dt, scrollPx * BIRD_SCROLL, this.W, this.H, this.u, this.phase === 'intro' || (this.phase === 'flight' && !this.ember.on));
     if (this.phase === 'intro' && this.phaseT > 3.2) {
       this.phase = 'flight';
       this.phaseT = 0;
@@ -2201,6 +2204,7 @@ export class SideShmupStage {
     if (this.shake > 0) ctx.translate((R() - 0.5) * this.shake, (R() - 0.5) * this.shake);
     this.cine.apply(ctx, W, H); // boss-intro camera (identity in gameplay)
     this.drawBackground(ctx);
+    this.birds.draw(ctx);
     const em = this.ember.on && this.ember.render();
     if (em && this.ember.behind) this.ember.draw(ctx);
     const d = this.dragon;

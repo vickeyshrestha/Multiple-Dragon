@@ -7,6 +7,7 @@
  * that at a border the stones stay visible while the soil closes in between them. One quad, at most 4 texture reads.
  */
 import * as THREE from 'three';
+import { releaseGlCanvas } from './canvasReset';
 import { isMaxFeatureOn, useFullModels, webglPixelRatio } from './graphicsSettings';
 
 export const SOIL = 0, MOSS = 1, ROCK = 2, LEAVES = 3;
@@ -153,8 +154,12 @@ export class ForestRoad3D {
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
     this.textures.forEach((t) => t.dispose());
+    const lost = this.isContextLost();
     this.renderer?.dispose();
-    this.renderer?.forceContextLoss(); // hand the memory back now, not at the next clean-up
+    if (!lost) {
+      releaseGlCanvas(this.canvas);
+      this.renderer?.forceContextLoss(); // hand the memory back now, not at the next clean-up
+    }
     this.renderer = null;
   }
 }
