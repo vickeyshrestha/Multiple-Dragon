@@ -95,7 +95,7 @@ The game renders live 3D (WebGL 2 / three.js) on top of 2D sprites, so the **GPU
 | **Android (APK)** | Android 8.0 (API 26), 3 GB RAM, Adreno 610 / Mali-G52 class GPU, up-to-date Android System WebView, ~400 MB storage | Android 10+, 6 GB RAM, Snapdragon 7-series / Dimensity 900 or better |
 | **Browser** | Latest Chrome, Edge, Firefox or Safari 16+ with hardware acceleration on; same hardware as the platform rows above | Chrome or Edge on desktop |
 
-- **Browser:** nothing is installed, but the first load downloads ~200 MB of art and audio (cached after that), so a steady connection helps. the website only hosts the files; your own device does all the work.
+- **Browser:** nothing is installed, but the first load downloads ~200 MB of art and audio (cached after that), so a steady connection helps. The website only hosts the files; your own device does all the work.
 - **Local multiplayer (2–4 players):** PC only; one keyboard plus Xbox / PlayStation / generic USB or Bluetooth pads.
 - Stuttering or a blank stage usually means hardware acceleration is off (browser) or the GPU driver / Android System WebView is out of date.
 
