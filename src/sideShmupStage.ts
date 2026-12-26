@@ -17,6 +17,8 @@ import { drawJetSide3D, ensureJetModel, JET_PAINT, jetModelSettled } from './fig
 import { ShmupLoader } from './shmupLoader';
 import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 import { ensureSanctumModel, renderSanctum, sanctumPlaneDepth, sanctumSettled, sanctumPortrait, sanctumUnproject, type SanctumFrame } from './sanctumDragon3d';
+import { EnemySquad } from './enemySquad';
+import { ensureSquadModel, releaseSquad, squadSettled, type SquadKind } from './enemySquad3d';
 import { EmberFight, type EmberCue } from './emberFight';
 import { emberPortrait, emberSettled, ensureEmberModel, releaseEmber } from './emberDragon3d';
 import { drawPanorama, ensurePanorama, panoramaSettled, wispLayer } from './photoPanorama';
@@ -66,6 +68,7 @@ export function ensureSideShmupAssets(): void {
   for (const j of ASSETS.jets) img(j);
   ensureJetModel();
   ensureEmberModel();
+  ensureSquadModel();
   ensureSanctumModel();
   void ensurePanorama(); // Stage 3-1 photo panorama: load + stitch once, in the background
 }
@@ -94,6 +97,8 @@ interface Enemy {
   on: boolean; type: EType; x: number; y: number; vx: number; vy: number; hp: number; max: number; r: number; t: number;
   sx: number; sy: number; a: number; b: number; fireT: number; fireT2: number; flash: number; drop: CapKind | null;
   ang: number; path: number; lastHit: number;
+  /** which 3D aircraft it is (the saucers stay sprites) */
+  kind: SquadKind | null;
 }
 function pool<T>(n: number, mk: () => T): T[] {
   const a: T[] = [];
@@ -249,7 +254,7 @@ export class SideShmupStage {
   private caps = pool<Capsule>(16, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, kind: 'P' as CapKind, t: 0 }));
   private enemies = pool<Enemy>(56, () => ({
     on: false, type: 'scout' as EType, x: 0, y: 0, vx: 0, vy: 0, hp: 1, max: 1, r: 20, t: 0, sx: 0, sy: 0, a: 0, b: 0,
-    fireT: 0, fireT2: 0, flash: 0, drop: null as CapKind | null, ang: 0, path: 0, lastHit: -1,
+    fireT: 0, fireT2: 0, flash: 0, drop: null as CapKind | null, ang: 0, path: 0, lastHit: -1, kind: null as SquadKind | null,
   }));
   private events: Array<{ t: number; run: () => void; done?: boolean }> = [];
   private radioCues: Array<{ t: number; lines: Array<[Who, string]>; clock: 'stage' | 'wave'; done?: boolean }> = [];
@@ -392,6 +397,7 @@ export class SideShmupStage {
           this.show.warm(c, w, h, this.u);
         },
       },
+      { ready: squadSettled, model: true, warm: (_c: CanvasRenderingContext2D, w: number, h: number) => this.squad.warm(w, h) },
       { ready: emberSettled, model: true, warm: (c: CanvasRenderingContext2D) => this.ember.warm(c) },
       {
         ready: sanctumSettled,
@@ -425,7 +431,19 @@ export class SideShmupStage {
     return p;
   }
 
+  private squad = new EnemySquad('side', {
+    u: () => this.u,
+    H: () => this.H,
+    aim: (x, y) => this.aimAt(x, y),
+    crash: () => {},
+  });
+
   private syncT = 0;
+  /** the closing cutscene is running: nobody joins any more */
+  get ending(): boolean {
+    return this.outro.on;
+  }
+
   /** Players who drop in mid-flight (PRESS START) scramble their jet in from the left edge. */
   private syncPilots(dt: number): void {
     this.syncT -= dt;
@@ -454,6 +472,7 @@ export class SideShmupStage {
     this.cine.reset(); // the jets' showcase emphasis never outlives the stage
     this.radio.destroy();
     releaseEmber();
+    releaseSquad();
     this.hostApi.canvas.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
@@ -823,8 +842,9 @@ export class SideShmupStage {
     const base = { scout: 1, needle: 30, gunship: 110, saucer: 150 }[type];
     // scouts (the low-level planes) always pop from a single shot
     const hp = type === 'scout' ? 1 : base * (1 + 0.3 * (this.pilots.length - 1));
+    const kind: SquadKind | null = type === 'scout' ? 'skyraider' : type === 'needle' ? 'mirage' : type === 'gunship' ? 'apache' : null;
     Object.assign(e, {
-      on: true, type, x, y, vx: 0, vy: 0, hp, max: hp, r: { scout: 22, needle: 24, gunship: 52, saucer: 50 }[type] * this.u, t: 0,
+      on: true, type, kind, x, y, vx: 0, vy: 0, hp, max: hp, r: { scout: 22, needle: 24, gunship: 52, saucer: 50 }[type] * this.u, t: 0,
       sx: x, sy: y, a: 0, b: 0, fireT: 0.8 + R() * 1.4, fireT2: 1.5, flash: 0, drop: null, ang: 0, path: 0, lastHit: -1,
     });
     return e;
@@ -851,6 +871,7 @@ export class SideShmupStage {
       const e = this.spawnEnemy('scout', this.W + 40 * this.u + Math.abs(off) * 50 * this.u, this.bandY(yf) + off * 40 * this.u);
       if (e) {
         e.path = 1;
+        e.kind = 'mig';
         e.vx = -(230 + 50 * this.diff) * this.u;
       }
     }
@@ -1087,6 +1108,7 @@ export class SideShmupStage {
     e.flash = 0.08;
     if (e.hp > 0) return;
     e.on = false;
+    this.squad.down(e);
     this.killCount++;
     const big = e.type === 'gunship' || e.type === 'saucer';
     const p = this.pilots[owner];
@@ -1568,6 +1590,8 @@ export class SideShmupStage {
           d.mode = 'gone';
           this.phase = 'outro';
           this.phaseT = 0;
+          this.radio.dropQueued(); // (fight chatter: over)
+          this.radio.brisk = true;
           this.radio.play(this.lines(S_DRAGON_DOWN));
           this.outro.start(); // the squadron's send-off: three cut shots of them blasting off at jet speed
           this.hostApi.sound.playJetRoar(3);
@@ -1591,7 +1615,7 @@ export class SideShmupStage {
     this.time += dt;
     this.dragonVoice?.update(dt, this.dragon.on && this.dragon.mode !== 'die');
     this.syncHandoff();
-    if (this.outro.on) this.outro.update(dt);
+    if (this.outro.on) this.outro.update(dt, this.radio.busy);
     if (this.show.on) {
       const wasReleased = this.show.released;
       this.show.update(dt);
@@ -1641,7 +1665,8 @@ export class SideShmupStage {
         if (this.combatOn()) run();
       }
     }
-    for (const c of this.radioCues) {
+    // (once the dragon falls, only the farewell is left to say)
+    if (this.dragon.mode !== 'die' && this.phase !== 'outro' && this.phase !== 'fade') for (const c of this.radioCues) {
       if (c.done) continue;
       const clock = c.clock === 'stage' ? this.time : this.waveClock;
       if (clock >= c.t) {
@@ -1663,6 +1688,7 @@ export class SideShmupStage {
 
     this.updatePilots(dt);
     this.updateEnemies(dt);
+    this.squad.update(dt, this.enemies);
     if (this.eagle.active && this.outro.on) this.eagle.reset(); // (the stage is over: it has gone)
     if (this.eagle.active) {
       this.eagle.update(dt);
@@ -1676,7 +1702,8 @@ export class SideShmupStage {
     this.updateBullets(dt);
     this.updateFx(dt);
 
-    if (this.phase === 'outro' && this.phaseT > 4 && !this.radio.busy && !this.outro.on) {
+    // the cutscene is the end: it runs until the squadron has finished talking, and the stage fades out over it
+    if (this.phase === 'outro' && this.outro.ended) {
       this.phase = 'fade';
       this.phaseT = 0;
     }
@@ -2288,36 +2315,45 @@ export class SideShmupStage {
 
   private drawEnemies(ctx: CanvasRenderingContext2D): void {
     if (!this.buildEnemySprites()) return;
+    // the 3D aircraft (without 3D the old sprites stand in)
+    const frame = this.squad.render(this.W, this.H, this.enemies);
+    if (frame) {
+      this.squad.drawSmoke(ctx);
+      frame.draw(ctx);
+    }
     const u = this.u;
     const fl = this.flameSprite;
     for (const e of this.enemies) {
       if (!e.on || (e.type === 'needle' && e.t < 0)) continue;
       const spr = this.enemyFrames[ENEMY_FRAME[e.type]];
+      const as3d = frame !== null && e.kind !== null;
       const dw = e.r * ENEMY_DRAW_K[e.type];
       const dh = dw * (spr.height / spr.width);
       // nose-left sprites pitch with their climb / dive; the spiked saucer spins slowly
       const rot = e.type === 'saucer' ? Math.sin(e.ang) * 0.25 : clamp(-e.vy * 0.0016, -0.3, 0.3);
-      ctx.save();
-      ctx.translate(e.x, e.y);
-      ctx.rotate(rot);
-      if (fl && e.type !== 'saucer') {
-        // engine glow trailing to the right (behind)
+      if (!as3d) {
         ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 0.5 + 0.25 * Math.sin(this.time * 40 + e.sy);
-        const fh = dh * (e.type === 'gunship' ? 0.16 : 0.2);
-        const flen = dw * (0.35 + 0.08 * Math.sin(this.time * 33 + e.sx));
-        ctx.scale(-1, 1);
-        ctx.drawImage(fl, -dw * 0.45 - flen, -fh / 2, flen, fh);
+        ctx.translate(e.x, e.y);
+        ctx.rotate(rot);
+        if (fl && e.type !== 'saucer') {
+          // engine glow trailing to the right (behind)
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.5 + 0.25 * Math.sin(this.time * 40 + e.sy);
+          const fh = dh * (e.type === 'gunship' ? 0.16 : 0.2);
+          const flen = dw * (0.35 + 0.08 * Math.sin(this.time * 33 + e.sx));
+          ctx.scale(-1, 1);
+          ctx.drawImage(fl, -dw * 0.45 - flen, -fh / 2, flen, fh);
+          ctx.restore();
+        }
+        ctx.drawImage(spr, -dw / 2, -dh / 2, dw, dh);
+        if (e.flash > 0) {
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.55;
+          ctx.drawImage(spr, -dw / 2, -dh / 2, dw, dh);
+        }
         ctx.restore();
       }
-      ctx.drawImage(spr, -dw / 2, -dh / 2, dw, dh);
-      if (e.flash > 0) {
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 0.55;
-        ctx.drawImage(spr, -dw / 2, -dh / 2, dw, dh);
-      }
-      ctx.restore();
       if ((e.type === 'gunship' || e.type === 'saucer') && e.hp < e.max) {
         const w = e.r * 1.6;
         ctx.fillStyle = 'rgba(0,0,0,0.5)';

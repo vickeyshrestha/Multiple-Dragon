@@ -1,11 +1,21 @@
 import * as THREE from 'three';
-import { isMaxFeatureOn, webglPixelRatio } from './graphicsSettings';
+import { isMaxFeatureOn, useFullModels, webglPixelRatio } from './graphicsSettings';
 
 /** Albedo image aspect (2048x869) used until the texture finishes loading. */
 const DEFAULT_TEX_ASPECT = 2048 / 869;
 
+export type RoadSurface = 'asphalt' | 'forest';
+/** Kathmandu keeps its asphalt; Pokhara (2-1) and the Ciya Cafe street (3-1) are pine-forest soil */
+export const roadSurface = (stage: number): RoadSurface => (stage === 2 || stage === 3 ? 'forest' : 'asphalt');
+/** [colour, relief] pictures of a surface; the website gets the lighter ones */
+export function roadTextures(surface: RoadSurface): [string, string] {
+  if (surface === 'asphalt') return ['/textures/urban_asphalt_albedo.png', '/textures/urban_asphalt_bump.png'];
+  const q = useFullModels() ? '' : '_lite';
+  return [`/textures/forest_ground_albedo${q}.webp`, `/textures/forest_ground_bump${q}.webp`];
+}
+
 /**
- * Neutral PBR asphalt street band for Stages 1, 2 and 3 (Kathmandu, Pokhara, Ciya Cafe street).
+ * The PBR street band of Stages 1, 2 and 3: neutral asphalt, or the forest soil (scratch/make_forest_ground.mjs).
  * Renders a screen-aligned lit plane (laneTop..viewH) into its own canvas, scrolling the
  * repeat-wrapped albedo + bump textures with the camera. Uses MeshStandardMaterial with neutral
  * white lights so the asphalt stays charcoal-gray now and responds to dynamic lights added later.
@@ -37,7 +47,9 @@ export class UrbanRoad3D {
   private envTex: THREE.Texture | null = null;
   private sunScreenX = 900;
 
-  constructor() {
+  constructor(readonly surface: RoadSurface = 'asphalt') {
+    const [albedoUrl, bumpUrl] = roadTextures(surface);
+    if (surface === 'forest') this.texAspect = 3;
     this.canvas = document.createElement('canvas');
     try {
       this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, alpha: true, antialias: false, powerPreference: 'high-performance' });
@@ -67,8 +79,8 @@ export class UrbanRoad3D {
       return tex;
     };
     const albedoLoaded = (img: HTMLImageElement) => this.buildRoughnessMap(img);
-    this.albedoTex = setup('/textures/urban_asphalt_albedo.png', true);
-    this.bumpTex = setup('/textures/urban_asphalt_bump.png', false);
+    this.albedoTex = setup(albedoUrl, true);
+    this.bumpTex = setup(bumpUrl, false);
 
     this.material = new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -169,14 +181,15 @@ export class UrbanRoad3D {
   /** Switch material/geometry between HIGH (unchanged) and MAXIMUM. */
   private applyMode(): void {
     const m = this.material;
+    const soil = this.surface === 'forest'; // dry needles: the sun warms them, they never shine like a road
     if (this.sheenMode) {
       if (!this.envTex) this.envTex = this.buildEnvMap();
       m.bumpScale = 0.32;
-      m.roughness = 0.68;
+      m.roughness = soil ? 1 : 0.68;
       m.roughnessMap = this.roughnessTex;
       m.envMap = this.envTex;
-      m.envMapIntensity = 1.4;
-      this.sheenLight.intensity = 2.4;
+      m.envMapIntensity = soil ? 0.35 : 1.4;
+      this.sheenLight.intensity = soil ? 1.1 : 2.4;
       this.hemiLight.intensity = 0.35;
     } else {
       m.bumpScale = 0.18;
@@ -275,7 +288,8 @@ export class UrbanRoad3D {
     return this.canvas;
   }
 
-  public dispose(): void {
+  /** `now`: hand the graphics memory back at once (another road is about to be built) */
+  public dispose(now = false): void {
     if (this.disposed) return;
     this.disposed = true;
     this.mesh?.geometry.dispose();
@@ -285,6 +299,7 @@ export class UrbanRoad3D {
     this.roughnessTex?.dispose();
     this.envTex?.dispose();
     this.renderer?.dispose();
+    if (now) this.renderer?.forceContextLoss();
     this.renderer = null;
   }
 }

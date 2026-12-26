@@ -91,6 +91,8 @@ export class ShmupRadio {
   private gap = 0;
   private blipAcc = 0;
   private docked = false;
+  /** end-of-stage talk: no reading time to spare for a fight, so the lines follow one another quicker */
+  brisk = false;
 
   constructor(private host: HTMLElement, private sound: RadioSound) {
     if (!document.getElementById(STYLE_ID)) {
@@ -165,6 +167,12 @@ export class ShmupRadio {
     }
   }
 
+  /** Something is happening right now: these lines come next, before the ones still waiting. */
+  interject(lines: RadioLine[]): void {
+    this.queue.unshift(...lines);
+    this.play([]);
+  }
+
   /** Ends the line on screen now. */
   cut(): void {
     if (!this.cur) return;
@@ -195,7 +203,7 @@ export class ShmupRadio {
       this.shown = 0;
       this.charAcc = 0;
       // 3.5 - 5 s on screen after typing completes, scaled by length
-      this.hold = Math.max(3.5, Math.min(5, 1.4 + next.text.length * 0.04));
+      this.hold = this.brisk ? Math.max(1.5, Math.min(2.8, 0.7 + next.text.length * 0.02)) : Math.max(3.5, Math.min(5, 1.4 + next.text.length * 0.04));
       this.setPortrait(next.portrait);
       this.tag.textContent = next.tag;
       this.name.textContent = next.name;
@@ -210,7 +218,7 @@ export class ShmupRadio {
     if (this.shown < line.text.length) {
       this.talkT += dt;
       this.drawFace(talkOpen(this.talkT));
-      this.charAcc += dt * 46;
+      this.charAcc += dt * (this.brisk ? 70 : 46);
       const n = Math.min(line.text.length, Math.floor(this.charAcc));
       if (n !== this.shown) {
         this.shown = n;

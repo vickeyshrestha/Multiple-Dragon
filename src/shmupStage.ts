@@ -14,6 +14,9 @@ import { drawJet3D, ensureJetModel, JET_PAINT, jetModelSettled } from './fighter
 import { ShmupLoader } from './shmupLoader';
 import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 import { drawUfo3D, ensureUfoModel, ufo3dBroken, ufoModelSettled, ufoPortraitCanvas } from './ufo3d';
+import { AirForceOneFlyby, airForceOneSettled, ensureAirForceOne, releaseAirForceOne } from './airForceOne3d';
+import { EnemySquad } from './enemySquad';
+import { ensureSquadModel, releaseSquad, squadSettled, type SquadKind } from './enemySquad3d';
 import { ClipMix, clipLength, ensureVultureModel, planeDepth, renderVulture, vulturePortrait, vultureProject, vultureSettled, vultureUnproject, type VultureClip, type VultureFrame } from './vulture3d';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { CineCam, JetOutro, JetShowcase, MOOD_JUNGLE, type CineTarget } from './shmupCinematic';
@@ -86,6 +89,8 @@ export function ensureShmupAssets(): void {
   ensureJetModel();
   ensureUfoModel();
   ensureVultureModel();
+  ensureSquadModel();
+  ensureAirForceOne();
 }
 
 // ---------------------------------------------------------------- pooled entities
@@ -106,6 +111,8 @@ interface Enemy {
   on: boolean; type: EType; x: number; y: number; vx: number; vy: number; hp: number; max: number; r: number; t: number;
   sx: number; sy: number; a: number; b: number; side: number; fireT: number; fireT2: number; flash: number; drop: CapKind | null;
   ang: number; done: boolean; path: number;
+  /** which 3D aircraft it is (the saucer-carriers stay sprites) */
+  kind: SquadKind | null;
 }
 function pool<T>(n: number, mk: () => T): T[] {
   const a: T[] = [];
@@ -185,6 +192,10 @@ const S2: Array<[Who, string]> = [
   [4, 'Watch your six! A giant drone is coming from the cloud banks!'],
   [2, "Hey P1, can your dad's private military buy us some armor? These lasers look expensive."],
   [1, 'Aba, shut up and grab the Upgrade Capsules! Look, they drop power-ups!'],
+];
+const S_AF1: Array<[Who, string]> = [
+  [3, 'Uh... boys? Look DOWN. Is that AIR FORCE ONE?!'],
+  [1, "Act natural. He's probably here for the momo. And nobody drop an alien on him!"],
 ];
 const S3: Array<[Who, string]> = [
   [3, 'Whoa! I just grabbed a capsule! My blue lasers are sweeping the whole mountain!'],
@@ -271,7 +282,7 @@ export class ShmupStage {
   private caps = pool<Capsule>(16, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, kind: 'P' as CapKind, t: 0 }));
   private enemies = pool<Enemy>(64, () => ({
     on: false, type: 'drone' as EType, x: 0, y: 0, vx: 0, vy: 0, hp: 1, max: 1, r: 20, t: 0, sx: 0, sy: 0, a: 0, b: 0, side: 1,
-    fireT: 0, fireT2: 0, flash: 0, drop: null as CapKind | null, ang: 0, done: false, path: 0,
+    fireT: 0, fireT2: 0, flash: 0, drop: null as CapKind | null, ang: 0, done: false, path: 0, kind: null as SquadKind | null,
   }));
   private events: Array<{ t: number; run: () => void; done?: boolean }> = [];
   private radioCues: Array<{ t: number; lines: Array<[Who, string]>; clock: 'stage' | 'wave'; done?: boolean }> = [];
@@ -412,6 +423,8 @@ export class ShmupStage {
           this.show.warm(c, w, h, this.u);
         },
       },
+      { ready: squadSettled, model: true, warm: (_c: CanvasRenderingContext2D, w: number, h: number) => this.squad.warm(w, h) },
+      { ready: airForceOneSettled, model: true, warm: (c: CanvasRenderingContext2D, w: number, h: number) => this.flyby.warm(c, w, h) },
       { ready: ufoModelSettled, model: true, warm: (c: CanvasRenderingContext2D, w: number, h: number) => drawUfo3D(c, { key: 'warm', x: w / 2, y: h / 2, width: w * 0.5, time: 0, viewH: h, beam: 1 }) },
       {
         ready: vultureSettled,
@@ -437,7 +450,21 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
     return p;
   }
 
+  private squad = new EnemySquad('top', {
+    u: () => this.u,
+    H: () => this.H,
+    aim: (x, y) => this.aimAt(x, y),
+    crash: (x, y, size) => this.boom(x, y, size, 3, 0.35),
+  });
+  /** Air Force One, passing underneath */
+  private flyby = new AirForceOneFlyby();
+
   private syncT = 0;
+  /** the closing cutscene is running: nobody joins any more */
+  get ending(): boolean {
+    return this.outro.on;
+  }
+
   /** Players who drop in mid-flight (PRESS START) scramble their jet up from the bottom of the screen. */
   private syncPilots(dt: number): void {
     this.syncT -= dt;
@@ -464,6 +491,8 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
     offCanvasCacheReset(this.onGpuReset);
     this.show.reset();
     this.outro.reset();
+    releaseSquad();
+    releaseAirForceOne();
     this.cine.reset(); // the jets' showcase emphasis never outlives the stage
     this.radio.destroy();
     this.hostApi.canvas.removeEventListener('pointerdown', this.onPointerDown);
@@ -733,6 +762,12 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
       this.interceptors(2);
       this.swarm(6);
     });
+    ev(34.4, () => {
+      // a fifth of the way in: 40 seconds of Air Force One, far below
+      this.flyby.start();
+      this.radio.interject(this.lines(S_AF1));
+      this.hostApi.sound.playJetRoar(5);
+    });
     ev(35, () => {
       this.sineDrones(0.22, 7);
       this.sineDrones(0.78, 7);
@@ -857,23 +892,29 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
     const e = take(this.enemies);
     if (!e) return null;
     const u = this.u;
+    const kind: SquadKind | null = type === 'drone' ? 'drone' : type === 'gunship' ? 'apache' : type === 'interceptor' ? (this.fighters++ % 2 ? 'mig' : 'mirage') : null;
     // scout dart 1 (one shot) / needle fighter 32 / twin-hull gunship 85 / command saucer-carrier 150 (more with more jets)
     const base = { drone: 1, interceptor: 32, gunship: 85, carrier: 150 }[type];
     // scout darts (the low-level planes) always pop from a single shot, however many jets are flying
     const hp = type === 'drone' ? 1 : base * (1 + 0.3 * (this.pilots.length - 1));
     Object.assign(e, {
       on: true, type, x, y, vx: 0, vy: 0, hp, max: hp, r: { drone: 22, interceptor: 30, gunship: 58, carrier: 110 }[type] * u, t: 0,
-      sx: x, sy: y, a: 0, b: 0, side: 1, fireT: 0.6 + R() * 1.2, fireT2: 1.5, flash: 0, drop: null, ang: Math.PI / 2, done: false, path: 0,
+      sx: x, sy: y, a: 0, b: 0, side: 1, fireT: 0.6 + R() * 1.2, fireT2: 1.5, flash: 0, drop: null, ang: Math.PI / 2, done: false, path: 0, kind,
     });
     return e;
   }
 
+  private fighters = 0;
+
+  /** a V of old propeller fighters */
   private vDrones(cx: number, n: number): void {
     for (let i = 0; i < n; i++) {
       const off = i - (n - 1) / 2;
       const e = this.spawnEnemy('drone', this.W * cx + off * 46 * this.u, -40 * this.u - Math.abs(off) * 40 * this.u);
       if (e) {
         e.path = 0;
+        e.kind = 'skyraider';
+        e.r = 26 * this.u;
         e.vy = (150 + 40 * this.diff) * this.u;
       }
     }
@@ -1111,6 +1152,7 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
     e.flash = 0.08;
     if (e.hp > 0) return;
     e.on = false;
+    this.squad.down(e);
     this.killCount++;
     const big = e.type === 'gunship' || e.type === 'carrier';
     const score = { drone: 150, interceptor: 300, gunship: 1500, carrier: 6000 }[e.type];
@@ -1826,6 +1868,7 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
     this.flash = 0.4;
     this.shake = 12;
     this.radio.clear();
+    this.radio.dropQueued(); // (fight chatter: over)
     this.radio.play(this.lines(S_ALIEN));
     this.hostApi.sound.playBigExplosion(0.8);
     this.hostApi.sound.playShmupBoom(true);
@@ -1870,6 +1913,8 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
       this.scrollSpeed = 120;
       this.phase = 'outro';
       this.phaseT = 0;
+      this.radio.dropQueued();
+      this.radio.brisk = true;
       this.radio.play(this.lines(S7));
       this.outro.start(); // the squadron's send-off: three cut shots of them blasting off at jet speed
       this.hostApi.sound.playJetRoar(3);
@@ -1906,7 +1951,7 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
       }
     }
     this.syncHandoff();
-    if (this.outro.on) this.outro.update(dt);
+    if (this.outro.on) this.outro.update(dt, this.radio.busy);
     if (this.show.on) {
       const wasReleased = this.show.released;
       this.show.update(dt);
@@ -1959,7 +2004,8 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
         if (this.combatOn() || this.phase === 'retreat') run();
       }
     }
-    for (const c of this.radioCues) {
+    // (once the ship runs, only the farewell is left to say)
+    if (this.phase !== 'retreat' && this.phase !== 'outro' && this.phase !== 'fade') for (const c of this.radioCues) {
       if (c.done) continue;
       const clock = c.clock === 'stage' ? this.time : this.waveClock;
       if (clock >= c.t) {
@@ -1983,6 +2029,9 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
 
     this.updatePilots(dt);
     this.updateEnemies(dt);
+    this.squad.update(dt, this.enemies);
+    if (this.waveClock < 34.5) this.flyby.keepReady();
+    this.flyby.update(dt);
     if (this.eagle.active && this.outro.on) this.eagle.reset(); // (the stage is over: it has gone)
     if (this.eagle.active) {
       this.eagle.update(dt);
@@ -1996,7 +2045,8 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
     this.updateBullets(dt);
     this.updateFx(dt);
 
-    if (this.phase === 'outro' && this.phaseT > 3 && !this.radio.busy && !this.outro.on) {
+    // the cutscene is the end: it runs until the squadron has finished talking, and the stage fades out over it
+    if (this.phase === 'outro' && this.outro.ended) {
       this.phase = 'fade';
       this.phaseT = 0;
     }
@@ -2520,6 +2570,8 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
     const far = m.depth >= pd && m.mode !== 'feast';
     if (midFrame && far) this.drawMid(ctx, midFrame, pd);
     this.drawGroundFog(ctx);
+    if (!this.outro.on) this.flyby.draw(ctx, W, H, { dx: 170 * u, dy: 84 * u });
+    this.squadFrame = this.squad.render(W, H, this.enemies, { dx: 128 * u, dy: 62 * u, k: 0.66 });
     this.drawGroundShadows(ctx, midFrame, pd); // over the haze: under it they washed out to nothing
     this.drawEnemies(ctx);
     this.drawBoss(ctx);
@@ -2701,8 +2753,9 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
       });
     }
     if (this.enemyShadows.length) {
+      this.squadFrame?.shadows(ctx, A);
       for (const e of this.enemies) {
-        if (!e.on) continue;
+        if (!e.on || (e.kind && this.squadFrame)) continue;
         const fi = ENEMY_FRAME[e.type];
         const sh = this.enemyShadows[fi];
         const spr = this.enemyFrames[fi];
@@ -2873,8 +2926,15 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
     ctx.restore();
   }
 
+  /** this frame's 3D aircraft (null: no 3D, the old sprites stand in) */
+  private squadFrame: ReturnType<EnemySquad['render']> = null;
   private drawEnemies(ctx: CanvasRenderingContext2D): void {
+    const have3d = this.squadFrame !== null;
     if (!this.buildEnemySprites()) return;
+    if (this.squadFrame) {
+      this.squad.drawSmoke(ctx);
+      this.squadFrame.draw(ctx);
+    }
     const u = this.u;
     const fl = this.flameSprite;
     for (const e of this.enemies) {
@@ -2882,30 +2942,33 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
       const spr = this.enemyFrames[ENEMY_FRAME[e.type]];
       // display width from the class size; height keeps the sprite's aspect
       const dw = e.r * ENEMY_DRAW_K[e.type];
+      const as3d = have3d && e.kind !== null;
       const dh = dw * (spr.height / spr.width);
       // nose-down sprites bank into their sideways drift; the carrier turns slowly on its axis
       const rot = e.type === 'carrier' ? e.ang : clamp(-e.vx * 0.0015, -0.22, 0.22);
-      ctx.save();
-      ctx.translate(e.x, e.y);
-      ctx.rotate(rot);
-      // engine thruster glow trailing above (behind) the hull
-      if (fl && e.type !== 'carrier') {
+      if (!as3d) {
         ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 0.55 + 0.25 * Math.sin(this.time * 40 + e.sx);
-        const fw = dw * (e.type === 'gunship' ? 0.16 : 0.12);
-        const flen = dh * (0.42 + 0.08 * Math.sin(this.time * 33 + e.sy));
-        ctx.scale(1, -1);
-        ctx.drawImage(fl, -fw / 2, dh * 0.38, fw, flen);
+        ctx.translate(e.x, e.y);
+        ctx.rotate(rot);
+        // engine thruster glow trailing above (behind) the hull
+        if (fl && e.type !== 'carrier') {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.55 + 0.25 * Math.sin(this.time * 40 + e.sx);
+          const fw = dw * (e.type === 'gunship' ? 0.16 : 0.12);
+          const flen = dh * (0.42 + 0.08 * Math.sin(this.time * 33 + e.sy));
+          ctx.scale(1, -1);
+          ctx.drawImage(fl, -fw / 2, dh * 0.38, fw, flen);
+          ctx.restore();
+        }
+        ctx.drawImage(spr, -dw / 2, -dh / 2, dw, dh);
+        if (e.flash > 0) {
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.55;
+          ctx.drawImage(spr, -dw / 2, -dh / 2, dw, dh);
+        }
         ctx.restore();
       }
-      ctx.drawImage(spr, -dw / 2, -dh / 2, dw, dh);
-      if (e.flash > 0) {
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 0.55;
-        ctx.drawImage(spr, -dw / 2, -dh / 2, dw, dh);
-      }
-      ctx.restore();
       if ((e.type === 'gunship' || e.type === 'carrier') && e.hp < e.max) {
         const w = e.r * 1.6;
         ctx.fillStyle = 'rgba(0,0,0,0.5)';

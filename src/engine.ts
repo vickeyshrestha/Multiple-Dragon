@@ -29,7 +29,7 @@ import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START, getQuesadillaCanvas, getStage5Wal
 import { Stage5World3D } from './stage5_3d';
 import { Stage123Mountains3D } from './mountains123_3d';
 import { ChitwanWorld3D } from './chitwan3d';
-import { UrbanRoad3D } from './urbanRoad3d';
+import { roadSurface, UrbanRoad3D } from './urbanRoad3d';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoonTactic, GoreChunk, GroundItem, HitSpark, ItemType, MachineBrain, Player, SoccerBall } from './types';
 import { RetroWaterShader } from './waterShader';
@@ -2396,7 +2396,11 @@ export class BeatEmUpEngine {
       this.mountains123 = null;
     }
     if (stage === 1 || stage === 2 || stage === 3) {
-      if (!this.urbanRoad) this.urbanRoad = new UrbanRoad3D();
+      if (this.urbanRoad && this.urbanRoad.surface !== roadSurface(stage)) {
+        this.urbanRoad.dispose(true);
+        this.urbanRoad = null;
+      }
+      if (!this.urbanRoad) this.urbanRoad = new UrbanRoad3D(roadSurface(stage));
       this.urbanRoad.resize(this.viewW, this.viewH, this.laneTop);
     } else if (this.urbanRoad) {
       this.urbanRoad.dispose();
@@ -3779,6 +3783,7 @@ export class BeatEmUpEngine {
       return 0.2;
     }
     if (this.currentStage === 5) return rain ? 0.24 : 0.1; // packed snow / ice
+    if (roadSurface(this.currentStage) === 'forest') return rain ? 0.12 : 0; // soil soaks it up
     if (rain) return 0.34;
     return isMaxFeatureOn('asphaltSheen') ? 0.13 : 0.07;
   }
@@ -4243,7 +4248,7 @@ export class BeatEmUpEngine {
   /** Ground decal layer: drawn on the road, under shadows / fighters / items. */
   /** Crater sprite with a feathered (radial) alpha edge and slightly lowered saturation, cached per sprite. */
   private getBlendedCrater(img: HTMLImageElement): HTMLCanvasElement {
-    const dirt = this.currentStage === 4 || this.currentStage === 5; // earth roads: warm the asphalt-grey rubble
+    const dirt = this.currentStage >= 2; // earth roads: warm the asphalt-grey rubble
     const key = img.src + (dirt ? '|dirt' : '');
     let c = this.craterBlendCache.get(key);
     if (!c) {
@@ -7696,7 +7701,7 @@ export class BeatEmUpEngine {
     }
     if (this.urbanRoad) {
       this.urbanRoad.dispose();
-      this.urbanRoad = new UrbanRoad3D();
+      this.urbanRoad = new UrbanRoad3D(roadSurface(this.currentStage));
       this.urbanRoad.resize(this.viewW, this.viewH, this.laneTop);
     }
     if (this.chitwan3d) {
@@ -13541,7 +13546,7 @@ export class BeatEmUpEngine {
     const ctx = this.ctx;
     if (this.shmup) {
       this.shmup.render(ctx);
-      if (!this.isMobilePortrait && this.viewW >= 700 && !this.shmup.docked) this.drawJoinSlots(ctx, this.viewW, this.viewH - 92, true); // drop-in mid-flight
+      if (!this.isMobilePortrait && this.viewW >= 700 && !this.shmup.docked && !(this.shmup as { ending?: boolean }).ending) this.drawJoinSlots(ctx, this.viewW, this.viewH - 92, true); // drop-in mid-flight
       if (this.paused) this.drawPauseOverlay(ctx, this.viewW, this.viewH, this.viewW < 700 || this.viewH < 420);
       return;
     }

@@ -521,15 +521,24 @@ export class JetShowcase {
 
 // ------------------------------------------------------------------ end-of-stage send-off
 
+/** seconds on each camera while they talk */
+const TALK_SHOT = 6.5;
+const TALK_MAX = 60;
+
 /**
- * Three cut shots, 2.2 s each, of the whole squadron blasting off at jet speed (P1 leads, wingmen in formation):
- * A) a low camera ahead of them: they roar over and past the lens; B) a tracking shot that keeps pace until they
- * hit the burners and leave it behind; C) from astern, shrinking into the sun. A white flash covers each cut.
+ * The squadron's send-off, and the last thing seen of the stage: A) a low camera ahead of them: they roar over and past
+ * the lens; then, for as long as they are still talking on the radio, B) flying along with them, cut between four slow
+ * cameras; C) a tracking shot that keeps pace until they hit the burners and leave it behind; D) from astern, shrinking
+ * into the sun until the stage has faded out. A white flash covers each cut. It never hands back to the game.
  */
 export class JetOutro {
   on = false;
   t = 0;
-  readonly dur = 6.6;
+  /** the last shot is well under way: the stage may fade out (over the running cutscene) */
+  ended = false;
+  private step: 'over' | 'talk' | 'leave' | 'away' = 'over';
+  private s = 0;
+  private cruise = 0;
   private form: V3[];
   private clouds: CloudField;
 
@@ -539,24 +548,36 @@ export class JetOutro {
   }
 
   start(): void {
+    this.reset();
     this.on = true;
-    this.t = 0;
   }
 
-  update(dt: number): boolean {
-    if (!this.on) return false;
+  /** `talking` = the radio is still busy: stay with them */
+  update(dt: number, talking: boolean): void {
+    if (!this.on) return;
     this.t += dt;
-    if (this.t >= this.dur) {
-      this.on = false;
-      return true;
-    }
-    return false;
+    this.s += dt;
+    if (this.t > TALK_MAX) talking = false; // whatever the radio does, the stage ends
+    const go = (step: typeof this.step) => {
+      this.step = step;
+      this.s = 0;
+    };
+    if (this.step === 'over' && this.s >= 2.2) go(talking ? 'talk' : 'leave');
+    else if (this.step === 'talk') {
+      if (!talking) go('leave');
+      else if (this.s >= TALK_SHOT) {
+        this.cruise++;
+        this.s = 0;
+      }
+    } else if (this.step === 'leave' && this.s >= 2.2) go('away');
+    if (this.step === 'away' && this.s >= 1.2) this.ended = true;
   }
 
-  /** current shot, its local time and the formation's distance flown in that shot */
+  /** current shot (0 over, 1 leaving, 2 away, 3+ alongside), its local time and the distance flown in it */
   private shot(): { i: number; s: number; z: number } {
-    const i = this.t < 2.2 ? 0 : this.t < 4.4 ? 1 : 2;
-    const s = this.t - i * 2.2;
+    const s = this.s;
+    if (this.step === 'talk') return { i: 3 + (this.cruise % 4), s, z: 9 * s };
+    const i = this.step === 'over' ? 0 : this.step === 'leave' ? 1 : 2;
     const z = i === 0 ? -16 + 7 * s + 2.4 * s * s : i === 1 ? 9 * s + 0.4 + 2.4 * s * s * s : 1.5 + 3 * s + 6 * s * s;
     return { i, s, z };
   }
@@ -590,6 +611,16 @@ export class JetOutro {
       const cz = 9 * s;
       return { eye: [2.3 * side, 0.4, cz - 0.7], target: [0, 0, cz + 1.4], up: [0, 1, 0], fov: 42 };
     }
+    if (i >= 3) {
+      // alongside while they talk: each camera drifts slowly past them
+      const cz = 9 * s;
+      const k = s / TALK_SHOT - 0.5;
+      const at = (eye: V3, target: V3, roll: number, fov: number): ShowcaseCam => ({ eye: [eye[0] * side, eye[1], eye[2] + cz], target: [target[0] * side, target[1], target[2] + cz], up: [roll * side, 1, 0], fov });
+      if (i === 3) return at([2.7, 0.5 + 0.25 * k, 0.2 + 1.6 * k], [0, 0, -0.5], 0.05, 42);
+      if (i === 4) return at([1.2 - 1.3 * k, 0.4, 2.9], [0, -0.05, -0.6], -0.08, 40);
+      if (i === 5) return at([-0.8 + 1.4 * k, 1.35, -4.2 + 0.5 * k], [0, 0, 1.6], 0, 40);
+      return at([-2.2, -0.55 - 0.2 * k, 1.5 - 1.2 * k], [0, 0.05, -0.6], 0.12, 44);
+    }
     // astern and slightly above, holding still: they shrink toward the sun
     return { eye: [0.4 * side, 0.7, -3.2], target: [0, 0.35, 6], up: [0, 1, 0], fov: 38 };
   }
@@ -605,8 +636,7 @@ export class JetOutro {
     ctx.fillRect(0, 0, W, bar);
     ctx.fillRect(0, H - bar, W, bar);
     // a white flash over each cut, and a flash-in from the game at the start
-    const cut = Math.max(0, 1 - Math.abs(this.t - 2.2) / 0.14, 1 - Math.abs(this.t - 4.4) / 0.14);
-    const fl = Math.max(cut, 1 - smooth(0, 0.35, this.t));
+    const fl = 1 - smooth(0, this.step === 'over' ? 0.35 : 0.16, this.s);
     if (fl > 0) {
       ctx.fillStyle = `rgba(255,255,255,${fl})`;
       ctx.fillRect(0, 0, W, H);
@@ -616,6 +646,10 @@ export class JetOutro {
   reset(): void {
     this.on = false;
     this.t = 0;
+    this.s = 0;
+    this.cruise = 0;
+    this.step = 'over';
+    this.ended = false;
   }
 }
 
