@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import { isTouchDevice } from './graphicsSettings';
-import { GL_IDLE_MS, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
+import { glIdleMs, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 const MODEL_URL = '/assets/models/sanctum_dragon_boss.glb';
 const FOV = 40;
@@ -226,7 +226,7 @@ function getRenderer(): THREE.WebGLRenderer | null {
     rendererW = 0;
     rendererH = 0;
     idleTimer = window.setInterval(() => {
-      if (renderer && performance.now() - lastUse > GL_IDLE_MS) dropRenderer();
+      if (renderer && performance.now() - lastUse > glIdleMs()) dropRenderer();
     }, 1500);
   }
   return renderer;

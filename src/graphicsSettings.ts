@@ -1,4 +1,4 @@
-/** First launch: MAXIMUM, except on iPhones, which start on LOW (see DEFAULT_PRESET). All three are in Options. */
+/** First launch: MAXIMUM, except on iPhones, which start on HIGH (see DEFAULT_PRESET). All three are in Options. */
 export type GraphicsPreset = 'LOW' | 'HIGH' | 'MAXIMUM';
 export type ShadowQuality = 'REALISTIC' | 'SIMPLE';
 export type WeatherShaderQuality = 'HIGH' | 'LOW';
@@ -37,6 +37,8 @@ export interface GraphicsSettings {
   shadowQuality: ShadowQuality;
   weatherAndShaders: WeatherShaderQuality;
   resolutionScale: ResolutionScaleMode;
+  /** iPhones: the 3D layers never go above this (1, 0.85, 0.7), lowered after a crash; picking a preset resets it */
+  maxScale: number;
 }
 
 const STORAGE_KEY = 'nepal_arcade_graphics_v1';
@@ -49,6 +51,7 @@ const DEFAULT_SETTINGS: GraphicsSettings = {
   shadowQuality: 'REALISTIC',
   weatherAndShaders: 'HIGH',
   resolutionScale: 'NATIVE',
+  maxScale: 1,
 };
 
 /** the LOW preset's settings */
@@ -59,14 +62,15 @@ const LOW_SETTINGS: GraphicsSettings = {
   shadowQuality: 'SIMPLE',
   weatherAndShaders: 'LOW',
   resolutionScale: 'PERFORMANCE',
+  maxScale: 1,
 };
 
 /** every iPhone browser is WebKit underneath: on MAXIMUM it runs out of GPU memory and resets (black models, missing
- *  heroes, silent music), so iPhones start on LOW */
-export const DEFAULT_PRESET: GraphicsPreset = isIPhone() ? 'LOW' : 'MAXIMUM';
+ *  heroes, silent music), so iPhones start on HIGH, watched over by memoryGuard.ts */
+export const DEFAULT_PRESET: GraphicsPreset = isIPhone() ? 'HIGH' : 'MAXIMUM';
 
 function firstLaunch(): GraphicsSettings {
-  return DEFAULT_PRESET === 'LOW' ? { ...LOW_SETTINGS } : { ...DEFAULT_SETTINGS, preset: 'MAXIMUM' };
+  return { ...DEFAULT_SETTINGS, preset: DEFAULT_PRESET };
 }
 
 function loadSettings(): GraphicsSettings {
@@ -86,6 +90,7 @@ function loadSettings(): GraphicsSettings {
       shadowQuality: parsed.shadowQuality === 'SIMPLE' ? 'SIMPLE' : 'REALISTIC',
       weatherAndShaders: parsed.weatherAndShaders === 'LOW' ? 'LOW' : 'HIGH',
       resolutionScale: parsed.resolutionScale === 'PERFORMANCE' ? 'PERFORMANCE' : 'NATIVE',
+      maxScale: parsed.maxScale === 0.85 || parsed.maxScale === 0.7 ? parsed.maxScale : 1,
     };
   } catch {
     return firstLaunch();
@@ -99,7 +104,7 @@ const MAX_DEFAULT_KEY = 'nepal_arcade_graphics_max_default_v1';
 try {
   if (!localStorage.getItem(MAX_DEFAULT_KEY)) {
     localStorage.setItem(MAX_DEFAULT_KEY, '1');
-    if (currentSettings.preset === 'HIGH') {
+    if (currentSettings.preset === 'HIGH' && !isIPhone()) {
       currentSettings = { ...DEFAULT_SETTINGS, maxFeatures: currentSettings.maxFeatures, preset: 'MAXIMUM' };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(currentSettings));
     }
@@ -107,13 +112,17 @@ try {
 } catch {
   // ignore storage errors
 }
-// iPhones that already played on the old MAXIMUM default move down to LOW once; whatever is picked after that stays.
+// iPhones that still have an old default (first MAXIMUM, then LOW) move to HIGH once; whatever is picked after that
+// stays, and so does a MAXIMUM picked by hand since LOW was the default.
 const IPHONE_LOW_KEY = 'nepal_arcade_graphics_iphone_low_v1';
+const IPHONE_HIGH_KEY = 'nepal_arcade_graphics_iphone_high_v1';
 try {
-  if (isIPhone() && !localStorage.getItem(IPHONE_LOW_KEY)) {
-    localStorage.setItem(IPHONE_LOW_KEY, '1');
-    currentSettings = { ...LOW_SETTINGS, maxFeatures: currentSettings.maxFeatures };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(currentSettings));
+  if (isIPhone() && !localStorage.getItem(IPHONE_HIGH_KEY)) {
+    localStorage.setItem(IPHONE_HIGH_KEY, '1');
+    if (currentSettings.preset === 'LOW' || !localStorage.getItem(IPHONE_LOW_KEY)) {
+      currentSettings = { ...DEFAULT_SETTINGS, maxFeatures: currentSettings.maxFeatures };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(currentSettings));
+    }
   }
 } catch {
   // ignore storage errors
@@ -180,6 +189,18 @@ export function updateGraphicsSettings(patch: Partial<Omit<GraphicsSettings, 'pr
   return currentSettings;
 }
 
+/** After a crash on an iPhone: one step lighter, remembered. The real shadows go last. False = nothing left to lower. */
+export function stepDownGraphics(): boolean {
+  const s = currentSettings;
+  if (s.preset === 'MAXIMUM') currentSettings = { ...s, preset: 'HIGH' };
+  else if (s.maxScale > 0.85) currentSettings = { ...s, maxScale: 0.85 };
+  else if (s.maxScale > 0.7) currentSettings = { ...s, maxScale: 0.7, bloomAndLighting: false, weatherAndShaders: 'LOW', resolutionScale: 'PERFORMANCE' };
+  else if (s.shadowQuality === 'REALISTIC') currentSettings = { ...s, shadowQuality: 'SIMPLE', preset: 'LOW' };
+  else return false;
+  saveSettings();
+  return true;
+}
+
 export function onGraphicsSettingsChange(cb: (s: GraphicsSettings) => void): () => void {
   listeners.add(cb);
   return () => listeners.delete(cb);
@@ -219,8 +240,13 @@ export function isTouchDevice(): boolean {
  * Pixel ratio for the Three.js layers. They are composited into the 1x game canvas, so on touch devices anything
  * above 1x is pure GPU cost (slower frames = laggy-feeling controls); desktops keep up to 1.5x supersampling.
  */
+let layerScale = 1;
+/** iPhones: dynamic resolution of the 3D layers (memoryGuard.ts) */
+export function setLayerScale(k: number): void {
+  layerScale = k;
+}
 export function webglPixelRatio(): number {
-  if (getGraphicsSettings().resolutionScale === 'PERFORMANCE' || isTouchDevice()) return 1;
+  if (getGraphicsSettings().resolutionScale === 'PERFORMANCE' || isTouchDevice()) return layerScale;
   return Math.min(window.devicePixelRatio || 1, 1.5);
 }
 

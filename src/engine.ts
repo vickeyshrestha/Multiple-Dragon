@@ -8,7 +8,7 @@ import { tankModelSettled } from './tank3d';
 import { policeTruckSettled } from './policeTruck3d';
 import { machineModelSettled } from './heavyMachine3d';
 import { heliModelSettled } from './heli3d';
-import { getGraphicsSettings, isMaxFeatureOn, applyGraphicsPreset, updateGraphicsSettings, setMaxFeature, MAX_FEATURE_LABELS, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
+import { getGraphicsSettings, isIPhone, isMaxFeatureOn, applyGraphicsPreset, updateGraphicsSettings, setMaxFeature, MAX_FEATURE_LABELS, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
 import { CHARACTER_STORIES, CRYSTALWING_FAREWELL_LINE, getPoliceThanksDialogue, CRYSTALWING_TAUNTS, getBroccoliIntroDialogue, getBroccoliOutroDialogue, getQuesadillaConfessionDialogue, QUESADILLA_MINI_DEFEAT_DIALOGUE } from './characterStories';
 import { Foliage3DEngine } from './foliage3d';
 import { chickenModelReady, drawChicken3D, ensureChickenModel, type ChickenKind } from './chicken3d';
@@ -34,6 +34,7 @@ import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoonTactic, GoreChunk, GroundItem, HitSpark, ItemType, MachineBrain, Player, SoccerBall } from './types';
 import { RetroWaterShader } from './waterShader';
 import { consumeGpuReset, gpuStats, resetCanvasCaches } from './canvasReset';
+import { guardFrame, guardGpuReset, guardReadout, guardRunClosed, guardStageStart } from './memoryGuard';
 import { drawHeli3D, drawHeliGroundShadow, ensureHeliModel, heliModelFailed, heliModelReady, type HeliDrawResult } from './heli3d';
 import { Wildlife, type WildZone } from './wildlife';
 import { drawWindLeaf, ensureWindLeaves, windLeafKinds, windLeavesPending, windLeavesReady } from './windLeaves';
@@ -887,7 +888,23 @@ export class BeatEmUpEngine {
     }
   }
 
+  /** iPhones: 3D layers waiting for their new size (dynamic resolution), one every few frames */
+  private layerQueue: Array<{ applyGraphicsSettings(): void }> = [];
+  private layerWait = 0;
+  private guardMemory(dt: number): void {
+    if (dt > 0 && !this.paused && !this.stageLoad && guardFrame(dt * 1000)) {
+      this.layerQueue = [this.foliage3d, this.mountains123, this.urbanRoad, this.chitwan3d, this.stage5World3d].filter((l) => !!l) as typeof this.layerQueue;
+    }
+    if (this.layerQueue.length && --this.layerWait <= 0) {
+      this.layerWait = 4;
+      const l = this.layerQueue.shift()!;
+      // (a layer let go in the meantime is skipped)
+      if ([this.foliage3d, this.mountains123, this.urbanRoad, this.chitwan3d, this.stage5World3d].some((x) => x === l)) l.applyGraphicsSettings();
+    }
+  }
+
   public applyGraphicsSettings(): void {
+    this.layerQueue.length = 0;
     this.updateViewportMode();
     this.stage5World3d?.applyGraphicsSettings();
     this.foliage3d.applyGraphicsSettings();
@@ -1226,7 +1243,7 @@ export class BeatEmUpEngine {
   }
 
   /** Live graphics changes from the pause menu. Everything applies on the fly except Stage 5 shadow maps. */
-  private changePauseGraphics(id: string, dir: 1 | -1): void {
+  private changePauseGraphics(id: string, dir: 1 | -1, warned = false): void {
     const g = getGraphicsSettings();
     const prevShadow = g.shadowQuality;
     const commit = () => {
@@ -1244,6 +1261,18 @@ export class BeatEmUpEngine {
         });
       }
     };
+    const next: GraphicsPreset = (['LOW', 'HIGH', 'MAXIMUM'] as const)[((['LOW', 'HIGH', 'MAXIMUM'] as const).indexOf(g.preset) + dir + 3) % 3];
+    if (isIPhone() && !warned && g.preset !== 'MAXIMUM' && (id.startsWith('gfxmax_') || (id === 'gfx_preset' && next === 'MAXIMUM'))) {
+      this.openPauseConfirm({
+        title: 'MAXIMUM ON IPHONE?',
+        lines: ['It can run out of memory', 'and close the game. HIGH is safer.'],
+        yes: 'USE MAXIMUM',
+        no: 'NO',
+        sel: 1,
+        onYes: () => this.changePauseGraphics(id, dir, true),
+      });
+      return;
+    }
     if (id.startsWith('gfxmax_')) {
       const key = id.slice('gfxmax_'.length) as MaxFeatureKey;
       if (g.preset !== 'MAXIMUM') {
@@ -1258,8 +1287,6 @@ export class BeatEmUpEngine {
       return;
     }
     if (id === 'gfx_preset') {
-      const order: GraphicsPreset[] = ['LOW', 'HIGH', 'MAXIMUM'];
-      const next = order[(Math.max(0, order.indexOf(g.preset)) + dir + order.length) % order.length];
       applyGraphicsPreset(next);
     } else if (id === 'gfx_bloom') {
       updateGraphicsSettings({ bloomAndLighting: !g.bloomAndLighting });
@@ -2535,6 +2562,7 @@ export class BeatEmUpEngine {
       this.stageLoad = null;
     });
 
+    guardStageStart();
     this.running = true;
     this.paused = false;
     this.lastTs = performance.now();
@@ -2775,6 +2803,7 @@ export class BeatEmUpEngine {
   }
 
   public stop(): void {
+    guardRunClosed();
     this.running = false;
     this.quesVoiceKey = null;
     this.sound.stopVoiceClip(QUESADILLA_VOICE);
@@ -3167,6 +3196,7 @@ export class BeatEmUpEngine {
     const dt = Math.max(0, Math.min(0.05, (ts - this.lastTs) / 1000));
     this.lastTs = ts;
     this.checkGpuHealth();
+    this.guardMemory(dt);
     // Adaptive particle budget: smoothed frame time over the 16.6 ms (60 FPS) budget trims weather / blood particles
     if (dt > 0) {
       this.frameTimeAvg += (dt * 1000 - this.frameTimeAvg) * 0.05;
@@ -7595,6 +7625,7 @@ export class BeatEmUpEngine {
     }
     this.diagEl.textContent = [
       `gl lost ${gpuStats.glLost} restored ${gpuStats.glRestored} wipes ${gpuStats.wipes} recoveries ${this.gpuRecoveries}`,
+      guardReadout(),
       this.sound.diagnostics(),
       `2d lost:${this.ctx.isContextLost?.() ?? '?'} stage:${this.currentStage}${this.shmup ? ' shmup' : ''} fps:${Math.round(1000 / Math.max(1, this.frameTimeAvg))}`,
     ].join('\n');
@@ -7604,6 +7635,7 @@ export class BeatEmUpEngine {
     this.gpuRecoveries++;
     this.lastGpuRecovery = performance.now();
     this.gpuLostSeen = false;
+    if (guardGpuReset()) this.callbacks.onGraphicsSettingsChanged?.(); // (the layers below are rebuilt with it)
     console.warn('[engine] GPU context reset detected: rebuilding cached canvases and 3D layers');
     resetCanvasCaches();
     this.sound.recoverMusic();

@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import { isTouchDevice, useFullModels } from './graphicsSettings';
-import { GL_IDLE_MS, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
+import { glIdleMs, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 /** 'snowman': the static breakable snowmen of the Final Stage hidden cave (no clips) */
 export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jaguar' | 'bear' | PetSpecies | 'cage' | FlockSpecies | 'croc' | 'eagle' | 'stalker';
@@ -386,7 +386,7 @@ function getRenderer(): THREE.WebGLRenderer | null {
     idleTimer = window.setInterval(() => {
       const now = performance.now();
       sweep(now);
-      if (now - lastUse > GL_IDLE_MS) {
+      if (now - lastUse > glIdleMs()) {
         dropRenderer();
         if (idleTimer !== null) window.clearInterval(idleTimer);
         idleTimer = null;

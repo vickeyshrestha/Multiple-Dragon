@@ -14,7 +14,7 @@
  */
 import * as THREE from 'three';
 import { isTouchDevice } from './graphicsSettings';
-import { GL_IDLE_MS, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
+import { glIdleMs, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 const MODEL_URL = '/assets/models/chitwan_rooster_hen.glb';
 const FOV = 38;
@@ -291,7 +291,7 @@ function getRenderer(): THREE.WebGLRenderer | null {
   }
   if (idleTimer === null) {
     idleTimer = window.setInterval(() => {
-      if (performance.now() - lastUse > GL_IDLE_MS) {
+      if (performance.now() - lastUse > glIdleMs()) {
         dropRenderer();
         if (idleTimer !== null) window.clearInterval(idleTimer);
         idleTimer = null;

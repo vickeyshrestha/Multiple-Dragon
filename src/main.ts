@@ -5,7 +5,8 @@ import { preloadStageTextures } from './texturePreload';
 import { playVideoCutscene, type CutsceneStep } from './videoCutscene';
 import { drawUfo3D } from './ufo3d';
 import { SoundEngine } from './audio';
-import { DEFAULT_PRESET, applyGraphicsPreset, getGraphicsSettings, MAX_FEATURE_LABELS, setMaxFeature, updateGraphicsSettings, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
+import { onGraphicsLowered } from './memoryGuard';
+import { DEFAULT_PRESET, applyGraphicsPreset, isIPhone, getGraphicsSettings, MAX_FEATURE_LABELS, setMaxFeature, updateGraphicsSettings, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
 import { CHARACTER_STORIES, CharacterStory } from './characterStories';
 import pkg from '../package.json';
 import { BeatEmUpEngine, PLAYER_MAX_HP } from './engine';
@@ -1017,6 +1018,23 @@ const optCard = (border: string, inner: string, mb = 10): string =>
 const optToggleBtn = (id: string, on: boolean, onLabel = 'ON', offLabel = 'OFF', extra = ''): string =>
   `<button id="${id}" ${extra} class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;border-color:${on ? '#4ade80' : '#94a3b8'};color:${on ? '#4ade80' : '#cbd5e1'};">${on ? onLabel : offLabel}</button>`;
 
+/** iPhones: MAXIMUM can run out of memory, so its first tap only shows the warning */
+let maximumAsked = false;
+function askMaximumFirst(): boolean {
+  if (!isIPhone() || maximumAsked) {
+    maximumAsked = false;
+    return false;
+  }
+  maximumAsked = true;
+  renderOptionsScreen(false);
+  overlay.querySelector('[role=alert]')?.scrollIntoView({ block: 'center' }); // (the page is back at its top)
+  return true;
+}
+function maximumWarning(preset: GraphicsPreset): string {
+  if (!isIPhone() || (!maximumAsked && preset !== 'MAXIMUM')) return '';
+  return `<div role="alert" style="color:#fca5a5;font-size:11px;line-height:1.5;padding:4px 0 8px;text-align:left;">MAXIMUM CAN RUN OUT OF MEMORY ON AN IPHONE AND CLOSE THE GAME. HIGH IS SAFER.${preset === 'MAXIMUM' ? '' : ' TAP MAXIMUM AGAIN TO USE IT ANYWAY.'}</div>`;
+}
+
 function renderOptionsScreen(_from2PMenu = false): void {
   clearPressEnterListener();
   const gfx = getGraphicsSettings();
@@ -1086,6 +1104,7 @@ function renderOptionsScreen(_from2PMenu = false): void {
             .join('')}
         </div>
       </div>
+      ${maximumWarning(gfx.preset)}
       <div style="${OPT_ROW_SEP}" data-preview="bloom">
         <span style="color:#e2e8f0;font-weight:700;">BLOOM &amp; DYNAMIC LIGHTS:</span>
         ${optToggleBtn('opt-gfx-bloom', gfx.bloomAndLighting)}
@@ -1113,7 +1132,7 @@ function renderOptionsScreen(_from2PMenu = false): void {
       `<div style="color:#f472b6;font-weight:700;margin-bottom:2px;">MAXIMUM FEATURES:</div>` +
         (gfx.preset === 'MAXIMUM'
           ? ''
-          : `<div style="${OPT_ROW}"><span style="color:#fde68a;">THESE APPLY ONLY ON THE MAXIMUM PRESET</span><button id="opt-adv-enable-max" class="arcade-btn secondary" style="padding:5px 10px;font-size:10px;border-color:#f472b6;color:#f472b6;">ENABLE MAXIMUM</button></div>`) +
+          : `<div style="${OPT_ROW}"><span style="color:#fde68a;">THESE APPLY ONLY ON THE MAXIMUM PRESET</span><button id="opt-adv-enable-max" class="arcade-btn secondary" style="padding:5px 10px;font-size:10px;border-color:#f472b6;color:#f472b6;">ENABLE MAXIMUM</button></div>${maximumWarning(gfx.preset)}`) +
         MAX_FEATURE_LABELS.map(
           (f, i) => `
         <div style="${i === 0 && gfx.preset === 'MAXIMUM' ? OPT_ROW : OPT_ROW_SEP}" data-preview="${f.key}">
@@ -1211,13 +1230,15 @@ function renderOptionsScreen(_from2PMenu = false): void {
     });
   }
   document.getElementById('opt-advanced-pc')?.addEventListener('click', () => {
-    if (getGraphicsSettings().preset !== 'MAXIMUM') {
+    // (an iPhone is asked first: the page has its own ENABLE MAXIMUM button)
+    if (getGraphicsSettings().preset !== 'MAXIMUM' && !isIPhone()) {
       applyGraphicsPreset('MAXIMUM');
       engine.applyGraphicsSettings();
     }
     go('advanced');
   });
   document.getElementById('opt-adv-enable-max')?.addEventListener('click', () => {
+    if (askMaximumFirst()) return;
     applyGraphicsPreset('MAXIMUM');
     engine.applyGraphicsSettings();
     renderOptionsScreen(false);
@@ -1254,6 +1275,8 @@ function renderOptionsScreen(_from2PMenu = false): void {
     btn.addEventListener('click', () => {
       const preset = btn.dataset.gfxPreset as GraphicsPreset;
       if (preset === getGraphicsSettings().preset) return;
+      if (preset === 'MAXIMUM' && askMaximumFirst()) return;
+      maximumAsked = false;
       const commit = () => {
         applyGraphicsPreset(preset);
         engine.applyGraphicsSettings();
@@ -2976,6 +2999,35 @@ function showLandscapeTip(): void {
   tip.addEventListener('pointerdown', close);
   setTimeout(close, 4000);
 }
+
+/** iPhones: say so when the graphics were turned down after a crash (memoryGuard.ts) */
+onGraphicsLowered(() => {
+  document.querySelector('.landscape-tip.lowered')?.remove();
+  const tip = document.createElement('div');
+  tip.className = 'landscape-tip lowered';
+  tip.setAttribute('role', 'status');
+  tip.innerHTML = `
+    <div>
+      <b>GRAPHICS TURNED DOWN</b>
+      <span>The game stopped unexpectedly, probably because the phone ran out of memory, so it now uses lighter graphics. You can change this in Options.</span>
+    </div>`;
+  document.body.appendChild(tip);
+  const close = () => {
+    tip.classList.remove('on');
+    setTimeout(() => tip.remove(), 300);
+  };
+  tip.addEventListener('pointerdown', close);
+  // at the start of a visit: only once the title screen is up
+  const show = () => {
+    if (!engine.isPlaying && !document.getElementById('btn-press-enter')) {
+      setTimeout(show, 300);
+      return;
+    }
+    tip.classList.add('on');
+    setTimeout(close, 8000);
+  };
+  requestAnimationFrame(show);
+});
 
 /** Bluetooth / USB controller on a phone or tablet: the moment a controller button or stick is used, the on-screen
  *  buttons disappear (body.pad-active); touching the screen again brings them back. */

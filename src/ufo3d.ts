@@ -19,7 +19,7 @@
 import * as THREE from 'three';
 import type { Silhouette } from './shadowCaster';
 import { isTouchDevice } from './graphicsSettings';
-import { GL_IDLE_MS, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
+import { glIdleMs, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 const MODEL_URL = '/assets/models/ufo_3d.glb';
 const FOV = 38;
@@ -219,7 +219,7 @@ function getRenderer(): THREE.WebGLRenderer | null {
           if (pool.length < 4) pool.push(e.rig);
         }
       }
-      if (now - lastUse > GL_IDLE_MS) {
+      if (now - lastUse > glIdleMs()) {
         dropRenderer();
         if (idleTimer !== null) window.clearInterval(idleTimer);
         idleTimer = null;

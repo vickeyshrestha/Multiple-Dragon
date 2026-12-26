@@ -61,19 +61,19 @@ describe('graphics settings', () => {
     expect(cb).toHaveBeenCalledTimes(1);
   });
 
-  it('iPhones start on LOW, in Safari and in Chrome', async () => {
+  it('iPhones start on HIGH, in Safari and in Chrome', async () => {
     for (const ua of [`${IPHONE} Version/18.1 Mobile/15E148 Safari/604.1`, `${IPHONE} CriOS/131.0 Mobile/15E148 Safari/604.1`]) {
       localStorage.clear();
       vi.resetModules();
       phone(ua);
-      expect((await load()).getGraphicsSettings()).toMatchObject({ preset: 'LOW', resolutionScale: 'PERFORMANCE', shadowQuality: 'SIMPLE' });
+      expect((await load()).getGraphicsSettings()).toMatchObject({ preset: 'HIGH', shadowQuality: 'REALISTIC', maxScale: 1 });
     }
   });
 
   it('an iPhone asking for the desktop site counts too; iPads, Macs and Android keep MAXIMUM', async () => {
     const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15';
     const cases: Array<[string, number, number, number, string]> = [
-      [mac, 5, 393, 852, 'LOW'],
+      [mac, 5, 393, 852, 'HIGH'],
       [mac, 5, 820, 1180, 'MAXIMUM'],
       [mac, 0, 1512, 982, 'MAXIMUM'],
       ['Mozilla/5.0 (Linux; Android 15; Pixel 9)', 5, 412, 915, 'MAXIMUM'],
@@ -86,14 +86,41 @@ describe('graphics settings', () => {
     }
   });
 
-  it('moves an iPhone saved on the old MAXIMUM default to LOW once, then keeps what the player picks', async () => {
+  it('moves an iPhone from the old defaults to HIGH once, then keeps what the player picks', async () => {
+    for (const old of ['MAXIMUM', 'LOW'] as const) {
+      localStorage.clear();
+      vi.unstubAllGlobals();
+      vi.resetModules();
+      (await load()).applyGraphicsPreset(old);
+      phone(IPHONE);
+      vi.resetModules();
+      const g = await load();
+      expect(g.getGraphicsSettings()).toMatchObject({ preset: 'HIGH', shadowQuality: 'REALISTIC' });
+      g.applyGraphicsPreset('LOW');
+      vi.resetModules();
+      expect((await load()).getGraphicsSettings().preset).toBe('LOW');
+    }
+  });
+
+  it('keeps a MAXIMUM picked by hand while LOW was the iPhone default', async () => {
     (await load()).applyGraphicsPreset('MAXIMUM');
+    localStorage.setItem('nepal_arcade_graphics_iphone_low_v1', '1');
     phone(IPHONE);
     vi.resetModules();
-    const g = await load();
-    expect(g.getGraphicsSettings().preset).toBe('LOW');
-    g.applyGraphicsPreset('MAXIMUM');
-    vi.resetModules();
     expect((await load()).getGraphicsSettings().preset).toBe('MAXIMUM');
+  });
+
+  it('steps down after crashes with the real shadows last, and a picked preset starts over', async () => {
+    const g = await load();
+    const seen: string[] = [];
+    while (g.stepDownGraphics()) {
+      const s = g.getGraphicsSettings();
+      seen.push(`${s.preset} ${s.maxScale} ${s.shadowQuality}`);
+    }
+    expect(seen).toEqual(['HIGH 1 REALISTIC', 'HIGH 0.85 REALISTIC', 'HIGH 0.7 REALISTIC', 'LOW 0.7 SIMPLE']);
+    vi.resetModules();
+    const again = await load();
+    expect(again.getGraphicsSettings().maxScale).toBe(0.7);
+    expect(again.applyGraphicsPreset('HIGH').maxScale).toBe(1);
   });
 });

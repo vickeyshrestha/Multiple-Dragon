@@ -113,7 +113,15 @@ export function consumeGpuReset(): boolean {
  * so renderers now live through a stage. Phones and tablets get a shorter life: their browsers allow fewer live
  * WebGL contexts at once (the oldest is lost when there are too many).
  */
-export const GL_IDLE_MS =
+const GL_IDLE_MS =
   typeof navigator !== 'undefined' && (navigator.maxTouchPoints > 1 || (typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches))
     ? 25000
     : 90000;
+let glPressure = false;
+/** short of memory (memoryGuard.ts): renderers that are off screen go after seconds */
+export function setGlPressure(on: boolean): void {
+  glPressure = on;
+}
+export function glIdleMs(): number {
+  return glPressure ? 6000 : GL_IDLE_MS;
+}

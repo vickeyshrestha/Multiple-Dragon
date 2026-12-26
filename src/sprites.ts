@@ -1,13 +1,13 @@
 import { onCanvasCacheReset } from './canvasReset';
 import { EnemyState, EnemyType, FighterId, PlayerState } from './types';
-import { getGraphicsSettings, isMaxFeatureOn } from './graphicsSettings';
+import { getGraphicsSettings, isIPhone, isMaxFeatureOn, isTouchDevice } from './graphicsSettings';
 import { SKY_SPRITE_FILES } from './skyTraffic';
 
 export const STANDARD_HUMAN_HEIGHT = 184;
 
 export type GlowColorKey = 'fire' | 'amber' | 'cyan' | 'magenta' | 'red' | 'green';
 
-const silhouetteCache = new Map<string, HTMLCanvasElement>();
+const silhouetteCache = new Map<string, Shade>();
 const coloredGlowCache = new Map<GlowColorKey, HTMLCanvasElement>();
 
 const GLOW_PALETTES: Record<GlowColorKey, { inner: string; mid: string; outer: string }> = {
@@ -70,54 +70,88 @@ export function stampAdditiveGlow(
   ctx.restore();
 }
 
-/** Return a cached solid-black offscreen silhouette canvas for the given sprite image. */
-let canvasSilhouetteCache = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+/** One picture's shadow: its black silhouette and, for soft shadows, a blurred copy. */
+interface Shade {
+  sil: HTMLCanvasElement | null;
+  soft: HTMLCanvasElement | null;
+  softR: number;
+  bytes: number;
+  used: number;
+}
+/** iPhones keep them at half size (a quarter of the memory; flattened and faint on the ground it does not show) */
+const SHADE_SCALE = isIPhone() ? 0.5 : 1;
+const SHADE_LIMIT = (isIPhone() ? 24 : isTouchDevice() ? 64 : 192) * 1048576;
+/** least recently drawn first */
+const shades = new Set<Shade>();
+let shadeBytes = 0;
+let canvasShades = new WeakMap<HTMLCanvasElement, Shade>();
 
-export function getBlackSilhouette(img: HTMLImageElement | HTMLCanvasElement): HTMLCanvasElement | null {
+export function silhouetteBytes(): number {
+  return shadeBytes;
+}
+
+/** Let go of the shadows not drawn for the longest time until they fit `limit`; the ones on screen now stay. */
+export function trimSilhouettes(limit: number): void {
+  const now = performance.now();
+  for (const s of shades) {
+    if (shadeBytes <= limit || now - s.used < 2000) return;
+    shades.delete(s);
+    shadeBytes -= s.bytes;
+    // (Safari holds on to a canvas's memory until its size is 0)
+    for (const c of [s.sil, s.soft]) if (c) c.width = c.height = 0;
+    s.sil = s.soft = null;
+    s.bytes = 0;
+  }
+}
+
+/** The cached shadow of a sprite picture (made at its first use). */
+export function getShade(img: HTMLImageElement | HTMLCanvasElement): Shade | null {
   const isImg = img instanceof HTMLImageElement;
   const w = isImg ? img.naturalWidth : img.width;
   const h = isImg ? img.naturalHeight : img.height;
   if ((isImg && !img.complete) || w === 0 || h === 0) return null;
-  if (isImg) {
-    const cached = silhouetteCache.get(img.src);
-    if (cached) return cached;
-  } else {
-    const cached = canvasSilhouetteCache.get(img);
-    if (cached) return cached;
-  }
-  try {
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    const sctx = c.getContext('2d');
-    if (!sctx) return null;
-    sctx.drawImage(img, 0, 0);
-    sctx.globalCompositeOperation = 'source-in';
-    sctx.fillStyle = '#000000';
-    sctx.fillRect(0, 0, c.width, c.height);
-    if (isImg) {
-      silhouetteCache.set(img.src, c);
-    } else {
-      canvasSilhouetteCache.set(img, c);
+  let s = isImg ? silhouetteCache.get(img.src) : canvasShades.get(img);
+  if (!s?.sil) {
+    try {
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w * SHADE_SCALE));
+      c.height = Math.max(1, Math.round(h * SHADE_SCALE));
+      const sctx = c.getContext('2d');
+      if (!sctx) return null;
+      sctx.drawImage(img, 0, 0, c.width, c.height);
+      sctx.globalCompositeOperation = 'source-in';
+      sctx.fillStyle = '#000000';
+      sctx.fillRect(0, 0, c.width, c.height);
+      s = { sil: c, soft: null, softR: 0, bytes: c.width * c.height * 4, used: 0 };
+    } catch {
+      return null;
     }
-    return c;
-  } catch {
-    return null;
+    shadeBytes += s.bytes;
+    if (isImg) silhouetteCache.set(img.src, s);
+    else canvasShades.set(img, s);
+    s.used = performance.now();
+    shades.add(s);
+    if (shadeBytes > SHADE_LIMIT) trimSilhouettes(SHADE_LIMIT);
+    return s;
   }
+  s.used = performance.now();
+  shades.delete(s);
+  shades.add(s);
+  return s;
 }
 
-let softSilhouetteCache = new WeakMap<HTMLCanvasElement, { r: number; c: HTMLCanvasElement }>();
 onCanvasCacheReset(() => {
   silhouetteCache.clear();
   coloredGlowCache.clear();
-  canvasSilhouetteCache = new WeakMap();
-  softSilhouetteCache = new WeakMap();
+  shades.clear();
+  shadeBytes = 0;
+  canvasShades = new WeakMap();
 });
 /** Blurred copy of a silhouette in source pixels; radius bucketed so a sprite is blurred once, not every frame. */
-function getSoftSilhouette(sil: HTMLCanvasElement, radiusSrcPx: number): HTMLCanvasElement {
+function getSoftSilhouette(s: Shade, radiusSrcPx: number): HTMLCanvasElement {
+  const sil = s.sil!;
   const r = Math.round(radiusSrcPx);
-  const hit = softSilhouetteCache.get(sil);
-  if (hit && hit.r === r) return hit.c;
+  if (s.soft && s.softR === r) return s.soft;
   const c = document.createElement('canvas');
   c.width = sil.width;
   c.height = sil.height;
@@ -125,7 +159,12 @@ function getSoftSilhouette(sil: HTMLCanvasElement, radiusSrcPx: number): HTMLCan
   if (!g) return sil;
   g.filter = `blur(${r}px)`;
   g.drawImage(sil, 0, 0);
-  softSilhouetteCache.set(sil, { r, c });
+  if (!s.soft) {
+    s.bytes += c.width * c.height * 4;
+    shadeBytes += c.width * c.height * 4;
+  }
+  s.soft = c;
+  s.softR = r;
   return c;
 }
 
@@ -179,8 +218,9 @@ export function drawSilhouetteShadow(
     ctx.restore();
     return;
   }
-  const sil = getBlackSilhouette(img);
-  if (!sil) return;
+  const shade = getShade(img);
+  const sil = shade?.sil;
+  if (!shade || !sil) return;
   const facing = opts.facing ?? 1;
   const slopeRad = opts.slopeRad ?? 0;
   let baseAlpha = opts.baseAlpha ?? 0.4;
@@ -205,7 +245,7 @@ export function drawSilhouetteShadow(
     baseAlpha *= 0.92;
   }
   // feathered penumbra: pre-blurred silhouette cached per sprite (a per-entity ctx.filter blur each frame is costly)
-  const shadowSrc = soft ? getSoftSilhouette(sil, Math.max(1, Math.min(6, (2 * sil.width) / Math.max(1, Math.abs(drawW))))) : sil;
+  const shadowSrc = soft ? getSoftSilhouette(shade, Math.max(1, Math.min(6, (2 * sil.width) / Math.max(1, Math.abs(drawW))))) : sil;
   ctx.save();
   ctx.translate(groundX, groundY);
   if (slopeRad !== 0) {
