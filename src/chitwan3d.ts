@@ -388,8 +388,9 @@ export class ChitwanWorld3D {
       { z: -500, depth: 160, maxScreenH: 38, seed: 37.9, haze: 0.04 },
     ];
 
-    const segX = this.tessMode ? 256 : 128;
-    const segZ = this.tessMode ? 96 : 64;
+    // (they stand some 40-60 px tall: more rows than this cannot be seen, and were most of the stage's scenery polygons)
+    const segX = this.tessMode ? 160 : 112;
+    const segZ = this.tessMode ? 32 : 16;
     // GI approximation: brighter sky->ground hemisphere bounce + green terrain fill in MAXIMUM
     this.hemiLight.intensity = this.giMode ? 1.3 : 0.95;
     this.hemiLight.groundColor.set(this.giMode ? 0x4d7c0f : 0x365314);

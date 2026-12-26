@@ -204,6 +204,8 @@ export class Foliage3DEngine {
   private leafGeo: THREE.ShapeGeometry;
   private leafMaterials: THREE.MeshStandardMaterial[];
   private streakGeos: THREE.TubeGeometry[];
+  /** wind streak materials waiting for their next streak */
+  private streakMats: THREE.MeshBasicMaterial[] = [];
 
   constructor() {
     this.canvas = document.createElement('canvas');
@@ -319,7 +321,7 @@ export class Foliage3DEngine {
     for (const l of this.leaves) this.scene.remove(l.mesh);
     for (const s of this.streaks) {
       this.scene.remove(s.mesh);
-      s.material.dispose();
+      this.streakMats.push(s.material);
     }
     this.trees = [];
     this.flowers = [];
@@ -882,12 +884,11 @@ export class Foliage3DEngine {
 
   private spawnWindWakerStreak(cameraX: number, windDir: number, windStrength: number): void {
     const geo = this.streakGeos[Math.floor(Math.random() * this.streakGeos.length)];
-    const mat = new THREE.MeshBasicMaterial({
-      color: windStrength > 0.85 ? 0xe0f2fe : 0xffffff,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    });
+    // reused, never thrown away: with the last material of its kind gone, three.js also drops its shader, and compiling
+    // that anew for the next streak froze the game every few seconds
+    const mat = this.streakMats.pop() ?? new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
+    mat.color.setHex(windStrength > 0.85 ? 0xe0f2fe : 0xffffff);
+    mat.opacity = 0;
     const mesh = new THREE.Mesh(geo, mat);
     const scale = 0.75 + Math.random() * 0.65;
     mesh.scale.set(windDir * scale, scale, scale);
@@ -1030,7 +1031,7 @@ export class Foliage3DEngine {
       const p = st.life / st.maxLife;
       if (p >= 1) {
         this.scene.remove(st.mesh);
-        st.material.dispose();
+        this.streakMats.push(st.material);
         this.streaks.splice(i, 1);
         continue;
       }

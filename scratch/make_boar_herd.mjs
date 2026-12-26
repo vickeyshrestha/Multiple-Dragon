@@ -1,7 +1,9 @@
 /**
  * Bakes the light wild boar of the Chitwan stampede (15 of them on screen at once) out of wild_boar_lite.glb:
  * run clip only, ~7k triangles, 512 px colour texture.
- *   node make_boar_herd.mjs <wild_boar_lite.glb> <boar_herd.glb>   (needs @gltf-transform/*, meshoptimizer, sharp)
+ * (the single wild boar of Chitwan, wild_boar_lite.glb, is made the same way from the full one's first light version, with
+ *  "16000 1024 all" at the end)
+ *   node make_boar_herd.mjs <wild_boar_lite.glb> <boar_herd.glb> [triangles] [texture px] [all = every clip]   (needs @gltf-transform/*, meshoptimizer, sharp)
  */
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
@@ -9,12 +11,12 @@ import { compactPrimitive, dedup, dequantize, prune, resample, textureCompress, 
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
 
-const [src, dst] = process.argv.slice(2);
+const [src, dst, budget = 7500, px = 512, clips = 'run'] = process.argv.slice(2);
 await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]);
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
 const doc = await io.read(src);
 for (const a of doc.getRoot().listAnimations()) {
-  if (a.getName() === 'run') continue;
+  if (clips === 'all' || a.getName() === 'run') continue;
   for (const s of a.listSamplers()) s.dispose();
   a.dispose();
 }
@@ -31,7 +33,7 @@ for (const p of prims) {
   const pos = new Float32Array(p.getAttribute('POSITION').getArray());
   const uv = new Float32Array(p.getAttribute('TEXCOORD_0').getArray());
   const idx = new Uint32Array(p.getIndices().getArray());
-  const [out, err] = MeshoptSimplifier.simplifyWithAttributes(idx, pos, 3, uv, 2, [0.6, 0.6], null, 7500 * 3, 0.2, ['Permissive', 'Prune']);
+  const [out, err] = MeshoptSimplifier.simplifyWithAttributes(idx, pos, 3, uv, 2, [0.6, 0.6], null, +budget * 3, 0.2, ['Permissive', 'Prune']);
   console.log('simplify error', err);
   p.setIndices(doc.createAccessor().setType('SCALAR').setBuffer(doc.getRoot().listBuffers()[0]).setArray(out));
   // smooth normals, shared by every vertex at the same spot
@@ -58,7 +60,7 @@ for (const p of prims) {
 await doc.transform(
   (d) => d.getRoot().listMeshes().forEach((m) => m.listPrimitives().forEach((p) => compactPrimitive(p))),
   resample(),
-  textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [512, 512], quality: 82 }),
+  textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [+px, +px], quality: 82 }),
   dedup(),
   prune()
 );

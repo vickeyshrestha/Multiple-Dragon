@@ -12,8 +12,8 @@ import { silhouetteBytes, trimSilhouettes } from './sprites';
 
 const MB = 1048576;
 /** what an iPhone may hold before the game starts letting go: our own count, not Safari's limit, which is unknown
- *  (measured on HIGH: Chitwan about 250, the other stages 95 to 145) */
-export const BUDGET_MB = 260;
+ *  (measured on HIGH: 95 to 150 in every stage) */
+export const BUDGET_MB = 220;
 export const guardOn = isIPhone();
 const DIAG = typeof location !== 'undefined' && /[?&]diag=1/.test(location.search);
 
