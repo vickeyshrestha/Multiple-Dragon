@@ -1,4 +1,4 @@
-/** MAXIMUM is the first-launch default on every device; HIGH and LOW are lighter choices in Options. */
+/** First launch: MAXIMUM, except on iPhones, which start on LOW (see DEFAULT_PRESET). All three are in Options. */
 export type GraphicsPreset = 'LOW' | 'HIGH' | 'MAXIMUM';
 export type ShadowQuality = 'REALISTIC' | 'SIMPLE';
 export type WeatherShaderQuality = 'HIGH' | 'LOW';
@@ -51,10 +51,28 @@ const DEFAULT_SETTINGS: GraphicsSettings = {
   resolutionScale: 'NATIVE',
 };
 
+/** the LOW preset's settings */
+const LOW_SETTINGS: GraphicsSettings = {
+  maxFeatures: { ...DEFAULT_MAX_FEATURES },
+  preset: 'LOW',
+  bloomAndLighting: false,
+  shadowQuality: 'SIMPLE',
+  weatherAndShaders: 'LOW',
+  resolutionScale: 'PERFORMANCE',
+};
+
+/** every iPhone browser is WebKit underneath: on MAXIMUM it runs out of GPU memory and resets (black models, missing
+ *  heroes, silent music), so iPhones start on LOW */
+export const DEFAULT_PRESET: GraphicsPreset = isIPhone() ? 'LOW' : 'MAXIMUM';
+
+function firstLaunch(): GraphicsSettings {
+  return DEFAULT_PRESET === 'LOW' ? { ...LOW_SETTINGS } : { ...DEFAULT_SETTINGS, preset: 'MAXIMUM' };
+}
+
 function loadSettings(): GraphicsSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS, preset: 'MAXIMUM' };
+    if (!raw) return firstLaunch();
     const parsed = JSON.parse(raw) as Partial<GraphicsSettings>;
     const mf = (parsed.maxFeatures ?? {}) as Partial<MaxFeatureFlags>;
     const maxFeatures = { ...DEFAULT_MAX_FEATURES };
@@ -70,7 +88,7 @@ function loadSettings(): GraphicsSettings {
       resolutionScale: parsed.resolutionScale === 'PERFORMANCE' ? 'PERFORMANCE' : 'NATIVE',
     };
   } catch {
-    return { ...DEFAULT_SETTINGS, preset: 'MAXIMUM' };
+    return firstLaunch();
   }
 }
 
@@ -85,6 +103,17 @@ try {
       currentSettings = { ...DEFAULT_SETTINGS, maxFeatures: currentSettings.maxFeatures, preset: 'MAXIMUM' };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(currentSettings));
     }
+  }
+} catch {
+  // ignore storage errors
+}
+// iPhones that already played on the old MAXIMUM default move down to LOW once; whatever is picked after that stays.
+const IPHONE_LOW_KEY = 'nepal_arcade_graphics_iphone_low_v1';
+try {
+  if (isIPhone() && !localStorage.getItem(IPHONE_LOW_KEY)) {
+    localStorage.setItem(IPHONE_LOW_KEY, '1');
+    currentSettings = { ...LOW_SETTINGS, maxFeatures: currentSettings.maxFeatures };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(currentSettings));
   }
 } catch {
   // ignore storage errors
@@ -127,14 +156,7 @@ export function applyGraphicsPreset(preset: GraphicsPreset): GraphicsSettings {
     // MAXIMUM = HIGH sub-settings + the advanced MAXIMUM-only render features
     currentSettings = { ...DEFAULT_SETTINGS, maxFeatures: currentSettings.maxFeatures, preset: 'MAXIMUM' };
   } else if (preset === 'LOW') {
-    currentSettings = {
-      maxFeatures: currentSettings.maxFeatures,
-      preset: 'LOW',
-      bloomAndLighting: false,
-      shadowQuality: 'SIMPLE',
-      weatherAndShaders: 'LOW',
-      resolutionScale: 'PERFORMANCE',
-    };
+    currentSettings = { ...LOW_SETTINGS, maxFeatures: currentSettings.maxFeatures };
   } else {
     currentSettings = { ...DEFAULT_SETTINGS, maxFeatures: currentSettings.maxFeatures };
   }
@@ -207,4 +229,11 @@ export function webglPixelRatio(): number {
 export function isAppleMobile(): boolean {
   if (typeof navigator === 'undefined') return false;
   return /iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+}
+
+/** An iPhone, in any browser (asking for the desktop site makes it report a Mac: the small touch screen gives it away). */
+export function isIPhone(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  if (/iPhone|iPod/i.test(navigator.userAgent)) return true;
+  return isAppleMobile() && !/iPad/i.test(navigator.userAgent) && typeof screen !== 'undefined' && screen.width > 0 && Math.min(screen.width, screen.height) < 500;
 }

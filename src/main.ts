@@ -5,7 +5,7 @@ import { preloadStageTextures } from './texturePreload';
 import { playVideoCutscene, type CutsceneStep } from './videoCutscene';
 import { drawUfo3D } from './ufo3d';
 import { SoundEngine } from './audio';
-import { applyGraphicsPreset, getGraphicsSettings, MAX_FEATURE_LABELS, setMaxFeature, updateGraphicsSettings, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
+import { DEFAULT_PRESET, applyGraphicsPreset, getGraphicsSettings, MAX_FEATURE_LABELS, setMaxFeature, updateGraphicsSettings, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
 import { CHARACTER_STORIES, CharacterStory } from './characterStories';
 import pkg from '../package.json';
 import { BeatEmUpEngine, PLAYER_MAX_HP } from './engine';
@@ -1080,7 +1080,7 @@ function renderOptionsScreen(_from2PMenu = false): void {
             .map((pr) => {
               const active = gfx.preset === pr;
               const col = pr === 'MAXIMUM' ? '#f472b6' : pr === 'HIGH' ? '#4ade80' : '#facc15';
-              const label = pr === 'HIGH' ? 'HIGH' : pr === 'LOW' ? 'LOW (FPS BOOST)' : 'MAXIMUM (DEFAULT)';
+              const label = `${pr === 'LOW' ? 'LOW (FPS BOOST)' : pr}${pr === DEFAULT_PRESET ? ' (DEFAULT)' : ''}`.replace('(FPS BOOST) (DEFAULT)', '(DEFAULT)');
               return `<button data-gfx-preset="${pr}" class="arcade-btn secondary" style="padding:5px 10px;font-size:10px;border-color:${active ? col : '#475569'};color:${active ? col : '#94a3b8'};${active ? `box-shadow:0 0 8px ${col};` : ''}">${label}</button>`;
             })
             .join('')}
