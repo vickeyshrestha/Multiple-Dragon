@@ -30,6 +30,7 @@ import { Stage5World3D } from './stage5_3d';
 import { Stage123Mountains3D } from './mountains123_3d';
 import { ChitwanWorld3D } from './chitwan3d';
 import { UrbanRoad3D } from './urbanRoad3d';
+import { ForestRoad3D, hasForestStreet } from './forestRoad3d';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoonTactic, GoreChunk, GroundItem, HitSpark, ItemType, MachineBrain, Player, SoccerBall } from './types';
 import { RetroWaterShader } from './waterShader';
@@ -436,7 +437,7 @@ export class BeatEmUpEngine {
   private dragonOccluders: number[] = [];
   private mountains123: Stage123Mountains3D | null = null;
   /** Neutral PBR asphalt street band for Stages 1-3 */
-  private urbanRoad: UrbanRoad3D | null = null;
+  private urbanRoad: UrbanRoad3D | ForestRoad3D | null = null;
   private readonly renderUrbanRoad = (camX: number): HTMLCanvasElement | null => {
     if (!this.urbanRoad) return null;
     const sun = isMaxFeatureOn('asphaltSheen') ? this.getSunScreenPos() : null;
@@ -2396,7 +2397,12 @@ export class BeatEmUpEngine {
       this.mountains123 = null;
     }
     if (stage === 1 || stage === 2 || stage === 3) {
-      if (!this.urbanRoad) this.urbanRoad = new UrbanRoad3D();
+      const forest = hasForestStreet(stage);
+      if (this.urbanRoad && (forest ? (this.urbanRoad as ForestRoad3D).stage !== stage : !(this.urbanRoad instanceof UrbanRoad3D))) {
+        this.urbanRoad.dispose();
+        this.urbanRoad = null;
+      }
+      if (!this.urbanRoad) this.urbanRoad = forest ? new ForestRoad3D(stage) : new UrbanRoad3D();
       this.urbanRoad.resize(this.viewW, this.viewH, this.laneTop);
     } else if (this.urbanRoad) {
       this.urbanRoad.dispose();
@@ -3779,6 +3785,7 @@ export class BeatEmUpEngine {
       return 0.2;
     }
     if (this.currentStage === 5) return rain ? 0.24 : 0.1; // packed snow / ice
+    if (hasForestStreet(this.currentStage)) return rain ? 0.12 : 0; // soil soaks it up
     if (rain) return 0.34;
     return isMaxFeatureOn('asphaltSheen') ? 0.13 : 0.07;
   }
@@ -4243,7 +4250,7 @@ export class BeatEmUpEngine {
   /** Ground decal layer: drawn on the road, under shadows / fighters / items. */
   /** Crater sprite with a feathered (radial) alpha edge and slightly lowered saturation, cached per sprite. */
   private getBlendedCrater(img: HTMLImageElement): HTMLCanvasElement {
-    const dirt = this.currentStage === 4 || this.currentStage === 5; // earth roads: warm the asphalt-grey rubble
+    const dirt = this.currentStage >= 2; // earth roads: warm the asphalt-grey rubble
     const key = img.src + (dirt ? '|dirt' : '');
     let c = this.craterBlendCache.get(key);
     if (!c) {
@@ -7696,7 +7703,7 @@ export class BeatEmUpEngine {
     }
     if (this.urbanRoad) {
       this.urbanRoad.dispose();
-      this.urbanRoad = new UrbanRoad3D();
+      this.urbanRoad = hasForestStreet(this.currentStage) ? new ForestRoad3D(this.currentStage) : new UrbanRoad3D();
       this.urbanRoad.resize(this.viewW, this.viewH, this.laneTop);
     }
     if (this.chitwan3d) {
