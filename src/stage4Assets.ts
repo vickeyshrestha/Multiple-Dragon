@@ -267,6 +267,8 @@ export function renderChitwanStage(
   animals?: {
     tiger?: HTMLImageElement;
     croc?: HTMLImageElement;
+    /** the live 3D one in its place (false = not available: draw the picture) */
+    croc3d?: (sx: number, sy: number, lengthPx: number, n: number) => boolean;
     elephant?: HTMLImageElement;
     tigerFrames?: HTMLImageElement[];
     elephantFrames?: HTMLImageElement[];
@@ -561,26 +563,29 @@ export function renderChitwanStage(
       // Varied Crocodiles in Rapti River (partially submerged vs basking on shore)
       if (animals?.croc && riverOk) {
         const cVar = Math.abs(s) % 3;
-        const cx = sx + 95 + Math.sin(elapsed * 0.6 + s) * 26;
-        const cy = hillBase + (cVar === 1 ? 6 : 16);
-        const cw = cVar === 2 ? 94 : 78;
-        const ch = (animals.croc.height / animals.croc.width) * cw;
-        ctx.save();
-        ctx.translate(cx, cy);
-        if (cVar === 2) ctx.scale(-1, 1);
-        if (cVar === 0) {
-          // Partially submerged: only armored back, snout & eyes peek above water!
+        const live = animals.croc3d?.(sx + 95, hillBase + (cVar === 1 ? 6 : 16), cVar === 2 ? 94 : 80, s) ?? false;
+        if (!live) {
+          const cx = sx + 95 + Math.sin(elapsed * 0.6 + s) * 26;
+          const cy = hillBase + (cVar === 1 ? 6 : 16);
+          const cw = cVar === 2 ? 94 : 78;
+          const ch = (animals.croc.height / animals.croc.width) * cw;
+          ctx.save();
+          ctx.translate(cx, cy);
+          if (cVar === 2) ctx.scale(-1, 1);
+          if (cVar === 0) {
+            // Partially submerged: only armored back, snout & eyes peek above water!
+            ctx.beginPath();
+            ctx.rect(-cw / 2 - 4, -ch, cw + 8, ch * 0.48);
+            ctx.clip();
+          }
+          ctx.drawImage(animals.croc, -cw / 2, -ch * 0.7, cw, ch);
+          ctx.restore();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+          ctx.lineWidth = 1.5;
           ctx.beginPath();
-          ctx.rect(-cw / 2 - 4, -ch, cw + 8, ch * 0.48);
-          ctx.clip();
+          ctx.ellipse(cx, cy - 2, cw * 0.5 + Math.sin(elapsed * 3 + s) * 4, 4, 0, 0, Math.PI * 2);
+          ctx.stroke();
         }
-        ctx.drawImage(animals.croc, -cw / 2, -ch * 0.7, cw, ch);
-        ctx.restore();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.ellipse(cx, cy - 2, cw * 0.5 + Math.sin(elapsed * 3 + s) * 4, 4, 0, 0, Math.PI * 2);
-        ctx.stroke();
       }
     }
 

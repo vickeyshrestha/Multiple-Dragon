@@ -44,6 +44,8 @@ import { BoarStampede } from './boarStampede';
 import { TitanoboaCrossing } from './titanoboa';
 import { ChitwanCreatures } from './chitwanCreatures';
 import { BossCrocs } from './bossCrocs';
+import { drawFarCroc, RiverCrocs } from './riverCrocs';
+import type { CrocPackHost } from './crocPack';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { ensureGunnerSprites, getGunnerCombatFrame, getGunnerWalkFrame, GUNNER_POSE, GUNNER_SCALE, GUNNER_STRIDE_PX, gunnerSpritesReady, type GunnerFrame } from './mercenaryGunner';
 /** Which side the head is on in each lying K.O. frame as drawn unflipped: 1 = right, -1 = left. */
@@ -676,24 +678,23 @@ export class BeatEmUpEngine {
   private boaRadio: ShmupRadio | null = null;
   /** Mahanayak's pets Khainee & Surtee as live 3D crocodiles (can't be killed: they flip belly-up, stunned) */
   private bossCrocs = new BossCrocs({
-    cameraX: () => this.cameraX,
-    viewW: () => this.viewW,
-    depthScale: (z) => this.getDepthScale(z),
-    bounds: (x) => this.getWalkableBounds(x),
-    players: () => this.getAllPlayerEntries().map((e) => e.p).filter((p) => p.lives > 0),
-    damagePlayer: (amount, dir, p) => this.damagePlayer(amount, dir, true, p),
-    spark: (x, y, text, color) => this.spawnSpark(x, y, text, color),
-    splash: (x, z, n) => this.spawnRiverSplash(x, z, n),
-    sound: {
-      playSlam: () => this.sound.playSlam(),
-      hit: () => this.sound.playPunch(false),
-      growl: () => this.sound.playBeastGrowl('boar'),
-    },
+    ...this.crocHost(),
     master: () => this.enemies.find((e) => e.type === 'mahanayak') ?? null,
     talking: () => this.bossIntroPending || this.bossCutscene?.mode === 'intro',
     bossDown: () => this.bossCutscene?.mode === 'outro' || !!this.bossExit || this.enemies.some((e) => e.type === 'mahanayak' && e.hp <= 0),
     bossLeaving: () => !!this.bossExit,
-    waterCover: (sx, waterY, ds, halfW, depth, moving) => this.drawWading(sx, waterY + depth, ds, halfW, depth, moving, false),
+  });
+  /** the wild alligators of the Rapti: calm until a human comes into their water */
+  private wildCrocs = new RiverCrocs({
+    ...this.crocHost(),
+    goons: () => this.enemies.filter((e) => e.hp > 0 && !e.machine && e.type !== 'tank' && !this.isBossType(e.type)), // (never Mahanayak, their master)
+    biteGoon: (en, dir) => {
+      en.hp = Math.max(0, en.hp - 36);
+      en.hitFlash = 0.22;
+      en.state = 'falling';
+      en.stateTimer = 0.38;
+      en.vx = dir * 240;
+    },
   });
   /** Chitwan scenery from the creatures pack: elephants behind the fence, ducks / turtles / koi in the river */
   private creatures = new ChitwanCreatures({
@@ -2215,6 +2216,8 @@ export class BeatEmUpEngine {
     this.wildlife.reset(this.cameraX, stage);
     this.creatures.reset(stage);
     this.bossCrocs.reset();
+    this.wildCrocs.reset();
+    if (stage === 4) this.wildCrocs.spawn();
     this.boa.reset();
     this.stampede.reset();
     this.boaRadio?.destroy();
@@ -5292,7 +5295,11 @@ export class BeatEmUpEngine {
     if (this.currentStage === 4) {
       this.updateRhinos(dt);
       this.updateChickens(dt);
-      if (!this.bossIntroPending) this.updateRiverCrocs(dt); // (his 2D pets wait for the talk to end, too)
+      if (!this.bossIntroPending) {
+        // (his 2D pets wait for the talk to end, too)
+        if (this.wildCrocs.failed) this.updateRiverCrocs(dt);
+        else this.wildCrocs.update(dt);
+      }
       if (this.bossCrocs.active) this.bossCrocs.update(dt);
       this.updateWaterEffects(dt);
     }
@@ -6631,6 +6638,7 @@ export class BeatEmUpEngine {
     if (this.wildlife.active) this.wildlife.hitByAttack(p, reach, isSpecial);
     if (this.pets.active) this.pets.hitByAttack(p, reach, isSpecial);
     if (this.bossCrocs.active) this.bossCrocs.hitByAttack(p, reach, isSpecial);
+    if (this.wildCrocs.active) this.wildCrocs.hitByAttack(p, reach, isSpecial);
 
     for (const en of this.enemies) {
       if (en.type === 'tank') {
@@ -12892,6 +12900,27 @@ export class BeatEmUpEngine {
     }
   }
 
+  /** what every live 3D alligator needs from the game */
+  private crocHost(): CrocPackHost {
+    return {
+      cameraX: () => this.cameraX,
+      viewW: () => this.viewW,
+      depthScale: (z) => this.getDepthScale(z),
+      bounds: (x) => this.getWalkableBounds(x),
+      players: () => this.getAllPlayerEntries().map((e) => e.p).filter((p) => p.lives > 0),
+      damagePlayer: (amount, dir, p) => this.damagePlayer(amount, dir, true, p),
+      spark: (x, y, text, color) => this.spawnSpark(x, y, text, color),
+      splash: (x, z, n) => this.spawnRiverSplash(x, z, n),
+      sound: {
+        playSlam: () => this.sound.playSlam(),
+        hit: () => this.sound.playPunch(false),
+        growl: () => this.sound.playBeastGrowl('boar'),
+      },
+      waterCover: (sx, waterY, ds, halfW, depth, moving) => this.drawWading(sx, waterY + depth, ds, halfW, depth, moving, false),
+    };
+  }
+
+  /** the old 2D crocodiles: only when the 3D model can't be shown */
   private updateRiverCrocs(dt: number): void {
     const players = this.getAllPlayerEntries()
       .map((e) => e.p)
@@ -13329,6 +13358,7 @@ export class BeatEmUpEngine {
       // live 3D Khainee & Surtee (they hunt the heroes; see bossCrocs.ts)
       this.riverCrocs = [];
       this.crocHearts = [];
+      this.wildCrocs.reset(); // (their water ends well before the arena)
       this.bossCrocs.spawn(minX, maxX);
       return;
     }
@@ -13941,6 +13971,7 @@ export class BeatEmUpEngine {
         {
           tiger: this.sprites.get('props/tiger.png'),
           croc: this.sprites.get('props/crocodile.png'),
+          croc3d: (sx, sy, len, n) => drawFarCroc(ctx, sx, sy, len, n, this.elapsed),
           elephant: this.sprites.get('props/elephant.png'),
           tigerFrames,
           elephantFrames,
@@ -14431,7 +14462,8 @@ export class BeatEmUpEngine {
     const crocFrames = [1, 2, 3, 4, 5, 6, 7, 8]
       .map((n) => this.sprites.get(`chitwan/croc_0${n}.png`))
       .filter((im): im is HTMLImageElement => Boolean(im));
-    for (const c of this.riverCrocs) {
+    if (this.wildCrocs.active) drawables.push(...this.wildCrocs.drawables(this.ctx));
+    for (const c of this.wildCrocs.failed ? this.riverCrocs : []) {
       drawables.push({
         z: c.z,
         draw: () =>

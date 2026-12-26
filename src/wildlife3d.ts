@@ -18,7 +18,7 @@ import { GL_IDLE_MS, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from '
 /** 'snowman': the static breakable snowmen of the Final Stage hidden cave (no clips) */
 export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jaguar' | 'bear' | PetSpecies | 'cage' | FlockSpecies | 'croc' | 'eagle';
 /** ambient creatures drawn in batches (drawFlock3D): street birds, Chitwan river fish */
-export type FlockSpecies = 'bird' | 'fish' | 'boarherd' | CreatureSpecies;
+export type FlockSpecies = 'bird' | 'fish' | 'boarherd' | 'croc' | CreatureSpecies;
 /** the 18-creatures pack: Chitwan river / jungle and the Stage 2-2 run & gun show-off animals */
 export type CreatureSpecies = 'duck' | 'koi' | 'turtle' | 'rabbit' | 'crab' | 'elephant';
 /** Stage 1-1 / 2-1 caged street animals (freed by the heroes, they help fight) and their steel cage (static, no clips) */
