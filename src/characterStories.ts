@@ -231,7 +231,7 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
   striker: {
     id: 'striker',
     displayName: 'MANOJ',
-    portraitPath: '/portraits/striker.jpg',
+    portraitPath: '/portraits/striker.jpg?v=2',
     prologueTitle: 'EPISODE III',
     prologueSubtitle: 'NO CHELSEA ALLOWED IN NEPAL',
     prologueParagraphs: [

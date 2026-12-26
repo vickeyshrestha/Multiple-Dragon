@@ -17,7 +17,7 @@ export interface MouthLine {
 export const PORTRAIT_MOUTHS: Record<string, MouthLine> = {
   'saroj.jpg': { x0: 0.3689, y0: 0.7434, x1: 0.6681, y1: 0.7067 },
   'vickey.jpg': { x0: 0.3828, y0: 0.6472, x1: 0.5435, y1: 0.6495 },
-  'striker.jpg': { x0: 0.2453, y0: 0.7908, x1: 0.5776, y1: 0.8078 },
+  'striker.jpg': { x0: 0.3398, y0: 0.7908, x1: 0.5488, y1: 0.8078 },
   'khukuri.jpg': { x0: 0.4118, y0: 0.5886, x1: 0.6511, y1: 0.5676 },
   'kiran.jpg': { x0: 0.3811, y0: 0.7163, x1: 0.6164, y1: 0.7163 },
   'mahanayak.png': { x0: 0.3648, y0: 0.7154, x1: 0.5579, y1: 0.7612 },

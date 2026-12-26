@@ -1082,39 +1082,6 @@ body.desktop-app .arcade-shell {
   }
 }
 
-/* Admin Telemetry Table */
-.admin-table-wrap {
-  max-height: 240px;
-  overflow: auto;
-  margin-top: 10px;
-  border: 1px solid rgba(250, 204, 21, 0.35);
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.55);
-  text-align: left;
-}
-
-.admin-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-
-.admin-table th,
-.admin-table td {
-  padding: 5px 8px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  white-space: nowrap;
-}
-
-.admin-table th {
-  position: sticky;
-  top: 0;
-  background: #140b1c;
-  color: #facc15;
-  font-family: 'Press Start 2P', monospace;
-  font-size: 9px;
-}
-
 /* ---- Options panel: always fits inside the game frame (desktop, landscape & portrait mobile) ---- */
 .options-panel {
   width: min(680px, 100%);
@@ -1497,7 +1464,7 @@ body.native-landscape .pause-mini-btn {
 }
 .brawl-card img {
   width: 100%;
-  height: 100%;
+  height: 87%; /* the name label sits below the chin */
   object-fit: cover;
   filter: contrast(1.12) saturate(1.15);
 }
@@ -2165,7 +2132,7 @@ body.native-landscape .pause-mini-btn {
 }
 .fs-slot img {
   width: 100%;
-  height: 100%;
+  height: 87%; /* the name label sits below the chin */
   object-fit: cover;
   object-position: 50% 25%;
   filter: saturate(0.7) brightness(0.6);
@@ -2288,4 +2255,304 @@ body.pad-active .touch-controls,
 body.pad-active .touch-controls * {
   visibility: hidden !important;
   pointer-events: none !important;
+}
+
+/* ==========================================================================
+   CONTINUE: cinematic stage select. The highlighted stage's own scenery fills the screen, its name in large
+   Cinzel over a dark grade, and the five stages run along the bottom as a film strip.
+   ========================================================================== */
+.cs-screen {
+  pointer-events: auto;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #07080b;
+  color: #f4efe4;
+  font-family: 'Rajdhani', sans-serif;
+  text-align: left;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.cs-art {
+  position: absolute;
+  inset: 0;
+  background: center 20% / cover no-repeat;
+  filter: contrast(1.08) saturate(0.9) brightness(0.9);
+  opacity: 0;
+  transform: scale(1.02);
+  transition: opacity 0.6s ease;
+}
+.cs-art.on {
+  opacity: 1;
+  animation: csDrift 18s ease-in-out infinite alternate;
+}
+@keyframes csDrift {
+  to { transform: scale(1.1) translateX(-1.5%); }
+}
+.cs-shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(5, 6, 9, 0.9) 0%, rgba(5, 6, 9, 0.62) 32%, transparent 66%),
+    linear-gradient(0deg, rgba(5, 6, 9, 0.97) 0%, rgba(5, 6, 9, 0.82) 26%, transparent 56%),
+    linear-gradient(180deg, rgba(5, 6, 9, 0.7) 0%, transparent 20%);
+}
+.cs-shade-notice {
+  background: linear-gradient(90deg, rgba(5, 6, 9, 0.95) 0%, rgba(5, 6, 9, 0.82) 50%, rgba(5, 6, 9, 0.35) 100%);
+}
+.cs-top {
+  position: absolute;
+  left: 5cqw;
+  right: 5cqw;
+  top: 7.5cqh;
+  display: flex;
+  align-items: center;
+  gap: 1.6cqw;
+  font-weight: 700;
+  font-size: clamp(11px, 2.5cqh, 20px);
+  letter-spacing: 0.32em;
+}
+.cs-top i {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(214, 176, 106, 0.9), rgba(214, 176, 106, 0.1));
+}
+.cs-top-sub {
+  color: #d6b06a;
+}
+.cs-info {
+  position: absolute;
+  left: 5cqw;
+  bottom: 41cqh;
+  width: min(60cqw, 900px);
+}
+.cs-info.in > * {
+  animation: csIn 0.45s both cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.cs-info.in > :nth-child(2) { animation-delay: 0.06s; }
+.cs-info.in > :nth-child(3) { animation-delay: 0.12s; }
+@keyframes csIn {
+  from { opacity: 0; transform: translateX(-24px); }
+}
+.cs-kicker {
+  display: flex;
+  align-items: center;
+  gap: 1.2em;
+  font-weight: 700;
+  font-size: clamp(11px, 2.7cqh, 22px);
+  letter-spacing: 0.3em;
+  color: #d6b06a;
+}
+.cs-kicker em {
+  font-style: normal;
+  font-size: 0.72em;
+  letter-spacing: 0.18em;
+  padding: 0.2em 0.7em;
+  color: #0a0b0e;
+  background: #d6b06a;
+}
+.cs-name {
+  margin: 0.08em 0 0.1em;
+  font-family: 'Cinzel', serif;
+  font-weight: 900;
+  font-size: min(15cqh, 9cqw);
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: #fbf6ea;
+  text-shadow: 0 0.04em 0.35em rgba(0, 0, 0, 0.75);
+}
+.cs-line {
+  margin: 0;
+  font-weight: 600;
+  font-size: clamp(13px, 3.2cqh, 25px);
+  line-height: 1.35;
+  color: #d9d5ca;
+  text-shadow: 0 1px 6px #000;
+}
+.cs-line.cs-gold {
+  color: #e8c98a;
+}
+.cs-rail {
+  position: absolute;
+  left: 5cqw;
+  right: 5cqw;
+  bottom: 13cqh;
+  height: 22cqh;
+  display: flex;
+  gap: 1.1cqw;
+}
+.cs-card {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: #0e1014;
+  color: #f4efe4;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: flex-grow 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: csCard 0.45s calc(var(--i) * 0.06s) both cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes csCard {
+  from { opacity: 0; translate: 0 30px; }
+}
+.cs-card img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 60% 20%;
+  filter: grayscale(0.75) brightness(0.5);
+  transition: filter 0.3s;
+}
+.cs-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgba(244, 239, 228, 0.22);
+  transition: border 0.2s;
+}
+.cs-card > span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 2.4cqh 1cqw 1.1cqh;
+  font-weight: 700;
+  font-size: clamp(9px, 2.5cqh, 19px);
+  line-height: 1.1;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  background: linear-gradient(0deg, rgba(5, 6, 9, 0.92), transparent);
+}
+.cs-card small {
+  display: block;
+  margin-bottom: 0.15em;
+  font-size: 0.72em;
+  letter-spacing: 0.16em;
+  color: #d6b06a;
+}
+.cs-card.sel {
+  flex-grow: 1.35;
+  transform: translateY(-1.4cqh);
+}
+.cs-card.sel img {
+  filter: none;
+}
+.cs-card.sel::after {
+  border: 2px solid #e8c98a;
+  box-shadow: inset 0 0 2.4cqh rgba(214, 176, 106, 0.4);
+}
+.cs-card.gp-selected,
+.cs-btn.gp-selected {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.cs-locked {
+  cursor: default;
+  color: #6e7178;
+  background: repeating-linear-gradient(135deg, #0d0f13 0 10px, #101318 10px 20px);
+}
+.cs-locked small {
+  color: #6e7178;
+}
+.cs-foot {
+  position: absolute;
+  left: 5cqw;
+  right: 5cqw;
+  bottom: 3.2cqh;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2cqw;
+}
+.cs-hint {
+  font-weight: 600;
+  font-size: clamp(9px, 2cqh, 15px);
+  letter-spacing: 0.14em;
+  color: #a5a399;
+  text-align: center;
+}
+.cs-btn {
+  padding: 0.55em 1.6em;
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 700;
+  font-size: clamp(12px, 2.6cqh, 20px);
+  letter-spacing: 0.18em;
+  white-space: nowrap;
+  color: #f4efe4;
+  background: rgba(10, 11, 14, 0.6);
+  border: 1px solid rgba(244, 239, 228, 0.4);
+  border-radius: 0;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.cs-btn-go {
+  color: #0a0b0e;
+  background: #d6b06a;
+  border-color: #d6b06a;
+}
+.cs-btn:hover,
+.cs-btn:focus-visible,
+.cs-btn.gp-selected {
+  outline: none;
+  color: #0a0b0e;
+  background: #fbf6ea;
+  border-color: #fbf6ea;
+}
+.cs-notice {
+  position: absolute;
+  left: 7cqw;
+  top: 50%;
+  width: min(66cqw, 780px);
+  transform: translateY(-50%);
+}
+.cs-notice .cs-name {
+  margin: 0.2em 0 0.35em;
+  font-size: min(9.5cqh, 6.4cqw);
+}
+.cs-notice .cs-line + .cs-line {
+  margin-top: 0.7em;
+}
+.cs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 5cqh;
+}
+/* the stage a continued run starts from, over the fighter's stats */
+.fs-resume {
+  font-size: calc(var(--u) * 1);
+  line-height: 1.6;
+  text-align: center;
+  color: #fde68a;
+}
+@media (orientation: portrait) {
+  .cs-shade {
+    background: linear-gradient(0deg, rgba(5, 6, 9, 0.97) 0%, rgba(5, 6, 9, 0.9) 56%, transparent 92%), linear-gradient(180deg, rgba(5, 6, 9, 0.7) 0%, transparent 16%);
+  }
+  .cs-art { bottom: 40%; }
+  .cs-top { font-size: clamp(11px, 3.2cqw, 20px); letter-spacing: 0.2em; }
+  .cs-info { width: 90cqw; bottom: 63cqh; }
+  .cs-kicker { font-size: clamp(11px, 3.2cqw, 22px); }
+  .cs-name { font-size: 13cqw; }
+  .cs-line { font-size: clamp(13px, 4cqw, 24px); }
+  .cs-rail { flex-direction: column; height: 49cqh; bottom: 11.5cqh; gap: 1cqh; }
+  .cs-card > span { font-size: clamp(12px, 4cqw, 24px); padding: 1cqh 3cqw; }
+  .cs-card.sel { transform: none; }
+  .cs-hint { display: none; }
+  .cs-btn { font-size: clamp(12px, 3.6cqw, 20px); min-height: 44px; }
+  .cs-notice { width: 86cqw; }
+  .cs-notice .cs-name { font-size: 9.5cqw; }
+  .fs-resume { font-size: calc(var(--u) * 2.4); line-height: 1.3; }
+  .fs-resume br { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cs-art.on, .cs-card, .cs-info.in > * { animation: none; }
 }

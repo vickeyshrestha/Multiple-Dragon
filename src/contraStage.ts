@@ -482,7 +482,7 @@ export class ContraStage {
     for (let n = 1; n <= 4; n++) {
       const real = infos[n - 1];
       const f = real ? real.fighter : spare.shift() ?? 'kiran';
-      this.speakers.set(n, { name: `P${n} · ${FIGHTER_NAMES[f]}`, portrait: `/portraits/${f}.jpg`, color: real ? real.color : SLOT_COLORS[n - 1] });
+      this.speakers.set(n, { name: `P${n} · ${FIGHTER_NAMES[f]}`, portrait: `/portraits/${f}.jpg?v=2`, color: real ? real.color : SLOT_COLORS[n - 1] });
     }
     this.view();
     infos.forEach((info) => this.addHero(info, 120 + this.heroes.length * 60));

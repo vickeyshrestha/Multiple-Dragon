@@ -20,16 +20,6 @@ function ignoredIps(): Set<string> {
     return new Set();
   }
 }
-/** Visit rows deleted from the admin screen (kept hidden even if the server refuses the delete). */
-const HIDDEN_VISITS_KEY = 'cik_hidden_visit_ids';
-function hiddenVisitIds(): Set<string> {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(HIDDEN_VISITS_KEY) || '[]') as string[]);
-  } catch {
-    return new Set();
-  }
-}
-
 export interface VisitLogRow {
   id?: string;
   session_token: string;
@@ -255,26 +245,6 @@ export class GamePersistence {
     }
   }
 
-  /** This browser belongs to the owner (admin logged in here): never send its visits. */
-  markOwnerDevice(): void {
-    try {
-      localStorage.setItem(OWNER_DEVICE_KEY, '1');
-    } catch {
-      // ignore storage errors
-    }
-  }
-
-  /** Hide an address from the admin list and stop logging visits from it on this device. */
-  ignoreIp(ip: string): void {
-    try {
-      const set = ignoredIps();
-      set.add(ip);
-      localStorage.setItem(IGNORED_IPS_KEY, JSON.stringify([...set]));
-    } catch {
-      // ignore storage errors
-    }
-  }
-
   async logVisitTelemetry(): Promise<void> {
     try {
       if (localStorage.getItem(OWNER_DEVICE_KEY) === '1') return;
@@ -366,75 +336,6 @@ export class GamePersistence {
       } catch {
         // ignore network errors
       }
-    }
-  }
-
-  async fetchVisitLogs(limit = 40): Promise<VisitLogRow[]> {
-    if (client) {
-      try {
-        const { data, error } = await client
-          .from('cik_visit_logs')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(limit);
-        if (!error && data) {
-          const hidden = hiddenVisitIds();
-          const ignored = ignoredIps();
-          return (data as VisitLogRow[]).filter(
-            (r) =>
-              !(r.city && r.city.toLowerCase().includes('fort worth')) &&
-              !(r.ip_address && ignored.has(r.ip_address)) &&
-              !(r.id && hidden.has(r.id))
-          );
-        }
-      } catch {
-        // fallback to local
-      }
-    }
-    try {
-      const localRaw = localStorage.getItem(LOCAL_VISITS_KEY);
-      return localRaw
-        ? (JSON.parse(localRaw) as VisitLogRow[]).filter((r) => !(r.ip_address && ignoredIps().has(r.ip_address))).slice(0, limit)
-        : [];
-    } catch {
-      return [];
-    }
-  }
-
-  async deleteVisitLog(id?: string, createdAt?: string): Promise<void> {
-    if (id) {
-      // remember it locally first: without a DELETE policy on cik_visit_logs Supabase silently deletes nothing
-      try {
-        const hidden = hiddenVisitIds();
-        hidden.add(id);
-        localStorage.setItem(HIDDEN_VISITS_KEY, JSON.stringify([...hidden].slice(-500)));
-      } catch {
-        // ignore storage errors
-      }
-    }
-    if (client && id) {
-      try {
-        const { data, error } = await client.from('cik_visit_logs').delete().eq('id', id).select('id');
-        if (error || !data || data.length === 0) {
-          console.warn('[admin] visit log not deleted on the server (run the cik_visit_logs delete-policy migration)', error?.message ?? '');
-        }
-      } catch {
-        // ignore network errors
-      }
-    }
-    try {
-      const localRaw = localStorage.getItem(LOCAL_VISITS_KEY);
-      if (localRaw) {
-        const list = JSON.parse(localRaw) as VisitLogRow[];
-        const filtered = list.filter((item) => {
-          if (id && item.id) return item.id !== id;
-          if (createdAt && item.created_at) return item.created_at !== createdAt;
-          return true;
-        });
-        localStorage.setItem(LOCAL_VISITS_KEY, JSON.stringify(filtered));
-      }
-    } catch {
-      // ignore storage errors
     }
   }
 }

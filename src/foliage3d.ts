@@ -396,6 +396,9 @@ export class Foliage3DEngine {
           ? [0x22c55e, 0x16a34a, 0x65a30d]
           : [0x16a34a, 0x22c55e, 0x4d7c0f];
 
+    // Chitwan's flowers first: they are painted together with its trees (at once, when the tree is loaded already)
+    if (stage === 4) this.buildProceduralFlowers(flowerPositions);
+
     // the animated tree (the built-in ones only if its model cannot load)
     const kind: TreeKind = stage === 4 ? 'chitwan' : 'street';
     const ready = getWindTree(kind);
@@ -420,7 +423,6 @@ export class Foliage3DEngine {
         });
       return;
     }
-    this.buildProceduralFlowers(flowerPositions);
   }
 
   /** Curb clusters of 3-4 flowers; every flower of one variant is drawn by one InstancedMesh per material. */

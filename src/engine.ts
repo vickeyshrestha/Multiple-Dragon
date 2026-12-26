@@ -844,7 +844,7 @@ export class BeatEmUpEngine {
     this.kiranPortrait = new Image();
     this.kiranPortrait.src = '/portraits/kiran.jpg';
     this.strikerPortrait = new Image();
-    this.strikerPortrait.src = '/portraits/striker.jpg';
+    this.strikerPortrait.src = '/portraits/striker.jpg?v=2';
     this.khukuriPortrait = new Image();
     this.khukuriPortrait.src = '/portraits/khukuri.jpg';
     this.vickeyPortrait = new Image();
@@ -13349,7 +13349,7 @@ export class BeatEmUpEngine {
           ];
     const lines: RadioLine[] = script.map(([i, text]) => {
       const r = roster[i % roster.length];
-      return { tag: r.tag, name: names[r.f], portrait: `/portraits/${r.f}.jpg`, color: r.color, text };
+      return { tag: r.tag, name: names[r.f], portrait: `/portraits/${r.f}.jpg?v=2`, color: r.color, text };
     });
     if (!this.boaRadio) this.boaRadio = new ShmupRadio(this.canvas.parentElement ?? document.body, this.sound);
     if (which !== 'herd') this.boaRadio.dropQueued(); // the snake is here / gone: straight on to that

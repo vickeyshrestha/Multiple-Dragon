@@ -603,7 +603,7 @@ function renderPressEnterScreen(): void {
 const BRAWL_HEROES = [
   { id: 'saroj', name: 'SAROJ', portrait: '/portraits/saroj.jpg', color: '#ef4444' },
   { id: 'kiran', name: 'KIRAN', portrait: '/portraits/kiran.jpg', color: '#22c55e' },
-  { id: 'striker', name: 'MANOJ', portrait: '/portraits/striker.jpg', color: '#3b82f6' },
+  { id: 'striker', name: 'MANOJ', portrait: '/portraits/striker.jpg?v=2', color: '#3b82f6' },
   { id: 'khukuri', name: 'ABHAS', portrait: '/portraits/khukuri.jpg', color: '#f59e0b' },
 ] as const;
 
@@ -646,7 +646,6 @@ function renderMainMenuScreen(): void {
       : []),
     { id: 'menu-credits', label: 'CREDITS', desc: 'The crew behind Injured Dragons.', hero: 1 },
     { id: 'menu-scores', label: 'HIGH SCORES', desc: 'The toughest brawlers of all.', hero: 2 },
-    ...(devModeUnlocked ? [{ id: 'menu-admin', label: 'ADMIN', desc: 'Admin tools.', hero: 3 }] : []),
     { id: 'menu-exit', label: 'EXIT GAME', desc: 'Leaving already? Kathmandu still needs you!', hero: 3, tone: 'red' },
   ];
   overlay.innerHTML = `
@@ -783,9 +782,6 @@ function renderMainMenuScreen(): void {
   document.getElementById('menu-scores')?.addEventListener('click', () => {
     void renderHighScoresScreen();
   });
-  document.getElementById('menu-admin')?.addEventListener('click', () => {
-    renderAdminLoginScreen();
-  });
   document.getElementById('menu-exit')?.addEventListener('click', () => {
     if (window.desktopApp?.isDesktop) {
       void window.desktopApp.quitApp();
@@ -806,107 +802,170 @@ function renderMainMenuScreen(): void {
   });
 }
 
+type StageNo = 1 | 2 | 3 | 4 | 5;
+/** the CONTINUE screens: each stage's own scenery (public/select/stage_N.webp), its name and one line about it */
+const CONTINUE_STAGES: Array<{ st: StageNo; no: string; name: string; line: string }> = [
+  { st: 1, no: 'STAGE 1-1', name: 'KATHMANDU', line: 'Dusk falls on the old city, and the streets are not safe.' },
+  { st: 2, no: 'STAGE 2-1', name: 'POKHARA', line: 'Rain and neon on the Fewa lakeshore.' },
+  { st: 3, no: 'STAGE 3-1', name: 'CIYA CAFE', line: 'Something is brewing behind the cafe doors.' },
+  { st: 4, no: 'STAGE 4', name: 'CHITWAN', line: 'Jungle roads, wild beasts, and a river with teeth.' },
+  { st: 5, no: 'FINAL STAGE', name: 'HIMALAYAS', line: 'Snow, silence, and the end of the road.' },
+];
+const stageArt = (st: StageNo) => `/select/stage_${st}.webp`;
+
 /** Shown every time CONTINUE is chosen: the stages keep getting upgraded, so a fresh run is recommended. */
 function renderContinueNoticeScreen(): void {
   clearPressEnterListener();
   overlay.innerHTML = `
-    <div class="press-start-bg">
-      <div class="panel" style="background:rgba(10,6,16,0.92);border-color:#facc15;width:min(460px,92vw);max-width:460px;box-sizing:border-box;padding:18px 16px;">
-        <div class="arcade-title" style="font-size:clamp(12px,3.6vw,15px);line-height:1.5;">HEADS UP, FIGHTER!</div>
-        <p style="font-family:'Rajdhani',sans-serif;font-size:clamp(14px,4vw,16px);line-height:1.45;color:#e2e8f0;margin:12px 0 10px;font-weight:600;">
-          Injured Dragons is updated regularly, and so are its stages: new enemies, bosses, effects and fixes keep landing in earlier stages too.
-        </p>
-        <p style="font-family:'Rajdhani',sans-serif;font-size:clamp(14px,4vw,16px);line-height:1.45;color:#facc15;margin:0 0 18px;font-weight:700;">
-          We always recommend starting from the beginning to see every upgrade.
-        </p>
-        <div class="btn-row" style="justify-content:center;gap:12px;flex-wrap:wrap;">
-          <button id="btn-continue-back" class="arcade-btn secondary" style="flex:1 1 140px;max-width:200px;">GO BACK</button>
-          <button id="cont-notice-ok" class="arcade-btn" style="flex:1 1 140px;max-width:200px;background:linear-gradient(180deg,#16a34a 0%,#14532d 100%);border-color:#4ade80;">CONTINUE</button>
+    <div class="cs-screen">
+      <div class="cs-art on" style="background-image:url('${stageArt(loadLocalStageSave().lastStage)}')"></div>
+      <div class="cs-shade cs-shade-notice"></div>
+      <div class="cs-notice">
+        <div class="cs-kicker">BEFORE YOU CONTINUE</div>
+        <h1 class="cs-name">THE FIGHT HAS CHANGED</h1>
+        <p class="cs-line">Injured Dragons is updated regularly, and so are its stages: new enemies, bosses, effects and fixes keep landing in earlier stages too.</p>
+        <p class="cs-line cs-gold">We always recommend starting from the beginning to see every upgrade.</p>
+        <div class="cs-actions">
+          <button id="cont-notice-ok" type="button" class="cs-btn cs-btn-go">CONTINUE</button>
+          <button id="btn-continue-back" type="button" class="cs-btn">GO BACK</button>
         </div>
       </div>
     </div>
   `;
+  const go = () => renderContinueStageScreen();
   document.getElementById('btn-continue-back')?.addEventListener('click', () => renderMainMenuScreen());
-  document.getElementById('cont-notice-ok')?.addEventListener('click', () => renderContinueStageScreen());
+  document.getElementById('cont-notice-ok')?.addEventListener('click', go);
+  pressEnterListener = (e: KeyboardEvent) => {
+    if (e.code === 'Enter' || e.code === 'Space') {
+      e.preventDefault();
+      // (a button reached with Tab does its own thing)
+      ((document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.cs-btn') ?? document.getElementById('cont-notice-ok'))?.click();
+    } else if (e.code === 'Escape') {
+      e.preventDefault();
+      renderMainMenuScreen();
+    }
+  };
+  window.addEventListener('keydown', pressEnterListener);
 }
 
-function renderContinueStageScreen(): void {
+/** CONTINUE: pick any stage already reached (always from its main starting point; the jet / run & gun parts are never
+ *  offered on their own). The highlighted stage fills the screen; choosing it goes on to the fighter select. */
+function renderContinueStageScreen(focus?: StageNo): void {
   clearPressEnterListener();
   const save = loadLocalStageSave();
-  // Continue = any stage the player has reached, always from that stage's main starting point
-  // (Stage 3 starts at the Ciya Cafe; its 3-1 jet section, like 1-2, is never offered on its own)
-  const stages = ([1, 2, 3, 4, 5] as const).filter((st) => st <= save.unlockedStage);
-  const labels: Record<1 | 2 | 3 | 4 | 5, string> = {
-    1: 'STAGE 1-1: KATHMANDU',
-    2: 'STAGE 2-1: POKHARA',
-    3: 'STAGE 3-1: POKHARA CIYA CAFE',
-    4: 'STAGE 4: CHITWAN',
-    5: 'FINAL STAGE: HIMALAYAS',
-  };
-  if (save.fighter) selectedFighter = save.fighter;
+  const open = CONTINUE_STAGES.filter((s) => s.st <= save.unlockedStage);
+  const touch = !isPcDevice();
+  if (save.fighter && !focus) selectedFighter = save.fighter;
 
   overlay.innerHTML = `
-    <div class="press-start-bg">
-      <div class="panel" style="background:rgba(10,16,24,0.92);border-color:#4ade80;max-width:560px;">
-        <div class="arcade-title" style="color:#4ade80;">CONTINUE</div>
-        <div class="subtitle">CHOOSE A STAGE YOU HAVE REACHED</div>
-        <div style="margin:10px 0;display:flex;gap:8px;justify-content:center;align-items:center;font-size:11px;color:#e2e8f0;">
-          <span>FIGHTER:</span>
-          <select id="cont-fighter" style="background:#0f172a;color:#facc15;border:1px solid #4ade80;border-radius:6px;padding:6px 10px;font-family:'Press Start 2P',monospace;font-size:10px;">
-            <option value="saroj" ${selectedFighter === 'saroj' ? 'selected' : ''}>SAROJ</option>
-            <option value="kiran" ${selectedFighter === 'kiran' ? 'selected' : ''}>KIRAN</option>
-            <option value="striker" ${selectedFighter === 'striker' ? 'selected' : ''}>MANOJ (LFC)</option>
-            <option value="khukuri" ${selectedFighter === 'khukuri' ? 'selected' : ''}>ABHAS DHAUBANJAR (KHUKURI)</option>
-          </select>
-        </div>
-        <div class="menu-stack">
-          ${stages
-            .map(
-              (st) =>
-                `<button class="arcade-btn cont-stage" data-stage="${st}" style="${
-                  st === save.lastStage ? 'background:linear-gradient(180deg,#16a34a 0%,#14532d 100%);border-color:#4ade80;' : ''
-                }">${labels[st]}${st === save.lastStage ? ' ◄ LAST' : ''}</button>`
-            )
-            .join('')}
-          <button id="btn-continue-back" class="arcade-btn secondary">BACK TO MENU</button>
-        </div>
+    <div class="cs-screen">
+      ${open.map((s) => `<div class="cs-art" data-art="${s.st}" style="background-image:url('${stageArt(s.st)}')"></div>`).join('')}
+      <div class="cs-shade"></div>
+      <div class="cs-top"><span>CONTINUE</span><i></i><span class="cs-top-sub">SELECT STAGE</span></div>
+      <div class="cs-info" id="cs-info">
+        <div class="cs-kicker"><span id="cs-no"></span><em id="cs-last">LAST PLAYED</em></div>
+        <h1 id="cs-name" class="cs-name"></h1>
+        <p id="cs-line" class="cs-line"></p>
+      </div>
+      <div class="cs-rail" data-nav-x>
+        ${CONTINUE_STAGES.map((s, i) =>
+          s.st <= save.unlockedStage
+            ? `<button type="button" id="cs-stage-${s.st}" class="cs-card" data-stage="${s.st}" style="--i:${i};" aria-label="${s.no}: ${s.name}"><img src="${stageArt(s.st)}" alt="" /><span><small>${s.no}</small>${s.name}</span></button>`
+            : `<div class="cs-card cs-locked" style="--i:${i};" aria-label="Locked stage"><span><small>${s.no}</small>LOCKED</span></div>`
+        ).join('')}
+      </div>
+      <div class="cs-foot">
+        <button id="btn-continue-back" type="button" class="cs-btn">BACK</button>
+        <span class="cs-hint">${touch ? 'TAP A STAGE, TAP AGAIN TO CHOOSE IT' : '&#9668; &#9658; SELECT &nbsp;&nbsp; ENTER / A CONFIRM &nbsp;&nbsp; ESC / B BACK'}</span>
+        <button id="cs-go" type="button" class="cs-btn cs-btn-go">CHOOSE FIGHTER</button>
       </div>
     </div>
   `;
 
-  const fighterSel = document.getElementById('cont-fighter') as HTMLSelectElement | null;
-  fighterSel?.addEventListener('change', (e) => {
-    selectedFighter = (e.target as HTMLSelectElement).value as FighterId;
-  });
-
-  const launchStage = async (st: 1 | 2 | 3 | 4 | 5) => {
-    overlay.innerHTML = '';
-    sound.unlockAllAudio();
-    if (st === 1) await playStage1Intro(selectedFighter);
-    engine.updateViewportMode();
-    if (!sprites.loaded) {
-      await sprites.loadAll();
-    }
-    await preloadStageTextures(st);
-    const useMulti = local2PEnabled && isPcDevice() && multiplayerCount > 1;
-    engine.startNewGame(140, PLAYER_MAX_HP, 7, 0, null, st, selectedFighter, {
-      twoPlayer: useMulti,
-      playerCount: useMulti ? multiplayerCount : 1,
-      p2Fighter: p2SelectedFighter,
-      p1Device: isPcDevice() ? p1DeviceChoice : 'any',
-      p2Device: p2DeviceChoice,
-      slotDevices: [p2DeviceChoice, p3DeviceChoice, p4DeviceChoice],
-      extraConfigs: useMulti ? buildExtraConfigs() : [],
-    });
+  const cards = Array.from(overlay.querySelectorAll<HTMLButtonElement>('.cs-card[data-stage]'));
+  const info = document.getElementById('cs-info');
+  let sel = -1;
+  const select = (i: number, quiet = false) => {
+    i = (i + open.length) % open.length;
+    if (i === sel) return;
+    sel = i;
+    const s = open[i];
+    cards.forEach((c, k) => c.classList.toggle('sel', k === i));
+    overlay.querySelectorAll<HTMLElement>('.cs-art').forEach((a) => a.classList.toggle('on', a.dataset.art === String(s.st)));
+    document.getElementById('cs-no')!.textContent = s.no;
+    document.getElementById('cs-name')!.textContent = s.name;
+    document.getElementById('cs-line')!.textContent = s.line;
+    document.getElementById('cs-last')!.style.display = s.st === save.lastStage ? '' : 'none';
+    info?.classList.remove('in');
+    void info?.offsetWidth; // restart the text's entrance
+    info?.classList.add('in');
+    if (!quiet) sound.playTypeBlip();
   };
-
-  overlay.querySelectorAll<HTMLButtonElement>('.cont-stage').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const st = Number(btn.dataset.stage) as 1 | 2 | 3 | 4 | 5;
-      if (stages.includes(st)) void launchStage(st);
+  const choose = () => {
+    sound.playGoChime();
+    renderFighterSelectScreen(open[sel].st);
+  };
+  select(Math.max(0, open.findIndex((s) => s.st === (focus ?? save.lastStage))), true);
+  cards[sel]?.setAttribute('data-gp-first', '');
+  cards.forEach((c, i) => {
+    if (!touch) c.addEventListener('mouseenter', () => select(i));
+    if (!touch) c.addEventListener('focus', () => select(i));
+    c.addEventListener('click', () => {
+      if (touch && i !== sel) select(i);
+      else {
+        select(i, true);
+        choose();
+      }
     });
   });
+  // a controller moves its own highlight (gp-selected): follow it when it moves
+  let padAt = -1;
+  const follow = new MutationObserver(() => {
+    const k = cards.findIndex((c) => c.classList.contains('gp-selected'));
+    if (k >= 0 && k !== padAt) select(k);
+    padAt = k;
+  });
+  cards.forEach((c) => follow.observe(c, { attributes: true, attributeFilter: ['class'] }));
+  pressStartPadCleanup = () => follow.disconnect();
+  document.getElementById('cs-go')?.addEventListener('click', choose);
   document.getElementById('btn-continue-back')?.addEventListener('click', () => renderMainMenuScreen());
+  pressEnterListener = (e: KeyboardEvent) => {
+    if (e.code === 'ArrowRight' || e.code === 'ArrowDown' || e.code === 'ArrowLeft' || e.code === 'ArrowUp') {
+      e.preventDefault();
+      select(sel + (e.code === 'ArrowRight' || e.code === 'ArrowDown' ? 1 : -1));
+    } else if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyZ') {
+      e.preventDefault();
+      if (document.activeElement?.id === 'btn-continue-back') renderMainMenuScreen();
+      else choose();
+    } else if (e.code === 'Escape' || e.code === 'Backspace') {
+      e.preventDefault();
+      renderMainMenuScreen();
+    }
+  };
+  window.addEventListener('keydown', pressEnterListener);
+}
+
+/** CONTINUE, after the fighter select: straight into the stage (no character prologue) */
+async function launchContinuedStage(st: StageNo): Promise<void> {
+  clearPressEnterListener();
+  overlay.innerHTML = '';
+  sound.unlockAllAudio();
+  if (st === 1) await playStage1Intro(selectedFighter);
+  engine.updateViewportMode();
+  if (!sprites.loaded) {
+    await sprites.loadAll();
+  }
+  await preloadStageTextures(st);
+  const useMulti = local2PEnabled && isPcDevice() && multiplayerCount > 1;
+  engine.startNewGame(140, PLAYER_MAX_HP, 7, 0, null, st, selectedFighter, {
+    twoPlayer: useMulti,
+    playerCount: useMulti ? multiplayerCount : 1,
+    p2Fighter: p2SelectedFighter,
+    p1Device: isPcDevice() ? p1DeviceChoice : 'any',
+    p2Device: p2DeviceChoice,
+    slotDevices: [p2DeviceChoice, p3DeviceChoice, p4DeviceChoice],
+    extraConfigs: useMulti ? buildExtraConfigs() : [],
+  });
 }
 
 function renderDevModeScreen(): void {
@@ -1501,116 +1560,6 @@ async function renderHighScoresScreen(): Promise<void> {
   document.getElementById('btn-scores-back')?.addEventListener('click', renderMainMenuScreen);
 }
 
-function renderAdminLoginScreen(): void {
-  clearPressEnterListener();
-  overlay.innerHTML = `
-    <div class="panel" style="max-width:440px;">
-      <div class="arcade-title">ADMIN PORTAL</div>
-      <div class="subtitle">AUTHORIZED PERSONNEL ONLY</div>
-      <div class="name-row" style="flex-direction:column;gap:8px;margin:14px 0;">
-        <input id="admin-user" type="text" placeholder="USERNAME" style="width:240px;text-transform:none;" />
-        <input id="admin-pass" type="password" placeholder="PASSWORD" style="width:240px;text-transform:none;" />
-      </div>
-      <div id="admin-err" style="color:#ef4444;font-size:12px;min-height:18px;margin-bottom:6px;"></div>
-      <div class="btn-row">
-        <button id="btn-admin-login" class="arcade-btn">LOGIN</button>
-        <button id="btn-admin-back" class="arcade-btn secondary">BACK</button>
-      </div>
-    </div>
-  `;
-
-  const tryLogin = () => {
-    const u = (document.getElementById('admin-user') as HTMLInputElement)?.value.trim();
-    const p = (document.getElementById('admin-pass') as HTMLInputElement)?.value.trim();
-    if (u === 'vickeyshrestha' && p === 'vickeyshrestha') {
-      persistence.markOwnerDevice(); // the owner's own browser is never tracked
-      void renderAdminDashboardScreen();
-    } else {
-      const err = document.getElementById('admin-err');
-      if (err) err.textContent = 'INVALID USERNAME OR PASSWORD';
-    }
-  };
-
-  document.getElementById('btn-admin-login')?.addEventListener('click', tryLogin);
-  document.getElementById('admin-pass')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') tryLogin();
-  });
-  document.getElementById('btn-admin-back')?.addEventListener('click', renderMainMenuScreen);
-}
-
-async function renderAdminDashboardScreen(): Promise<void> {
-  clearPressEnterListener();
-  const logs = await persistence.fetchVisitLogs(50);
-  const rowsHtml =
-    logs.length === 0
-      ? `<tr><td colspan="7" style="text-align:center;color:#94a3b8;">NO LOGIN TELEMETRY RECORDED YET</td></tr>`
-      : logs
-          .map((l) => {
-            const loc = [l.city, l.region, l.country].filter(Boolean).join(', ') || 'Unknown';
-            const when = l.created_at ? new Date(l.created_at).toLocaleString() : '-';
-            return `<tr>
-              <td>${escapeHtml(when)}</td>
-              <td>${escapeHtml(l.ip_address || 'Hidden')}</td>
-              <td>${escapeHtml(loc)}</td>
-              <td>${escapeHtml(l.device_type)}</td>
-              <td>${escapeHtml(`${l.os_name} / ${l.browser_name}`)}</td>
-              <td>${escapeHtml(l.screen_res || '-')}</td>
-              <td style="white-space:nowrap;"><button class="arcade-btn admin-del-btn" data-id="${escapeHtml(l.id || '')}" data-created="${escapeHtml(l.created_at || '')}" style="padding:3px 7px;font-size:8px;">DEL</button>${
-                l.ip_address
-                  ? ` <button class="arcade-btn secondary admin-ignore-btn" data-ip="${escapeHtml(l.ip_address)}" style="padding:3px 7px;font-size:8px;">HIDE IP</button>`
-                  : ''
-              }</td>
-            </tr>`;
-          })
-          .join('');
-
-  overlay.innerHTML = `
-    <div class="panel" style="width:min(860px,96%);">
-      <div class="arcade-title">ADMIN TELEMETRY</div>
-      <div class="subtitle">PLAYER ACCESS LOGS (${logs.length} RECENT)</div>
-      <div class="admin-table-wrap">
-        <table class="admin-table">
-          <thead>
-            <tr>
-              <th>TIME</th>
-              <th>IP ADDRESS</th>
-              <th>GEO LOCATION</th>
-              <th>DEVICE</th>
-              <th>OS / BROWSER</th>
-              <th>SCREEN</th>
-              <th>ACTION</th>
-            </tr>
-          </thead>
-          <tbody>${rowsHtml}</tbody>
-        </table>
-      </div>
-      <div class="btn-row">
-        <button id="btn-admin-refresh" class="arcade-btn">REFRESH</button>
-        <button id="btn-admin-exit" class="arcade-btn secondary">BACK TO MENU</button>
-      </div>
-    </div>
-  `;
-
-  document.querySelectorAll<HTMLButtonElement>('.admin-del-btn').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const id = btn.dataset.id || undefined;
-      const created = btn.dataset.created || undefined;
-      await persistence.deleteVisitLog(id, created);
-      void renderAdminDashboardScreen();
-    });
-  });
-  document.querySelectorAll<HTMLButtonElement>('.admin-ignore-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (btn.dataset.ip) persistence.ignoreIp(btn.dataset.ip);
-      void renderAdminDashboardScreen();
-    });
-  });
-  document.getElementById('btn-admin-refresh')?.addEventListener('click', () => {
-    void renderAdminDashboardScreen();
-  });
-  document.getElementById('btn-admin-exit')?.addEventListener('click', renderMainMenuScreen);
-}
-
 let selectedFighter: FighterId = 'saroj';
 
 /** fighter select roster: the four fighters (slot 5 is the "?" future fighter) */
@@ -1625,12 +1574,15 @@ const SELECT_ROSTER: Array<{ id: FighterId; name: string; tag: string; sub?: str
  * CHOOSE YOUR FIGHTER: an arcade board on painted purple-and-silver frames (public/select/frame_land.webp 16:9,
  * frame_port.webp 9:16, swapped by the screen's own shape). Every piece sits in % of the frame (style.css .fs-*).
  * The big ring shows the highlighted fighter; slot 5 is the "?" future fighter.
+ * `resume` = the stage picked on the CONTINUE screen: fight from there, and BACK returns to it.
  */
-function renderFighterSelectScreen(): void {
+function renderFighterSelectScreen(resume?: StageNo): void {
+  const goBack = () => (resume ? renderContinueStageScreen(resume) : renderMainMenuScreen());
+  const resumeAt = CONTINUE_STAGES.find((s) => s.st === resume);
   clearPressEnterListener();
   const storedName = getStoredPlayerName();
   const pc = isPcDevice();
-  const continueBtn = activeSession
+  const continueBtn = activeSession && !resume
     ? `<button id="btn-continue" class="fs-btn">CONTINUE (${activeSession.score} PTS)</button>`
     : '';
   if (!SELECT_ROSTER.some((r) => r.id === selectedFighter)) selectedFighter = 'saroj';
@@ -1645,6 +1597,7 @@ function renderFighterSelectScreen(): void {
           <div id="fs-name-sub" class="fs-name-sub"></div>
         </div>
         <div class="fs-panel">
+          ${resumeAt ? `<div class="fs-resume">${resumeAt.no} <br />${resumeAt.name}</div>` : ''}
           <div class="fs-panel-head">FIGHTER STATS</div>
           <div id="fs-stats" class="fs-stats"></div>
           <div class="fs-keys">${pc ? 'Z PUNCH &middot; X KICK &middot; C JUMP &middot; A SPECIAL' : 'TAP A FIGHTER &middot; TAP AGAIN TO FIGHT'}</div>
@@ -1665,7 +1618,7 @@ function renderFighterSelectScreen(): void {
         <div class="fs-slots fighter-grid">
           ${SELECT_ROSTER.map(
             (r, i) =>
-              `<button type="button" class="fs-slot" id="card-${r.id}" style="--i:${i};--c:${r.color};" aria-label="${r.name}"><img src="/portraits/${r.id}.jpg" alt="" /><span>${r.tag}</span></button>`
+              `<button type="button" class="fs-slot" id="card-${r.id}" style="--i:${i};--c:${r.color};" aria-label="${r.name}"><img src="/portraits/${r.id}.jpg?v=2" alt="" /><span>${r.tag}</span></button>`
           ).join('')}
           <div class="fs-slot fs-slot-q" id="fs-slot-future" style="--i:4;" role="img" aria-label="Future fighter: coming soon"><b>?</b><span>SOON</span></div>
         </div>
@@ -1687,7 +1640,7 @@ function renderFighterSelectScreen(): void {
     if (nameInput && (prevTag === '' || allTags.includes(prevTag))) nameInput.value = r.tag;
     const story = CHARACTER_STORIES[r.id];
     if (ringImg && changed) {
-      ringImg.src = `/portraits/${r.id}.jpg`;
+      ringImg.src = `/portraits/${r.id}.jpg?v=2`;
       ring?.classList.remove('swap');
       void ring?.offsetWidth;
       ring?.classList.add('swap');
@@ -1739,7 +1692,7 @@ function renderFighterSelectScreen(): void {
       document.getElementById('btn-start')?.click();
     } else if (!typing && e.code === 'Escape') {
       e.preventDefault();
-      renderMainMenuScreen();
+      goBack();
     }
   };
   window.addEventListener('keydown', pressEnterListener);
@@ -1748,6 +1701,10 @@ function renderFighterSelectScreen(): void {
     const cleanName = nameInput.value.trim().toUpperCase() || selectedFighter.toUpperCase();
     setStoredPlayerName(cleanName);
     await persistence.initPlayer(cleanName);
+    if (resume) {
+      await launchContinuedStage(resume);
+      return;
+    }
     const story = CHARACTER_STORIES[selectedFighter] ?? CHARACTER_STORIES.saroj;
     showCharacterPrologue(story, async () => {
       overlay.innerHTML = '';
@@ -1790,7 +1747,7 @@ function renderFighterSelectScreen(): void {
   });
 
   document.getElementById('btn-back-menu')?.addEventListener('click', () => {
-    renderMainMenuScreen();
+    goBack();
   });
   document.getElementById('btn-fullscreen')?.addEventListener('click', () => {
     void toggleFullscreen();
@@ -2338,7 +2295,7 @@ function showManojComicPrologue(onDone: () => void): void {
           <canvas id="comic-canvas" width="760" height="340" style="display:block;width:100%;height:auto;max-height:100%;object-fit:contain;"></canvas>
         </div>
         <div style="background:#ffffff;padding:8px 10px;border-top:3px solid #09090b;display:flex;gap:8px;align-items:center;flex-shrink:0;">
-          <span id="comic-face" data-src="/portraits/striker.jpg" style="width:44px;height:52px;border:2px solid #09090b;border-radius:6px;flex-shrink:0;overflow:hidden;background:#0f172a;display:block;"></span>
+          <span id="comic-face" data-src="/portraits/striker.jpg?v=2" style="width:44px;height:52px;border:2px solid #09090b;border-radius:6px;flex-shrink:0;overflow:hidden;background:#0f172a;display:block;"></span>
           <div style="flex:1;min-width:0;">
             <div style="font-family:'Press Start 2P',monospace;font-size:8px;color:#b91c1c;margin-bottom:2px;">${panels[0].speaker}:</div>
             <div id="comic-dialogue" style="font-family:'Rajdhani',sans-serif;font-weight:700;font-size:clamp(13px,3.2vw,17px);line-height:1.2;color:#0f172a;word-break:break-word;">“${panels[0].dialogue}”</div>
@@ -3340,7 +3297,7 @@ async function boot(): Promise<void> {
       const controls = getMenuControls();
       if (sig !== lastOverlaySig) {
         lastOverlaySig = sig;
-        menuFocusIdx = 0;
+        menuFocusIdx = Math.max(0, controls.findIndex((c) => c.hasAttribute('data-gp-first')));
       }
       const pads = [pollGamepad(0), pollGamepad(1), pollGamepad(2), pollGamepad(3)];
       const activeIdx = pads.findIndex((p) => p.connected && p.anyActive);
@@ -3425,6 +3382,10 @@ async function boot(): Promise<void> {
                 sel.selectedIndex = (sel.selectedIndex + (g.mx > 0 ? 1 : -1) + sel.options.length) % sel.options.length;
                 sel.dispatchEvent(new Event('change', { bubbles: true }));
               }
+            } else if (controls.length > 0 && overlay.querySelector('[data-nav-x]')) {
+              // a row of cards: left / right moves along it
+              menuFocusIdx = (menuFocusIdx + (g.mx > 0 ? 1 : -1) + controls.length) % controls.length;
+              applyMenuHighlight(controls);
             }
             nextNavTimeX = now + (g.mx !== lastNavDirX ? 260 : 160);
           }
@@ -3466,8 +3427,6 @@ async function boot(): Promise<void> {
             document.getElementById('btn-continue-back') ||
             document.getElementById('btn-back-menu') ||
             document.getElementById('btn-scores-back') ||
-            document.getElementById('btn-admin-back') ||
-            document.getElementById('btn-admin-exit') ||
             document.getElementById('btn-skip-credits') ||
             document.getElementById('btn-menu');
           if (backBtn) {
