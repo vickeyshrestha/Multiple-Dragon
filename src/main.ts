@@ -1073,7 +1073,7 @@ const OPT_ROW = 'display:flex;justify-content:space-between;align-items:center;g
 const OPT_ROW_SEP = OPT_ROW + 'border-top:1px solid #1e293b;padding-top:6px;';
 const OPT_SELECT = 'background:#0f172a;color:#fff;border:1px solid #475569;padding:5px 8px;border-radius:4px;';
 const optCard = (border: string, inner: string, mb = 10): string =>
-  `<div style="background:rgba(15,23,42,0.88);border:1px solid ${border};border-radius:8px;padding:12px;margin-bottom:${mb}px;text-align:left;font-size:11px;display:flex;flex-direction:column;gap:8px;">${inner}</div>`;
+  `<div class="opt-card" style="--c:${border};background:rgba(15,23,42,0.88);border:1px solid ${border};border-radius:8px;padding:12px;margin-bottom:${mb}px;text-align:left;font-size:11px;display:flex;flex-direction:column;gap:8px;">${inner}</div>`;
 const optToggleBtn = (id: string, on: boolean, onLabel = 'ON', offLabel = 'OFF', extra = ''): string =>
   `<button id="${id}" ${extra} class="arcade-btn secondary" style="padding:5px 12px;font-size:10px;border-color:${on ? '#4ade80' : '#94a3b8'};color:${on ? '#4ade80' : '#cbd5e1'};">${on ? onLabel : offLabel}</button>`;
 
@@ -1271,7 +1271,8 @@ function renderOptionsScreen(_from2PMenu = false): void {
   }
 
   overlay.innerHTML = `
-    <div class="press-start-bg">
+    <div class="press-start-bg comic-options">
+      ${brawlBackdrop(true)}
       <div class="panel options-panel${page === 'graphics' || page === 'advanced' ? ' wide' : ''}">
         <div class="options-head">
           <div class="arcade-title">${pageTitle}</div>
@@ -3134,8 +3135,7 @@ function bindTouchControls(): void {
   const pauseBtn = document.getElementById('btn-pause');
   pauseBtn?.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    const paused = engine.togglePause();
-    pauseBtn.textContent = paused ? '▶' : 'II';
+    engine.togglePause();
   });
 
   [

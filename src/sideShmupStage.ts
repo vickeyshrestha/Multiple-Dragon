@@ -211,6 +211,11 @@ const S_EMBER: Record<EmberCue, Array<[Who, string]>> = {
     [2, 'Piro Achar?! The spiciest thing in the Terai! Stay out of his fire!'],
   ],
   perch: [[1, "He's landing for a rest? In the middle of a FIGHT? I respect that. Shoot him!"]],
+  nap: [
+    [2, 'Is he... NAPPING? Look at his health! He is sleeping it all back!'],
+    [1, 'My uncle does the same after dal bhat. Get ready, he will wake up fresh!'],
+  ],
+  napAgain: [[3, 'ANOTHER nap?! Okay, this HAS to be the last one. Nobody is that tired!']],
   fakeDead: [
     [3, 'We got him! He is... wait. Is he dead?'],
     [4, 'His tail is twitching. He is FAKING it! My brother does this on school days!'],
@@ -2757,12 +2762,12 @@ export class SideShmupStage {
       ctx.fillRect(bx - 4, by - 4, barW + 8, 24 * u);
       ctx.fillStyle = '#431407';
       ctx.fillRect(bx, by + 8 * u, barW, 9 * u);
-      ctx.fillStyle = e.raged ? '#ef4444' : '#fb923c';
+      ctx.fillStyle = e.healing ? '#4ade80' : e.raged ? '#ef4444' : '#fb923c';
       ctx.fillRect(bx, by + 8 * u, barW * (e.mode === 'enter' ? clamp(e.t / 5, 0, 1) * (e.hp / e.max) : clamp(e.hp / e.max, 0, 1)), 9 * u);
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.font = `${Math.round(7 * u)}px "Press Start 2P", monospace`;
-      ctx.fillText(e.behind ? 'PIRO ACHAR  (OUT OF REACH)' : 'PIRO ACHAR', W / 2, by - 1);
+      ctx.fillText(e.healing ? 'PIRO ACHAR  (NAPPING: HEALING!)' : e.behind ? 'PIRO ACHAR  (OUT OF REACH)' : 'PIRO ACHAR', W / 2, by - 1);
     } else if (this.combatOn() && !this.portrait) {
       ctx.fillStyle = 'rgba(2,6,23,0.55)';
       ctx.fillRect(bx, by + 8 * u, barW, 5 * u);

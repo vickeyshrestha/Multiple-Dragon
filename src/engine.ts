@@ -30,6 +30,7 @@ import { Stage5World3D } from './stage5_3d';
 import { Stage123Mountains3D } from './mountains123_3d';
 import { ChitwanWorld3D } from './chitwan3d';
 import { UrbanRoad3D } from './urbanRoad3d';
+import { PauseMenuView, type PauseConfirm, type PausePage, type PauseRow } from './pauseMenu';
 import { ForestRoad3D, hasForestStreet } from './forestRoad3d';
 import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoonTactic, GoreChunk, GroundItem, HitSpark, ItemType, MachineBrain, Player, SoccerBall } from './types';
@@ -321,7 +322,26 @@ export class BeatEmUpEngine {
 
   private keys = new Set<string>();
   private running = false;
-  private paused = false;
+  private pausedNow = false;
+  private get paused(): boolean {
+    return this.pausedNow;
+  }
+  /** Opening the menu always starts it on its first page; `is-paused` hides the touch buttons underneath. */
+  private set paused(on: boolean) {
+    if (on === this.pausedNow) return;
+    this.pausedNow = on;
+    if (on) {
+      this.pauseMenuIdx = 0;
+      this.pauseAssignMode = false;
+      this.pauseGfxMode = false;
+      this.pauseConfirm = null;
+      this.pauseView.opened();
+    }
+    document.body.classList.toggle('is-paused', on);
+    const btn = document.getElementById('btn-pause');
+    if (btn) btn.textContent = on ? '▶' : 'II';
+  }
+  private pauseView = new PauseMenuView();
   private pauseMenuIdx = 0;
   private pauseNavDir = 0;
   private pauseNavXHeld = false;
@@ -330,7 +350,7 @@ export class BeatEmUpEngine {
   /** Pause > Options > Graphics sub-page (live graphics changes). */
   private pauseGfxMode = false;
   /** Canvas confirmation modal over the pause menu (quit to menu, MAXIMUM tier, restart required). */
-  private pauseConfirm: { title: string; lines: string[]; yes: string; no: string; sel: 0 | 1; onYes: () => void } | null = null;
+  private pauseConfirm: (PauseConfirm & { onYes: () => void }) | null = null;
   private pauseConfirmNavHeld = false;
   /** Native Android app in "fullscreen rotate" mode: allow the 16:9 landscape layout on a phone. */
   public allowTouchLandscape = false;
@@ -1144,68 +1164,64 @@ export class BeatEmUpEngine {
     return Boolean((window as unknown as { desktopApp?: { isDesktop?: boolean } }).desktopApp?.isDesktop);
   }
 
-  private getPauseOptionsRows(): Array<{ id: string; label: string }> {
-    if (this.pauseGfxMode) {
-      const g = getGraphicsSettings();
-      return [
-        { id: 'gfx_preset', label: `QUALITY: ${g.preset}` },
-        { id: 'gfx_bloom', label: `BLOOM & LIGHTING: ${g.bloomAndLighting ? 'ON' : 'OFF'}` },
-        { id: 'gfx_shadow', label: `SHADOWS: ${g.shadowQuality}` },
-        { id: 'gfx_weather', label: `WEATHER & SHADERS: ${g.weatherAndShaders}` },
-        { id: 'gfx_res', label: `RESOLUTION: ${g.resolutionScale === 'NATIVE' ? 'NATIVE' : '1X (FAST)'}` },
-        // Advanced settings, same toggles as Main Menu > Options > Graphics (only active on MAXIMUM)
-        ...MAX_FEATURE_LABELS.map((f) => ({
-          id: `gfxmax_${f.key}`,
-          label: `${f.label}: ${g.preset !== 'MAXIMUM' ? 'MAX ONLY' : g.maxFeatures[f.key] ? 'ON' : 'OFF'}`,
-        })),
-        { id: 'back', label: 'BACK TO OPTIONS' },
-      ];
-    }
-    const audioLbl = `AUDIO: ${this.sound.muted ? 'OFF' : 'ON'}`;
-    const gfxLbl = `FILTER: ${this.getCurrentGraphicsFilter().toUpperCase()}`;
-    if (this.isMobilePortrait) {
-      return [
-        { id: 'audio', label: audioLbl },
-        { id: 'filter', label: gfxLbl },
-        { id: 'graphics', label: 'GRAPHICS ▸' },
-        { id: 'back', label: 'BACK' },
-      ];
-    }
-    const isFs = this.isDesktopApp() || Boolean(document.fullscreenElement);
-    const screenLbl = this.isDesktopApp() ? 'SCREEN: FULLSCREEN' : `SCREEN: ${isFs ? 'FULLSCREEN' : 'WINDOWED'}`;
-    const devs: DeviceChoice[] = [
-      this.p1Device === 'any' ? 'keyboard' : this.p1Device,
-      this.slotDevices[0] ?? 'gamepad0',
-      this.slotDevices[1] ?? 'gamepad1',
-      this.slotDevices[2] ?? 'gamepad2',
-    ];
+  private getPauseMainRows(): PauseRow[] {
     return [
-      { id: 'audio', label: audioLbl },
-      { id: 'filter', label: gfxLbl },
-      { id: 'graphics', label: 'GRAPHICS ▸' },
-      { id: 'screen', label: screenLbl },
-      { id: 'p1', label: `P1: ${this.formatDeviceLabel(this.p1Device)}` },
-      { id: 'p2', label: `P2: ${this.formatDeviceLabel(devs[1])}` },
-      { id: 'p3', label: `P3: ${this.formatDeviceLabel(devs[2])}` },
-      { id: 'p4', label: `P4: ${this.formatDeviceLabel(devs[3])}` },
-      { id: 'back', label: 'BACK TO PAUSE MENU' },
+      { id: 'resume', label: 'RESUME GAME', desc: "Break's over. Let's get back to the brawl!" },
+      { id: 'options', label: 'OPTIONS', desc: 'Sound, picture and controllers. Set it up your way!' },
+      { id: 'quit', label: 'MAIN MENU', desc: 'Leaving already? Kathmandu still needs you!', tone: 'red' },
     ];
   }
 
-  /** Pause > Options row geometry, shared by drawing and click hit-testing; rows compress to always fit on screen. */
-  private getPauseRowLayout(count: number): { startY: number; rowH: number; rowGap: number; btnW: number } {
-    const compact = this.isMobilePortrait;
-    const btnW = compact ? 260 : this.pauseGfxMode ? 420 : 340;
-    let rowH = compact ? 42 : 36;
-    let rowGap = compact ? 50 : 42;
-    let startY = compact ? this.viewH * 0.4 : this.viewH * 0.28;
-    const bottom = this.viewH - 40; // leave room for the hint line
-    if (startY + count * rowGap > bottom) {
-      startY = compact ? this.viewH * 0.36 : this.viewH * 0.2;
-      rowGap = Math.max(26, Math.floor((bottom - startY) / count));
-      rowH = Math.min(rowH, rowGap - 4);
+  private getPausePage(): PausePage {
+    return !this.pauseAssignMode ? 'main' : this.pauseGfxMode ? 'graphics' : 'options';
+  }
+
+  private getPauseOptionsRows(): PauseRow[] {
+    if (this.pauseGfxMode) {
+      const g = getGraphicsSettings();
+      const max = g.preset === 'MAXIMUM';
+      const pair = (id: string, label: string, on: boolean, yes: string, no: string, desc: string): PauseRow => ({ id, label, value: on ? yes : no, step: [on ? 1 : 0, 2], off: !on, desc });
+      const what: Record<MaxFeatureKey, string> = {
+        asphaltSheen: 'Sun and moonlight glide over the street while you walk.',
+        softShadows: 'Long shadows with soft edges.',
+        globalIllumination: 'Light bounces off the ground and tints everything near it.',
+        tessellation: 'Real bumps and dents in the ground instead of a flat one.',
+        cloudShadows: 'Shadows of the clouds drift across the stage.',
+      };
+      return [
+        { id: 'gfx_preset', label: 'QUALITY', value: g.preset, step: [['LOW', 'HIGH', 'MAXIMUM'].indexOf(g.preset), 3], desc: 'LOW is the fastest, HIGH fits most devices, MAXIMUM is for strong graphics cards.' },
+        pair('gfx_bloom', 'BLOOM & LIGHTS', g.bloomAndLighting, 'ON', 'OFF', 'Glowing lamps, sun and explosions.'),
+        pair('gfx_shadow', 'SHADOWS', g.shadowQuality === 'REALISTIC', 'REALISTIC', 'SIMPLE', 'REALISTIC follows the shape of every fighter. SIMPLE is faster.'),
+        pair('gfx_weather', 'WEATHER & WATER', g.weatherAndShaders === 'HIGH', 'HIGH', 'LOW', 'Rain, snow, wind and living water. LOW is faster.'),
+        pair('gfx_res', 'RESOLUTION', g.resolutionScale === 'NATIVE', 'NATIVE', '1X (FAST)', 'NATIVE is the sharpest. 1X helps when the game stutters.'),
+        // the same switches as Main Menu > Options > Graphics > Advanced (they only work on MAXIMUM)
+        ...MAX_FEATURE_LABELS.map((f): PauseRow => ({
+          id: `gfxmax_${f.key}`,
+          label: f.label.replace('SPECULAR ASPHALT SHEEN', 'STREET SHEEN').replace('SOFT LONG SHADOWS', 'SOFT SHADOWS'),
+          value: !max ? 'MAX ONLY' : g.maxFeatures[f.key] ? 'ON' : 'OFF',
+          off: !max || !g.maxFeatures[f.key],
+          step: max ? [g.maxFeatures[f.key] ? 1 : 0, 2] : undefined,
+          tone: 'pink',
+          desc: what[f.key] + (max ? '' : ' Switching it on also turns on MAXIMUM quality.'),
+        })),
+        { id: 'back', label: 'BACK', desc: 'Back to the options.' },
+      ];
     }
-    return { startY, rowH, rowGap, btnW };
+    const filters = ['trinitron', 'scanlines', 'none'];
+    const filter = this.getCurrentGraphicsFilter();
+    const rows: PauseRow[] = [
+      { id: 'audio', label: 'SOUND', value: this.sound.muted ? 'OFF' : 'ON', step: [this.sound.muted ? 0 : 1, 2], off: this.sound.muted, desc: 'Music and sound effects. M does it too, any time!' },
+      { id: 'filter', label: 'SCREEN FILTER', value: filter === 'none' ? 'OFF' : filter.toUpperCase(), step: [filters.indexOf(filter), 3], off: filter === 'none', desc: 'The look of an old arcade screen, or a clean modern picture.' },
+      { id: 'graphics', label: 'GRAPHICS', tone: 'blue', desc: 'Quality, shadows, weather and all the shiny stuff.' },
+    ];
+    if (!this.isMobilePortrait) {
+      const isFs = this.isDesktopApp() || Boolean(document.fullscreenElement);
+      const devs: DeviceChoice[] = [this.p1Device, this.slotDevices[0] ?? 'gamepad0', this.slotDevices[1] ?? 'gamepad1', this.slotDevices[2] ?? 'gamepad2'];
+      rows.push({ id: 'screen', label: 'SCREEN', value: isFs ? 'FULLSCREEN' : 'WINDOWED', step: [isFs ? 1 : 0, 2], desc: 'Fill the whole screen. Bigger screen, bigger brawl!' });
+      devs.forEach((d, i) => rows.push({ id: `p${i + 1}`, label: `PLAYER ${i + 1}`, value: this.formatDeviceLabel(d), desc: i === 0 ? 'Keyboard or controller? AUTO takes whichever you touch.' : `What player ${i + 1} fights with.` }));
+    }
+    rows.push({ id: 'back', label: 'BACK', desc: 'All set? Then back to the pause menu.' });
+    return rows;
   }
 
   private activatePauseOptionRow(id: string, dir: 1 | -1 = 1): void {
@@ -1265,7 +1281,7 @@ export class BeatEmUpEngine {
       if (this.currentStage === 5 && getGraphicsSettings().shadowQuality !== prevShadow) {
         this.openPauseConfirm({
           title: 'RESTART REQUIRED',
-          lines: ['Shadow quality in this stage', 'applies after the game restarts.', 'You can CONTINUE from your last checkpoint.'],
+          lines: ['Shadows change after a restart in this stage.', 'You can CONTINUE from your last checkpoint.'],
           yes: 'RESTART NOW',
           no: 'LATER',
           sel: 1,
@@ -1337,16 +1353,6 @@ export class BeatEmUpEngine {
     this.pauseConfirm = null;
     this.sound.playWhoosh();
     if (c && yes) c.onYes();
-  }
-
-  private getPauseConfirmLayout(): { x: number; y: number; w: number; h: number; btnY: number; btnW: number; btnH: number; yesX: number; noX: number } {
-    const w = Math.min(560, this.viewW - 40);
-    const h = 230;
-    const x = (this.viewW - w) / 2;
-    const y = (this.viewH - h) / 2;
-    const btnW = (w - 60) / 2;
-    const btnH = 44;
-    return { x, y, w, h, btnY: y + h - 64, btnW, btnH, yesX: x + 20, noX: x + 40 + btnW };
   }
 
   private formatDeviceLabel(dev: DeviceChoice): string {
@@ -1457,11 +1463,6 @@ export class BeatEmUpEngine {
           return;
         }
         this.paused = !this.paused;
-        if (this.paused) {
-          this.pauseMenuIdx = 0;
-          this.pauseAssignMode = false;
-          this.pauseGfxMode = false;
-        }
         return;
       }
       if (this.paused) {
@@ -1500,15 +1501,7 @@ export class BeatEmUpEngine {
           this.sound.playWhoosh();
         } else if (code === 'Enter' || code === 'Space') {
           e.preventDefault();
-          if (this.pauseMenuIdx === 0) {
-            this.paused = false;
-          } else if (this.pauseMenuIdx === 1) {
-            this.pauseAssignMode = true;
-            this.pauseAssignIdx = 0;
-            this.sound.playWhoosh();
-          } else {
-            this.askExitToMenu();
-          }
+          this.activatePauseMain();
         }
         return;
       }
@@ -1673,43 +1666,46 @@ export class BeatEmUpEngine {
 
       if (!this.paused) return;
       if (this.pauseConfirm) {
-        const L = this.getPauseConfirmLayout();
-        if (py >= L.btnY && py <= L.btnY + L.btnH) {
-          if (px >= L.yesX && px <= L.yesX + L.btnW) this.resolvePauseConfirm(true);
-          else if (px >= L.noX && px <= L.noX + L.btnW) this.resolvePauseConfirm(false);
-        }
+        const pick = this.pauseView.hitConfirm(px, py, this.viewW, this.viewH);
+        if (pick !== null) this.resolvePauseConfirm(pick === 0);
         return;
       }
-      const btnW = this.isMobilePortrait ? 260 : 340;
-      const btnH = 44;
-      const bx = this.viewW / 2 - btnW / 2;
+      const rows = this.pauseAssignMode ? this.getPauseOptionsRows() : this.getPauseMainRows();
+      const hit = this.pauseView.hit(px, py, this.viewW, this.viewH, this.getPausePage(), rows.length);
+      if (!hit) return;
       if (this.pauseAssignMode) {
-        const rows = this.getPauseOptionsRows();
-        const { startY, rowH, rowGap, btnW: rowW } = this.getPauseRowLayout(rows.length);
-        const rx = this.viewW / 2 - rowW / 2;
-        for (let i = 0; i < rows.length; i++) {
-          const ry = startY + i * rowGap;
-          if (px >= rx && px <= rx + rowW && py >= ry && py <= ry + rowH) {
-            this.activatePauseOptionRow(rows[i].id, 1);
-            break;
-          }
-        }
-        return;
-      }
-      const startY = this.viewH * 0.44;
-      const ys = [startY, startY + 56, startY + 112];
-      if (px >= bx && px <= bx + btnW) {
-        if (py >= ys[0] && py <= ys[0] + btnH) {
-          this.paused = false;
-        } else if (py >= ys[1] && py <= ys[1] + btnH) {
-          this.pauseAssignMode = true;
-          this.pauseAssignIdx = 0;
-          this.sound.playWhoosh();
-        } else if (py >= ys[2] && py <= ys[2] + btnH) {
-          this.askExitToMenu();
-        }
+        this.pauseAssignIdx = hit.idx;
+        this.activatePauseOptionRow(rows[hit.idx].id, hit.dir);
+      } else {
+        this.pauseMenuIdx = hit.idx;
+        this.activatePauseMain();
       }
     });
+    // the mouse picks the row it is over
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (!this.paused || !this.running || e.pointerType !== 'mouse') return;
+      const rect = this.canvas.getBoundingClientRect();
+      const px = ((e.clientX - rect.left) / Math.max(1, rect.width)) * this.viewW;
+      const py = ((e.clientY - rect.top) / Math.max(1, rect.height)) * this.viewH;
+      if (this.pauseConfirm) {
+        this.pauseConfirm.sel = this.pauseView.hitConfirm(px, py, this.viewW, this.viewH) ?? this.pauseConfirm.sel;
+        return;
+      }
+      const n = this.pauseAssignMode ? this.getPauseOptionsRows().length : 3;
+      const hit = this.pauseView.hit(px, py, this.viewW, this.viewH, this.getPausePage(), n);
+      if (!hit) return;
+      if (this.pauseAssignMode) this.pauseAssignIdx = hit.idx;
+      else this.pauseMenuIdx = hit.idx;
+    });
+  }
+
+  private activatePauseMain(): void {
+    if (this.pauseMenuIdx === 0) this.paused = false;
+    else if (this.pauseMenuIdx === 1) {
+      this.pauseAssignMode = true;
+      this.pauseAssignIdx = 0;
+      this.sound.playWhoosh();
+    } else this.askExitToMenu();
   }
 
   public setVirtualInput(action: 'up' | 'down' | 'left' | 'right' | 'atk' | 'kick' | 'jmp' | 'spc', pressed: boolean): void {
@@ -2691,7 +2687,9 @@ export class BeatEmUpEngine {
 
   /** Stage 1 (or 3) is cleared: fly the Stage 1-2 (or 3-1) aerial pursuit, then land in Stage 2 (or 4).
    *  Stage 2 cleared: the Stage 2-2 run & gun on foot, then on to Stage 3. */
+  private shmupStageKind: '1-2' | '3-1' | '2-2' = '1-2';
   public startShmupStage(kind: '1-2' | '3-1' | '2-2' = '1-2', devTools = false): void {
+    this.shmupStageKind = kind;
     if (this.shmup) return;
     this.stageLoad = null; // the shmup / run & gun stages hold their own LOADING screen
     this.sound.stopVoiceClip(ALIEN_EXTRACT_VOICE);
@@ -2987,11 +2985,6 @@ export class BeatEmUpEngine {
           return;
         }
         this.paused = !this.paused;
-        if (this.paused) {
-          this.pauseMenuIdx = 0;
-          this.pauseAssignMode = false;
-          this.pauseGfxMode = false;
-        }
         return;
       }
       if (this.paused) {
@@ -3052,15 +3045,7 @@ export class BeatEmUpEngine {
           return;
         }
         if (g.confirmPressed) {
-          if (this.pauseMenuIdx === 0) {
-            this.paused = false;
-          } else if (this.pauseMenuIdx === 1) {
-            this.pauseAssignMode = true;
-            this.pauseAssignIdx = 0;
-            this.sound.playWhoosh();
-          } else {
-            this.askExitToMenu();
-          }
+          this.activatePauseMain();
           return;
         }
       }
@@ -17452,7 +17437,7 @@ export class BeatEmUpEngine {
       this.p1ActiveBrand === 'keyboard' ||
       this.extraPlayers.some((s) => s.brand === 'keyboard') ||
       this.pendingJoins.some((pj) => pj.device === 'keyboard');
-    if (!compact && !isTouchDevice && anyUsingKeyboard) {
+    if (!compact && !isTouchDevice && anyUsingKeyboard && !this.paused) {
       ctx.fillStyle = 'rgba(9, 7, 15, 0.84)';
       ctx.fillRect(0, h - 34, w, 34);
       ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
@@ -17554,112 +17539,20 @@ export class BeatEmUpEngine {
     }
   }
 
-  private drawPauseOverlay(ctx: CanvasRenderingContext2D, w: number, h: number, compact: boolean): void {
-    ctx.save();
-    ctx.fillStyle = 'rgba(6, 5, 14, 0.72)';
-    ctx.fillRect(0, 0, w, h);
-
-    ctx.textAlign = 'center';
-    ctx.font = compact ? 'bold 22px "Press Start 2P", monospace' : 'bold 34px "Press Start 2P", monospace';
-    ctx.strokeStyle = '#000000';
-    ctx.lineWidth = 6;
-    const titleText = this.pauseAssignMode ? (this.pauseGfxMode ? 'GRAPHICS' : 'OPTIONS') : 'PAUSED';
-    const optLayout = this.pauseAssignMode ? this.getPauseRowLayout(this.getPauseOptionsRows().length) : null;
-    const titleY = optLayout ? Math.min(compact ? h * 0.3 : h * 0.2, optLayout.startY - 24) : h * 0.35;
-    ctx.strokeText(titleText, w / 2, titleY);
-    ctx.fillStyle = '#facc15';
-    ctx.fillText(titleText, w / 2, titleY);
-
-    const btnW = compact ? 260 : 340;
-    const btnH = 44;
-    const bx = w / 2 - btnW / 2;
-
-    if (this.pauseAssignMode) {
-      const rows = this.getPauseOptionsRows();
-      const { startY, rowH, rowGap, btnW: rowW } = optLayout!;
-      const rx = w / 2 - rowW / 2;
-      rows.forEach((row, idx) => {
-        const ry = startY + idx * rowGap;
-        const selected = this.pauseAssignIdx === idx;
-        const isMax = row.id.startsWith('gfxmax_');
-        ctx.fillStyle = selected ? '#0284c7' : isMax ? '#2a1830' : '#1e293b';
-        ctx.strokeStyle = selected ? '#fde047' : isMax ? '#f472b6' : '#64748b';
-        ctx.lineWidth = selected ? 3 : 2;
-        ctx.beginPath();
-        ctx.roundRect(rx, ry, rowW, rowH, 8);
-        ctx.fill();
-        ctx.stroke();
-        ctx.font = compact ? '9px "Press Start 2P", monospace' : rowH < 32 ? '10px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
-        ctx.fillStyle = selected ? '#fef08a' : isMax ? '#fbcfe8' : '#e2e8f0';
-        ctx.fillText((selected ? '▶ ' : '') + row.label, w / 2, ry + rowH / 2 + 5);
-      });
-      ctx.font = compact ? '8px "Press Start 2P", monospace' : '9px "Press Start 2P", monospace';
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillText('LEFT/RIGHT OR CLICK TO CHANGE • ESC / B: BACK', w / 2, startY + rows.length * rowGap + 14);
-    } else {
-      const startY = h * 0.44;
-      const opts = [
-        { label: 'RESUME GAME', y: startY },
-        { label: 'OPTIONS', y: startY + 56 },
-        { label: 'MAIN MENU', y: startY + 112 },
-      ];
-      opts.forEach((opt, idx) => {
-        const selected = this.pauseMenuIdx === idx;
-        ctx.fillStyle = selected ? '#dc2626' : '#1e293b';
-        ctx.strokeStyle = selected ? '#fde047' : '#64748b';
-        ctx.lineWidth = selected ? 3 : 2;
-        ctx.beginPath();
-        ctx.roundRect(bx, opt.y, btnW, btnH, 8);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.font = compact ? '10px "Press Start 2P", monospace' : '12px "Press Start 2P", monospace';
-        ctx.fillStyle = selected ? '#fef08a' : '#e2e8f0';
-        ctx.fillText((selected ? '▶ ' : '') + opt.label, w / 2, opt.y + 28);
-      });
-
-      ctx.font = compact ? '8px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillText('UP/DOWN TO SELECT • START / ESC TO RESUME', w / 2, startY + 184);
-    }
-    if (this.pauseConfirm) {
-      const c = this.pauseConfirm;
-      const L = this.getPauseConfirmLayout();
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
-      ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = '#0f172a';
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(L.x, L.y, L.w, L.h, 12);
-      ctx.fill();
-      ctx.stroke();
-      ctx.textAlign = 'center';
-      ctx.font = compact ? 'bold 13px "Press Start 2P", monospace' : 'bold 16px "Press Start 2P", monospace';
-      ctx.fillStyle = '#facc15';
-      ctx.fillText(c.title, w / 2, L.y + 42);
-      ctx.font = compact ? '8px "Press Start 2P", monospace' : '10px "Press Start 2P", monospace';
-      ctx.fillStyle = '#e2e8f0';
-      c.lines.forEach((ln, i) => ctx.fillText(ln, w / 2, L.y + 78 + i * 22));
-      const btns: Array<{ x: number; label: string; idx: 0 | 1 }> = [
-        { x: L.yesX, label: c.yes, idx: 0 },
-        { x: L.noX, label: c.no, idx: 1 },
-      ];
-      for (const b of btns) {
-        const sel = c.sel === b.idx;
-        ctx.fillStyle = sel ? (b.idx === 0 ? '#dc2626' : '#0284c7') : '#1e293b';
-        ctx.strokeStyle = sel ? '#fde047' : '#64748b';
-        ctx.lineWidth = sel ? 3 : 2;
-        ctx.beginPath();
-        ctx.roundRect(b.x, L.btnY, L.btnW, L.btnH, 8);
-        ctx.fill();
-        ctx.stroke();
-        ctx.font = compact ? '9px "Press Start 2P", monospace' : '11px "Press Start 2P", monospace';
-        ctx.fillStyle = sel ? '#fef08a' : '#e2e8f0';
-        ctx.fillText((sel ? '▶ ' : '') + b.label, b.x + L.btnW / 2, L.btnY + 27);
-      }
-    }
-    ctx.restore();
+  private drawPauseOverlay(ctx: CanvasRenderingContext2D, w: number, h: number, _compact: boolean): void {
+    const hero = ({ saroj: ['SAROJ', '#ef4444'], kiran: ['KIRAN', '#22c55e'], striker: ['MANOJ', '#3b82f6'], khukuri: ['ABHAS', '#f59e0b'] } as Record<string, string[]>)[this.selectedFighter] ?? ['SAROJ', '#ef4444'];
+    const air = this.shmup ? ({ '1-2': 'STAGE 1-2', '3-1': 'STAGE 3-2', '2-2': 'STAGE 2-2' } as Record<string, string>)[this.shmupStageKind] : undefined;
+    const main = !this.pauseAssignMode;
+    this.pauseView.draw(ctx, w, h, {
+      page: this.getPausePage(),
+      rows: main ? this.getPauseMainRows() : this.getPauseOptionsRows(),
+      sel: main ? this.pauseMenuIdx : this.pauseAssignIdx,
+      stage: air ?? this.getStageHudLabel(),
+      stats: this.shmup ? '' : `SCORE ${String(this.player.score).padStart(6, '0')}   •   LIVES ${this.player.lives}   •   KO ${this.player.koCount}`,
+      hero: { name: hero[0], color: hero[1], portrait: this.getPortraitForFighter(this.selectedFighter) },
+      confirm: this.pauseConfirm,
+      touch: window.matchMedia('(hover: none) and (pointer: coarse)').matches,
+    });
   }
 
   private drawBossAlienTransform(): void {

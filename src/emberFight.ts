@@ -9,7 +9,8 @@
  *  - dive: climbs away over the top, stoops on a marked line across the screen, comes back round far behind
  *  - escort: glides along above the jets, dropping embers
  *  - cloud: lands, idles, swipes, breathes, prowls to the far edge and back, then runs off it at the jets
- *  - half beaten: drops onto his cloud and plays dead... then gets up angrier
+ *  - half beaten, the first two times: lands on his cloud and naps until he is as good as new (his bar fills up again)
+ *  - half beaten, the third time: drops onto his cloud and plays dead... then gets up angrier
  *  - beaten: falls out of the sky, over on his back, into the jungle
  */
 import type { SoundEngine } from './audio';
@@ -26,7 +27,7 @@ const smooth = (a: number, b: number, v: number) => {
 const FIRE = 5;
 const GOLD = 2;
 
-export type EmberCue = 'asleep' | 'wake' | 'perch' | 'fakeDead' | 'rage' | 'down';
+export type EmberCue = 'asleep' | 'wake' | 'perch' | 'nap' | 'napAgain' | 'fakeDead' | 'rage' | 'down';
 export interface EmberTarget { x: number; y: number }
 export interface EmberHost {
   W(): number;
@@ -55,11 +56,17 @@ export interface EmberHost {
 
 export type EmberMode =
   | 'off' | 'enter' | 'hover' | 'breath' | 'claws' | 'climb' | 'mark' | 'stoop' | 'round' | 'escort' | 'land' | 'perch' | 'charge'
-  | 'faint' | 'die';
+  | 'nap' | 'faint' | 'die';
 
 /** how he makes himself at home on his cloud: another pair every visit */
 const IDLES: Array<[EmberClip, EmberClip]> = [['Idle1', 'Idle5'], ['Idle6', 'Idle2'], ['Idle4', 'Idle3']];
 const ORDER: EmberMode[] = ['breath', 'claws', 'climb', 'land', 'escort', 'breath', 'climb', 'claws', 'land'];
+
+/** how often he may sleep himself back to full health, and how long it takes him */
+export const NAPS = 2;
+const NAP_TIME = 5;
+/** until he has had his naps and his rage he can not be shot below this: he always gets to his cloud first */
+const NAP_FLOOR = 0.2;
 
 interface Over { clip: EmberClip; time: number; rate: number; arms: boolean; from: number; to: number }
 
@@ -73,6 +80,11 @@ export class EmberFight {
   /** 0 = in the jets' plane; more = farther behind it */
   depthK = 0;
   raged = false;
+  /** naps taken so far */
+  naps = 0;
+  /** on his way down to his cloud for a nap */
+  private sleepy = false;
+  private napHp = 0;
   frame: EmberFrame | null = null;
   readonly mix = newEmberMix('Sleep1');
   /** every clip that has been played so far (tests) */
@@ -110,12 +122,17 @@ export class EmberFight {
   /** near enough to be shot */
   get exposed(): boolean {
     if (!this.on || this.depthK > 0.2 || !this.frame) return false;
-    return this.mode !== 'die' && this.mode !== 'faint' && !(this.mode === 'enter' && this.step < 3);
+    return this.mode !== 'die' && this.mode !== 'faint' && !(this.mode === 'enter' && this.step < 3) && this.mode !== 'nap';
+  }
+
+  /** fast asleep, his health coming back */
+  get healing(): boolean {
+    return this.mode === 'nap' && this.hp < this.max;
   }
 
   start(hp: number): void {
     const W = this.h.W();
-    Object.assign(this, { hp, max: hp, x: W * 1.3, y: 0, depthK: 0, raged: false, step: 0, cycle: 0, visits: 0, yaw: 0, pitch: 0, roll: 0, over: null, glow: 0, life: 0, hurt: 0, pain: 0 });
+    Object.assign(this, { hp, max: hp, x: W * 1.3, y: 0, depthK: 0, raged: false, naps: 0, sleepy: false, step: 0, cycle: 0, visits: 0, yaw: 0, pitch: 0, roll: 0, over: null, glow: 0, life: 0, hurt: 0, pain: 0 });
     this.cloud = { x: W * 1.32, y: this.h.bandY(0.74), on: true, a: 1, vx: 0 };
     this.go('enter');
     this.play('Sleep1', { fade: 0.05 });
@@ -187,6 +204,7 @@ export class EmberFight {
   damage(dmg: number): boolean {
     if (!this.exposed) return false;
     this.hp -= dmg;
+    if (!this.raged) this.hp = Math.max(this.hp, this.max * NAP_FLOOR);
     this.hurt = 0.12;
     this.pain += dmg;
     // now and then a volley really stings: he flinches (first one way, then the other)
@@ -270,7 +288,7 @@ export class EmberFight {
       if (this.over.time >= this.over.to) this.over = null;
     }
     const c = this.cloud;
-    const onCloud = this.mode === 'enter' || this.mode === 'land' || this.mode === 'perch' || this.mode === 'faint';
+    const onCloud = this.mode === 'enter' || this.mode === 'land' || this.mode === 'perch' || this.mode === 'nap' || this.mode === 'faint';
     if (c.on) {
       // (unattended, it drifts away behind the squadron with the rest of the sky)
       if (!onCloud) c.x -= 170 * u * dt;
@@ -281,8 +299,21 @@ export class EmberFight {
     const homeX = W * 0.74;
     const len = (n: EmberClip) => emberClipLength(n);
 
-    // half beaten: he drops out of the air and plays dead
-    if (!this.raged && this.hp < this.max * 0.5 && (this.mode === 'hover' || this.mode === 'escort' || this.mode === 'perch')) {
+    // half beaten: time for a nap. From the air his cloud comes to fetch him, and he lands on it as always
+    const calm = this.mode === 'hover' || this.mode === 'escort' || this.mode === 'perch';
+    if (calm && this.naps < NAPS && this.hp < this.max * 0.5) {
+      this.naps++;
+      this.over = null;
+      h.clearBullets();
+      if (this.mode === 'perch') this.go('nap');
+      else {
+        this.sleepy = true;
+        Object.assign(c, { on: true, x: Math.max(W * 1.25, W + 330 * u), y: h.bandY(0.8), a: 1 });
+        this.go('land');
+      }
+    }
+    // half beaten once more: he drops out of the air and plays dead
+    if (!this.raged && this.naps >= NAPS && !this.sleepy && this.hp < this.max * 0.5 && (this.mode === 'hover' || this.mode === 'escort' || this.mode === 'perch')) {
       this.raged = true;
       this.over = null;
       h.clearBullets();
@@ -505,14 +536,20 @@ export class EmberFight {
             h.sparks(c.x, c.y, 16, '#cbd5e1', 260);
           }
           if (this.t > 1.2 + (len('FlyLand') - 0.55) / 1.5 - 0.3) {
-            this.go('perch');
-            if (this.visits === 0) h.say('perch');
+            if (this.sleepy) this.go('nap');
+            else {
+              this.go('perch');
+              if (this.visits === 0) h.say('perch');
+            }
           }
         }
         break;
       }
       case 'perch':
         this.perch(dt);
+        break;
+      case 'nap':
+        this.nap(dt);
         break;
       case 'charge': {
         // a run-up, off the edge of the cloud and straight at them
@@ -674,6 +711,56 @@ export class EmberFight {
     }
   }
 
+  /** sits down, curls up, sleeps himself back to full health, and wakes just as he did when the jets first met him */
+  private nap(dt: number): void {
+    const { h } = this;
+    const c = this.cloud;
+    const u = h.u();
+    const t = this.t;
+    const dx = this.ease(this.x - c.x, 0, 2.5, dt);
+    c.x = this.ease(c.x, h.W() * 0.7, 1.7, dt);
+    c.y += Math.sin(this.life * 1.3) * 6 * u * dt;
+    this.yaw = this.ease(this.yaw, 0, 3, dt);
+    this.roll = this.ease(this.roll, 0, 5, dt);
+    this.pitch = this.ease(this.pitch, 0, 5, dt);
+    if (this.cue(0, 0.1)) {
+      this.sleepy = false;
+      this.play('Idle-Sit', { once: true, rate: 1.7, fade: 0.4 });
+    }
+    const sit = 0.1 + emberClipLength('Idle-Sit') / 1.7;
+    if (this.cue(1, sit - 0.2)) this.play('Sit1', { fade: 0.3 });
+    const down = sit + 0.7;
+    if (this.cue(2, down)) {
+      this.play('Sleep1', { fade: 0.9 });
+      h.say(this.naps < NAPS ? 'nap' : 'napAgain');
+      this.napHp = this.hp;
+    }
+    const k = (t - down - 0.6) / NAP_TIME;
+    if (this.step >= 3 && k > 0 && this.hp < this.max) {
+      this.hp = k >= 1 ? this.max : this.napHp + (this.max - this.napHp) * k;
+      if (R() < dt * 9) h.sparks(this.x + (R() - 0.5) * 300 * u, this.y + (R() - 0.3) * 90 * u, 1, '#86efac', 60);
+    }
+    // up again
+    const wake = down + 0.6 + NAP_TIME + 0.3;
+    if (this.cue(3, wake)) {
+      this.play('Sit1', { fade: 0.7 });
+      this.act('Turn_L', { rate: 1.1 });
+    }
+    if (this.cue(4, wake + 1.2)) this.play('Sit-Idle', { once: true, rate: 1.7, fade: 0.25 });
+    if (this.cue(5, wake + 2.2)) this.play('Idle4', { fade: 0.3 });
+    if (this.cue(6, wake + 2.7)) {
+      this.play('Attack1', { once: true, fade: 0.3 });
+      this.glow = 1;
+    }
+    if (this.cue(7, wake + 3.45)) this.roar(14);
+    if (this.cue(8, wake + 4.1)) {
+      this.play('FlyTakeOff', { once: true, rate: 1.5, fade: 0.3 });
+      h.sound().playDragonWings(4, 0.4);
+    }
+    this.place(dx);
+    if (t > wake + 4.1 + emberClipLength('FlyTakeOff') / 1.5 - 0.35) this.go('hover');
+  }
+
   /** shot down: blown over backwards, over and over, and gone into the jungle far below */
   private fall(dt: number): void {
     const { h } = this;
@@ -745,6 +832,28 @@ export class EmberFight {
     if (f && this.on) ctx.drawImage(f.canvas, 0, 0, f.srcW, f.srcH, 0, 0, W, H);
     if (this.cloud.on) this.drawCloud(ctx, 1);
     if (f && this.on && this.glow > 0.05 && !this.behind) this.drawFire(ctx, f);
+    if (f && this.mode === 'nap' && this.step >= 3 && this.step < 4) this.drawSnore(ctx, f);
+  }
+
+  /** Z z z, floating up from his nose */
+  private drawSnore(ctx: CanvasRenderingContext2D, f: EmberFrame): void {
+    const u = this.h.u();
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < 3; i++) {
+      const k = (this.life * 0.4 + i / 3) % 1;
+      ctx.font = `${Math.round((16 + 30 * k) * u)}px "Bangers", "Impact", sans-serif`;
+      ctx.globalAlpha = Math.min(1, k * 5) * (1 - smooth(0.65, 1, k));
+      const x = f.mouthX - (10 + 50 * k - Math.sin(k * 9) * 12) * u;
+      const y = f.mouthY - (24 + 120 * k) * u;
+      ctx.strokeStyle = '#1e1b4b';
+      ctx.lineWidth = 6 * u;
+      ctx.strokeText('Z', x, y);
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillText('Z', x, y);
+    }
+    ctx.restore();
   }
 
   private sprite(): HTMLCanvasElement {

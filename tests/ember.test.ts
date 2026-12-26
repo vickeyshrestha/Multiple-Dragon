@@ -35,9 +35,9 @@ describe('Piro Achar (Stage 3-2 mid-boss)', () => {
     const { fight, step, said, count } = setup();
     fight.start(1900);
     let t = 0;
-    for (; fight.on && t < 240; t += DT) step((1900 / 100) * DT); // about as fast as a careful player
+    for (; fight.on && t < 400; t += DT) step((1900 / 100) * DT); // about as fast as a careful player
     expect(fight.on).toBe(false);
-    expect(said).toEqual(['asleep', 'wake', 'perch', 'fakeDead', 'rage', 'down']);
+    expect(said).toEqual(['asleep', 'wake', 'perch', 'nap', 'napAgain', 'fakeDead', 'rage', 'down']);
     expect(count.bullets).toBeGreaterThan(40);
     const all = clipsOf('public/assets/models/boss_ember.glb').sort();
     expect(all.length).toBe(34);
@@ -59,6 +59,66 @@ describe('Piro Achar (Stage 3-2 mid-boss)', () => {
       expect(same).toBeLessThan(15);
     }
     for (const m of ['hover', 'breath', 'claws', 'climb', 'mark', 'stoop', 'round', 'escort', 'land', 'perch', 'charge']) expect(modes.has(m), m).toBe(true);
+  });
+
+  it('naps twice at half health and wakes up with all of it back; the third time he can be beaten', () => {
+    const { fight, step } = setup();
+    fight.start(1900);
+    let full = 0;
+    let was = '';
+    for (let t = 0; fight.on && t < 400; t += DT) {
+      step(40); // far too much firepower: he still gets both naps
+      if (fight.mode === 'nap') expect(fight.exposed).toBe(false);
+      if (was === 'nap' && fight.mode !== 'nap') {
+        full++;
+        expect(fight.hp).toBeGreaterThan(fight.max * 0.97);
+      }
+      was = fight.mode;
+    }
+    expect(full).toBe(2);
+    expect(fight.naps).toBe(2);
+    expect(fight.on).toBe(false);
+  });
+
+  it('sleeps in peace: no bullets, health only goes up, then the same waking up as at the start', () => {
+    const { fight, step, count } = setup();
+    fight.start(1900);
+    for (let t = 0; fight.mode !== 'nap' && t < 200; t += DT) step(4);
+    const [shots, clips] = [count.bullets, new Set<string>()];
+    let hp = fight.hp;
+    let healing = 0;
+    for (; fight.mode === 'nap'; ) {
+      step(fight.exposed ? 0 : 50);
+      if (fight.mode !== 'nap') break; // awake: he can be hit again
+      expect(fight.hp).toBeGreaterThanOrEqual(hp);
+      hp = fight.hp;
+      if (fight.healing) healing += DT;
+      clips.add(fight.mix.layers[fight.mix.layers.length - 1].clip);
+    }
+    expect(count.bullets).toBe(shots);
+    expect(healing).toBeGreaterThan(4);
+    expect(healing).toBeLessThan(12);
+    for (const c of ['Idle-Sit', 'Sit1', 'Sleep1', 'Sit-Idle', 'Idle4', 'Attack1', 'FlyTakeOff']) expect(clips.has(c), c).toBe(true);
+    expect(fight.mode).toBe('hover');
+    expect(fight.raged).toBe(false);
+  });
+
+  it('naps where he is when he is already on his cloud', () => {
+    const { fight, step } = setup();
+    fight.start(1900);
+    for (let t = 0; fight.mode !== 'perch' && t < 200; t += DT) step(0);
+    fight.hp = fight.max * 0.45;
+    step(0);
+    expect(fight.mode).toBe('nap');
+  });
+
+  it('never dies before he has raged, however strong the jets are, and a new fight starts with new naps', () => {
+    const { fight, step, said } = setup();
+    fight.start(1900);
+    for (let t = 0; fight.on && t < 400; t += DT) step(500);
+    expect(said.filter((c) => c !== 'perch')).toEqual(['asleep', 'wake', 'nap', 'napAgain', 'fakeDead', 'rage', 'down']);
+    fight.start(1900);
+    expect([fight.naps, fight.raged, fight.hp]).toEqual([0, false, 1900]);
   });
 
   it('can not be hurt asleep, playing dead or far behind', () => {
