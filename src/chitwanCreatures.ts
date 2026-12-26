@@ -18,6 +18,8 @@ export interface CreatureHost {
   movers(): Array<{ x: number; z: number }>;
   /** the river bottom (x range), where ducks / turtles / koi live */
   river: { x0: number; x1: number };
+  /** the titanoboa, while it is crossing the river: everything in the water flees from it */
+  threat(): { headX: number; tailX: number; z: number } | null;
   /** the dry land (x range) behind whose fence the elephants walk */
   land: { x0: number; x1: number };
   /** lay the river surface over a floating body below its waterline */
@@ -62,6 +64,8 @@ interface DuckFamily {
   heading: number;
   pause: number;
   scared: number;
+  /** bolting from the titanoboa: -1 to the left ahead of it, 1 to the right when it is already past them */
+  flee: -1 | 0 | 1;
   ducks: Duck[];
 }
 
@@ -79,7 +83,11 @@ interface Swimmer {
   t: number;
   size: number;
   dart: number;
+  /** px / s it bolts at (0 = calm; negative = to the left) */
+  flee: number;
 }
+/** the titanoboa: how close its head gets before an animal bolts */
+const FLEE_DIST = 460;
 
 export class ChitwanCreatures {
   private elephants: Elephant[] = [];
@@ -112,7 +120,7 @@ export class ChitwanCreatures {
       for (let i = 0; i < n; i++) {
         ducks.push({ id: `duck${++this.seq}`, x: home - i * 34, z: z + rnd(-8, 8), yaw: Math.PI, speed: 0, clip: '03_Swim_Paddle', t: Math.random() * 3, left: rnd(2, 6), ox: -i * 36 - rnd(0, 10), oz: rnd(-14, 14) });
       }
-      this.families.push({ home, x: home, z, heading: Math.PI, pause: 0, scared: 0, ducks });
+      this.families.push({ home, x: home, z, heading: Math.PI, pause: 0, scared: 0, flee: 0, ducks });
     }
     // two turtles and four koi spread along the river
     for (let i = 0; i < 6; i++) {
@@ -132,6 +140,7 @@ export class ChitwanCreatures {
         t: Math.random() * 3,
         size: sp === 'koi' ? rnd(0.85, 1.15) : rnd(1.8, 2.1), // (a big river turtle, ~55 cm)
         dart: 0,
+        flee: 0,
       });
     }
   }
@@ -155,8 +164,55 @@ export class ChitwanCreatures {
     }
     for (const e of this.elephants) this.updateElephant(e, dt);
     const movers = h.movers();
-    for (const f of this.families) this.updateFamily(f, dt, movers);
-    for (const s of this.swimmers) this.updateSwimmer(s, dt, movers);
+    const threat = h.threat();
+    for (const f of this.families) {
+      if (threat && (f.flee || threat.headX - f.x < FLEE_DIST)) f.flee ||= f.x < threat.headX ? -1 : 1;
+      else if (!threat && f.flee) {
+        // safe again: the family settles further down the river, out of sight
+        f.flee = 0;
+        f.x = f.home = this.refuge();
+        for (const d of f.ducks) d.x = f.x + d.ox;
+      }
+      this.updateFamily(f, dt, movers);
+    }
+    for (const s of this.swimmers) {
+      if (threat && (s.flee || threat.headX - s.x < FLEE_DIST)) {
+        this.fleeSwimmer(s, dt, threat);
+        continue;
+      }
+      if (s.flee) {
+        s.flee = 0;
+        s.x = this.refuge();
+        s.speed = 0;
+      }
+      this.updateSwimmer(s, dt, movers);
+    }
+  }
+
+  /** a spot in the river past the right edge of the screen */
+  private refuge(): number {
+    const { x1 } = this.host.river;
+    const from = this.host.cameraX() + this.host.viewW() + 300;
+    return Math.min(x1 - 100, from + Math.random() * Math.max(0, x1 - 100 - from));
+  }
+
+  /** swim for its life: out of the snake's lane and off the screen */
+  private fleeSwimmer(s: Swimmer, dt: number, threat: { headX: number; z: number }): void {
+    const koi = s.sp === 'koi';
+    if (!s.flee) {
+      s.flee = (koi ? rnd(270, 330) : rnd(185, 215)) * (s.x < threat.headX ? -1 : 1); // (a turtle in a panic: only just faster than the snake looks)
+      s.clip = koi ? '05_Burst' : '05_Swim_Paddle';
+    }
+    s.t += dt * (koi ? 2 : 3.2);
+    const b = this.host.bounds(s.x);
+    const side = s.z >= threat.z ? 1 : -1;
+    const dir = s.flee < 0 ? -1 : 1;
+    const room = side > 0 ? b.maxY - 12 - s.z : s.z - b.minY - 25;
+    const want = (dir < 0 ? Math.PI : 0) + dir * side * Math.min(0.6, Math.max(0, room / 80));
+    s.yaw += Math.atan2(Math.sin(want - s.yaw), Math.cos(want - s.yaw)) * Math.min(1, dt * (koi ? 7 : 4));
+    s.speed += (Math.abs(s.flee) - s.speed) * Math.min(1, dt * 4);
+    s.x += Math.cos(s.yaw) * s.speed * dt;
+    s.z = Math.max(b.minY + 25, Math.min(b.maxY - 12, s.z + Math.sin(s.yaw) * s.speed * 0.45 * dt));
   }
 
   private updateElephant(e: Elephant, dt: number): void {
@@ -189,8 +245,13 @@ export class ChitwanCreatures {
   private updateFamily(f: DuckFamily, dt: number, movers: Array<{ x: number; z: number }>): void {
     const h = this.host;
     const b = h.bounds(f.x);
+    if (f.flee) {
+      f.scared = 1;
+      f.heading = f.flee < 0 ? Math.PI : 0;
+      f.pause = 0;
+    }
     // paddle off from anyone wading close
-    for (const m of movers) {
+    if (!f.flee) for (const m of movers) {
       if (Math.abs(m.x - f.x) < 170 && Math.abs(m.z - f.z) < 90) {
         f.scared = 2.2;
         f.heading = m.x > f.x ? Math.PI : 0;
@@ -204,9 +265,9 @@ export class ChitwanCreatures {
       if (Math.abs(f.x - f.home) > 320) f.heading = f.x > f.home ? Math.PI : 0;
       else if (Math.random() < dt * 0.1) f.heading = Math.random() < 0.5 ? Math.PI : 0;
     }
-    const v = f.scared > 0 ? 85 : f.pause > 0 ? 0 : 22;
+    const v = f.flee ? 230 : f.scared > 0 ? 85 : f.pause > 0 ? 0 : 22;
     f.x += Math.cos(f.heading) * v * dt;
-    f.x = Math.max(h.river.x0 + 60, Math.min(h.river.x1 - 60, f.x));
+    if (!f.flee) f.x = Math.max(h.river.x0 + 60, Math.min(h.river.x1 - 60, f.x));
     f.z = Math.max(b.minY + 14, Math.min(b.minY + 80, f.z + Math.sin(f.heading) * v * 0.2 * dt));
     const dirX = Math.cos(f.heading) >= 0 ? 1 : -1;
     for (const d of f.ducks) {
@@ -217,7 +278,7 @@ export class ChitwanCreatures {
       const dx = tx - d.x;
       const dz = tz - d.z;
       const dist = Math.hypot(dx, dz * 2);
-      const want = dist < 6 ? 0 : Math.min(f.scared > 0 ? 110 : 40, dist * 1.2);
+      const want = dist < 6 ? 0 : Math.min(f.flee ? 260 : f.scared > 0 ? 110 : 40, dist * (f.flee ? 4 : 1.2));
       d.speed += (want - d.speed) * Math.min(1, dt * 3);
       if (dist > 4) {
         let dy = Math.atan2(dz, dx) - d.yaw;

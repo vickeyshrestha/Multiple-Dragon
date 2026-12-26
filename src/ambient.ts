@@ -26,6 +26,8 @@ export interface AmbientHost {
   /** the river span fish swim in, or null (not Chitwan / not reached) */
   fishSpan(): { minX: number; maxX: number } | null;
   chirp(): void;
+  /** the titanoboa, while it is crossing the river: every fish flees from it */
+  threat(): { headX: number; tailX: number; z: number } | null;
 }
 
 /** px per metre at depth scale 1 (Saroj ~1.75 m = 184 px) */
@@ -273,6 +275,8 @@ interface Fish {
 }
 
 interface School {
+  /** bolting from the titanoboa: to the left ahead of it, or to the right when it is already past them */
+  fleeing?: -1 | 0 | 1;
   x: number;
   z: number;
   heading: number;
@@ -281,18 +285,27 @@ interface School {
   fish: Fish[];
 }
 
+/** the titanoboa: how close its head gets before a school bolts, and how fast (px / s; the snake does ~110) */
+const FLEE_DIST = 430;
+const FLEE_SPEED = 290;
+
 export class FishSchools {
   private schools: School[] = [];
   private seq = 0;
+  /** the snake emptied the river: new schools swim in from the edges instead of being there already */
+  private emptied = false;
   constructor(private host: AmbientHost) {}
 
   reset(): void {
     this.schools = [];
+    this.emptied = false;
   }
 
   update(dt: number): void {
     const h = this.host;
     const span = h.fishSpan();
+    const threat = h.threat();
+    if (threat) this.emptied = true;
     if (!span) {
       this.schools = [];
       return;
@@ -304,10 +317,10 @@ export class FishSchools {
     // keep 3 schools around the visible river (4-7 fish each: ~10-16 fish in view, like a real clear river)
     this.schools = this.schools.filter((s) => s.x > camX - 700 && s.x < camX + vw + 700);
     // the first schools are already swimming in the visible water; later ones drift in from an edge, heading inward
-    const firstFill = this.schools.length === 0;
+    const firstFill = this.schools.length === 0 && !this.emptied;
     const inLo = Math.max(span.minX + 40, camX + 80);
     const inHi = Math.min(span.maxX - 40, camX + vw - 80);
-    while (hi > lo + 200 && this.schools.length < 3) {
+    while (!threat && hi > lo + 200 && this.schools.length < 3) {
       ensureSpecies('fish');
       const inView = firstFill && inHi > inLo + 100;
       const leftEdge = Math.random() < 0.5;
@@ -338,6 +351,12 @@ export class FishSchools {
     }
     const movers = h.movers();
     for (const s of this.schools) {
+      if (threat && (s.fleeing || threat.headX - s.x < FLEE_DIST)) {
+        if (!s.fleeing) s.fleeing = s.x < threat.headX ? -1 : 1;
+        this.flee(s, dt, threat.z, s.fleeing);
+        continue;
+      }
+      s.fleeing = 0;
       // the school wanders in every direction (left / right, toward and away from the viewer)
       s.timer -= dt;
       if (s.timer <= 0) {
@@ -420,6 +439,25 @@ export class FishSchools {
         // the tail beats faster when it swims faster
         f.t += dt * (0.6 + f.speed / 70);
       }
+    }
+  }
+
+  /** bolt from the titanoboa: every fish for itself, off the screen */
+  private flee(s: School, dt: number, laneZ: number, dir: -1 | 1): void {
+    s.heading = dir < 0 ? Math.PI : 0;
+    s.x += dir * FLEE_SPEED * dt;
+    for (const f of s.fish) {
+      // out of its lane, each at its own pace and angle
+      const side = f.z >= laneZ ? 1 : -1;
+      const b = this.host.bounds(f.x);
+      const edge = side > 0 ? b.maxY - 6 - f.z : f.z - b.minY - 14;
+      const want = s.heading + dir * side * Math.min(0.75, Math.max(0, edge / 70)) + Math.sin(f.t * 1.7 + f.hx) * 0.22;
+      const dy = Math.atan2(Math.sin(want - f.yaw), Math.cos(want - f.yaw));
+      f.yaw += dy * Math.min(1, dt * 8);
+      f.speed += (FLEE_SPEED * (0.85 + f.size * 0.25) - f.speed) * Math.min(1, dt * 6);
+      f.x += Math.cos(f.yaw) * f.speed * dt;
+      f.z = Math.max(b.minY + 14, Math.min(b.maxY - 6, f.z + Math.sin(f.yaw) * f.speed * 0.45 * dt));
+      f.t += dt * (0.6 + f.speed / 70);
     }
   }
 

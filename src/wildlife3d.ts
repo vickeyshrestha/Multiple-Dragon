@@ -18,7 +18,7 @@ import { GL_IDLE_MS, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from '
 /** 'snowman': the static breakable snowmen of the Final Stage hidden cave (no clips) */
 export type Species = 'leopard' | 'deer' | 'snowman' | 'boar' | 'hyena' | 'jaguar' | 'bear' | PetSpecies | 'cage' | FlockSpecies | 'croc' | 'eagle';
 /** ambient creatures drawn in batches (drawFlock3D): street birds, Chitwan river fish */
-export type FlockSpecies = 'bird' | 'fish' | 'boa' | CreatureSpecies;
+export type FlockSpecies = 'bird' | 'fish' | CreatureSpecies;
 /** the 18-creatures pack: Chitwan river / jungle and the Stage 2-2 run & gun show-off animals */
 export type CreatureSpecies = 'duck' | 'koi' | 'turtle' | 'rabbit' | 'crab' | 'elephant';
 /** Stage 1-1 / 2-1 caged street animals (freed by the heroes, they help fight) and their steel cage (static, no clips) */
@@ -60,7 +60,6 @@ const DEFS: Record<Species, SpeciesDef> = {
   // (metres of the raw model: the callers scale them to life size)
   bird: { url: '/assets/models/ambient_birds.glb', liteUrl: '/assets/models/ambient_birds.glb', once: [], up: 0.3, down: 0.3, half: 0.3 },
   fish: { url: '/assets/models/ambient_fish.glb', liteUrl: '/assets/models/ambient_fish.glb', once: [], up: 1.2, down: 1.2, half: 1.3 },
-  boa: { url: '/assets/models/titanoboa.glb', liteUrl: '/assets/models/titanoboa_lite.glb', once: [], up: 1.4, down: 0.4, half: 2.2 },
   // (metric models: frames in metres around the ground / body point)
   duck: { url: '/assets/models/creature_duck.glb', liteUrl: '/assets/models/creature_duck_lite.glb', once: [], up: 0.5, down: 0.12, half: 0.4 },
   koi: { url: '/assets/models/creature_koi.glb', liteUrl: '/assets/models/creature_koi_lite.glb', once: [], up: 0.25, down: 0.25, half: 0.45 },
@@ -94,7 +93,6 @@ const data: Record<Species, SpeciesData> = {
   cage: { state: 'idle', template: null, clips: new Map() },
   bird: { state: 'idle', template: null, clips: new Map() },
   fish: { state: 'idle', template: null, clips: new Map() },
-  boa: { state: 'idle', template: null, clips: new Map() },
   duck: { state: 'idle', template: null, clips: new Map() },
   koi: { state: 'idle', template: null, clips: new Map() },
   turtle: { state: 'idle', template: null, clips: new Map() },
@@ -224,7 +222,7 @@ async function loadSpecies(s: Species): Promise<void> {
   model.traverse((o) => {
     const m = o as THREE.Mesh;
     if (m.isMesh) {
-      m.castShadow = s !== 'boa';
+      m.castShadow = true;
       m.receiveShadow = false;
       m.frustumCulled = false; // skinned: the bind-pose bounds don't follow leaps
       if (s === 'cage') {
@@ -245,8 +243,8 @@ async function loadSpecies(s: Species): Promise<void> {
   });
   // metric models standing on y = 0; the head points along +Z: turn it to face +X (screen-right), centre it on x/z = 0
   const holder = new THREE.Group();
-  // (the bird model looks down -Z; the titanoboa already lies along X with its head at -X = screen-left)
-  holder.rotation.y = s === 'bird' ? -Math.PI / 2 : s === 'boa' ? 0 : s === 'koi' ? Math.PI : Math.PI / 2; // (the koi swims along -X)
+  // (the bird model looks down -Z)
+  holder.rotation.y = s === 'bird' ? -Math.PI / 2 : s === 'koi' ? Math.PI : Math.PI / 2; // (the koi swims along -X)
   holder.add(model);
   holder.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(holder, true);
@@ -687,284 +685,6 @@ export function drawFlock3D(
   return true;
 }
 
-// ------------------------------------------------------------------ the Chitwan titanoboa
-export interface BoaDrawOpts {
-  /** screen point under the middle of the coiled body (ctx space: x = screen px, y = game z) */
-  sx: number;
-  sy: number;
-  /** CSS px per model unit */
-  scale: number;
-  /** seconds into the slither clip */
-  time: number;
-  /** 0 = head on the water, 1 = reared up high */
-  rear: number;
-  /** where it stares, relative to the head in screen px (x) and game z px (z); null = straight ahead */
-  look: { dx: number; dz: number } | null;
-  elevation: number;
-  /** model units above the belly where the river surface cuts the body */
-  waterY: number;
-}
-
-const boaScene = new THREE.Scene();
-const boaCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -4000, 4000);
-const boaPivot = new THREE.Group();
-/**
- * The boa has its own small renderer (not the shared one: copying that big shared buffer every frame was costly, and the
- * old two-pass draw, a clipped dim silhouette then the clipped skin, now and then lost its first pass for a frame, which
- * flickered). One pass: its skin shader turns everything under the river surface into the dim water-green silhouette.
- */
-let boaRenderer: THREE.WebGLRenderer | null = null;
-let boaRW = 0;
-let boaRH = 0;
-const boaWater = { n: { value: new THREE.Vector3(0, 1, 0) }, d: { value: 0 }, col: { value: new THREE.Vector3(0x12 / 255, 0x2f / 255, 0x2a / 255) } }; // (raw screen colour: it is written after the colour conversion)
-let boaMatsDone = false;
-
-function getBoaRenderer(): THREE.WebGLRenderer | null {
-  if (boaRenderer && boaRenderer.getContext().isContextLost()) releaseBoa3D();
-  if (!boaRenderer) {
-    try {
-      const canvas = document.createElement('canvas');
-      boaRenderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !isTouchDevice(), powerPreference: 'high-performance' });
-      boaRenderer.setClearColor(0x000000, 0);
-      boaRenderer.outputColorSpace = THREE.SRGBColorSpace;
-      boaRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-      boaRenderer.toneMappingExposure = 1.12;
-      boaRenderer.setPixelRatio(1);
-      boaRW = boaRH = 0;
-    } catch {
-      boaRenderer = null;
-      return null;
-    }
-  }
-  return boaRenderer;
-}
-
-/** free the boa's own renderer (the scene is over); the next draw makes a new one */
-export function releaseBoa3D(): void {
-  if (boaRenderer) {
-    boaRenderer.dispose();
-    boaRenderer.forceContextLoss();
-  }
-  boaRenderer = null;
-  boaRW = boaRH = 0;
-}
-
-/** the boa's skin shader: below the river surface plane (world space) it draws as the dim see-through silhouette */
-function prepBoaMaterials(root: THREE.Object3D): void {
-  if (boaMatsDone) return;
-  boaMatsDone = true;
-  const seen = new Set<THREE.Material>();
-  root.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh) return;
-    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
-      if (seen.has(mat)) continue;
-      seen.add(mat);
-      mat.transparent = true;
-      mat.onBeforeCompile = (sh) => {
-        sh.uniforms.uWaterN = boaWater.n;
-        sh.uniforms.uWaterD = boaWater.d;
-        sh.uniforms.uWaterCol = boaWater.col;
-        sh.vertexShader = sh.vertexShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vBoaW;')
-          .replace('#include <skinning_vertex>', '#include <skinning_vertex>\nvBoaW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-        sh.fragmentShader = sh.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vBoaW;\nuniform vec3 uWaterN;\nuniform float uWaterD;\nuniform vec3 uWaterCol;')
-          .replace('#include <dithering_fragment>', '#include <dithering_fragment>\nif (dot(vBoaW, uWaterN) < uWaterD) gl_FragColor = vec4(uWaterCol, 0.6);');
-      };
-      mat.customProgramCacheKey = () => 'boa-water';
-      mat.needsUpdate = true;
-    }
-  });
-}
-{
-  boaScene.add(new THREE.HemisphereLight(0xf1f7ff, 0x3b4a3c, 1.7));
-  const key = new THREE.DirectionalLight(0xfff0d8, 2.4);
-  key.position.set(-0.8, 1.6, 1.1);
-  boaScene.add(key);
-  boaScene.add(key.target);
-  boaScene.add(boaPivot);
-}
-interface BoaRig {
-  rig: Rig;
-  chain: THREE.Object3D[];
-  rest: Array<{ q: THREE.Quaternion; p: THREE.Vector3 }>;
-}
-let boaRig: BoaRig | null = null;
-/** the frame around the snake in model units from its frame point: it only grows, so after a few frames it is fixed */
-const boaFrame = { l: -1, r: 1, t: -0.5, b: 0.5 };
-/** the frame is sized once, from the whole slither cycle, before the first picture (no growing mid-swim) */
-let boaFramePrimed = false;
-const bq2 = new THREE.Quaternion();
-const bv = new THREE.Vector3();
-const bv2 = new THREE.Vector3();
-const bv3 = new THREE.Vector3();
-const UPV = new THREE.Vector3(0, 1, 0);
-/** the neck: the root joint tilts the head end up, these bones bend the body back down flat on the water */
-const NECK0 = 3;
-const NECK1 = 19;
-
-/** rotate a bone by a world-space rotation, keeping its children attached */
-function rotateBoneWorld(b: THREE.Object3D, rw: THREE.Quaternion): void {
-  const parent = b.parent;
-  if (!parent) return;
-  parent.getWorldQuaternion(bq2);
-  // local' = Qp^-1 * Rw * Qp * local
-  const conj = bq2.clone().invert().multiply(rw).multiply(bq2);
-  b.quaternion.premultiply(conj);
-  b.updateMatrixWorld(true);
-}
-
-/** Draw the titanoboa: slithering in place (the game slides it along), rearing its head and staring, half under the river. Returns the head's screen point. */
-export function drawBoa3D(ctx: CanvasRenderingContext2D, o: BoaDrawOpts): { hx: number; hy: number; minX: number; maxX: number; pts: Array<{ x: number; y: number }> } | null {
-  ensureSpecies('boa');
-  if (data.boa.state !== 'ready') return null;
-  const r = getBoaRenderer();
-  if (!r) return null;
-  const now = performance.now();
-  const rig = acquire('titanoboa', 'boa');
-  if (!rig) return null;
-  rig.used = now;
-  prepBoaMaterials(rig.root);
-  if (!boaRig || boaRig.rig !== rig) {
-    const bones: THREE.Object3D[] = [];
-    rig.root.traverse((n) => {
-      if ((n as THREE.Bone).isBone) bones.push(n);
-    });
-    const chain: THREE.Object3D[] = [];
-    let c: THREE.Object3D | undefined = bones[0];
-    while (c) {
-      chain.push(c);
-      c = c.children.find((k: THREE.Object3D) => (k as THREE.Bone).isBone);
-    }
-    boaRig = { rig, chain, rest: chain.map((n) => ({ q: n.quaternion.clone(), p: n.position.clone() })) };
-  }
-  const { chain, rest } = boaRig;
-  // the neck edits are re-applied every frame: start again from the rest values (the clip overwrites the bones it animates)
-  for (let i = 0; i < chain.length && i <= NECK1; i++) {
-    chain[i].quaternion.copy(rest[i].q);
-    chain[i].position.copy(rest[i].p);
-  }
-  const name = rig.actions.keys().next().value as string | undefined;
-  for (const [n, a] of rig.actions) {
-    const on = n === name;
-    a.enabled = on;
-    a.setEffectiveWeight(on ? 1 : 0);
-    if (on) {
-      a.paused = false;
-      a.time = clipTime('boa', n, o.time);
-    }
-  }
-  boaPivot.clear();
-  boaPivot.add(rig.root);
-  boaPivot.position.set(o.sx, -o.sy, 0);
-  boaPivot.rotation.set(o.elevation, 0, 0);
-  boaPivot.scale.setScalar(o.scale);
-  const act = name ? rig.actions.get(name) : undefined;
-  if (!boaFramePrimed && act && name) {
-    boaFramePrimed = true;
-    const dur = data.boa.clips.get(name)?.duration ?? 1;
-    for (let k = 0; k < 24; k++) {
-      act.time = (dur * k) / 24;
-      rig.mixer.update(0);
-      boaPivot.updateMatrixWorld(true);
-      for (const bn of chain) {
-        bn.getWorldPosition(bv);
-        const ux = (bv.x - o.sx) / o.scale;
-        const uy = (-bv.y - o.sy) / o.scale;
-        boaFrame.l = Math.min(boaFrame.l, ux - 0.7);
-        boaFrame.r = Math.max(boaFrame.r, ux + 0.7);
-        boaFrame.t = Math.min(boaFrame.t, uy - 0.7);
-        boaFrame.b = Math.max(boaFrame.b, uy + 0.7);
-      }
-    }
-    act.time = clipTime('boa', name, o.time);
-  }
-  rig.mixer.update(0);
-  boaPivot.updateMatrixWorld(true);
-
-  if (chain.length > NECK1 + 1 && (o.rear > 0.001 || o.look)) {
-    const anchor = chain[NECK1];
-    const anchorPos = anchor.getWorldPosition(new THREE.Vector3());
-    const up = UPV.clone().applyQuaternion(boaPivot.quaternion);
-    chain[1].getWorldPosition(bv);
-    const hd = bv.sub(anchorPos);
-    hd.addScaledVector(up, -hd.dot(up)).normalize();
-    const pitchAxis = bv2.crossVectors(hd, up).normalize();
-    const R = new THREE.Quaternion().setFromAxisAngle(pitchAxis, o.rear * 1.2);
-    if (o.look) {
-      // the target direction in the pivot's ground plane: screen x, and game z toward the viewer (+Z, tilted)
-      const tgt = bv3.set(o.look.dx, 0, o.look.dz * 1.6).applyQuaternion(boaPivot.quaternion);
-      tgt.addScaledVector(up, -tgt.dot(up)).normalize();
-      const ang = Math.atan2(bv.crossVectors(hd, tgt).dot(up), hd.dot(tgt));
-      const yaw = new THREE.Quaternion().setFromAxisAngle(up, Math.max(-1.25, Math.min(1.25, ang)) * Math.min(1, o.rear * 1.6));
-      R.premultiply(yaw);
-    }
-    rotateBoneWorld(chain[0], R);
-    const n = NECK1 - NECK0 + 1;
-    const frac = new THREE.Quaternion().slerp(R.clone().invert(), 1 / n);
-    for (let i = NECK0; i <= NECK1; i++) rotateBoneWorld(chain[i], frac);
-    // keep everything behind the neck where it was: slide the root so the anchor bone returns to its spot
-    const moved = anchor.getWorldPosition(new THREE.Vector3());
-    const root = chain[0];
-    const wp = root.getWorldPosition(new THREE.Vector3()).add(anchorPos.sub(moved));
-    root.parent?.worldToLocal(wp);
-    root.position.copy(wp);
-    root.updateMatrixWorld(true);
-  }
-  const head = chain[1].getWorldPosition(new THREE.Vector3());
-
-  // body points along the spine (screen), for the wake the game draws where it breaks the surface
-  const pts: Array<{ x: number; y: number }> = [];
-  for (let i = 2; i < chain.length; i += 7) {
-    chain[i].getWorldPosition(bv);
-    pts.push({ x: bv.x, y: -bv.y });
-  }
-  // a FIXED frame (model units around the frame point; the coils lie left of it): the same size every frame, so the
-  // picture is never resampled at a slightly different scale from one frame to the next (that shimmered)
-  for (const bn of chain) {
-    bn.getWorldPosition(bv);
-    const ux = (bv.x - o.sx) / o.scale;
-    const uy = (-bv.y - o.sy) / o.scale;
-    boaFrame.l = Math.min(boaFrame.l, ux - 0.6);
-    boaFrame.r = Math.max(boaFrame.r, ux + 0.6);
-    boaFrame.t = Math.min(boaFrame.t, uy - 0.6);
-    boaFrame.b = Math.max(boaFrame.b, uy + 0.6);
-  }
-  const x0 = Math.floor(o.sx + boaFrame.l * o.scale);
-  const y0 = Math.floor(o.sy + boaFrame.t * o.scale);
-  const cssW = Math.min(2600, Math.ceil((boaFrame.r - boaFrame.l) * o.scale));
-  const cssH = Math.min(1600, Math.ceil((boaFrame.b - boaFrame.t) * o.scale));
-  // (a dim shape mostly under water: ~1.25 px per css px is plenty, and keeps the per-frame copy cheap)
-  const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1 : 1.25);
-  const pw = Math.max(2, Math.round(cssW * pr));
-  const ph = Math.max(2, Math.round(cssH * pr));
-  if (pw > boaRW || ph > boaRH) {
-    // (sized once in practice: the frame is primed from the whole slither cycle)
-    boaRW = Math.max(boaRW, Math.ceil(pw / 32) * 32);
-    boaRH = Math.max(boaRH, Math.ceil(ph / 32) * 32);
-    r.setSize(boaRW, boaRH, false);
-  }
-  r.setViewport(0, 0, pw, ph);
-  boaCam.left = x0;
-  boaCam.right = x0 + cssW;
-  boaCam.top = -y0;
-  boaCam.bottom = -(y0 + cssH);
-  boaCam.position.set(0, 0, 2000);
-  boaCam.lookAt(0, 0, 0);
-  boaCam.updateProjectionMatrix();
-  boaCam.updateMatrixWorld();
-  // the river surface plane (world space): below it the skin shader draws the dim silhouette, above it the real skin
-  const up = UPV.clone().applyQuaternion(boaPivot.quaternion);
-  const wpt = boaPivot.localToWorld(new THREE.Vector3(0, o.waterY, 0));
-  boaWater.n.value.copy(up);
-  boaWater.d.value = up.dot(wpt);
-  r.render(boaScene, boaCam);
-  boaPivot.remove(rig.root);
-  ctx.drawImage(r.domElement, 0, boaRH - ph, pw, ph, x0, y0, cssW, cssH);
-  return { hx: head.x, hy: -head.y, minX: x0, maxX: x0 + cssW, pts };
-}
-
 /** a creature clip's length in seconds (0 until the model has loaded) */
 export function creatureClipLen(s: FlockSpecies, clip: string): number {
   return data[s].clips.get(clip)?.duration ?? 0;
@@ -1120,7 +840,6 @@ function warmStep(): void {
   const clip = (data[sp].clips.keys().next().value as string | undefined) ?? '';
   const id = `warm_${sp}`;
   try {
-    if (sp === 'boa') return; // (the titanoboa warms itself before its scene)
     if (sp === 'eagle') {
       drawEagle3D(ctx, { id, x: 0, y: 0, span: 120, heading: 0, roll: 0, clip, time: 0 });
     } else if (sp === 'bird' || sp === 'fish' || sp === 'duck' || sp === 'koi' || sp === 'turtle' || sp === 'rabbit' || sp === 'crab' || sp === 'elephant') {

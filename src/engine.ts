@@ -642,6 +642,7 @@ export class BeatEmUpEngine {
     fishSpan: () =>
       this.currentStage === 4 && this.cameraX + this.viewW > CHITWAN_SLOPE_END ? { minX: CHITWAN_SLOPE_END + 120, maxX: CHITWAN_WORLD_MAX - 80 } : null,
     chirp: () => this.sound.playBirdFlush(),
+    threat: () => this.boa.threat,
   };
   private birds = new BirdFlocks(this.ambientHost);
   /** Chitwan: the titanoboa swims across the river bottom while the frozen heroes talk over the comms */
@@ -653,6 +654,10 @@ export class BeatEmUpEngine {
     players: () => this.getAllPlayerEntries().map((e) => e.p).filter((p) => p.lives > 0),
     ripple: (x, z, big) => this.waterRipples.push({ x, z, rx: big ? 18 : 12, ry: big ? 6 : 4, life: big ? 1.2 : 0.9, maxLife: big ? 1.2 : 0.9 }),
     hiss: () => this.sound.playSnakeHiss(),
+    bump: (x, z) => {
+      this.spawnRiverSplash(x, z, 9);
+      this.sound.playPunch(false);
+    },
   });
   private boaRadio: ShmupRadio | null = null;
   /** Mahanayak's pets Khainee & Surtee as live 3D crocodiles (can't be killed: they flip belly-up, stunned) */
@@ -686,6 +691,7 @@ export class BeatEmUpEngine {
       ...this.enemies.filter((e) => e.hp > 0),
     ],
     river: { x0: CHITWAN_SLOPE_END + 100, x1: 21600 },
+    threat: () => this.boa.threat,
     land: { x0: 900, x1: CHITWAN_SLOPE_START - 400 },
     waterCover: (sx, waterY, ds, halfW, depth, moving) => this.drawWading(sx, waterY + depth, ds, halfW, depth, moving),
   });
@@ -5211,7 +5217,7 @@ export class BeatEmUpEngine {
           p.yOffset = Math.min(0, p.yOffset + p.vy * dt);
           if (p.yOffset >= 0) p.vy = 0;
         }
-        p.state = 'idle';
+        p.state = this.boa.isShoving(p) ? 'walk' : 'idle'; // (stumbling aside while the snake pushes past)
         p.vx = 0;
         p.vz = 0;
         p.animTime += dt;
