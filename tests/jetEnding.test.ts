@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { AirForceOneFlyby, FLYBY_TIME } from '../src/airForceOne3d';
-import { EnemySquad, type SquadEnemy } from '../src/enemySquad';
+import { EnemySquad, Rota, type SquadEnemy } from '../src/enemySquad';
 import { JetOutro, MOOD_JUNGLE } from '../src/shmupCinematic';
 import { roadSurface, roadTextures } from '../src/urbanRoad3d';
 
@@ -88,6 +88,25 @@ describe('the 3D enemy aircraft', () => {
     for (let i = 0; i < 120; i++) s.update(DT, []);
     expect(crashes).toBe(1);
     expect(s.wrecks.some((w) => w.on)).toBe(false);
+  });
+
+  it.each(['top', 'side'] as const)('every kind always has a real attitude, from arrival to exit (%s)', (view) => {
+    const s = new EnemySquad(view, { u: () => 1, H: () => 720, aim: () => Math.PI / 2, crash: () => {} });
+    for (const kind of ['drone', 'skyraider', 'mirage', 'mig', 'apache'] as const)
+      for (let n = 0; n < 6; n++) {
+        const e = enemy({ kind });
+        for (let i = 0; i < 60 * 12; i++) {
+          e.t += DT;
+          s.update(DT, [e]);
+          for (const [k, v] of Object.entries(s.item(e))) if (typeof v === 'number') expect(Number.isFinite(v), `${kind} ${k} at ${e.t}`).toBe(true);
+        }
+      }
+  });
+
+  it('takes turns with the original sprite enemies, which come first', () => {
+    const r = new Rota();
+    const v = () => r.next('v', [null, 'skyraider']);
+    expect([v(), v(), r.next('gunship', [null, 'apache']), v()]).toEqual([null, 'skyraider', null, null]);
   });
 
   it('models stay small enough for the browser', () => {

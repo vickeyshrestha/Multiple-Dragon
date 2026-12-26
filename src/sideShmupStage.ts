@@ -17,7 +17,7 @@ import { drawJetSide3D, ensureJetModel, JET_PAINT, jetModelSettled } from './fig
 import { ShmupLoader } from './shmupLoader';
 import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 import { ensureSanctumModel, renderSanctum, sanctumPlaneDepth, sanctumSettled, sanctumPortrait, sanctumUnproject, type SanctumFrame } from './sanctumDragon3d';
-import { EnemySquad } from './enemySquad';
+import { EnemySquad, Rota } from './enemySquad';
 import { ensureSquadModel, releaseSquad, squadSettled, type SquadKind } from './enemySquad3d';
 import { EmberFight, type EmberCue } from './emberFight';
 import { emberPortrait, emberSettled, ensureEmberModel, releaseEmber } from './emberDragon3d';
@@ -97,7 +97,7 @@ interface Enemy {
   on: boolean; type: EType; x: number; y: number; vx: number; vy: number; hp: number; max: number; r: number; t: number;
   sx: number; sy: number; a: number; b: number; fireT: number; fireT2: number; flash: number; drop: CapKind | null;
   ang: number; path: number; lastHit: number;
-  /** which 3D aircraft it is (the saucers stay sprites) */
+  /** which 3D aircraft it is; null = an original sprite enemy */
   kind: SquadKind | null;
 }
 function pool<T>(n: number, mk: () => T): T[] {
@@ -842,7 +842,7 @@ export class SideShmupStage {
     const base = { scout: 1, needle: 30, gunship: 110, saucer: 150 }[type];
     // scouts (the low-level planes) always pop from a single shot
     const hp = type === 'scout' ? 1 : base * (1 + 0.3 * (this.pilots.length - 1));
-    const kind: SquadKind | null = type === 'scout' ? 'skyraider' : type === 'needle' ? 'mirage' : type === 'gunship' ? 'apache' : null;
+    const kind = type === 'gunship' ? this.rota.next('gunship', [null, 'apache']) : null;
     Object.assign(e, {
       on: true, type, kind, x, y, vx: 0, vy: 0, hp, max: hp, r: { scout: 22, needle: 24, gunship: 52, saucer: 50 }[type] * this.u, t: 0,
       sx: x, sy: y, a: 0, b: 0, fireT: 0.8 + R() * 1.4, fireT2: 1.5, flash: 0, drop: null, ang: 0, path: 0, lastHit: -1,
@@ -850,12 +850,17 @@ export class SideShmupStage {
     return e;
   }
 
+  /** whose turn it is: sprites and 3D aircraft share the waves */
+  private rota = new Rota();
+
   /** a line of scouts weaving on a sine wave */
   private scoutSquad(yf: number, n: number, amp: number): void {
+    const kind = this.rota.next('squad', [null, 'skyraider']);
     for (let i = 0; i < n; i++) {
       const e = this.spawnEnemy('scout', this.W + 40 * this.u + i * 62 * this.u, this.bandY(yf));
       if (e) {
         e.path = 0;
+        e.kind = kind;
         e.sy = this.bandY(yf);
         e.a = this.H * amp + 30 * this.u;
         e.b = i * 0.5;
@@ -866,12 +871,13 @@ export class SideShmupStage {
 
   /** a V of scouts flying straight in */
   private scoutV(yf: number, n: number): void {
+    const kind = this.rota.next('v', [null, 'mig']);
     for (let i = 0; i < n; i++) {
       const off = i - (n - 1) / 2;
       const e = this.spawnEnemy('scout', this.W + 40 * this.u + Math.abs(off) * 50 * this.u, this.bandY(yf) + off * 40 * this.u);
       if (e) {
         e.path = 1;
-        e.kind = 'mig';
+        e.kind = kind;
         e.vx = -(230 + 50 * this.diff) * this.u;
       }
     }
@@ -882,6 +888,7 @@ export class SideShmupStage {
     for (let i = 0; i < n; i++) {
       const e = this.spawnEnemy('needle', this.W + 60 * this.u, this.bandY(0.15 + R() * 0.7));
       if (e) {
+        e.kind = this.rota.next('needle', [null, 'mirage']);
         e.sx = this.W * (0.55 + R() * 0.25);
         e.sy = clamp((this.nearestPilot(this.W, this.H / 2)?.y ?? this.H / 2) + (R() - 0.5) * 180 * this.u, this.bandY(0.05), this.bandY(0.95));
         e.t = -i * 0.35;

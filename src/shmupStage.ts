@@ -15,7 +15,7 @@ import { ShmupLoader } from './shmupLoader';
 import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 import { drawUfo3D, ensureUfoModel, ufo3dBroken, ufoModelSettled, ufoPortraitCanvas } from './ufo3d';
 import { AirForceOneFlyby, airForceOneSettled, ensureAirForceOne, releaseAirForceOne } from './airForceOne3d';
-import { EnemySquad } from './enemySquad';
+import { EnemySquad, Rota } from './enemySquad';
 import { ensureSquadModel, releaseSquad, squadSettled, type SquadKind } from './enemySquad3d';
 import { ClipMix, clipLength, ensureVultureModel, planeDepth, renderVulture, vulturePortrait, vultureProject, vultureSettled, vultureUnproject, type VultureClip, type VultureFrame } from './vulture3d';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
@@ -111,7 +111,7 @@ interface Enemy {
   on: boolean; type: EType; x: number; y: number; vx: number; vy: number; hp: number; max: number; r: number; t: number;
   sx: number; sy: number; a: number; b: number; side: number; fireT: number; fireT2: number; flash: number; drop: CapKind | null;
   ang: number; done: boolean; path: number;
-  /** which 3D aircraft it is (the saucer-carriers stay sprites) */
+  /** which 3D aircraft it is; null = an original sprite enemy */
   kind: SquadKind | null;
 }
 function pool<T>(n: number, mk: () => T): T[] {
@@ -892,39 +892,42 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
     const e = take(this.enemies);
     if (!e) return null;
     const u = this.u;
-    const kind: SquadKind | null = type === 'drone' ? 'drone' : type === 'gunship' ? 'apache' : type === 'interceptor' ? (this.fighters++ % 2 ? 'mig' : 'mirage') : null;
     // scout dart 1 (one shot) / needle fighter 32 / twin-hull gunship 85 / command saucer-carrier 150 (more with more jets)
     const base = { drone: 1, interceptor: 32, gunship: 85, carrier: 150 }[type];
     // scout darts (the low-level planes) always pop from a single shot, however many jets are flying
     const hp = type === 'drone' ? 1 : base * (1 + 0.3 * (this.pilots.length - 1));
     Object.assign(e, {
       on: true, type, x, y, vx: 0, vy: 0, hp, max: hp, r: { drone: 22, interceptor: 30, gunship: 58, carrier: 110 }[type] * u, t: 0,
-      sx: x, sy: y, a: 0, b: 0, side: 1, fireT: 0.6 + R() * 1.2, fireT2: 1.5, flash: 0, drop: null, ang: Math.PI / 2, done: false, path: 0, kind,
+      sx: x, sy: y, a: 0, b: 0, side: 1, fireT: 0.6 + R() * 1.2, fireT2: 1.5, flash: 0, drop: null, ang: Math.PI / 2, done: false, path: 0, kind: null,
     });
     return e;
   }
 
-  private fighters = 0;
+  /** whose turn it is: sprites and 3D aircraft share the waves */
+  private rota = new Rota();
 
-  /** a V of old propeller fighters */
+  /** a V of scout darts, or of old propeller fighters */
   private vDrones(cx: number, n: number): void {
+    const kind = this.rota.next('v', [null, 'skyraider']);
     for (let i = 0; i < n; i++) {
       const off = i - (n - 1) / 2;
       const e = this.spawnEnemy('drone', this.W * cx + off * 46 * this.u, -40 * this.u - Math.abs(off) * 40 * this.u);
       if (e) {
         e.path = 0;
-        e.kind = 'skyraider';
-        e.r = 26 * this.u;
+        e.kind = kind;
+        if (kind) e.r = 26 * this.u;
         e.vy = (150 + 40 * this.diff) * this.u;
       }
     }
   }
 
   private sineDrones(cx: number, n: number): void {
+    const kind = this.rota.next('sine', [null, 'drone']);
     for (let i = 0; i < n; i++) {
       const e = this.spawnEnemy('drone', this.W * cx, -40 * this.u - i * 58 * this.u);
       if (e) {
         e.path = 1;
+        e.kind = kind;
         e.sx = this.W * cx;
         e.a = (110 + 40 * R()) * this.u;
         e.b = i * 0.55;
@@ -938,6 +941,7 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
       const e = this.spawnEnemy('drone', this.W * (0.08 + R() * 0.84), -40 * this.u - R() * 260 * this.u);
       if (e) {
         e.path = 2;
+        e.kind = this.rota.next('swarm', [null, 'drone']);
         e.vx = (R() - 0.5) * 80 * this.u;
         e.vy = (190 + R() * 90 + 50 * this.diff) * this.u;
       }
@@ -950,6 +954,7 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
       const e = this.spawnEnemy('interceptor', side < 0 ? -50 * this.u : this.W + 50 * this.u, this.H * (0.05 + 0.08 * Math.floor(i / 2)));
       if (e) {
         e.side = side;
+        e.kind = this.rota.next('fighter', [null, 'mirage', null, 'mig']);
         const tgt = this.nearestPilot(this.W / 2, this.H);
         e.sx = clamp((tgt ? tgt.x : this.W / 2) + (R() - 0.5) * 160 * this.u, this.W * 0.15, this.W * 0.85);
         e.sy = this.H * (0.28 + this.skyTop + R() * 0.16);
@@ -960,6 +965,7 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
   private gunship(cx: number, drop: CapKind | null): void {
     const e = this.spawnEnemy('gunship', this.W * cx, -90 * this.u);
     if (e) {
+      e.kind = this.rota.next('gunship', [null, 'apache']);
       e.sy = this.H * (0.16 + this.skyTop + R() * 0.12);
       e.drop = drop;
       e.fireT = 1.6;

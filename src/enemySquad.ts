@@ -15,9 +15,22 @@ const smooth = (a: number, b: number, v: number) => {
 };
 const turnTo = (a: number, b: number, k: number) => a + (((b - a + Math.PI * 3) % TAU + TAU) % TAU - Math.PI) * k;
 
+/**
+ * Variety without more enemies: the original sprite enemies and the 3D aircraft share the same waves, taking turns.
+ * null = the sprite.
+ */
+export class Rota {
+  private n = new Map<string, number>();
+  next(who: string, looks: ReadonlyArray<SquadKind | null>): SquadKind | null {
+    const i = this.n.get(who) ?? 0;
+    this.n.set(who, i + 1);
+    return looks[i % looks.length];
+  }
+}
+
 export interface SquadEnemy {
   on: boolean;
-  /** null = still drawn as a sprite (the alien saucers) */
+  /** null = one of the original sprite enemies */
   kind: SquadKind | null;
   x: number;
   y: number;
@@ -174,6 +187,7 @@ export class EnemySquad {
 
   /** the whole turn of a barrel roll, on top of the bank */
   private roll(e: SquadEnemy, a: Attitude): number {
+    if (!(e.t > a.rollAt)) return 0; // none planned (rollAt is Infinity then: no sums with it, they give NaN)
     const dur = e.kind === 'skyraider' ? 1.15 : e.kind === 'drone' ? 0.5 : 0.7;
     return a.rollDir * TAU * smooth(a.rollAt, a.rollAt + dur, e.t);
   }
