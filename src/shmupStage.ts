@@ -15,6 +15,7 @@ import { ShmupLoader } from './shmupLoader';
 import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 import { drawUfo3D, ensureUfoModel, ufo3dBroken, ufoModelSettled, ufoPortraitCanvas } from './ufo3d';
 import { AirForceOneFlyby, airForceOneSettled, ensureAirForceOne, releaseAirForceOne } from './airForceOne3d';
+import { bulletShape, craftShape, dotTouches, featherShape, jetShape, shapeDots, shapesTouch, spriteShape, type Capsule as HitCapsule } from './jetHits';
 import { EnemySquad, Rota } from './enemySquad';
 import { ensureSquadModel, releaseSquad, squadSettled, type SquadKind } from './enemySquad3d';
 import { ClipMix, clipLength, ensureVultureModel, planeDepth, renderVulture, vulturePortrait, vultureProject, vultureSettled, vultureUnproject, type VultureClip, type VultureFrame } from './vulture3d';
@@ -100,7 +101,7 @@ interface Missile { on: boolean; x: number; y: number; vx: number; vy: number; o
 interface Star { on: boolean; x: number; y: number; vx: number; vy: number; t: number; val: number }
 interface Boom { on: boolean; x: number; y: number; size: number; t: number; dur: number; kind: 0 | 1 | 2 | 3 }
 interface Spark { on: boolean; x: number; y: number; vx: number; vy: number; life: number; max: number; c: string }
-/** a loose feather (only for show) */
+/** a loose feather: it cuts too, as long as the vulture is in the fight */
 interface Plume { on: boolean; x: number; y: number; vx: number; vy: number; a: number; va: number; t: number; life: number; k: number }
 /** a blast of wind off the wings */
 interface Gust { on: boolean; x: number; y: number; ang: number; t: number }
@@ -1211,6 +1212,21 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
     if (m.hp <= 0) this.killMid();
   }
 
+  /** an enemy's outline, as drawn */
+  private enemyShape(e: Enemy): HitCapsule[] {
+    if (e.kind) return craftShape('top', this.squad.item(e));
+    return spriteShape('top', e.type, e.x, e.y, e.r * ENEMY_DRAW_K[e.type], e.type === 'carrier' ? e.ang : clamp(-e.vx * 0.0015, -0.22, 0.22));
+  }
+
+  /** the vulture's outline: body, neck and the inner part of both wings */
+  private midShape(): HitCapsule[] {
+    const f = this.mid.frame;
+    if (!f) return [];
+    const s = f.spanPx;
+    const part = (x: number, y: number, k: number, r: number): HitCapsule => [f.bodyX, f.bodyY, f.bodyX + (x - f.bodyX) * k, f.bodyY + (y - f.bodyY) * k, r * s];
+    return [[f.bodyX, f.bodyY, f.bodyX, f.bodyY, s * 0.13], part(f.mouthX, f.mouthY, 0.95, 0.04), ...f.wings.map((w) => part(w.x, w.y, 0.85, 0.035))];
+  }
+
   private hitPilot(p: Pilot): void {
     if (p.state !== 'fly' || p.invuln > 0) return;
     if (p.shield > 0) return;
@@ -1683,14 +1699,14 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
     m.pitch += (wantP - m.pitch) * Math.min(1, dt * 3.4);
     // contact: only while he is at the jets' altitude
     if (m.frame && this.midInPlane() && m.mode !== 'die' && m.mode !== 'enter' && m.mode !== 'rage') {
-      const rr = m.frame.spanPx * 0.15;
-      for (const p of this.pilots) {
-        if ((p.x - m.frame.bodyX) ** 2 + (p.y - m.frame.bodyY) ** 2 < (rr + 10 * u) ** 2) this.hitPilot(p);
-      }
+      const shape = this.midShape();
+      for (const p of this.pilots) if (p.state === 'fly' && p.invuln <= 0 && shapesTouch(shape, jetShape('top', p, u))) this.hitPilot(p);
     }
   }
 
   private updatePlumes(dt: number): void {
+    const sharp = this.mid.on && !this.mid.defeated && this.mid.mode !== 'die';
+    const targets = sharp ? this.pilots.filter((p) => p.state === 'fly' && p.invuln <= 0 && p.shield <= 0) : [];
     for (const p of this.plumes) {
       if (!p.on) continue;
       p.t += dt;
@@ -1705,6 +1721,16 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
       p.x += (p.vx + Math.sin(p.t * 4 + p.k * 9) * 26 * this.u) * dt;
       p.y += p.vy * dt;
       p.a += p.va * dt;
+      // (not while it is fading away)
+      if (p.life - p.t > 0.35) {
+        const f = featherShape(p.x, p.y, p.a, 40 * this.u * p.k * 0.8);
+        for (const q of targets) {
+          if (q.state !== 'fly' || (q.x - p.x) ** 2 + (q.y - p.y) ** 2 > (90 * this.u) ** 2 || !shapesTouch([f], jetShape('top', q, this.u))) continue;
+          p.on = false;
+          this.hitPilot(q);
+          break;
+        }
+      }
     }
     for (const g of this.gusts) {
       if (g.on && (g.t += dt) > 0.75) g.on = false;
@@ -2323,7 +2349,8 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
       }
       // body contact
       for (const p of this.pilots) {
-        if (p.state === 'fly' && (p.x - e.x) ** 2 + (p.y - e.y) ** 2 < (e.r * 0.7 + 8 * u) ** 2) this.hitPilot(p);
+        if (!e.on || p.state !== 'fly' || p.invuln > 0 || (p.x - e.x) ** 2 + (p.y - e.y) ** 2 > (e.r * 2.6 + 60 * u) ** 2) continue;
+        if (shapesTouch(this.enemyShape(e), jetShape('top', p, u))) this.hitPilot(p);
       }
     }
   }
@@ -2336,11 +2363,22 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
     const mid = this.mid;
     const midHit = mid.on && mid.frame && this.midInPlane() && mid.mode !== 'die';
     const midR = mid.frame ? mid.frame.spanPx * 0.22 : 0;
+    const midShape = midHit ? this.midShape() : [];
+    /** (the round core as before, and now the wings and tails that stick out of it) */
+    const hitsEnemy = (e: Enemy, x: number, y: number) => {
+      const d = (x - e.x) ** 2 + (y - e.y) ** 2;
+      return d < (e.r + 6 * u) ** 2 || (d < (e.r * 2.6) ** 2 && dotTouches(this.enemyShape(e), x, y, 5 * u));
+    };
     const b = this.boss;
     const bossHit = b.on && b.mode === 'fight';
     // the hull as drawn: seen from ~62 deg above the disc is nearly round (0.88 as tall as wide); the old flat
     // 0.36 x 0.2 ellipse let shots pass straight through the visible rim
     const bossR = b.w * 0.46;
+    if (bossHit)
+      for (const p of this.pilots) {
+        if (p.state !== 'fly' || p.invuln > 0) continue;
+        if (shapeDots(jetShape('top', p, u)).some((d) => (d.x - b.x) ** 2 + ((d.y - b.y) * 1.15) ** 2 < (bossR * 0.92 + d.r) ** 2)) this.hitPilot(p);
+      }
     for (const s of this.shots) {
       if (!s.on) continue;
       s.x += s.vx * dt;
@@ -2351,7 +2389,7 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
       }
       for (const e of this.enemies) {
         if (!e.on || e.y < -e.r) continue;
-        if ((s.x - e.x) ** 2 + (s.y - e.y) ** 2 < (e.r + 6 * u) ** 2) {
+        if (hitsEnemy(e, s.x, s.y)) {
           this.damageEnemy(e, s.dmg, s.owner);
           s.on = false;
           this.sparkBurst(s.x, s.y, 2, '#fde68a', 140);
@@ -2359,7 +2397,7 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
         }
       }
       if (!s.on) continue;
-      if (midHit && mid.frame && (s.x - mid.frame.bodyX) ** 2 + (s.y - mid.frame.bodyY) ** 2 < midR * midR) {
+      if (midHit && mid.frame && ((s.x - mid.frame.bodyX) ** 2 + (s.y - mid.frame.bodyY) ** 2 < midR * midR || dotTouches(midShape, s.x, s.y, 5 * u))) {
         this.damageMid(s.dmg, s.owner);
         s.on = false;
         this.sparkBurst(s.x, s.y, 2, '#fdba74', 140);
@@ -2419,7 +2457,7 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
         continue;
       }
       for (const e of this.enemies) {
-        if (e.on && (m.x - e.x) ** 2 + (m.y - e.y) ** 2 < (e.r + 6 * u) ** 2) {
+        if (e.on && hitsEnemy(e, m.x, m.y)) {
           this.damageEnemy(e, 4, m.owner);
           this.boom(m.x, m.y, 40 * u, 0, 0.35);
           m.on = false;
@@ -2465,8 +2503,9 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
     const u = this.u;
     const W = this.W;
     const H = this.H;
-    const hitR = 8 * u; // cockpit core hitbox
     let live = 0;
+    // (a raised shield is the ring you see)
+    const jets = this.pilots.filter((p) => p.state === 'fly').map((p) => ({ p, shape: p.shield > 0 ? ([[p.x, p.y, p.x, p.y, 56 * u]] as HitCapsule[]) : jetShape('top', p, u) }));
     for (const b of this.bullets) {
       if (!b.on) continue;
       live++;
@@ -2479,12 +2518,12 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
         b.on = false;
         continue;
       }
-      for (const p of this.pilots) {
+      for (const { p, shape } of jets) {
         if (p.state !== 'fly') continue;
-        const dx = p.x - b.x;
-        const dy = p.y - b.y;
-        const rr = hitR + b.r * 0.62;
-        if (dx * dx + dy * dy < rr * rr) {
+        const near = 70 * u + b.r * 4 + Math.hypot(b.vx, b.vy) * dt;
+        if ((p.x - b.x) ** 2 + (p.y - b.y) ** 2 > near * near) continue;
+        const bs = b.c === FEATHER ? featherShape(b.x, b.y, Math.atan2(b.vy, b.vx), b.r * 7) : bulletShape(b, dt);
+        if (shapesTouch([bs], shape)) {
           if (p.shield > 0 || p.invuln > 0) {
             if (p.shield > 0) {
               b.on = false;
@@ -2855,7 +2894,7 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
     ctx.restore();
   }
 
-  /** loose feathers and the wind off his wings (for show: neither hurts) */
+  /** loose feathers and the wind off his wings */
   private drawPlumes(ctx: CanvasRenderingContext2D): void {
     const u = this.u;
     ctx.save();
@@ -3203,18 +3242,6 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
         ctx.lineWidth = 3 * u;
         ctx.beginPath();
         ctx.arc(p.x, p.y, 58 * u, 0, TAU);
-        ctx.stroke();
-        ctx.restore();
-      }
-      if (p.state === 'fly') {
-        // visible cockpit-core hitbox (Giga Wing style)
-        ctx.save();
-        ctx.fillStyle = '#ffffff';
-        ctx.strokeStyle = p.info.color;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 4 * u, 0, TAU);
-        ctx.fill();
         ctx.stroke();
         ctx.restore();
       }

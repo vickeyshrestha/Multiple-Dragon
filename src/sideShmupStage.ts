@@ -17,6 +17,7 @@ import { drawJetSide3D, ensureJetModel, JET_PAINT, jetModelSettled } from './fig
 import { ShmupLoader } from './shmupLoader';
 import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 import { ensureSanctumModel, renderSanctum, sanctumPlaneDepth, sanctumSettled, sanctumPortrait, sanctumUnproject, type SanctumFrame } from './sanctumDragon3d';
+import { bulletShape, craftShape, dotTouches, jetShape, shapeDots, shapesTouch, spriteShape, type Capsule as HitCapsule } from './jetHits';
 import { EnemySquad, Rota } from './enemySquad';
 import { ensureSquadModel, releaseSquad, squadSettled, type SquadKind } from './enemySquad3d';
 import { EmberFight, type EmberCue } from './emberFight';
@@ -312,6 +313,7 @@ export class SideShmupStage {
     nearest: (x, y) => this.nearestPilot(x, y),
     jets: () => this.pilots.filter((p) => p.state === 'fly' && p.invuln <= 0),
     hit: (j) => this.hitPilot(j as Pilot),
+    outline: (j) => shapeDots(jetShape('side', j as Pilot, this.u)),
     bullet: (x, y, a, v, c, rr) => void this.bullet(x, y, a, v, c, rr),
     fan: (x, y, n, sp, v, c, a, rr) => this.fan(x, y, n, sp, v, c, a, rr),
     ring: (x, y, n, v, c, o, rr) => this.ring(x, y, n, v, c, o, rr),
@@ -1087,7 +1089,7 @@ export class SideShmupStage {
     return { x: p.x + Math.cos(a) * r, y: p.y + Math.sin(a) * r * 0.85 };
   }
 
-  /** release of the charge button: the Pulstar plasma blast (piercing, eats bullets) */
+  /** release of the charge button: the Pulstar plasma blast (goes through every enemy; it leaves their bullets alone) */
   private releaseCharge(p: Pilot): void {
     const c = p.charge;
     p.charge = 0;
@@ -1137,6 +1139,12 @@ export class SideShmupStage {
       this.eagleNextAt = this.killCount + 45;
       this.dropCapsule(e.x + 30 * this.u, e.y, 'E');
     }
+  }
+
+  /** an enemy's outline, as drawn */
+  private enemyShape(e: Enemy): HitCapsule[] {
+    if (e.kind) return craftShape('side', this.squad.item(e));
+    return spriteShape('side', e.type, e.x, e.y, e.r * ENEMY_DRAW_K[e.type], e.type === 'saucer' ? Math.sin(e.ang) * 0.25 : clamp(-e.vy * 0.0016, -0.3, 0.3));
   }
 
   private hitPilot(p: Pilot): void {
@@ -1449,12 +1457,8 @@ export class SideShmupStage {
         const hw = (this.portrait ? 18 : 24) * u;
         for (const p of this.pilots) {
           if (p.state !== 'fly' || p.invuln > 0) continue;
-          const px = p.x - m.x;
-          const py = p.y - m.y;
-          const along = px * cx + py * cy;
-          if (along < 0) continue;
-          const perp = Math.abs(px * -cy + py * cx);
-          if (perp < hw + 6 * u) this.hitPilot(p);
+          const burnt = shapeDots(jetShape('side', p, u)).some((q) => (q.x - m.x) * cx + (q.y - m.y) * cy >= 0 && Math.abs((q.x - m.x) * -cy + (q.y - m.y) * cx) < hw + q.r);
+          if (burnt) this.hitPilot(p);
         }
         // the beam also burns away bullets... and nothing of yours
         if (R() < dt * 30) this.sparkBurst(m.x + cx * W * 0.3 * R(), m.y + cy * W * 0.3 * R(), 2, '#f9a8d4', 120);
@@ -1536,9 +1540,7 @@ export class SideShmupStage {
         if (b) {
           for (const p of this.pilots) {
             if (p.state !== 'fly' || p.invuln > 0) continue;
-            const dx = (p.x - b.x) / (b.rx * 0.9);
-            const dy = (p.y - b.y) / (b.ry * 1.1);
-            if (dx * dx + dy * dy < 1) this.hitPilot(p);
+            if (shapeDots(jetShape('side', p, u)).some((q) => this.hitsDragon(q.x, q.y, q.r))) this.hitPilot(p);
           }
         }
         if (R() < dt * 25) this.sparkBurst(d.x + (R() - 0.3) * 200 * u, d.y + (R() - 0.5) * 60 * u, 2, '#fda4af', 100);
@@ -1705,6 +1707,7 @@ export class SideShmupStage {
     else this.eagle.preload();
     this.updateEmber(dt);
     this.updateDragon(dt);
+    this.touchDragon();
     this.updateShots(dt);
     this.updateBullets(dt);
     this.updateFx(dt);
@@ -1928,7 +1931,7 @@ export class SideShmupStage {
         }
       }
       for (const p of this.pilots) {
-        if (p.state === 'fly' && (p.x - e.x) ** 2 + (p.y - e.y) ** 2 < (e.r * 0.65 + 8 * u) ** 2) this.hitPilot(p);
+        if (e.on && p.state === 'fly' && p.invuln <= 0 && (p.x - e.x) ** 2 + (p.y - e.y) ** 2 < (e.r * 2.6 + 80 * u) ** 2 && shapesTouch(this.enemyShape(e), jetShape('side', p, u))) this.hitPilot(p);
         // orb pods grind anything they touch
         for (let k = 0; k < p.orbs && p.state === 'fly'; k++) {
           const o = this.orbPos(p, k);
@@ -1938,12 +1941,20 @@ export class SideShmupStage {
     }
   }
 
+  /** flying into the Sanctum Dragon hurts, whatever it is doing (its slam has its own check) */
+  private touchDragon(): void {
+    if (!this.dragonInPlane() || this.dragon.mode === 'slam' || this.dragon.mode === 'return') return;
+    for (const p of this.pilots) if (p.state === 'fly' && p.invuln <= 0 && shapeDots(jetShape('side', p, this.u)).some((q) => this.hitsDragon(q.x, q.y, q.r * 0.6))) this.hitPilot(p);
+  }
+
   private updateShots(dt: number): void {
     const u = this.u;
     const W = this.W;
     const H = this.H;
     const dHit = this.dragonInPlane();
     const eHit = this.ember.exposed;
+    /** the wings, noses and tails that stick out of an enemy's round core */
+    const hitsOutline = (e: Enemy, x: number, y: number, r: number) => (x - e.x) ** 2 + (y - e.y) ** 2 < (e.r * 2.6 + r) ** 2 && dotTouches(this.enemyShape(e), x, y, r);
     for (const s of this.shots) {
       if (!s.on) continue;
       s.t += dt;
@@ -1957,7 +1968,7 @@ export class SideShmupStage {
       for (const e of this.enemies) {
         if (!e.on || e.x > W + e.r) continue;
         const rr = e.r + s.r;
-        if ((s.x - e.x) ** 2 + ((s.y - e.y) * (s.kind === 1 ? 0.55 : 1)) ** 2 < rr * rr) {
+        if ((s.x - e.x) ** 2 + ((s.y - e.y) * (s.kind === 1 ? 0.55 : 1)) ** 2 < rr * rr || (s.kind !== 1 && hitsOutline(e, s.x, s.y, 5 * u))) {
           if (s.kind === 1) {
             if (e.lastHit >= s.id) continue; // a wave hits each enemy once
             e.lastHit = s.id;
@@ -1997,7 +2008,7 @@ export class SideShmupStage {
         }
       }
     }
-    // charge beams: big piercing plasma balls; eat bullets on the way
+    // charge beams: big piercing plasma balls (enemy bullets fly on through them)
     for (const b of this.beams) {
       if (!b.on) continue;
       b.t += dt;
@@ -2008,16 +2019,10 @@ export class SideShmupStage {
       }
       for (const e of this.enemies) {
         if (!e.on || e.lastHit >= b.id) continue;
-        if ((b.x - e.x) ** 2 + (b.y - e.y) ** 2 < (e.r + b.r) ** 2) {
+        if ((b.x - e.x) ** 2 + (b.y - e.y) ** 2 < (e.r + b.r) ** 2 || hitsOutline(e, b.x, b.y, b.r * 0.8)) {
           e.lastHit = b.id;
           this.damageEnemy(e, b.dmg, b.owner);
           this.sparkBurst(e.x, e.y, 8, '#e9d5ff', 220);
-        }
-      }
-      for (const bl of this.bullets) {
-        if (bl.on && (bl.x - b.x) ** 2 + (bl.y - b.y) ** 2 < b.r * b.r) {
-          bl.on = false;
-          this.star(bl.x, bl.y, 50);
         }
       }
       if (eHit && this.emberBeam < b.id && this.ember.hits(b.x, b.y, b.r * 0.6)) {
@@ -2072,7 +2077,7 @@ export class SideShmupStage {
         continue;
       }
       for (const e of this.enemies) {
-        if (e.on && (m.x - e.x) ** 2 + (m.y - e.y) ** 2 < (e.r + 6 * u) ** 2) {
+        if (e.on && ((m.x - e.x) ** 2 + (m.y - e.y) ** 2 < (e.r + 6 * u) ** 2 || hitsOutline(e, m.x, m.y, 5 * u))) {
           this.damageEnemy(e, 4, m.owner);
           this.boom(m.x, m.y, 40 * u, 0, 0.35);
           m.on = false;
@@ -2096,8 +2101,8 @@ export class SideShmupStage {
     const u = this.u;
     const W = this.W;
     const H = this.H;
-    const hitR = 7 * u;
     let live = 0;
+    const shapes = new Map(this.pilots.map((p) => [p, jetShape('side', p, u)] as const));
     for (const b of this.bullets) {
       if (!b.on) continue;
       live++;
@@ -2123,11 +2128,10 @@ export class SideShmupStage {
           this.star(b.x, b.y, 50);
           break;
         }
-        const dx = p.x - b.x;
-        const dy = p.y - b.y;
-        const rr = hitR + b.r * 0.62;
-        if (dx * dx + dy * dy < rr * rr) {
-          if (p.invuln > 0) continue;
+        const near = 85 * u + b.r + Math.hypot(b.vx, b.vy) * dt;
+        const shape = shapes.get(p);
+        if (p.invuln > 0 || !shape || (p.x - b.x) ** 2 + (p.y - b.y) ** 2 > near * near) continue;
+        if (shapesTouch([bulletShape(b, dt)], shape)) {
           b.on = false;
           this.hitPilot(p);
           break;

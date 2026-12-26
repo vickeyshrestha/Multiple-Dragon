@@ -38,6 +38,8 @@ export interface EmberHost {
   /** every jet that is flying and can be hit */
   jets(): EmberTarget[];
   hit(jet: EmberTarget): void;
+  /** the jet's outline as circles */
+  outline?(jet: EmberTarget): Array<{ x: number; y: number; r: number }>;
   bullet(x: number, y: number, ang: number, spd: number, c: number, r?: number): void;
   fan(x: number, y: number, n: number, spread: number, spd: number, c: number, ang?: number, r?: number): void;
   ring(x: number, y: number, n: number, spd: number, c: number, off?: number, r?: number): void;
@@ -210,23 +212,27 @@ export class EmberFight {
   }
 
   private touch(): void {
-    const pad = 4 * this.h.u();
-    for (const p of this.h.jets()) if (this.hits(p.x, p.y, pad)) this.h.hit(p);
+    for (const p of this.h.jets()) if (this.dots(p).some((d) => this.hits(d.x, d.y, d.r))) this.h.hit(p);
+  }
+
+  private dots(p: EmberTarget): Array<{ x: number; y: number; r: number }> {
+    return this.h.outline?.(p) ?? [{ x: p.x, y: p.y, r: 4 * this.h.u() }];
   }
 
   /** the stream of fire from his mouth: `k` 0..1 = how far it reaches */
   private burn(k: number, dt: number): void {
     const W = this.h.W();
-    const u = this.h.u();
     this.flameLen = W * 0.95 * k;
     this.glow = 1;
     const m = this.mouth();
     const cx = Math.cos(this.flameAng);
     const cy = Math.sin(this.flameAng);
     for (const p of this.h.jets()) {
-      const along = (p.x - m.x) * cx + (p.y - m.y) * cy;
-      if (along < 0 || along > this.flameLen * 0.92) continue;
-      if (Math.abs((p.y - m.y) * cx - (p.x - m.x) * cy) < this.flameHalf(along) * 0.72 + 5 * u) this.h.hit(p);
+      const burnt = this.dots(p).some((d) => {
+        const along = (d.x - m.x) * cx + (d.y - m.y) * cy;
+        return along >= 0 && along <= this.flameLen * 0.92 && Math.abs((d.y - m.y) * cx - (d.x - m.x) * cy) < this.flameHalf(along) * 0.72 + d.r;
+      });
+      if (burnt) this.h.hit(p);
     }
     if (R() < dt * 25) {
       const a = R() * this.flameLen;

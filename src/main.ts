@@ -1217,7 +1217,7 @@ function renderOptionsScreen(_from2PMenu = false): void {
     const pads = getConnectedGamepads();
     const padSummary =
       pads.length === 0
-        ? '<span style="color:#94a3b8;">NO CONTROLLER DETECTED (PRESS ANY BUTTON ON PAD &amp; REFRESH)</span>'
+        ? '<span style="color:#94a3b8;">NO CONTROLLER DETECTED (PRESS ANY BUTTON ON PAD &amp; REFRESH)</span><br><span style="color:#64748b;">SWITCH PRO IN CHROME: SWITCH THE PAD OFF AND ON (OR RESTART CHROME), KEEP THE GAME IN ONE TAB, THEN PRESS A BUTTON</span>'
         : pads
             .map(
               (gp) =>
