@@ -63,6 +63,12 @@ describe('painted Newari houses of stage 1-1', () => {
     }
     expect(HOUSE_H).toBe(194);
   });
+  it('paints nothing but the house: no shadow band on the wall beside it', () => {
+    vi.spyOn(preload, 'getPreloadedImage').mockReturnValue({} as HTMLImageElement);
+    const r = recorder();
+    drawNewariHouse(r.ctx, 'hotel', 150, 417, 1280);
+    expect(r.ctx.fill).not.toHaveBeenCalled();
+  });
   it('is loaded with the stage and is a small download', () => {
     expect(existsSync(`public${NEWARI_HOUSES_URL}`)).toBe(true);
     expect(statSync(`public${NEWARI_HOUSES_URL}`).size).toBeLessThan(600_000);

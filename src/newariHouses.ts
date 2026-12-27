@@ -32,6 +32,7 @@ const ROOF_BACK = 0.161;
 /** the far end of a house is this much nearer to the vanishing point, and at most so many px */
 const DEPTH = 0.125;
 const SIDE_MAX = 62;
+const SLANT = 0.3;
 const SLICE = 4;
 
 export interface House {
@@ -98,16 +99,8 @@ export function drawNewariHouse(ctx: CanvasRenderingContext2D, kind: HouseKind, 
   if (s > 0.3) {
     ctx.save();
     ctx.scale(flip, 1);
-    // the far end is lower by the same share as it is nearer to the middle, seen from the height of the street
-    const drop = DEPTH * (GROUND - EAVES) * Math.min(1, s / 4);
-    // shade on the ground and the wall behind
-    ctx.fillStyle = 'rgba(8, 4, 12, 0.38)';
-    ctx.beginPath();
-    ctx.moveTo(WALL_HALF, GROUND);
-    ctx.lineTo(WALL_HALF, EAVES + 14);
-    ctx.lineTo(EAVES_HALF + s + 5, EAVES + drop + 20);
-    ctx.lineTo(BASE_HALF + s + 9, GROUND);
-    ctx.fill();
+    // the eaves fall towards the far end at the same slant however much of the side is seen
+    const drop = s * SLANT;
     const n = Math.max(2, Math.ceil(s / SLICE));
     const strip = (x: number, from: number, high: number, top: number, bottom: number, fall: number) => {
       for (let i = 0; i < n; i++) {
