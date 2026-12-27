@@ -2513,6 +2513,10 @@ body.is-paused .touch-controls > :not(.pause-mini-btn) {
 }
 
 /* ---------- graphic-novel prologue (graphicNovel.ts) ---------- */
+/* upright phones keep the touch buttons under the screen: no use while a story page is open */
+body:has(.gn-root) .touch-controls {
+  visibility: hidden;
+}
 .gn-root {
   position: absolute;
   inset: 0;

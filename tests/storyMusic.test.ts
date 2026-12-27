@@ -44,4 +44,14 @@ describe('music under the prologue', () => {
     sound.playIntroMusic();
     expect([...playing].join()).toContain('intro');
   });
+  it.each([['a jet stage', (s: SoundEngine) => s.playShmupMusic(false)], ['the credits', (s: SoundEngine) => s.playEndingMusic()]])('comes back for %s after a story page', (_, play) => {
+    sound.beginStory();
+    playing.clear();
+    play(sound);
+    expect(playing.size).toBe(1);
+    sound.toggleMute();
+    playing.clear();
+    sound.toggleMute();
+    expect(playing.size).toBe(1); // unmuting works again too
+  });
 });

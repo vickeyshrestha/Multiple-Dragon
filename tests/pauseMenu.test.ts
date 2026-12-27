@@ -126,7 +126,7 @@ beforeEach(() => {
   } as never);
   callbacks = {
     onGameOver: vi.fn(), onVictory: vi.fn(), onExitToMenu: vi.fn(), onGraphicsFilterChange: vi.fn(), onDevicesChanged: vi.fn(),
-    onToggleFullscreen: vi.fn(), onGraphicsSettingsChanged: vi.fn(), onStageReached: vi.fn(),
+    onToggleFullscreen: vi.fn(), onGraphicsSettingsChanged: vi.fn(), onStageReached: vi.fn(), onStory: vi.fn(),
   };
   engine = new BeatEmUpEngine(document.createElement('canvas'), new SpriteBank(), stub<SoundEngine>({ muted: true }), new GamePersistence(), callbacks);
   g = engine as unknown as Internals;

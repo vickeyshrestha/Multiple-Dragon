@@ -275,7 +275,7 @@ export class SoundEngine {
     return this.ctx;
   }
 
-  /** For the graphic-novel prologue, which mixes its own voices and weather (null while muted). */
+  /** For the graphic-novel stories, which mixes its own voices and weather (null while muted). */
   public novelContext(): AudioContext | null {
     return this.ensureCtx();
   }
@@ -506,6 +506,7 @@ export class SoundEngine {
   }
 
   playEndingMusic(): void {
+    this.storyMode = false;
     this.stopIntroMusic();
     this.bossMode = false;
     this.miniBossMode = false;
@@ -563,6 +564,7 @@ export class SoundEngine {
   }
 
   private playBossTrack(key: MusicKey, miniBoss: boolean): void {
+    this.storyMode = false;
     this.introMode = false;
     this.endingMode = false;
     this.bossMode = !miniBoss;

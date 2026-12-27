@@ -80,6 +80,7 @@ import { ensureMonkeySprites, getMonkeyFrame, MONKEY_DRAW_SCALE, monkeySpritesRe
 import { setWallStage } from './wallTextures';
 import { WeatherSystem } from './weather';
 import { drawTalkingPortrait, mouthFor, talkOpen } from './talkingPortrait';
+import type { ChapterStage } from './chapterStory';
 import { playVideoCutscene } from './videoCutscene';
 import { ShmupStage, ensureShmupAssets } from './shmupStage';
 import { SideShmupStage, ensureSideShmupAssets, type SideShmupHost } from './sideShmupStage';
@@ -149,6 +150,8 @@ export interface GameCallbacks {
   onToggleFullscreen?: () => void;
   onGraphicsSettingsChanged?: () => void;
   onStageReached?: (stage: 1 | 2 | 3 | 4 | 5) => void;
+  /** Shows the graphic-novel page before a stage (or the ending's stories) and calls `done` when the player has read it. */
+  onStory?: (story: ChapterStage | 'ending', hero: FighterId, done: () => void) => void;
 }
 
 const MAX_ACTIVE_ENEMIES = 6;
@@ -449,9 +452,6 @@ export class BeatEmUpEngine {
     flash: number;
     sparkles: Array<{ x: number; y: number; vy: number; life: number }>;
   } | null = null;
-  /** True-ending frame: alien in the UFO beam + "ALL WERE EXTRACTED FROM EARTH." (real seconds). */
-  private caveFinalTimer = 0;
-  private caveFinalChars = 0;
   private noBackupBannerTimer = 0;
   private stage5World3d: Stage5World3D | null = null;
   private dragonOccluders: number[] = [];
@@ -2235,8 +2235,6 @@ export class BeatEmUpEngine {
     this.caveDuoFx = [];
     this.caveVictoryDelay = 0;
     this.caveExtraction = null;
-    this.caveFinalTimer = 0;
-    this.caveFinalChars = 0;
     this.kingPakodaLeave = null;
     this.kingPakodaOnScreen = 0;
     this.kingPakodaLastT = -1;
@@ -2796,7 +2794,8 @@ export class BeatEmUpEngine {
         sh?.destroy();
         this.touchHeld.clear();
         this.setTouchLabels(null);
-        this.startNewGame(140, PLAYER_MAX_HP, this.player.lives, this.player.score, this.sessionId, kind === '3-1' ? 4 : kind === '2-2' ? 3 : 2, this.selectedFighter);
+        const [chapter, nextStage] = ({ '1-2': ['2-1', 2], '2-2': ['3-1', 3], '3-1': ['4', 4] } as const)[kind];
+        this.tellStory(chapter, () => this.startNewGame(140, PLAYER_MAX_HP, this.player.lives, this.player.score, this.sessionId, nextStage, this.selectedFighter));
       },
     };
     this.shmup = kind === '3-1' ? new SideShmupStage(api) : kind === '2-2' ? new ContraStage(api) : new ShmupStage(api);
@@ -2815,6 +2814,27 @@ export class BeatEmUpEngine {
     ['btn-atk', 'btn-kick', 'btn-jmp', 'btn-spc'].forEach((id, i) => {
       const el = document.getElementById(id);
       if (el && el.textContent !== l[i]) el.textContent = l[i];
+    });
+  }
+
+  /** The game stands still while the page shows its story (graphicNovel.ts), then goes on with `next`. */
+  private tellStory(story: ChapterStage | 'ending', next: () => void): void {
+    const tell = this.callbacks.onStory;
+    if (!tell) return next();
+    // progress counts from here: whoever leaves during the story has still reached the stage
+    const reached = ({ '2-1': 2, '3-1': 3, '4': 4, '5': 5 } as Partial<Record<string, 2 | 3 | 4 | 5>>)[story];
+    if (reached) this.callbacks.onStageReached?.(reached);
+    this.running = false;
+    cancelAnimationFrame(this.rafId);
+    this.keys.clear();
+    this.touchHeld.clear();
+    this.sound.stopVoiceClip(ALIEN_EXTRACT_VOICE);
+    this.sound.stopSpecialImpactLoop(0.05);
+    tell(story, this.selectedFighter, () => {
+      this.running = true;
+      this.lastTs = performance.now();
+      this.rafId = requestAnimationFrame((ts) => this.loop(ts));
+      next(); // (a new stage cancels this loop and starts its own)
     });
   }
 
@@ -3271,6 +3291,7 @@ export class BeatEmUpEngine {
           simDt *= 0.08; // brief impact freeze
         }
         this.update(simDt);
+        if (!this.running) return; // the run is over, or a story is being told
       }
       this.syncQuesadillaVoice();
       this.render();
@@ -4814,11 +4835,6 @@ export class BeatEmUpEngine {
     if (this.heroSurprisedTimer > 0) this.heroSurprisedTimer = Math.max(0, this.heroSurprisedTimer - dt);
     if (this.noBackupBannerTimer > 0) this.noBackupBannerTimer = Math.max(0, this.noBackupBannerTimer - dt);
 
-    if (this.caveFinalTimer > 0) {
-      this.updateCaveFinal(dt / 1.3);
-      return;
-    }
-
     if (this.broccoliEpilogueTimer > 0) {
       this.broccoliEpilogueTimer += dt / 1.3;
       if (this.broccoliEpilogueTimer >= 15.0) {
@@ -4832,10 +4848,7 @@ export class BeatEmUpEngine {
       this.epilogueTimer += dt / 1.3; // 15 real-time seconds epilogue
       if (this.epilogueTimer >= 15.0) {
         this.epilogueTimer = 0;
-        const carryHp = Math.max(90, this.player.hp);
-        const carryLives = Math.max(1, this.player.lives);
-        const carryScore = this.player.score + 1500;
-        this.startNewGame(140, carryHp, carryLives, carryScore, this.sessionId, 5, this.selectedFighter);
+        this.finishChitwanStage();
       }
       return;
     }
@@ -5204,7 +5217,7 @@ export class BeatEmUpEngine {
           this.ufoAbduction = null;
           this.heroSurprisedTimer = 0;
           this.fightBannerTimer = 0;
-          this.startShmupStage();
+          this.tellStory('1-2', () => this.startShmupStage());
           return;
         }
       } else if (this.currentStage === 5) {
@@ -5218,7 +5231,7 @@ export class BeatEmUpEngine {
           this.ufoAbduction = null;
           this.heroSurprisedTimer = 0;
           this.fightBannerTimer = 0;
-          this.playFarewellVideo();
+          this.tellStory('ending', () => this.playFarewellVideo());
         }
       } else {
         if (prevT < 5.0 && ua.timer >= 5.0) {
@@ -5245,12 +5258,12 @@ export class BeatEmUpEngine {
       if (this.stageTransitionTimer === 0) {
         if (this.currentStage === 3) {
           // Stage 3 (Ciya Cafe) -> the Stage 3-1 Terai sky pursuit -> Stage 4 (Chitwan)
-          this.startShmupStage('3-1');
+          this.tellStory('3-2', () => this.startShmupStage('3-1'));
           return;
         }
         if (this.currentStage === 2) {
           // Stage 2 (Pokhara) -> the Stage 2-2 Phewa Jurassic run & gun on foot -> Stage 3 (Ciya Cafe)
-          this.startShmupStage('2-2');
+          this.tellStory('2-2', () => this.startShmupStage('2-2'));
           return;
         }
         const nextStage: 1 | 2 | 3 | 4 = this.currentStage === 1 ? 2 : 4;
@@ -13044,7 +13057,7 @@ export class BeatEmUpEngine {
     const carryHp = Math.max(90, this.player.hp);
     const carryLives = Math.max(1, this.player.lives);
     const carryScore = this.player.score + 1500;
-    this.startNewGame(140, carryHp, carryLives, carryScore, this.sessionId, 5, this.selectedFighter);
+    this.tellStory('5', () => this.startNewGame(140, carryHp, carryLives, carryScore, this.sessionId, 5, this.selectedFighter));
   }
 
   /** Mahanayak boss fight: exactly 2 named pet crocs (Khainee & Surtee) swim inside the river arena. */
@@ -13535,10 +13548,6 @@ export class BeatEmUpEngine {
       this.shmup.render(ctx);
       if (!this.isMobilePortrait && this.viewW >= 700 && !this.shmup.docked && !(this.shmup as { ending?: boolean }).ending) this.drawJoinSlots(ctx, this.viewW, this.viewH - 92, true); // drop-in mid-flight
       if (this.paused) this.drawPauseOverlay(ctx, this.viewW, this.viewH, this.viewW < 700 || this.viewH < 420);
-      return;
-    }
-    if (this.caveFinalTimer > 0) {
-      this.renderCaveFinal(ctx);
       return;
     }
     if (this.broccoliEpilogueTimer > 0) {
@@ -18431,9 +18440,9 @@ export class BeatEmUpEngine {
         ce.ufoY -= 180 * rdt;
         if (ce.t >= 0.3) {
           this.caveExtraction = null;
-          this.caveFinalTimer = 0.001;
-          this.caveFinalChars = 0;
-          this.sound.playEndingMusic();
+          // the thieves' story and the hero's own ending, then the farewell video (Nepal waves the Alienship off to the
+          // moon) -> credits -> high scores
+          this.tellStory('ending', () => this.playFarewellVideo());
         }
         break;
     }
@@ -18570,142 +18579,6 @@ export class BeatEmUpEngine {
       ctx.fillStyle = `rgba(0, 0, 0, ${Math.min(1, ce.t / 0.3).toFixed(2)})`;
       ctx.fillRect(0, 0, this.viewW, this.viewH);
     }
-  }
-
-  // ===== True ending frame: "ALL WERE EXTRACTED FROM EARTH." =====
-
-  private static readonly CAVE_FINAL_TEXT = 'ALL WERE EXTRACTED FROM EARTH.';
-  private static readonly CAVE_FINAL_TYPE_START = 0.6;
-  private static readonly CAVE_FINAL_CPS = 22;
-
-  private updateCaveFinal(rdt: number): void {
-    this.caveFinalTimer += rdt;
-    const text = BeatEmUpEngine.CAVE_FINAL_TEXT;
-    const chars = Math.max(0, Math.min(text.length, Math.floor((this.caveFinalTimer - BeatEmUpEngine.CAVE_FINAL_TYPE_START) * BeatEmUpEngine.CAVE_FINAL_CPS)));
-    while (this.caveFinalChars < chars) {
-      if (text[this.caveFinalChars] !== ' ') this.sound.playTypeBlip();
-      this.caveFinalChars++;
-    }
-    const doneAt = BeatEmUpEngine.CAVE_FINAL_TYPE_START + text.length / BeatEmUpEngine.CAVE_FINAL_CPS;
-    if (this.caveFinalTimer >= doneAt + 3.5) {
-      this.caveFinalTimer = 0;
-      this.caveFinalChars = 0;
-      this.playFarewellVideo(); // the farewell video (Nepal waves the Alienship off to the moon) -> credits -> high scores
-    }
-  }
-
-  private renderCaveFinal(ctx: CanvasRenderingContext2D): void {
-    const w = this.viewW;
-    const h = this.viewH;
-    const t = this.caveFinalTimer;
-    const compact = w < 760;
-    ctx.save();
-    const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, '#030014');
-    bg.addColorStop(0.6, '#140a33');
-    bg.addColorStop(1, '#1e1b4b');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 70; i++) {
-      const sx = (i * 137.5) % w;
-      const sy = (i * 71.3) % (h * 0.8);
-      const tw = 0.4 + 0.6 * Math.abs(Math.sin(t * 2 + i));
-      ctx.fillStyle = `rgba(255, 255, 255, ${(0.25 + 0.5 * tw).toFixed(2)})`;
-      ctx.fillRect(sx, sy, i % 5 === 0 ? 2 : 1, i % 5 === 0 ? 2 : 1);
-    }
-
-    const cx = w / 2;
-    const ufoW = compact ? 230 : 320;
-    const ufoH = ufoW * 0.3; // emitter ring sits ~0.3 of the saucer's width below its centre line
-    const ufoY = (compact ? 140 : 132) + Math.sin(t * 2.2) * 5;
-    const boxH = compact ? 92 : 104;
-    const groundY = h - boxH - 26;
-    const beamHalf = compact ? 120 : 170;
-
-    // UFO beam
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const pulse = 0.85 + Math.sin(t * 9) * 0.15;
-    const bgr = ctx.createLinearGradient(0, ufoY, 0, groundY);
-    bgr.addColorStop(0, `rgba(103, 232, 249, ${(0.5 * pulse).toFixed(2)})`);
-    bgr.addColorStop(0.55, `rgba(168, 85, 247, ${(0.3 * pulse).toFixed(2)})`);
-    bgr.addColorStop(1, 'rgba(103, 232, 249, 0.18)');
-    ctx.fillStyle = bgr;
-    ctx.beginPath();
-    ctx.moveTo(cx - 34, ufoY + ufoH * 0.3);
-    ctx.lineTo(cx + 34, ufoY + ufoH * 0.3);
-    ctx.lineTo(cx + beamHalf, groundY);
-    ctx.lineTo(cx - beamHalf, groundY);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = 'rgba(165, 243, 252, 0.3)';
-    ctx.beginPath();
-    ctx.ellipse(cx, groundY, beamHalf, compact ? 18 : 24, 0, 0, Math.PI * 2);
-    ctx.fill();
-    for (let i = 0; i < 26; i++) {
-      const p = (t * 0.6 + i / 26) % 1;
-      const sx = cx + Math.sin(i * 12.9898) * beamHalf * 0.75 * (1 - p * 0.6);
-      const sy = groundY - p * (groundY - ufoY - ufoH * 0.3);
-      ctx.fillStyle = `rgba(236, 254, 255, ${(0.8 * (1 - p)).toFixed(2)})`;
-      ctx.fillRect(sx - 1, sy - 3, 2, 6);
-      ctx.fillRect(sx - 3, sy - 1, 6, 2);
-    }
-    ctx.restore();
-
-    // The alien, standing upright and floating in the beam (stock alien art rotated to stand)
-    const alien = this.sprites.get('boss_alien_dead.png');
-    if (alien) {
-      const standH = Math.min(h * 0.42, compact ? 230 : 300);
-      const s = standH / alien.width;
-      const bob = Math.sin(t * 1.8) * 6;
-      ctx.save();
-      ctx.translate(cx, groundY - 14 + bob);
-      ctx.rotate(-Math.PI / 2);
-      ctx.drawImage(alien, 0, -alien.height * s * 0.5, alien.width * s, alien.height * s);
-      ctx.restore();
-    }
-    drawUfoGroundShadow(ctx, cx, groundY, ufoW, groundY - ufoY, 0.7);
-    this.drawUfo('ending', cx, ufoY, ufoW, { beam: 1 });
-
-    // Bottom arcade dialogue box with typewriter text
-    const bx = compact ? 10 : 40;
-    const bw = w - bx * 2;
-    const by = h - boxH - 12;
-    ctx.fillStyle = 'rgba(6, 4, 18, 0.92)';
-    ctx.fillRect(bx, by, bw, boxH);
-    ctx.strokeStyle = '#67e8f9';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(bx, by, bw, boxH);
-    ctx.strokeStyle = '#a855f7';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(bx + 5, by + 5, bw - 10, boxH - 10);
-    ctx.textAlign = 'left';
-    ctx.font = `${compact ? 8 : 10}px "Press Start 2P", monospace`;
-    ctx.fillStyle = '#a5f3fc';
-    ctx.fillText('ALIEN CAPTAIN', bx + 16, by + (compact ? 22 : 26));
-    const full = BeatEmUpEngine.CAVE_FINAL_TEXT;
-    const text = full.slice(0, this.caveFinalChars);
-    let fs = compact ? 12 : 18;
-    ctx.font = `${fs}px "Press Start 2P", monospace`;
-    while (fs > 7 && ctx.measureText(full).width > bw - 44) {
-      fs--;
-      ctx.font = `${fs}px "Press Start 2P", monospace`;
-    }
-    ctx.fillStyle = '#ffffff';
-    const ty = by + boxH * 0.68;
-    ctx.fillText(text, bx + 16, ty);
-    const doneAt = BeatEmUpEngine.CAVE_FINAL_TYPE_START + full.length / BeatEmUpEngine.CAVE_FINAL_CPS;
-    if (t < doneAt || Math.floor(t * 2.5) % 2 === 0) {
-      ctx.fillStyle = '#67e8f9';
-      ctx.fillRect(bx + 18 + ctx.measureText(text).width, ty - fs, fs * 0.6, fs);
-    }
-
-    // 0.3s fade in from the extraction's black-out (0.6s crossfade in total)
-    if (t < 0.3) {
-      ctx.fillStyle = `rgba(0, 0, 0, ${(1 - t / 0.3).toFixed(2)})`;
-      ctx.fillRect(0, 0, w, h);
-    }
-    ctx.restore();
   }
 
   /** Clamp a world X so boss KO / alien morph / UFO abduction stays fully inside the visible screen. */

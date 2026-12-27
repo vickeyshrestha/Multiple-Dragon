@@ -1,9 +1,9 @@
 /**
- * Plays a hero's opening story as a noir graphic novel: still painted panels that appear one after the other on a page,
+ * Plays a story (prologueStory.ts, chapterStory.ts) as a noir graphic novel: still painted panels that appear one after the other on a page,
  * caption boxes read aloud, with weather and a few sound effects underneath (no music).
  *
- * It turns its own pages while the voice reads. Next (tap / Enter / Z / X / A) goes on at once, ◀ goes a page back, Skip (Esc /
- * Start) leaves. The last page waits for a press. Without sound (muted, or a file that will not load) every line stays long enough to be read.
+ * It turns its own pages while the voice reads. Next (tap / Enter / Z / X / A) goes on at once, ◀ goes a page back. There is
+ * no way to skip the whole story. The last page waits for a press. Without sound (muted, or a file that will not load) every line stays long enough to be read.
  * Upright screens show one panel at a time with its caption underneath.
  */
 import { NOVEL_LAYOUTS, novelImage, novelVoice, type NovelLine, type NovelStory } from './prologueStory';
@@ -48,22 +48,20 @@ function novelHtml(story: NovelStory): string {
     <div class="gn-book">${pages.join('')}</div>
     <div class="gn-title"><span>${esc(story.part)}</span><b>${esc(story.title)}</b></div>
     <div class="gn-bar">
-      <button type="button" id="btn-novel-prev" class="gn-btn" aria-label="Previous page">◀</button>
-      <span class="gn-count"></span>
-      <button type="button" id="btn-skip-prologue" class="gn-btn">SKIP</button>
+      ${story.pages.length > 1 ? '<button type="button" id="btn-novel-prev" class="gn-btn" aria-label="Previous page">◀</button><span class="gn-count"></span>' : ''}
       <button type="button" id="btn-novel-next" class="gn-btn gn-next">NEXT ▶</button>
     </div>
   </div>`;
 }
 
-/** Calls onDone once, when the story is over or skipped; never if the screen is replaced meanwhile (back to the menu). */
+/** Calls onDone once, when the story is over; never if the screen is replaced meanwhile (back to the menu). */
 export function showGraphicNovel(host: HTMLElement, story: NovelStory, audio: NovelAudio, onDone: () => void): void {
   host.innerHTML = novelHtml(story);
   const root = host.querySelector('.gn-root') as HTMLElement;
   const steps = novelSteps(story);
   const next = root.querySelector('#btn-novel-next') as HTMLButtonElement;
-  const prev = root.querySelector('#btn-novel-prev') as HTMLButtonElement;
-  const count = root.querySelector('.gn-count') as HTMLElement;
+  const prev = root.querySelector('#btn-novel-prev') as HTMLButtonElement | null;
+  const count = root.querySelector('.gn-count');
 
   // ---- sound
   const ctx = audio.context();
@@ -136,11 +134,11 @@ export function showGraphicNovel(host: HTMLElement, story: NovelStory, audio: No
       el.classList.toggle('now', k === i);
     });
     const last = i === steps.length - 1;
-    count.textContent = `${st.page + 1} / ${story.pages.length}`;
-    prev.disabled = st.page === 0;
-    next.textContent = last ? 'BEGIN ▶' : 'NEXT ▶';
+    if (count) count.textContent = `${st.page + 1} / ${story.pages.length}`;
+    if (prev) prev.disabled = st.page === 0;
+    next.textContent = last ? (story.last ?? 'BEGIN ▶') : 'NEXT ▶';
     next.classList.toggle('gn-wait', last);
-    if (i + 1 < steps.length) void load(novelVoice(story.hero, i + 1));
+    if (i + 1 < steps.length) void load(novelVoice(story.id, i + 1));
 
     const go = (gap: number) => {
       if (last || mine !== token) return;
@@ -150,7 +148,7 @@ export function showGraphicNovel(host: HTMLElement, story: NovelStory, audio: No
     const wait = st.line.sfx ? (st.line.wait ?? 0.4) : i === 0 ? 1.6 : 0.15;
     if (st.line.sfx) void load(`${DIR}/${st.line.sfx}.m4a`).then((b) => b && mine === token && start(b, LEVEL.sfx));
     // a voice that takes too long to arrive is replaced by reading time
-    const file = Promise.race([load(novelVoice(story.hero, i)), new Promise<null>((r) => window.setTimeout(() => r(null), 5000))]);
+    const file = Promise.race([load(novelVoice(story.id, i)), new Promise<null>((r) => window.setTimeout(() => r(null), 5000))]);
     after(wait, () => {
       void file.then((b) => {
         if (mine !== token) return;
@@ -190,7 +188,7 @@ export function showGraphicNovel(host: HTMLElement, story: NovelStory, audio: No
     if (page > 0) show(steps.findIndex((s) => s.page === page - 1));
   };
   const onKey = (e: KeyboardEvent) => {
-    const act = ['Enter', 'Space', 'KeyZ', 'KeyX', 'ArrowRight'].includes(e.code) ? forward : e.code === 'ArrowLeft' ? back : e.code === 'Escape' ? finish : null;
+    const act = ['Enter', 'Space', 'KeyZ', 'KeyX', 'ArrowRight'].includes(e.code) ? forward : e.code === 'ArrowLeft' ? back : e.code === 'Escape' ? () => {} : null; // Esc: kept from the game behind
     if (!act) return;
     e.preventDefault();
     e.stopPropagation();
@@ -199,8 +197,7 @@ export function showGraphicNovel(host: HTMLElement, story: NovelStory, audio: No
   window.addEventListener('keydown', onKey, true);
   root.addEventListener('click', (e) => {
     const id = (e.target as HTMLElement).closest('button')?.id;
-    if (id === 'btn-skip-prologue') finish();
-    else if (id === 'btn-novel-prev') back();
+    if (id === 'btn-novel-prev') back();
     else forward();
   });
   const watch = window.setInterval(() => {

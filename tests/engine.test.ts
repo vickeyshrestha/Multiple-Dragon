@@ -77,7 +77,7 @@ beforeEach(() => {
   } as never);
   callbacks = {
     onGameOver: vi.fn(), onVictory: vi.fn(), onExitToMenu: vi.fn(), onGraphicsFilterChange: vi.fn(), onDevicesChanged: vi.fn(),
-    onToggleFullscreen: vi.fn(), onGraphicsSettingsChanged: vi.fn(), onStageReached: vi.fn(),
+    onToggleFullscreen: vi.fn(), onGraphicsSettingsChanged: vi.fn(), onStageReached: vi.fn(), onStory: vi.fn(),
   };
   engine = new BeatEmUpEngine(document.createElement('canvas'), new SpriteBank(), stub<SoundEngine>({ muted: true }), new GamePersistence(), callbacks);
   g = engine as unknown as Internals;
@@ -208,5 +208,56 @@ describe('local co-op', () => {
     g.loop(performance.now() + 50);
     expect(callbacks.onGameOver).not.toHaveBeenCalled();
     expect(engine.isPlaying).toBe(true);
+  });
+});
+
+describe('the story pages between the stages', () => {
+  type Told = { ufoAbduction: unknown; stageTransitionTimer: number; caveExtraction: unknown; stageIntroCutscene: unknown; currentStage: number; finishChitwanStage(): void; playFarewellVideo(): void; startShmupStage(kind?: string): void };
+  const t = () => engine as unknown as Told;
+  const told = () => callbacks.onStory.mock.calls.map((c) => c[0]);
+
+  it.each([
+    ['1-2', 1, (): void => { t().ufoAbduction = { x: 600, z: 500, timer: 11.79, heliX: 600, heliY: 100, bumpTriggered: true, blastTriggered: true }; }, undefined],
+    ['2-2', 2, (): void => { t().stageTransitionTimer = 0.01; }, '2-2'],
+    ['3-2', 3, (): void => { t().stageTransitionTimer = 0.01; }, '3-1'],
+  ] as const)('page %s comes after stage %i-1, and the stage only once it has been read', (page, stage, clear, kind) => {
+    start(stage, 1, 'kiran');
+    const fly = vi.spyOn(t(), 'startShmupStage').mockImplementation(() => {});
+    t().stageIntroCutscene = null;
+    clear();
+    for (let i = 0; i < 5; i++) g.update(1 / 30);
+    expect(told()).toEqual([page]);
+    expect(callbacks.onStory.mock.calls[0][1]).toBe('kiran');
+    expect(engine.isPlaying).toBe(false); // the game stands still
+    expect(fly).not.toHaveBeenCalled();
+    callbacks.onStory.mock.calls[0][2]();
+    expect(engine.isPlaying).toBe(true);
+    expect(fly).toHaveBeenCalledTimes(1);
+    expect(fly.mock.calls[0][0]).toBe(kind);
+  });
+  it('Chitwan leads to the page of the final stage; score and lives come along, and the stage counts as reached at once', () => {
+    start(4);
+    g.player.lives = 3;
+    g.player.score = 5000;
+    t().finishChitwanStage();
+    expect(told()).toEqual(['5']);
+    expect(callbacks.onStageReached).toHaveBeenLastCalledWith(5);
+    expect(t().currentStage).toBe(4);
+    callbacks.onStory.mock.calls[0][2]();
+    expect(t().currentStage).toBe(5);
+    expect(engine.isPlaying).toBe(true);
+    expect(g.player.lives).toBe(3);
+    expect(g.player.score).toBe(6500);
+  });
+  it('once the saucer has the three bosses: the ending stories, and only then the farewell video', () => {
+    start(5);
+    const film = vi.spyOn(t(), 'playFarewellVideo').mockImplementation(() => {});
+    t().stageIntroCutscene = null;
+    t().caveExtraction = { bodies: [], idx: 0, phase: 'fade', t: 0.29, ufoX: 0, ufoY: 0, fromX: 0, fromY: 0, flash: 0, sparkles: [] };
+    for (let i = 0; i < 4; i++) g.update(1 / 30);
+    expect(told()).toEqual(['ending']);
+    expect(film).not.toHaveBeenCalled();
+    callbacks.onStory.mock.calls[0][2]();
+    expect(film).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,7 +1,7 @@
 /**
  * The heroes' opening stories as noir graphic novels (shown by graphicNovel.ts).
  * Pictures: public/prologue/<panel>.webp, painted from the game's own art by scratch/paint_prologue.mjs (what is on
- * each is described in scratch/prologue_panels.mjs). Voices: public/audio/prologue/<hero>_<line>.m4a, one per line in
+ * each is described in scratch/prologue_panels.mjs). Voices: public/audio/prologue/<id>_<line>.m4a, one per line in
  * order, made by scratch/speak_prologue.mjs: run it again after changing a line.
  */
 export type NovelHero = 'saroj' | 'kiran' | 'manoj' | 'abhas';
@@ -31,11 +31,15 @@ export interface NovelPage {
   panels: NovelPanel[];
 }
 export interface NovelStory {
+  /** the first part of its voice files' names */
+  id: string;
   hero: NovelHero;
   part: string;
   title: string;
   bed: NovelBed;
   pages: NovelPage[];
+  /** on the button of the last picture (normally BEGIN) */
+  last?: string;
 }
 
 /** where the panels sit on a 1600 x 900 page: x, y, width, height */
@@ -48,6 +52,7 @@ export const NOVEL_LAYOUTS = {
 
 export const NOVELS: Record<NovelHero, NovelStory> = {
   saroj: {
+    id: 'saroj',
     hero: 'saroj',
     part: 'PART ONE',
     title: 'THE MOMO MENACE',
@@ -86,6 +91,7 @@ export const NOVELS: Record<NovelHero, NovelStory> = {
     ],
   },
   kiran: {
+    id: 'kiran',
     hero: 'kiran',
     part: 'PART TWO',
     title: 'THE MUAY THAI MENACE',
@@ -121,6 +127,7 @@ export const NOVELS: Record<NovelHero, NovelStory> = {
     ],
   },
   manoj: {
+    id: 'manoj',
     hero: 'manoj',
     part: 'PART THREE',
     title: 'NO CHELSEA ALLOWED',
@@ -157,6 +164,7 @@ export const NOVELS: Record<NovelHero, NovelStory> = {
     ],
   },
   abhas: {
+    id: 'abhas',
     hero: 'abhas',
     part: 'PART FOUR',
     title: 'THE STOLEN BULLET 350',
@@ -197,5 +205,5 @@ export const NOVELS: Record<NovelHero, NovelStory> = {
 export const NOVEL_BY_FIGHTER: Record<string, NovelHero> = { saroj: 'saroj', kiran: 'kiran', striker: 'manoj', khukuri: 'abhas' };
 
 export const novelImage = (p: NovelPanel): string => `/prologue/${p.img}.webp`;
-export const novelVoice = (hero: NovelHero, n: number): string => `/audio/prologue/${hero}_${String(n + 1).padStart(2, '0')}.m4a`;
+export const novelVoice = (id: string, n: number): string => `/audio/prologue/${id}_${String(n + 1).padStart(2, '0')}.m4a`;
 export const novelLines = (s: NovelStory): NovelLine[] => s.pages.flatMap((p) => p.panels.flatMap((q) => q.lines));

@@ -17,8 +17,9 @@ import { GamePersistence, getStoredPlayerName, setStoredPlayerName } from './sup
 import { FighterId, HighScoreRow, SavedSession } from './types';
 import { loadLocalStageSave, saveLocalStageProgress } from './stageSave';
 import { isNewerVersion } from './version';
+import { endingStories, stageChapter, type ChapterStage } from './chapterStory';
 import { showGraphicNovel } from './graphicNovel';
-import { NOVEL_BY_FIGHTER, NOVELS } from './prologueStory';
+import { NOVEL_BY_FIGHTER, NOVELS, type NovelHero, type NovelStory } from './prologueStory';
 
 interface DesktopUpdatePayload {
   status: 'checking' | 'available' | 'up-to-date' | 'downloading' | 'downloaded' | 'installing' | 'error';
@@ -433,6 +434,13 @@ const engine = new BeatEmUpEngine(canvas, sprites, sound, persistence, {
   },
   onToggleFullscreen: () => {
     void toggleFullscreen();
+  },
+  onStory: (story, hero, done) => {
+    const tell = story === 'ending' ? showEndingStories : (h: FighterId, go: () => void) => showStageChapter(story, h, go);
+    tell(hero, () => {
+      overlay.innerHTML = '';
+      done();
+    });
   },
   onStageReached: (stage) => {
     if (stage >= 2) {
@@ -922,9 +930,10 @@ function renderContinueStageScreen(focus?: StageNo): void {
   window.addEventListener('keydown', pressEnterListener);
 }
 
-/** CONTINUE, after the fighter select: straight into the stage (no character prologue) */
+/** CONTINUE, after the fighter select: the story page before the stage, then the stage */
 async function launchContinuedStage(st: StageNo): Promise<void> {
   clearPressEnterListener();
+  await stageStory(st);
   overlay.innerHTML = '';
   sound.unlockAllAudio();
   if (st === 1) await loadStage1();
@@ -975,6 +984,7 @@ function renderDevModeScreen(): void {
           <button id="dev-stage-4" class="arcade-btn">STAGE 4: CHITWAN</button>
           <button id="dev-stage-5" class="arcade-btn" style="border-color:#38bdf8;color:#38bdf8;">FINAL STAGE: HIMALAYAS</button>
           <button id="dev-stage-5-cave" class="arcade-btn" style="border-color:#22d3ee;color:#22d3ee;">FINAL STAGE PART 2: HIDDEN CAVE</button>
+          <button id="dev-ending" class="arcade-btn" style="border-color:#c084fc;color:#c084fc;">ENDING STORY</button>
           <button id="btn-dev-back" class="arcade-btn secondary">BACK TO MENU</button>
         </div>
       </div>
@@ -1003,6 +1013,7 @@ function renderDevModeScreen(): void {
   });
 
   const launchStage = async (stage: 1 | 2 | 3 | 4 | 5, startInIcyCave = false, shmup: false | '1-2' | '3-1' | '2-2' = false) => {
+    await stageStory(stage, startInIcyCave ? null : shmup);
     overlay.innerHTML = '';
     sound.unlockAllAudio();
     if (stage === 1 && !shmup && !startInIcyCave) await loadStage1();
@@ -1031,6 +1042,12 @@ function renderDevModeScreen(): void {
     if (shmup) engine.startShmupStage(shmup, shmup === '2-2'); // Stage 2-2 from Dev Mode: weapon / invuln / boss-warp keys
   };
 
+  document.getElementById('dev-ending')?.addEventListener('click', () => {
+    showEndingStories(selectedFighter, () => {
+      sound.playIntroMusic();
+      renderDevModeScreen();
+    });
+  });
   document.getElementById('dev-stage-1')?.addEventListener('click', () => { void launchStage(1); });
   document.getElementById('dev-stage-1-2')?.addEventListener('click', () => { void launchStage(1, false, '1-2'); });
   document.getElementById('dev-stage-2')?.addEventListener('click', () => { void launchStage(2); });
@@ -1764,7 +1781,33 @@ function loadStage1(): Promise<void> {
 
 /** The hero's opening story, told as a noir graphic novel. */
 function showCharacterPrologue(story: CharacterStory, onDone: () => void): void {
-  const novel = NOVELS[NOVEL_BY_FIGHTER[story.id] ?? 'saroj'];
+  tellNovel(NOVELS[novelHero(story.id)], onDone);
+}
+
+const novelHero = (fighter: string): NovelHero => NOVEL_BY_FIGHTER[fighter] ?? 'saroj';
+
+/** The page before a stage. */
+function showStageChapter(stage: ChapterStage, fighter: FighterId, onDone: () => void): void {
+  tellNovel(stageChapter(stage, novelHero(fighter)), onDone);
+}
+
+/** After the last boss: who the three thieves were, then the hero's own ending. */
+function showEndingStories(fighter: FighterId, onDone: () => void): void {
+  const [thieves, epilogue] = endingStories(novelHero(fighter));
+  tellNovel(thieves, () => tellNovel(epilogue, onDone));
+}
+
+/** The story that belongs in front of a stage picked from a menu (Stage 1-1: the hero's prologue; the cave: none). */
+function stageStory(stage: StageNo, air: false | '1-2' | '3-1' | '2-2' | null = false): Promise<void> {
+  return new Promise((go) => {
+    if (air === null) go();
+    else if (air) showStageChapter(air === '3-1' ? '3-2' : air, selectedFighter, go);
+    else if (stage === 1) showCharacterPrologue(CHARACTER_STORIES[selectedFighter], go);
+    else showStageChapter(({ 2: '2-1', 3: '3-1', 4: '4', 5: '5' } as const)[stage], selectedFighter, go);
+  });
+}
+
+function tellNovel(novel: NovelStory, onDone: () => void): void {
   sound.beginStory(); // no game music under the story; it stays off until the stage begins
   showGraphicNovel(overlay, novel, { context: () => sound.novelContext(), isMuted: () => sound.muted }, onDone);
 }
@@ -2354,8 +2397,7 @@ async function boot(): Promise<void> {
           const specialScreenBtn =
             document.getElementById('press-enter-bg') ||
             document.getElementById('btn-skip-credits') ||
-            // graphic novel: A turns to the next picture, Start leaves it
-            document.getElementById(g.startPressed ? 'btn-skip-prologue' : 'btn-novel-next');
+            document.getElementById('btn-novel-next'); // graphic novel: the next picture
           if (specialScreenBtn) {
             specialScreenBtn.click();
           } else {
@@ -2385,9 +2427,8 @@ async function boot(): Promise<void> {
             document.getElementById('btn-menu');
           if (backBtn) {
             backBtn.click();
-          } else if (document.getElementById('btn-skip-prologue')) {
-            renderFighterSelectScreen();
-            sound.playIntroMusic();
+          } else if (document.getElementById('btn-novel-next')) {
+            document.getElementById('btn-novel-prev')?.click(); // graphic novel: a page back
           } else if (document.getElementById('menu-story')) {
             renderPressEnterScreen();
           }
