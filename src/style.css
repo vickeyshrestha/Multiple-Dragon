@@ -4,6 +4,18 @@
   src: url('/fonts/bangers.woff2') format('woff2');
   font-display: swap;
 }
+/* graphic-novel prologue: captions (Comic Neue by Craig Rozynski, SIL OFL), titles (Special Elite by Astigmatic, Apache 2.0) */
+@font-face {
+  font-family: 'Comic Neue';
+  font-weight: 700;
+  src: url('/fonts/comic-neue-bold.woff2') format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Special Elite';
+  src: url('/fonts/special-elite.woff2') format('woff2');
+  font-display: swap;
+}
 :root {
   color-scheme: dark;
   --gold: #facc15;
@@ -895,110 +907,7 @@ body.desktop-app .arcade-shell {
   }
 }
 
-/* Star Wars-style Prologue Crawl */
-.prologue-stage {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  background: radial-gradient(circle at 50% 35%, #19132e 0%, #05040a 75%);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  pointer-events: auto;
-}
-
-.prologue-stars {
-  position: absolute;
-  inset: 0;
-  background-image:
-    radial-gradient(1.5px 1.5px at 14% 22%, #fff 60%, transparent 100%),
-    radial-gradient(1px 1px at 38% 12%, #fde68a 60%, transparent 100%),
-    radial-gradient(2px 2px at 67% 28%, #fff 50%, transparent 100%),
-    radial-gradient(1px 1px at 84% 18%, #e2e8f0 60%, transparent 100%),
-    radial-gradient(1.5px 1.5px at 26% 64%, #fff 60%, transparent 100%),
-    radial-gradient(1px 1px at 73% 71%, #fde68a 60%, transparent 100%),
-    radial-gradient(1.5px 1.5px at 51% 45%, #fff 50%, transparent 100%);
-  opacity: 0.8;
-  pointer-events: none;
-}
-
-.prologue-fade-top {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 36%;
-  background: linear-gradient(180deg, #05040a 18%, rgba(5, 4, 10, 0) 100%);
-  z-index: 2;
-  pointer-events: none;
-}
-
-.prologue-perspective {
-  width: min(760px, 92%);
-  height: 92%;
-  perspective: 340px;
-  overflow: hidden;
-  position: relative;
-  z-index: 1;
-}
-
-.prologue-crawl {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  transform-origin: 50% 100%;
-  transform: rotateX(24deg);
-  animation: starwars-crawl 27s linear forwards;
-  color: #facc15;
-  text-align: justify;
-  padding: 0 18px;
-}
-
-.prologue-crawl h2 {
-  font-family: 'Press Start 2P', monospace;
-  font-size: clamp(14px, 2.4vw, 22px);
-  text-align: center;
-  margin-bottom: 10px;
-  color: #fde047;
-  letter-spacing: 2px;
-}
-
-.prologue-crawl h3 {
-  font-family: 'Press Start 2P', monospace;
-  font-size: clamp(16px, 2.8vw, 26px);
-  text-align: center;
-  margin-bottom: 28px;
-  color: #facc15;
-}
-
-.prologue-crawl p {
-  font-family: 'Rajdhani', sans-serif;
-  font-weight: 700;
-  font-size: clamp(20px, 3vw, 28px);
-  line-height: 1.5;
-  margin-bottom: 24px;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
-}
-
-@keyframes starwars-crawl {
-  0% {
-    top: 96%;
-    transform: rotateX(24deg) translateZ(0);
-    opacity: 1;
-  }
-  88% {
-    opacity: 1;
-  }
-  100% {
-    top: -125%;
-    transform: rotateX(24deg) translateZ(-120px);
-    opacity: 0;
-  }
-}
-
+/* skip button of the credits */
 .prologue-skip-btn {
   position: absolute;
   bottom: 18px;
@@ -2695,4 +2604,242 @@ body.is-paused .touch-controls > :not(.pause-mini-btn) {
 }
 @media (max-width: 480px) {
   .comic-options .subtitle { display: none; }
+}
+
+/* ---------- graphic-novel prologue (graphicNovel.ts) ---------- */
+.gn-root {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  pointer-events: auto;
+  cursor: pointer;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  background: radial-gradient(ellipse at 50% 40%, #16161a 0%, #060607 75%);
+}
+.gn-book {
+  position: absolute;
+  /* the strip under the page belongs to the buttons */
+  --free: calc(100cqh - max(34px, 3.6cqh));
+  --u: min(1cqw, calc(var(--free) * 0.017778));
+  left: 50%;
+  top: calc((var(--free) - var(--u) * 56.25) / 2);
+  width: calc(var(--u) * 100);
+  aspect-ratio: 16 / 9;
+  transform: translateX(-50%);
+}
+.gn-page {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+.gn-page.on {
+  visibility: visible;
+}
+.gn-panel {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: var(--w);
+  height: var(--h);
+  opacity: 0;
+  transition: opacity 0.7s ease;
+}
+.gn-panel.on {
+  opacity: 1;
+}
+.gn-panel.now {
+  z-index: 2;
+}
+.gn-panel img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  box-sizing: border-box;
+  border: max(1.5px, calc(var(--u) * 0.24)) solid #e9e4d6;
+  outline: calc(var(--u) * 0.12) solid #000;
+  box-shadow: 0 calc(var(--u) * 0.5) calc(var(--u) * 1.6) rgba(0, 0, 0, 0.9);
+}
+.gn-line {
+  position: absolute;
+  z-index: 3;
+  width: max-content;
+  max-width: var(--lw);
+  box-sizing: border-box;
+  padding: 0.42em 0.7em 0.46em;
+  font: 700 max(11.5px, calc(var(--u) * 1.62)) / 1.24 'Comic Neue', 'Comic Sans MS', sans-serif;
+  color: #14110d;
+  background: linear-gradient(175deg, #f7f0dc, #e6dcc0);
+  border: max(1.5px, calc(var(--u) * 0.16)) solid #0b0a09;
+  box-shadow: calc(var(--u) * 0.25) calc(var(--u) * 0.25) 0 rgba(0, 0, 0, 0.65);
+  opacity: 0;
+  transition: opacity 0.35s ease 0.25s;
+}
+.gn-line.on {
+  opacity: 1;
+}
+.gn-tl, .gn-tr { top: calc(var(--u) * 0.9); }
+.gn-bl, .gn-br { bottom: calc(var(--u) * 0.9); }
+.gn-tl, .gn-bl { left: calc(var(--u) * 0.9); }
+.gn-tr, .gn-br { right: calc(var(--u) * 0.9); }
+.gn-shout {
+  padding: 0.75em 1.35em 0.8em;
+  font-size: max(13px, calc(var(--u) * 1.95));
+  text-align: center;
+  text-wrap: balance;
+  background: #fffdf5;
+  border-radius: 50%;
+}
+.gn-shout::after {
+  content: '';
+  position: absolute;
+  right: 14%;
+  bottom: -0.72em;
+  width: 1em;
+  height: 1em;
+  background: #fffdf5;
+  border: solid #0b0a09;
+  border-width: 0 max(1.5px, calc(var(--u) * 0.16)) max(1.5px, calc(var(--u) * 0.16)) 0;
+  transform: skewX(38deg);
+  clip-path: polygon(0 30%, 110% 0, 110% 110%, 0 30%);
+}
+.gn-shout.gn-bl::after {
+  bottom: auto;
+  top: -0.72em;
+  border-width: max(1.5px, calc(var(--u) * 0.16)) max(1.5px, calc(var(--u) * 0.16)) 0 0;
+  transform: skewX(-38deg);
+  clip-path: polygon(0 70%, 110% -10%, 110% 100%);
+}
+.gn-title {
+  position: absolute;
+  z-index: 5;
+  left: 5%;
+  bottom: 12%;
+  pointer-events: none;
+  font-family: 'Special Elite', 'Courier New', monospace;
+  color: #efe7d2;
+  text-shadow: 0 2px 10px #000, 0 0 40px #000;
+  opacity: 1;
+  transition: opacity 1.1s ease;
+}
+.gn-title span {
+  display: block;
+  font-size: clamp(12px, 2cqw, 28px);
+  letter-spacing: 0.34em;
+  color: #c43a2b;
+}
+.gn-title b {
+  display: block;
+  margin-top: 0.15em;
+  font-weight: 400;
+  font-size: clamp(21px, 5cqw, 78px);
+  line-height: 1.05;
+}
+.gn-title.gn-gone {
+  opacity: 0;
+}
+.gn-bar {
+  position: absolute;
+  z-index: 6;
+  right: max(12px, 2.6cqw, env(safe-area-inset-right));
+  bottom: max(5px, 1cqh);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gn-btn {
+  font: 400 clamp(11px, 1.15cqw, 18px) / 1 'Special Elite', 'Courier New', monospace;
+  color: #efe7d2;
+  background: rgba(8, 8, 9, 0.82);
+  border: 1px solid rgba(233, 228, 214, 0.55);
+  padding: 0.75em 1em 0.6em;
+  min-height: 32px;
+  cursor: pointer;
+}
+.gn-btn:hover,
+.gn-btn:focus-visible {
+  background: #efe7d2;
+  color: #0b0a09;
+}
+.gn-btn:disabled {
+  opacity: 0.3;
+  pointer-events: none;
+}
+.gn-next.gn-wait {
+  background: #a8281c;
+  border-color: #efe7d2;
+  color: #fff;
+}
+.gn-count {
+  font: 400 clamp(11px, 1.1cqw, 17px) / 1 'Special Elite', monospace;
+  color: #b9b19c;
+  padding: 0 4px;
+}
+/* upright screens: one picture at a time, its caption underneath */
+@container (max-aspect-ratio: 1/1) {
+  .gn-book {
+    width: 100cqw;
+    height: 100cqh;
+    top: 0;
+    aspect-ratio: auto;
+    --u: 1.7cqw;
+  }
+  .gn-panel {
+    left: 50%;
+    top: 9cqh;
+    width: min(94cqw, calc(56cqh * var(--r, 2)));
+    height: auto;
+    aspect-ratio: var(--a);
+    transform: translateX(-50%);
+  }
+  .gn-panel.gn-high {
+    width: auto;
+    height: 56cqh;
+  }
+  .gn-panel.on:not(.now) {
+    opacity: 0;
+  }
+  .gn-line,
+  .gn-line.gn-tl,
+  .gn-line.gn-tr,
+  .gn-line.gn-bl,
+  .gn-line.gn-br {
+    inset: auto;
+    top: calc(100% + 3cqh);
+    left: 50%;
+    transform: translateX(-50%);
+    width: 90cqw;
+    max-width: none;
+    font-size: clamp(16px, 4.6cqw, 30px);
+  }
+  .gn-line.on:not(.now) {
+    opacity: 0;
+    transition: none;
+  }
+  .gn-shout {
+    border-radius: 2em;
+  }
+  .gn-shout::after,
+  .gn-shout.gn-bl::after {
+    display: none;
+  }
+  .gn-title {
+    bottom: 14%;
+  }
+  .gn-title b {
+    font-size: 9cqw;
+  }
+  .gn-bar {
+    left: 0;
+    right: 0;
+    bottom: max(14px, 2.5cqh);
+    justify-content: center;
+  }
+  .gn-btn {
+    font-size: 14px;
+    min-height: 42px;
+  }
 }

@@ -10,7 +10,6 @@ export interface CharacterStory {
   portraitPath: string;
   prologueTitle: string;
   prologueSubtitle: string;
-  prologueParagraphs: string[];
   stage1ArrivalTitle: string;
   stage1ArrivalText: string;
   stage2ArrivalTitle: string;
@@ -52,12 +51,6 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
     portraitPath: '/portraits/saroj.jpg',
     prologueTitle: 'EPISODE I',
     prologueSubtitle: 'THE MOMO MENACE',
-    prologueParagraphs: [
-      'It is a chaotic time for Kathmandu.',
-      'Peacefully sipping a Tim Hortons double-double in Canada, brave street brawler SAROJ hears shocking news: his ex UNNATI has allegedly been kidnapped!',
-      'Even worse—she still has his favorite olive bomber jacket AND never paid him back for two plates of buff momos.',
-      'Booking the cheapest economy flight with three suspicious layovers, SAROJ flies back to Nepal to clean up the streets and get answers...',
-    ],
     stage1ArrivalTitle: 'TOUCHDOWN: KATHMANDU (FROM CANADA)',
     stage1ArrivalText:
       'Three economy layovers and zero sleep later, Saroj lands at Tribhuvan Airport! Time to clean up Kathmandu and get his olive jacket back!',
@@ -149,11 +142,6 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
     portraitPath: '/portraits/kiran.jpg',
     prologueTitle: 'EPISODE II',
     prologueSubtitle: 'THE MUAY THAI MENACE',
-    prologueParagraphs: [
-      'After six intense weeks of Muay Thai training in Bangkok (and eating way too much mango sticky rice), KIRAN returns to Nepal.',
-      'Stepping off the bus at Ratnapark, he discovers Kathmandu and Pokhara overrun by suspiciously identical guys wearing maroon kurtas.',
-      'Nobody messes with his city, his gym membership, or his evening chiya spot—so KIRAN wraps his knuckles and throws flying kicks into action...',
-    ],
     stage1ArrivalTitle: 'ARRIVAL: KATHMANDU',
     stage1ArrivalText:
       'Fresh off his flight from Bangkok Muay Thai camp, Kiran touches down in Kathmandu ready to test his eight limbs on the streets!',
@@ -234,10 +222,6 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
     portraitPath: '/portraits/striker.jpg?v=2',
     prologueTitle: 'EPISODE III',
     prologueSubtitle: 'NO CHELSEA ALLOWED IN NEPAL',
-    prologueParagraphs: [
-      'A die-hard Liverpool FC fan, MANOJ hates only two things: early-morning alarms and Chelsea FC.',
-      'When aliens clone his own brother Vickey Dai and make the clones wear blue Chelsea scarves, MANOJ laces up his studded boots for revenge!',
-    ],
     stage1ArrivalTitle: 'KICKOFF: KATHMANDU (YNWA!)',
     stage1ArrivalText:
       'Manoj touches down in Kathmandu in full Liverpool red! Word is his brother Vickey got cloned by Chelsea-loving aliens—time to clean the streets!',
@@ -318,11 +302,6 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
     portraitPath: '/portraits/khukuri.jpg',
     prologueTitle: 'EPISODE IV',
     prologueSubtitle: 'THE STOLEN BULLET 350',
-    prologueParagraphs: [
-      'Rocking his 1990s Miami Vice City palm-leaf beach shirt, Abhas Dhaubanjar parked his prized blue Royal Enfield Bullet 350cc outside a Thamel momo stall.',
-      'Two minutes later, a gang of Vickey clones hotwired his Bullet and sped off—leaving only tire marks and a half-eaten plate of buff momos.',
-      'Drawing his gleaming ancestral Nepalese Khukuri, Abhas hits the streets of Nepal to carve through every clone and bring his Bullet home!',
-    ],
     stage1ArrivalTitle: 'KATHMANDU: BULLET HUNT',
     stage1ArrivalText:
       'Miami beach shirt crisp, steel Khukuri drawn! Someone in Kathmandu is riding Abhas Dhaubanjar’s stolen Royal Enfield Bullet 350cc—and they are about to regret it!',

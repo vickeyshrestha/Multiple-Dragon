@@ -275,6 +275,11 @@ export class SoundEngine {
     return this.ctx;
   }
 
+  /** For the graphic-novel prologue, which mixes its own voice, score and weather (null while muted). */
+  public novelContext(): AudioContext | null {
+    return this.ensureCtx();
+  }
+
   private createBgmTrack(src: string, volume: number, fallbackSrc?: string): HTMLAudioElement {
     const el = new Audio(src);
     el.loop = true;

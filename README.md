@@ -14,7 +14,7 @@
 
 ## Playable Heroes
 
-Every hero features a 4-panel animated comic prologue, custom stage dialogue, and distinct combat mechanics:
+Every hero features a narrated noir graphic-novel prologue, custom stage dialogue, and distinct combat mechanics:
 
 1. **Saroj** — A street brawler flying back from Canada on three economy layovers to recover his favorite olive bomber jacket and unpaid momo tab.
 2. **Kiran** — Fresh off six weeks of Muay Thai training in Bangkok, armed with heavy elbows and flying kicks.
