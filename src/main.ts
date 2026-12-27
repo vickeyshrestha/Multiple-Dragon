@@ -524,12 +524,11 @@ function renderPressEnterScreen(film?: HTMLVideoElement): void {
   const screen = document.getElementById('press-enter-bg') as HTMLElement;
   let running: TitleFilm | null = null;
   if (film) {
-    sound.setMusicDuck(0.4); // wing beats and the roar over the theme
-    running = runTitleFilm(screen, film, { muted: sound.muted, onEnd: () => sound.setMusicDuck(1) });
+    running = runTitleFilm(screen, film, { songWaiting: !sound.muted && !sound.isIntroPlaying() });
   }
 
   const proceed = (e?: Event) => {
-    if (running?.press(e?.isTrusted ?? false)) return; // still the film: sound on, or skip
+    if (running?.press(e?.isTrusted ?? false)) return; // the film cannot be skipped
     clearPressEnterListener();
     if (!sound.isIntroPlaying()) sound.playIntroMusic();
     sound.playGoChime();

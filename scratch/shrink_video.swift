@@ -1,9 +1,9 @@
 // Re-encodes a video as H.264 / AAC at a chosen bitrate, header first so browsers can start it while it loads.
-// swift shrink_video.swift <in.mp4> <out.mp4> <video kbit/s> <audio kbit/s>        (macOS)
+// swift shrink_video.swift <in.mp4> <out.mp4> <video kbit/s> <audio kbit/s, 0 = no sound>        (macOS)
 import AVFoundation
 let a = CommandLine.arguments, src = AVURLAsset(url: URL(fileURLWithPath: a[1])), out = URL(fileURLWithPath: a[2])
 try? FileManager.default.removeItem(at: out)
-let v = src.tracks(withMediaType: .video)[0], s = src.tracks(withMediaType: .audio).first
+let v = src.tracks(withMediaType: .video)[0], s = a[4] == "0" ? nil : src.tracks(withMediaType: .audio).first
 let rd = try AVAssetReader(asset: src), wr = try AVAssetWriter(outputURL: out, fileType: .mp4)
 wr.shouldOptimizeForNetworkUse = true
 let vo = AVAssetReaderTrackOutput(track: v, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]); rd.add(vo)

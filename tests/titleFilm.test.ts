@@ -1,17 +1,18 @@
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prepareTitleFilm, runTitleFilm, TITLE_FILM_URL, type TitleFilm } from '../src/titleFilm';
 
+const FILE = `public${TITLE_FILM_URL.split('?')[0]}`;
+
 describe('opening film', () => {
-  let screen: HTMLElement, video: HTMLVideoElement, film: TitleFilm, allowSound: boolean;
-  let onEnd: ReturnType<typeof vi.fn<() => void>>;
+  let screen: HTMLElement, video: HTMLVideoElement, film: TitleFilm;
   const state = { t: 0, moving: true };
-  const begin = async (muted = false) => {
+  const begin = async (songWaiting = false) => {
     video = prepareTitleFilm();
     Object.defineProperty(video, 'currentTime', { get: () => state.t });
     Object.defineProperty(video, 'duration', { get: () => 10 });
     Object.defineProperty(video, 'ended', { get: () => state.t >= 10 });
-    film = runTitleFilm(screen, video, { muted, onEnd });
+    film = runTitleFilm(screen, video, { songWaiting });
     await vi.advanceTimersByTimeAsync(0);
   };
   const run = async (s: number) => {
@@ -23,14 +24,10 @@ describe('opening film', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     Object.assign(state, { t: 0, moving: true });
-    allowSound = true;
-    onEnd = vi.fn<() => void>();
     screen = document.body.appendChild(document.createElement('div'));
     vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
     vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
-    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
-      return allowSound || this.muted ? Promise.resolve() : Promise.reject(new Error('NotAllowedError'));
-    });
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
   });
   afterEach(() => {
     screen.remove();
@@ -45,43 +42,40 @@ describe('opening film', () => {
     expect(screen.classList.contains('filming')).toBe(true);
     await run(1.2);
     expect(screen.classList.contains('filming')).toBe(false);
-    expect(onEnd).not.toHaveBeenCalled();
     await run(3);
-    expect(onEnd).toHaveBeenCalledTimes(1);
     expect(screen.querySelector('video')).toBeNull();
     expect(film.press(true)).toBe(false); // the press now starts the game
   });
-  it('a press skips it', async () => {
+  it('cannot be skipped: no press gets through before its end', async () => {
     await begin();
-    await run(2);
-    expect(film.press(true)).toBe(true);
-    expect(screen.classList.contains('filming')).toBe(false);
+    for (let i = 0; i < 9; i++) {
+      await run(1);
+      expect(film.press(i % 2 === 0)).toBe(true);
+    }
+    expect(state.t).toBeLessThan(10);
+    expect(screen.classList.contains('film-on')).toBe(true);
+    await run(1.5);
     expect(film.press(true)).toBe(false);
-    expect(onEnd).toHaveBeenCalledTimes(1);
   });
-  it('where the browser forbids sound it runs silently; the first press turns the sound on, the second skips', async () => {
-    allowSound = false;
+  it('makes no sound of its own', async () => {
     await begin();
     expect(video.muted).toBe(true);
-    expect(screen.textContent).toContain('SOUND');
+    expect(readFileSync(FILE).includes('mp4a')).toBe(false); // no sound track in the file either
     await run(1);
-    allowSound = true;
-    expect(film.press(true)).toBe(true);
-    expect(video.muted).toBe(false);
-    expect(screen.classList.contains('filming')).toBe(true);
     film.press(true);
-    expect(screen.classList.contains('filming')).toBe(false);
-  });
-  it('a controller press skips even a silent film, as it may not turn sound on', async () => {
-    allowSound = false;
-    await begin();
-    film.press(false);
-    expect(screen.classList.contains('filming')).toBe(false);
-  });
-  it('stays silent when the player has muted the game', async () => {
-    await begin(true);
     expect(video.muted).toBe(true);
-    expect(screen.textContent).toContain('SKIP');
+  });
+  it('asks for a tap only where the browser holds the song back, and that tap does not end the film', async () => {
+    await begin();
+    expect(screen.textContent).toBe('');
+    screen.replaceChildren();
+    await begin(true);
+    expect(screen.textContent).toContain('SOUND');
+    film.press(false); // a controller cannot start the song
+    expect(screen.textContent).toContain('SOUND');
+    expect(film.press(true)).toBe(true);
+    expect(screen.textContent).toBe('');
+    expect(screen.classList.contains('filming')).toBe(true);
   });
   it.each([['never starts', 0], ['gets stuck', 3]])('a film that %s does not hold up the game', async (_, s) => {
     await begin();
@@ -89,10 +83,9 @@ describe('opening film', () => {
     state.moving = false;
     await run(3.5);
     expect(screen.classList.contains('filming')).toBe(false);
-    expect(onEnd).toHaveBeenCalledTimes(1);
   });
   it('is a reasonable download', () => {
-    expect(statSync(`public${TITLE_FILM_URL}`).size).toBeLessThan(4_000_000);
+    expect(statSync(FILE).size).toBeLessThan(4_000_000);
     expect(statSync('public/title-bg.jpg').size).toBeLessThan(400_000);
   });
 });
