@@ -5,6 +5,7 @@
  *
  * The film has no sound of its own: the title song plays over it. Browsers refuse the song before the first tap or key
  * press; that press starts it (audio.ts). The film cannot be skipped: until its end no press reaches the title screen.
+ * It is shown as on a Sony Trinitron (`.film-crt` over it, style.css), whatever screen filter the player has chosen.
  * Only a film that does not start or gets stuck is left out.
  */
 export const TITLE_FILM_URL = '/video/title_dragons.mp4?v=2';
@@ -37,7 +38,9 @@ export function runTitleFilm(screen: HTMLElement, video: HTMLVideoElement, opts:
   const hint = document.createElement('div');
   hint.className = 'tap-sound-hint title-film-hint';
   hint.textContent = 'TAP / CLICK FOR SOUND';
-  screen.append(video);
+  const crt = document.createElement('div');
+  crt.className = 'film-crt';
+  screen.append(video, crt);
   if (opts.songWaiting) screen.append(hint);
   let revealed = false;
   let over = false;
@@ -59,10 +62,12 @@ export function runTitleFilm(screen: HTMLElement, video: HTMLVideoElement, opts:
     reveal();
     if (quick) screen.classList.add('film-quick');
     video.classList.add('gone');
+    crt.classList.add('gone');
     screen.classList.remove('film-on');
     window.setTimeout(() => {
       video.pause();
       video.remove();
+      crt.remove();
       video.removeAttribute('src');
       video.load(); // gives the decoder back (phones have few)
     }, quick ? 500 : 1600);

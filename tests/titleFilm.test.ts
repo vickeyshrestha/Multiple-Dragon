@@ -68,6 +68,12 @@ describe('opening film', () => {
     await run(1.5);
     expect(film.press(true)).toBe(false);
   });
+  it('is shown through the Trinitron, which goes with the film', async () => {
+    await begin();
+    expect(video.nextElementSibling?.className).toBe('film-crt');
+    await run(13);
+    expect(screen.querySelector('.film-crt')).toBeNull();
+  });
   it('makes no sound of its own', async () => {
     await begin();
     expect(video.muted).toBe(true);
