@@ -5,7 +5,7 @@ import { drawStoneKerb } from './stoneKerb';
 import { beginSkyFrame, drawSkyBalloons, drawSkyPlanes } from './skyTraffic';
 import { GlowColorKey, stampAdditiveGlow } from './sprites';
 import { getGraphicsSettings } from './graphicsSettings';
-import { drawNewariHouse, HOUSES, type HouseKind } from './newariHouses';
+import { drawNewariHouse, eavesLine, HOUSES, type HouseKind } from './newariHouses';
 import { fillTexturedWall, wallTexForIndex, type WallTex } from './wallTextures';
 
 export const WORLD_WIDTH = 9600;
@@ -731,13 +731,13 @@ function drawPalaceDistrict(
 }
 
 /** The neon name on a painted Newari shop's signboard, and the coloured bulbs under its eaves. */
-function drawHouseLights(ctx: CanvasRenderingContext2D, kind: HouseKind, cx: number, base: number, label: string, time: number, seed: number): void {
+function drawHouseLights(ctx: CanvasRenderingContext2D, kind: HouseKind, cx: number, base: number, label: string, time: number, seed: number, lakeViewW = 0): void {
   const at = (HOUSES[kind] as { sign?: { x: number; y: number } }).sign;
   if (!at) return;
-  const { neonCol, glowKey, neonPower } = neonSign(label, time, '#f59e0b', false);
+  const { neonColors, glowKeys, colorIdx, neonCol, glowKey, neonPower } = neonSign(label, time, '#f59e0b', lakeViewW > 0);
   const on = neonPower > 0.3;
   const nepali = /[\u0900-\u097F]/.test(label);
-  const w = 128;
+  const w = label.length > 16 ? 152 : 128;
   const h = 20;
   const x = cx + at.x - w / 2;
   const y = base - at.y - h / 2;
@@ -752,6 +752,33 @@ function drawHouseLights(ctx: CanvasRenderingContext2D, kind: HouseKind, cx: num
   ctx.fillStyle = on ? (nepali ? '#ffffff' : '#fef08a') : '#64748b';
   ctx.textAlign = 'center';
   ctx.fillText(label, cx + at.x, base - at.y + 4.5, w - 10);
+  if (lakeViewW > 0) {
+    // Pokhara's night life: a neon tube along the eaves, and an OPEN sign under the awning
+    const tube = (colorIdx + 2) % neonColors.length;
+    const line = eavesLine(cx, base, lakeViewW);
+    stampAdditiveGlow(ctx, glowKeys[tube], cx, line[1][1], 118, 20, 0.3);
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    line.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+    ctx.strokeStyle = neonColors[tube];
+    ctx.lineWidth = 3.4;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    stampAdditiveGlow(ctx, 'amber', cx, base - 38, 104, 46, 0.26); // lamp light out of the open shopfront
+    const ox = cx + 56;
+    const oy = base - 58;
+    stampAdditiveGlow(ctx, glowKey, ox, oy, 26, 14, 0.28 * neonPower);
+    ctx.fillStyle = '#090d16';
+    ctx.fillRect(ox - 17, oy - 7, 34, 14);
+    ctx.strokeStyle = neonCol;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(ox - 17, oy - 7, 34, 14);
+    ctx.font = 'bold 8px sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('OPEN', ox, oy + 3);
+  }
   ctx.restore();
   drawStringLights(ctx, cx - 92, base - 163, 184, time, seed);
 }
@@ -2284,20 +2311,24 @@ function drawPokharaLakeside(
   }
 
   // Pokhara Lakeside Shops & Landmarks (with blinking Devanagari & English neon signs)
-  const shops = [
-    { x: 260, w: 230, h: 118, sign: 'म:म: हाउस', wall: '#7c2d12', awning: '#facc15' },
-    { x: 980, w: 220, h: 110, sign: 'FEWA BOAT RENTALS', wall: '#075985', awning: '#38bdf8' },
-    { x: 1780, w: 240, h: 122, sign: 'चिया पसल', wall: '#14532d', awning: '#fb923c' },
-    { x: 2640, w: 225, h: 114, sign: 'होटल नेपाल', wall: '#581c87', awning: '#fde047' },
-    { x: 3520, w: 240, h: 120, sign: 'किराना पसल', wall: '#7f1d1d', awning: '#22c55e' },
-    { x: 4320, w: 230, h: 116, sign: 'LAKESIDE CAFE & MOMOS', wall: '#1e3a8a', awning: '#facc15' },
-    { x: 5300, w: 235, h: 118, sign: 'मिठाई पसल', wall: '#3b0764', awning: '#ec4899' },
-    { x: 6350, w: 230, h: 115, sign: 'POKHARA BAKERY', wall: '#14532d', awning: '#fde047' },
-    { x: 7150, w: 225, h: 116, sign: 'ANNAPURNA SOUVENIRS', wall: '#7c2d12', awning: '#38bdf8' },
+  const shops: Array<{ x: number; kind: HouseKind; w: number; h: number; sign: string; wall: string; awning: string }> = [
+    { x: 260, kind: 'lakeMomo', w: 230, h: 118, sign: 'म:म: हाउस', wall: '#7c2d12', awning: '#facc15' },
+    { x: 980, kind: 'lakeBoats', w: 220, h: 110, sign: 'FEWA BOAT RENTALS', wall: '#075985', awning: '#38bdf8' },
+    { x: 1780, kind: 'lakeTea', w: 240, h: 122, sign: 'चिया पसल', wall: '#14532d', awning: '#fb923c' },
+    { x: 2640, kind: 'lakeHotel', w: 225, h: 114, sign: 'होटल नेपाल', wall: '#581c87', awning: '#fde047' },
+    { x: 3520, kind: 'lakeGrocery', w: 240, h: 120, sign: 'किराना पसल', wall: '#7f1d1d', awning: '#22c55e' },
+    { x: 4320, kind: 'lakeCafe', w: 230, h: 116, sign: 'LAKESIDE CAFE & MOMOS', wall: '#1e3a8a', awning: '#facc15' },
+    { x: 5300, kind: 'lakeSweets', w: 235, h: 118, sign: 'मिठाई पसल', wall: '#3b0764', awning: '#ec4899' },
+    { x: 6350, kind: 'lakeBakery', w: 230, h: 115, sign: 'POKHARA BAKERY', wall: '#14532d', awning: '#fde047' },
+    { x: 7150, kind: 'lakeSouvenirs', w: 225, h: 116, sign: 'ANNAPURNA SOUVENIRS', wall: '#7c2d12', awning: '#38bdf8' },
   ];
   shops.forEach((s, i) => {
     const sx = s.x - cameraX;
     if (sx + s.w < -60 || sx > viewW + 60) return;
+    if (drawNewariHouse(ctx, s.kind, sx + 108, base, viewW, 'night')) {
+      drawHouseLights(ctx, s.kind, sx + 108, base, s.sign, time, s.x, viewW);
+      return;
+    }
     drawNepaliShop(ctx, sx, base, s.sign, s.wall, s.awning, time, true, wallTexForIndex(i));
   });
 

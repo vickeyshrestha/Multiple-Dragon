@@ -1,7 +1,7 @@
-import { existsSync, statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as preload from '../src/texturePreload';
-import { drawNewariHouse, HOUSE_H, HOUSE_W, HOUSES, NEWARI_HOUSES_URL, visibleSide, type HouseKind } from '../src/newariHouses';
+import { drawNewariHouse, eavesLine, HOUSE_H, HOUSE_W, HOUSES, LAKESIDE_HOUSES_URL, NEWARI_HOUSES_URL, visibleSide, type HouseKind } from '../src/newariHouses';
 
 /** a canvas that keeps the place of every picture corner on screen */
 function recorder() {
@@ -25,7 +25,7 @@ function recorder() {
   return { ctx: ctx as unknown as CanvasRenderingContext2D, box, src, depth: () => stack.length };
 }
 
-describe('painted Newari houses of stage 1-1', () => {
+describe('painted houses of stages 1-1, 2-1 and 3-1', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('shows the side that faces the middle of the screen', () => {
@@ -69,8 +69,24 @@ describe('painted Newari houses of stage 1-1', () => {
     drawNewariHouse(r.ctx, 'hotel', 150, 417, 1280);
     expect(r.ctx.fill).not.toHaveBeenCalled();
   });
+  it('takes the lakeside shops from the Pokhara picture, the others from the Kathmandu one', () => {
+    const get = vi.spyOn(preload, 'getPreloadedImage').mockReturnValue(null);
+    for (const kind of Object.keys(HOUSES) as HouseKind[]) {
+      drawNewariHouse(recorder().ctx, kind, 300, 417, 1280);
+      expect(get).toHaveBeenLastCalledWith(kind.startsWith('lake') ? LAKESIDE_HOUSES_URL : NEWARI_HOUSES_URL);
+    }
+  });
+  it('runs the neon tube along the front and round to the visible side', () => {
+    const left = eavesLine(150, 417, 1280), middle = eavesLine(640, 417, 1280), right = eavesLine(1130, 417, 1280);
+    expect([left.length, middle.length, right.length]).toEqual([3, 2, 3]);
+    for (const line of [left, middle, right]) line.forEach((p, i) => i && expect(p[0]).toBeGreaterThan(line[i - 1][0]));
+    expect(left[2][1]).toBeGreaterThan(left[1][1]);
+    expect(right[0][1]).toBeGreaterThan(right[1][1]);
+  });
   it('is loaded with the stage and is a small download', () => {
-    expect(existsSync(`public${NEWARI_HOUSES_URL}`)).toBe(true);
-    expect(statSync(`public${NEWARI_HOUSES_URL}`).size).toBeLessThan(600_000);
+    const source = readFileSync('src/texturePreload.ts', 'utf8');
+    expect(source).toMatch(/^ {2}1: .*newari_houses\.webp/m);
+    for (const stage of [2, 3]) expect(source).toMatch(new RegExp(`^ {2}${stage}: .*lakeside_houses\\.webp`, 'm'));
+    for (const url of [NEWARI_HOUSES_URL, LAKESIDE_HOUSES_URL]) expect(statSync(`public${url}`).size).toBeLessThan(600_000);
   });
 });
