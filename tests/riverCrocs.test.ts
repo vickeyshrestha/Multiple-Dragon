@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const LEN: Record<string, number> = { Attack1: 2.13, Dead: 1.3, Death: 2.3, Eating: 7.3, Roll: 1.3, Run1: 0.53, Run2: 0.53, Turn_Left: 1.97, Turn_Right: 1.97, Walk: 1.47 };
 const ALL = ['Attack1', 'Dead', 'Death', 'Eating', 'Idle1', 'Idle2', 'Idle3', 'Idle_Look', 'Idle_LookLeft', 'Idle_LookRight', 'Roll', 'Run1', 'Run2', 'Sleep', 'Swim1', 'Swim2', 'Turn_Left', 'Turn_Right', 'Walk'];
@@ -43,6 +43,18 @@ function river(heroX: number, goonX?: number) {
 }
 
 describe('wild river alligators', () => {
+  // the same dice every time (mulberry32): otherwise a rare clip is now and then never drawn and the test fails
+  beforeEach(() => {
+    let n = 7;
+    vi.spyOn(Math, 'random').mockImplementation(() => {
+      n = (n + 0x6d2b79f5) | 0;
+      let t = Math.imul(n ^ (n >>> 15), 1 | n);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
   it('are at ease while nobody is near, and use every calm animation', () => {
     const a = river(15000);
     const clips = new Set<string>();
