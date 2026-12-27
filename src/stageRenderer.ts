@@ -5,6 +5,7 @@ import { drawStoneKerb } from './stoneKerb';
 import { beginSkyFrame, drawSkyBalloons, drawSkyPlanes } from './skyTraffic';
 import { GlowColorKey, stampAdditiveGlow } from './sprites';
 import { getGraphicsSettings } from './graphicsSettings';
+import { drawNewariHouse, HOUSES, type HouseKind } from './newariHouses';
 import { fillTexturedWall, wallTexForIndex, type WallTex } from './wallTextures';
 
 export const WORLD_WIDTH = 9600;
@@ -634,18 +635,22 @@ function drawPalaceDistrict(
   });
 
   // Nepali Shops along the street (with blinking Devanagari & English neon signs)
-  const shops = [
-    { x: 420, name: 'चिया पसल', color: '#9a3412', awning: '#f59e0b' },
-    { x: 1180, name: 'म:म: हाउस', color: '#7f1d1d', awning: '#dc2626' },
-    { x: 2150, name: 'किराना पसल', color: '#1e3a8a', awning: '#eab308' },
-    { x: 3050, name: 'होटल नेपाल', color: '#78350f', awning: '#ef4444' },
-    { x: 4050, name: 'मिठाई पसल', color: '#4c1d95', awning: '#facc15' },
-    { x: 5350, name: 'THAMEL BOOKS', color: '#0f766e', awning: '#f59e0b' },
-    { x: 6450, name: 'HIMALAYAN HERBS', color: '#166534', awning: '#ef4444' },
+  const shops: Array<{ x: number; kind: HouseKind; name: string; color: string; awning: string }> = [
+    { x: 420, kind: 'tea', name: 'चिया पसल', color: '#9a3412', awning: '#f59e0b' },
+    { x: 1180, kind: 'momo', name: 'म:म: हाउस', color: '#7f1d1d', awning: '#dc2626' },
+    { x: 2150, kind: 'grocery', name: 'किराना पसल', color: '#1e3a8a', awning: '#eab308' },
+    { x: 3050, kind: 'hotel', name: 'होटल नेपाल', color: '#78350f', awning: '#ef4444' },
+    { x: 4050, kind: 'sweets', name: 'मिठाई पसल', color: '#4c1d95', awning: '#facc15' },
+    { x: 5350, kind: 'books', name: 'THAMEL BOOKS', color: '#0f766e', awning: '#f59e0b' },
+    { x: 6450, kind: 'herbs', name: 'HIMALAYAN HERBS', color: '#166534', awning: '#ef4444' },
   ];
   shops.forEach((sh, i) => {
     const sx = sh.x - cameraX;
-    if (sx + 240 < 0 || sx > viewW) return;
+    if (sx + 280 < 0 || sx - 60 > viewW) return;
+    if (drawNewariHouse(ctx, sh.kind, sx + 108, base, viewW)) {
+      drawHouseLights(ctx, sh.kind, sx + 108, base, sh.name, time, sh.x);
+      return;
+    }
     drawNepaliShop(ctx, sx, base, sh.name, sh.color, sh.awning, time, false, wallTexForIndex(i));
   });
 
@@ -723,6 +728,63 @@ function drawPalaceDistrict(
   if (palaceX < viewW + 200 && palaceX + 1250 > -200) {
     drawNarayanhitiPalace(ctx, palaceX, base, time, cameraX >= 7250, palaceImg);
   }
+}
+
+/** The neon name on a painted Newari shop's signboard, and the coloured bulbs under its eaves. */
+function drawHouseLights(ctx: CanvasRenderingContext2D, kind: HouseKind, cx: number, base: number, label: string, time: number, seed: number): void {
+  const at = (HOUSES[kind] as { sign?: { x: number; y: number } }).sign;
+  if (!at) return;
+  const { neonCol, glowKey, neonPower } = neonSign(label, time, '#f59e0b', false);
+  const on = neonPower > 0.3;
+  const nepali = /[\u0900-\u097F]/.test(label);
+  const w = 128;
+  const h = 20;
+  const x = cx + at.x - w / 2;
+  const y = base - at.y - h / 2;
+  ctx.save();
+  ctx.fillStyle = '#090d16';
+  ctx.fillRect(x, y, w, h);
+  if (on) stampAdditiveGlow(ctx, glowKey, cx + at.x, base - at.y, 84, 24, 0.34 * neonPower);
+  ctx.strokeStyle = on ? neonCol : '#334155';
+  ctx.lineWidth = 2.2;
+  ctx.strokeRect(x, y, w, h);
+  ctx.font = nepali ? 'bold 13px "Noto Sans Devanagari", "Mangal", "Rajdhani", sans-serif' : 'bold 12px "Rajdhani", sans-serif';
+  ctx.fillStyle = on ? (nepali ? '#ffffff' : '#fef08a') : '#64748b';
+  ctx.textAlign = 'center';
+  ctx.fillText(label, cx + at.x, base - at.y + 4.5, w - 10);
+  ctx.restore();
+  drawStringLights(ctx, cx - 92, base - 163, 184, time, seed);
+}
+
+/** Colour and flicker of a shop's neon sign: slow blinking, or steady with now and then an electrical flicker. */
+function neonSign(label: string, time: number, awningColor: string, isPokhara: boolean) {
+  const neonColors = ['#ec4899', '#38bdf8', '#22c55e', '#facc15', '#ef4444'];
+  const glowKeys: GlowColorKey[] = ['magenta', 'cyan', 'green', 'amber', 'red'];
+  const colorIdx = (label.length + (label.charCodeAt(0) || 0)) % neonColors.length;
+  const neonCol = isPokhara || /[\u0900-\u097F]/.test(label) ? neonColors[colorIdx] : awningColor;
+  const glowKey: GlowColorKey =
+    neonCol === '#ec4899'
+      ? 'magenta'
+      : neonCol === '#38bdf8'
+        ? 'cyan'
+        : neonCol === '#22c55e'
+          ? 'green'
+          : neonCol === '#ef4444' || neonCol === '#dc2626'
+            ? 'red'
+            : 'amber';
+
+  // Independent neon pattern: either slow rhythmic on/off blinking or steady with occasional electrical flicker
+  const signSeed = (label.charCodeAt(0) || 1) * 0.73 + (label.length || 3) * 1.9;
+  const isRhythmicBlink = (label.length & 1) === 0;
+  let neonPower = 1.0;
+  if (isRhythmicBlink) {
+    const wave = Math.sin(time * 2.4 + signSeed);
+    neonPower = wave > -0.25 ? 0.92 + 0.08 * Math.sin(time * 18 + signSeed) : 0.18;
+  } else {
+    const glitch = Math.sin(time * 23 + signSeed) * Math.sin(time * 7.3 + signSeed);
+    neonPower = glitch > 0.86 ? 0.28 : 0.92 + Math.sin(time * 5 + signSeed) * 0.08;
+  }
+  return { neonColors, glowKeys, colorIdx, neonCol, glowKey, neonPower };
 }
 
 function drawNepaliShop(
@@ -840,33 +902,7 @@ function drawNepaliShop(
     ctx.fillRect(ax, base - 124, 12, 22);
   }
 
-  // Neon-lit Shop Signboard (lightweight additive bloom + independent realistic neon blink/flicker)
-  const neonColors = ['#ec4899', '#38bdf8', '#22c55e', '#facc15', '#ef4444'];
-  const glowKeys: GlowColorKey[] = ['magenta', 'cyan', 'green', 'amber', 'red'];
-  const colorIdx = (label.length + (label.charCodeAt(0) || 0)) % neonColors.length;
-  const neonCol = isPokhara || /[\u0900-\u097F]/.test(label) ? neonColors[colorIdx] : awningColor;
-  const glowKey: GlowColorKey =
-    neonCol === '#ec4899'
-      ? 'magenta'
-      : neonCol === '#38bdf8'
-        ? 'cyan'
-        : neonCol === '#22c55e'
-          ? 'green'
-          : neonCol === '#ef4444' || neonCol === '#dc2626'
-            ? 'red'
-            : 'amber';
-
-  // Independent neon pattern: either slow rhythmic on/off blinking or steady with occasional electrical flicker
-  const signSeed = (label.charCodeAt(0) || 1) * 0.73 + (label.length || 3) * 1.9;
-  const isRhythmicBlink = (label.length & 1) === 0;
-  let neonPower = 1.0;
-  if (isRhythmicBlink) {
-    const wave = Math.sin(time * 2.4 + signSeed);
-    neonPower = wave > -0.25 ? 0.92 + 0.08 * Math.sin(time * 18 + signSeed) : 0.18;
-  } else {
-    const glitch = Math.sin(time * 23 + signSeed) * Math.sin(time * 7.3 + signSeed);
-    neonPower = glitch > 0.86 ? 0.28 : 0.92 + Math.sin(time * 5 + signSeed) * 0.08;
-  }
+  const { neonColors, glowKeys, colorIdx, neonCol, glowKey, neonPower } = neonSign(label, time, awningColor, isPokhara);
 
   ctx.save();
   ctx.fillStyle = '#090d16';

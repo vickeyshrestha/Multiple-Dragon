@@ -38,7 +38,7 @@ const CHITWAN = [
   T('chitwan_road_bump_4.png'),
 ];
 const STAGE_TEXTURES: Record<number, string[]> = {
-  1: STAGE123,
+  1: [...STAGE123, T('newari_houses.webp')], // drawn by newariHouses.ts
   2: STAGE123,
   3: STAGE123,
   4: [...CHITWAN, T('stage4_chitwan_paddy_ground.jpg')],
