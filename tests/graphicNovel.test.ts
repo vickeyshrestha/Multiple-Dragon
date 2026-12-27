@@ -32,10 +32,10 @@ describe('the stories', () => {
   it('has its weather and every sound effect', () => {
     for (const h of heroes) for (const n of [NOVELS[h].bed, ...novelLines(NOVELS[h]).flatMap((l) => l.sfx ?? [])]) expect(existsSync(`public/audio/prologue/${n}.m4a`)).toBe(true);
   });
-  it('is a small download; of the videos only the two endings are left', () => {
+  it('is a small download; no prologue videos are left', () => {
     const size = (d: string) => readdirSync(d).reduce((n, f) => n + statSync(`${d}/${f}`).size, 0);
     expect(size('public/prologue') + size('public/audio/prologue')).toBeLessThan(4_500_000);
-    expect(readdirSync('public/video').sort()).toEqual(['quesadilla_swim_away.mp4', 'vickey_farewell.mp4']);
+    expect(readdirSync('public/video').sort()).toEqual(['quesadilla_swim_away.mp4', 'title_dragons.mp4', 'vickey_farewell.mp4']);
   });
   it('panels stay on the page and do not cover each other', () => {
     for (const l of Object.values(NOVEL_LAYOUTS)) l.forEach(([x, y, w, h], i) => {

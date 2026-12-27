@@ -2,6 +2,7 @@ import './style.css';
 // glTF textures as <img> (survive iPhone GPU resets; see gltfImages.ts). Lazy: GLTFLoader stays out of the startup chunk.
 void import('./gltfImages');
 import { preloadStageTextures } from './texturePreload';
+import { prepareTitleFilm, runTitleFilm, type TitleFilm } from './titleFilm';
 import { playVideoCutscene } from './videoCutscene';
 import { SoundEngine } from './audio';
 import { onGraphicsLowered } from './memoryGuard';
@@ -486,34 +487,8 @@ function renderVickeyIntro(): Promise<void> {
   });
 }
 
-function renderGoreTitleIntro(): Promise<void> {
-  return new Promise((resolve) => {
-    const soundHint = !sound.isIntroPlaying()
-      ? `<div class="tap-sound-hint" id="tap-sound-hint">TAP / CLICK FOR SOUND</div>`
-      : '';
-    overlay.innerHTML = `
-      <div class="gore-intro">
-        <div class="gore-splatter"></div>
-        <div class="gore-slash"></div>
-        <div class="gore-title">INJURED DRAGONS</div>
-        <div class="gore-drips">
-          <span class="gore-drip"></span>
-          <span class="gore-drip"></span>
-          <span class="gore-drip"></span>
-          <span class="gore-drip"></span>
-          <span class="gore-drip"></span>
-          <span class="gore-drip"></span>
-        </div>
-        ${soundHint}
-      </div>
-    `;
-    window.setTimeout(() => {
-      resolve();
-    }, 4000);
-  });
-}
-
-function renderPressEnterScreen(): void {
+/** Title screen. With `film` it opens with the dragons flying in and appears out of the film's last picture. */
+function renderPressEnterScreen(film?: HTMLVideoElement): void {
   clearPressEnterListener();
   overlay.innerHTML = `
     <div class="press-start-bg brawl-title" id="press-enter-bg">
@@ -546,7 +521,15 @@ function renderPressEnterScreen(): void {
     }
   };
 
-  const proceed = () => {
+  const screen = document.getElementById('press-enter-bg') as HTMLElement;
+  let running: TitleFilm | null = null;
+  if (film) {
+    sound.setMusicDuck(0.4); // wing beats and the roar over the theme
+    running = runTitleFilm(screen, film, { muted: sound.muted, onEnd: () => sound.setMusicDuck(1) });
+  }
+
+  const proceed = (e?: Event) => {
+    if (running?.press(e?.isTrusted ?? false)) return; // still the film: sound on, or skip
     clearPressEnterListener();
     if (!sound.isIntroPlaying()) sound.playIntroMusic();
     sound.playGoChime();
@@ -585,7 +568,7 @@ function renderPressEnterScreen(): void {
   pressEnterListener = (e: KeyboardEvent) => {
     if (e.code === 'Enter' || e.code === 'Space') {
       e.preventDefault();
-      proceed();
+      if (!e.repeat) proceed(e);
       return;
     }
     if (e.key.length === 1 && /[a-z]/i.test(e.key)) {
@@ -596,7 +579,7 @@ function renderPressEnterScreen(): void {
     }
   };
   window.addEventListener('keydown', pressEnterListener);
-  document.getElementById('press-enter-bg')?.addEventListener('click', proceed);
+  screen.addEventListener('click', proceed);
 }
 
 /** the four fighters shown on the title and main menu (photo panels, comic style) */
@@ -2129,9 +2112,9 @@ function escapeHtml(str: string): string {
 
 async function restartFromVickeyIntro(): Promise<void> {
   sound.playIntroMusic();
+  const film = prepareTitleFilm();
   await renderVickeyIntro();
-  await renderGoreTitleIntro();
-  renderPressEnterScreen();
+  renderPressEnterScreen(film);
 }
 
 async function boot(): Promise<void> {
@@ -2451,16 +2434,14 @@ async function boot(): Promise<void> {
     activeSession = await persistence.loadActiveSession();
     topScores = await persistence.fetchTopScores(6);
   });
+  const film = prepareTitleFilm(); // loads while the banner shows
   await Promise.all([
     renderVickeyIntro(),
     sprites.loadAll().catch((err) => console.warn('Sprite preload error', err)),
     Promise.race([onlineInit.catch(() => undefined), new Promise<void>((r) => window.setTimeout(r, 8000))]),
   ]);
 
-  // 4-second animated violent & gore "INJURED DRAGONS" intro before Press Start
-  await renderGoreTitleIntro();
-
-  renderPressEnterScreen();
+  renderPressEnterScreen(film);
 }
 
 void boot();
