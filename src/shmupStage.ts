@@ -15,6 +15,7 @@ import { ShmupLoader } from './shmupLoader';
 import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 import { drawUfo3D, ensureUfoModel, ufo3dBroken, ufoModelSettled, ufoPortraitCanvas } from './ufo3d';
 import { AirForceOneFlyby, airForceOneSettled, ensureAirForceOne, releaseAirForceOne } from './airForceOne3d';
+import { BULLET_CAP, BULLET_SPEED, FIRE_REST, VolleyTurns, fanAngles, ringAngles } from './bulletGaps';
 import { bulletShape, craftShape, dotTouches, featherShape, jetShape, shapeDots, shapesTouch, spriteShape, type Capsule as HitCapsule } from './jetHits';
 import { EnemySquad, Rota } from './enemySquad';
 import { ensureSquadModel, releaseSquad, squadSettled, type SquadKind } from './enemySquad3d';
@@ -164,10 +165,8 @@ const FEATHER = BULLET_COLORS.length;
 const ENEMY_FRAME: Record<'drone' | 'interceptor' | 'gunship' | 'carrier', number> = { drone: 0, interceptor: 1, gunship: 2, carrier: 3 };
 const ENEMY_DRAW_K: Record<'drone' | 'interceptor' | 'gunship' | 'carrier', number> = { drone: 3.0, interceptor: 2.9, gunship: 2.3, carrier: 2.15 };
 
-/** difficulty: share of bullets kept in every fan / ring, bullet speed scale, and the on-screen bullet cap */
+/** difficulty: share of bullets kept in every fan / ring (gaps, speed and the cap: bulletGaps.ts) */
 const PATTERN_DENSITY = 0.6;
-const BULLET_SPEED = 0.85;
-const BULLET_CAP = 170;
 
 const FIGHTER_NAMES: Record<FighterId, string> = { saroj: 'SAROJ', kiran: 'KIRAN', striker: 'MANOJ', khukuri: 'ABHAS' };
 const ALL_FIGHTERS: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
@@ -291,6 +290,8 @@ export class ShmupStage {
   /** cached Giga Wing enemy sprites: 0..3 = scout / needle / gunship / carrier (nose down), 4..7 = explosion */
   private enemyFrames: HTMLCanvasElement[] = [];
   private liveBullets = 0;
+  private turns = new VolleyTurns();
+  private bossSide = 1;
   private flameSprite: HTMLCanvasElement | null = null;
   private dragX = 0;
   private dragY = 0;
@@ -1011,14 +1012,20 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
     return p ? Math.atan2(p.y - y, p.x - x) : Math.PI / 2;
   }
 
+  /** px (scale 1) to the nearest jet: a volley opens up so that it has gaps there */
+  private reach(x: number, y: number): number {
+    const p = this.nearestPilot(x, y);
+    return p ? Math.hypot(p.x - x, p.y - y) / this.u : 400;
+  }
+
   private fan(x: number, y: number, n: number, spread: number, spd: number, c: number, ang = this.aimAt(x, y), r = 6): void {
     if (n > 3) n = Math.max(3, Math.round(n * PATTERN_DENSITY));
-    for (let i = 0; i < n; i++) this.bullet(x, y, ang + (n === 1 ? 0 : (i / (n - 1) - 0.5) * spread), spd, c, r);
+    for (const a of fanAngles('top', n, spread, ang, this.reach(x, y))) this.bullet(x, y, a, spd, c, r);
   }
 
   private ring(x: number, y: number, n: number, spd: number, c: number, off = 0, r = 6): void {
     n = Math.max(6, Math.round(n * PATTERN_DENSITY));
-    for (let i = 0; i < n; i++) this.bullet(x, y, off + (i / n) * TAU, spd, c, r);
+    for (const a of ringAngles('top', n, off, this.reach(x, y))) this.bullet(x, y, a, spd, c, r);
   }
 
   private bulletsToStars(cx?: number, cy?: number, rad?: number): void {
@@ -1842,37 +1849,37 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
     if (ratio > 0.7) {
       // phase 1: rotating radial rings + side-emitter aimed fans
       if (b.fA <= 0) {
-        b.fA = 1.15;
+        b.fA = 1.7;
         b.a += 0.19;
         this.ring(cx, cy, 22, 165 * sp, 0, b.a, 6);
       }
       if (b.fB <= 0) {
-        b.fB = 1.6;
-        this.fan(cx - b.w * 0.38, cy, 7, 0.9, 235 * sp, 2);
-        this.fan(cx + b.w * 0.38, cy, 7, 0.9, 235 * sp, 2);
+        b.fB = 1.7; // left and right in turn: together they filled each other's gaps
+        this.bossSide = -this.bossSide;
+        this.fan(cx + b.w * 0.38 * this.bossSide, cy, 7, 0.9, 235 * sp, 2);
       }
     } else if (ratio > 0.45) {
       // phase 2: twin counter-rotating spiral curtains + periodic dense ring
       if (b.fA <= 0) {
-        b.fA = 0.13;
-        b.a += 0.21;
+        b.fA = 0.27;
+        b.a += 0.46;
         for (let k = 0; k < 2; k++) this.bullet(cx, cy, b.a + k * Math.PI, 175 * sp, 1, 6);
         this.bullet(cx, cy, -b.a * 0.8 + Math.PI / 2, 130 * sp, 4, 6);
       }
       if (b.fB <= 0) {
-        b.fB = 3.2;
-        this.ring(cx, cy, 32, 140 * sp, 0, R() * TAU, 6);
+        b.fB = 4.2;
+        this.ring(cx, cy, 24, 140 * sp, 0, R() * TAU, 6);
       }
     } else {
       // phase 3: flower curtain (alternating speeds), 4-arm spiral and fast aimed bursts
       if (b.fA <= 0) {
-        b.fA = 0.75;
+        b.fA = 0.95;
         b.a += 0.13;
-        for (let i = 0; i < 18; i++) this.bullet(cx, cy, b.a + (i / 18) * TAU, (i % 2 ? 210 : 150) * sp, i % 2 ? 0 : 3, 6);
+        for (let i = 0; i < 16; i++) this.bullet(cx, cy, b.a + (i / 16) * TAU, (i % 2 ? 210 : 150) * sp, i % 2 ? 0 : 3, 6);
       }
       if (b.fC <= 0) {
-        b.fC = 0.2;
-        b.b += 0.27;
+        b.fC = 0.3;
+        b.b += 0.42;
         for (let k = 0; k < 4; k++) this.bullet(cx, cy, b.b + (k * Math.PI) / 2, 185 * sp, 1, 5);
       }
       if (b.fB <= 0) {
@@ -2074,6 +2081,7 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
     this.updateMid(dt);
     this.updateBoss(dt);
     this.updateShots(dt);
+    this.turns.tick(dt);
     this.updateBullets(dt);
     this.updateFx(dt);
 
@@ -2235,7 +2243,7 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
           e.ang = Math.atan2(e.vy, e.vx);
           e.fireT -= dt;
           if (e.fireT <= 0 && firing) {
-            e.fireT = 2.8 - 0.8 * d + R() * 1.0;
+            e.fireT = (2.8 - 0.8 * d + R() * 1.0) * FIRE_REST;
             const aim = this.aimAt(e.x, e.y);
             if (d > 0.4 && R() < 0.5) {
               this.bullet(e.x - 7 * u, e.y, aim, 190 + 60 * d, 0, 6); // twin bolts
@@ -2255,10 +2263,12 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
           } else if (e.t < 1.45) {
             e.vx *= 1 - Math.min(1, dt * 5);
             e.vy *= 1 - Math.min(1, dt * 5);
-            if (e.fireT2 > 0) {
+            if (e.fireT2 > 0 && this.turns.take()) {
               e.fireT2 = 0;
-              this.fan(e.x, e.y, 3, 0.42, 225 + 50 * d, 3, undefined, 6);
-              this.later(0.14, () => e.on && this.fan(e.x, e.y, 3, 0.42, 225 + 50 * d, 3, undefined, 6)); // rapid double burst
+              const aim = this.aimAt(e.x, e.y);
+              const fire = () => e.on && this.fan(e.x, e.y, 3, 0.42, 225 + 50 * d, 3, aim, 6);
+              fire();
+              this.later(0.14, fire); // rapid double burst down the same lines: the gaps stay open
             }
           } else {
             e.vx += (-e.side * 420 * u - e.vx) * Math.min(1, dt * 2);
@@ -2279,15 +2289,15 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
             e.x += Math.sin(e.t * 0.8) * 30 * u * dt;
             e.fireT -= dt;
             e.fireT2 -= dt;
-            if (e.fireT <= 0 && firing) {
-              e.fireT = 1.35 - 0.45 * d;
+            if (e.fireT <= 0 && firing && this.turns.take()) {
+              e.fireT = (1.35 - 0.45 * d) * FIRE_REST;
               e.a += 0.23;
               // dense fan curtain sweeping down from the twin hulls (offset each volley so the gaps move)
               const n = 9 + Math.round(6 * d);
               this.fan(e.x, e.y + 14 * u, n, 1.5, 150 + 40 * d, 4, Math.PI / 2 + Math.sin(e.a) * 0.18, 6);
             }
-            if (e.fireT2 <= 0 && firing) {
-              e.fireT2 = 2;
+            if (e.fireT2 <= 0 && firing && this.turns.take()) {
+              e.fireT2 = 2 * FIRE_REST;
               this.fan(e.x, e.y, 3, 0.35, 250 + 60 * d, 2, undefined, 7);
             }
           } else {
@@ -2317,12 +2327,12 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
             e.fireT -= dt;
             if (cyc < 3) {
               if (e.fireT <= 0) {
-                e.fireT = 0.16;
-                e.a += 0.24;
+                e.fireT = 0.3;
+                e.a += 0.44;
                 for (let k = 0; k < 2; k++) this.bullet(e.x, e.y, e.a + k * Math.PI, 160 + 30 * d, 1, 6);
               }
-            } else if (cyc > 3.6 && e.fireT <= 0) {
-              e.fireT = 0.7;
+            } else if (cyc > 3.6 && e.fireT <= 0 && this.turns.take()) {
+              e.fireT = 1.2;
               // concentric geometric rings: an inner fast ring inside a slower offset one
               const off = R() * TAU;
               this.ring(e.x, e.y, 24, 150 + 40 * d, 0, off, 6);

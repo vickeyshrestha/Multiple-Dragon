@@ -18,6 +18,7 @@ import { drawJetSide3D, ensureJetModel, JET_PAINT, jetModelSettled } from './fig
 import { ShmupLoader } from './shmupLoader';
 import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 import { ensureSanctumModel, renderSanctum, sanctumPlaneDepth, sanctumSettled, sanctumPortrait, sanctumUnproject, type SanctumFrame } from './sanctumDragon3d';
+import { BULLET_CAP, BULLET_SPEED, FIRE_REST, VolleyTurns, fanAngles, ringAngles } from './bulletGaps';
 import { bulletShape, craftShape, dotTouches, jetShape, shapeDots, shapesTouch, spriteShape, type Capsule as HitCapsule } from './jetHits';
 import { EnemySquad, Rota } from './enemySquad';
 import { ensureSquadModel, releaseSquad, squadSettled, type SquadKind } from './enemySquad3d';
@@ -82,8 +83,6 @@ const WISP_SCROLL = 0.34;
 const BIRD_SCROLL = 0.25; // a little nearer than the mountains
 const STAGE_LEN = 159; // 212 s - 25%
 const PATTERN_DENSITY = 0.6;
-const BULLET_SPEED = 0.85;
-const BULLET_CAP = 160;
 
 // ---------------------------------------------------------------- pooled entities
 interface Bullet { on: boolean; x: number; y: number; vx: number; vy: number; r: number; c: number }
@@ -271,6 +270,7 @@ export class SideShmupStage {
   private flameSprite: HTMLCanvasElement | null = null;
   private enemyFrames: HTMLCanvasElement[] = [];
   private liveBullets = 0;
+  private turns = new VolleyTurns();
   private shotSerial = 1;
   private killCount = 0;
   /** the golden eagle power-up: a gold E capsule now and then from a downed jet calls it in for 10 s */
@@ -948,14 +948,20 @@ export class SideShmupStage {
     return p ? Math.atan2(p.y - y, p.x - x) : Math.PI;
   }
 
+  /** px (scale 1) to the nearest jet: a volley opens up so that it has gaps there */
+  private reach(x: number, y: number): number {
+    const p = this.nearestPilot(x, y);
+    return p ? Math.hypot(p.x - x, p.y - y) / this.u : 400;
+  }
+
   private fan(x: number, y: number, n: number, spread: number, spd: number, c: number, ang = this.aimAt(x, y), r = 6): void {
     if (n > 3) n = Math.max(3, Math.round(n * PATTERN_DENSITY));
-    for (let i = 0; i < n; i++) this.bullet(x, y, ang + (n === 1 ? 0 : (i / (n - 1) - 0.5) * spread), spd, c, r);
+    for (const a of fanAngles('side', n, spread, ang, this.reach(x, y))) this.bullet(x, y, a, spd, c, r);
   }
 
   private ring(x: number, y: number, n: number, spd: number, c: number, off = 0, r = 6): void {
     n = Math.max(6, Math.round(n * PATTERN_DENSITY));
-    for (let i = 0; i < n; i++) this.bullet(x, y, off + (i / n) * TAU, spd, c, r);
+    for (const a of ringAngles('side', n, off, this.reach(x, y))) this.bullet(x, y, a, spd, c, r);
   }
 
   private bulletsToStars(cx?: number, cy?: number, rad?: number): void {
@@ -1413,7 +1419,7 @@ export class SideShmupStage {
         d.glow = ease(d.glow, 0, 4);
         d.fireT -= dt;
         if (d.fireT <= 0 && this.combatOn()) {
-          d.fireT = 1.1 - rage * 0.3;
+          d.fireT = (1.1 - rage * 0.3) * FIRE_REST;
           const m = mouth();
           this.fan(m.x, m.y, 3, 0.3, 230, 0, undefined, 7);
         }
@@ -1484,13 +1490,13 @@ export class SideShmupStage {
         const m = mouth();
         d.fireT -= dt;
         if (d.fireT <= 0) {
-          d.fireT = 0.62 - rage * 0.12;
+          d.fireT = (0.62 - rage * 0.12) * FIRE_REST;
           this.fan(m.x, m.y, 7, 0.75, 220 + rage * 30, 4, undefined, 7);
         }
         d.fireT2 -= dt;
         if (d.fireT2 <= 0) {
-          d.fireT2 = 0.11 - rage * 0.02;
-          d.spiral += 0.33;
+          d.fireT2 = 0.14 - rage * 0.02;
+          d.spiral += 0.4;
           for (let k = 0; k < 2; k++) this.bullet(m.x, m.y, d.spiral + k * Math.PI, 150, 0, 6);
         }
         if (d.t >= dur) {
@@ -1717,6 +1723,7 @@ export class SideShmupStage {
     this.updateDragon(dt);
     this.touchDragon();
     this.updateShots(dt);
+    this.turns.tick(dt);
     this.updateBullets(dt);
     this.updateFx(dt);
 
@@ -1852,7 +1859,7 @@ export class SideShmupStage {
           }
           e.fireT -= dt;
           if (e.fireT <= 0 && firing) {
-            e.fireT = 2.6 - 0.7 * d + R() * 1.0;
+            e.fireT = (2.6 - 0.7 * d + R() * 1.0) * FIRE_REST;
             this.bullet(e.x - e.r, e.y, this.aimAt(e.x, e.y), 190 + 60 * d, 0, 6);
           }
           if (e.x < -60 * u) e.on = false;
@@ -1867,7 +1874,7 @@ export class SideShmupStage {
           } else if (e.t < 1.5) {
             e.vx *= 1 - Math.min(1, dt * 5);
             e.vy *= 1 - Math.min(1, dt * 5);
-            if (e.fireT2 > 0) {
+            if (e.fireT2 > 0 && this.turns.take()) {
               e.fireT2 = 0;
               const aim = this.aimAt(e.x, e.y);
               this.fan(e.x - e.r, e.y, 3, 0.3, 240 + 50 * d, 1, aim, 6);
@@ -1892,14 +1899,14 @@ export class SideShmupStage {
             e.y = e.sy + Math.sin((e.t - 2) * 0.9) * 30 * u;
             e.fireT -= dt;
             e.fireT2 -= dt;
-            if (e.fireT <= 0 && firing) {
-              e.fireT = 1.45 - 0.45 * d;
+            if (e.fireT <= 0 && firing && this.turns.take()) {
+              e.fireT = (1.45 - 0.45 * d) * FIRE_REST;
               e.a += 0.23;
               // spread volley toward the jets, offset each time so the gaps move
               this.fan(e.x - e.r * 0.8, e.y + 8 * u, 9 + Math.round(5 * d), 1.1, 160 + 40 * d, 4, Math.PI + Math.sin(e.a) * 0.15, 6);
             }
-            if (e.fireT2 <= 0 && firing) {
-              e.fireT2 = 2.2;
+            if (e.fireT2 <= 0 && firing && this.turns.take()) {
+              e.fireT2 = 2.2 * FIRE_REST;
               this.fan(e.x - e.r, e.y, 3, 0.3, 250 + 60 * d, 2, undefined, 7);
             }
           } else {
@@ -1920,12 +1927,12 @@ export class SideShmupStage {
             e.fireT -= dt;
             if (cyc < 2.4) {
               if (e.fireT <= 0) {
-                e.fireT = 0.15;
-                e.a += 0.26;
+                e.fireT = 0.2;
+                e.a += 0.34;
                 for (let k = 0; k < 2; k++) this.bullet(e.x, e.y, e.a + k * Math.PI, 150 + 30 * d, 4, 6);
               }
-            } else if (cyc > 3 && e.fireT <= 0) {
-              e.fireT = 0.8;
+            } else if (cyc > 3 && e.fireT <= 0 && this.turns.take()) {
+              e.fireT = 0.95;
               const off = R() * TAU;
               this.ring(e.x, e.y, 22, 150 + 40 * d, 0, off, 6);
               this.ring(e.x, e.y, 14, 105 + 30 * d, 1, off + Math.PI / 14, 6);
