@@ -1222,6 +1222,12 @@ body.native-landscape .pause-mini-btn {
 .filming .brawl-copy {
   display: none;
 }
+/* the still behind the film stays dark until the film covers it: no flash of it while the film starts */
+.filming .brawl-bg,
+.filming .brawl-rays,
+.filming .brawl-dots {
+  opacity: 0;
+}
 .film-on .brawl-bg {
   animation: none;
   transform: scale(0.926);

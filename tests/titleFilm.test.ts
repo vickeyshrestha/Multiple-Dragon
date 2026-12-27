@@ -46,6 +46,17 @@ describe('opening film', () => {
     expect(screen.querySelector('video')).toBeNull();
     expect(film.press(true)).toBe(false); // the press now starts the game
   });
+  it('never shows the still picture before the film', async () => {
+    const style = document.head.appendChild(document.createElement('style'));
+    style.textContent = /\.filming \.brawl-bg,[^}]*\}/.exec(readFileSync('src/style.css', 'utf8'))?.[0] ?? '';
+    const still = screen.appendChild(document.createElement('div'));
+    still.className = 'brawl-bg';
+    await begin();
+    expect(getComputedStyle(still).opacity).toBe('0');
+    await run(9.5); // hidden behind the film by now, ready for the film to fade out
+    expect(getComputedStyle(still).opacity).not.toBe('0');
+    style.remove();
+  });
   it('cannot be skipped: no press gets through before its end', async () => {
     await begin();
     for (let i = 0; i < 9; i++) {
