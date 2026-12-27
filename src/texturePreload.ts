@@ -19,6 +19,7 @@ const STAGE123 = [
   T('night_blue_mountain_albedo.png'),
   T('night_blue_mountain_bump.png'),
   T('himalayan_snowcap_albedo.png'),
+  T('stone_kerb.webp'), // drawn by stoneKerb.ts
 ];
 const CHITWAN = [
   T('chitwan_hills_albedo.png'),

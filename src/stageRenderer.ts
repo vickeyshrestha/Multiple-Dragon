@@ -1,6 +1,7 @@
 // Renders the 2.5D Kathmandu & Narayanhiti Palace Stage 1 backdrop with multi-layer parallax & living NPCs
 import { drawStreetMusicians } from './streetMusicians';
 import { onCanvasCacheReset } from './canvasReset';
+import { drawStoneKerb } from './stoneKerb';
 import { beginSkyFrame, drawSkyBalloons, drawSkyPlanes } from './skyTraffic';
 import { GlowColorKey, stampAdditiveGlow } from './sprites';
 import { getGraphicsSettings } from './graphicsSettings';
@@ -105,10 +106,12 @@ export function renderKathmanduStage(
   }
 
   // Sidewalk & Curb
-  ctx.fillStyle = '#6c5f63';
-  ctx.fillRect(0, laneTop - 16, viewW, 20);
-  ctx.fillStyle = '#8b7b7d';
-  ctx.fillRect(0, laneTop - 18, viewW, 4);
+  if (!drawStoneKerb(ctx, cameraX, viewW, laneTop, 'dusk')) {
+    ctx.fillStyle = '#6c5f63';
+    ctx.fillRect(0, laneTop - 16, viewW, 20);
+    ctx.fillStyle = '#8b7b7d';
+    ctx.fillRect(0, laneTop - 18, viewW, 4);
+  }
 
   if (asphalt1) return; // asphalt texture carries its own cracks & lane markings
 
@@ -1864,10 +1867,12 @@ function renderPokharaStage(
   }
 
   // Lakeside stone promenade curb
-  ctx.fillStyle = '#94a3b8';
-  ctx.fillRect(0, laneTop - 16, viewW, 18);
-  ctx.fillStyle = '#cbd5e1';
-  ctx.fillRect(0, laneTop - 18, viewW, 3);
+  if (!drawStoneKerb(ctx, cameraX, viewW, laneTop, 'night')) {
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(0, laneTop - 16, viewW, 18);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(0, laneTop - 18, viewW, 3);
+  }
 
   if (asphalt2) return; // asphalt texture carries its own cracks & lane markings
 
