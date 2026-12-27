@@ -1,10 +1,9 @@
 /**
  * Plays a hero's opening story as a noir graphic novel: still painted panels that appear one after the other on a page,
- * caption boxes read aloud, with a quiet score, weather and a few sound effects underneath.
+ * caption boxes read aloud, with weather and a few sound effects underneath (no music).
  *
  * It turns its own pages while the voice reads. Next (tap / Enter / Z / X / A) goes on at once, ◀ goes a page back, Skip (Esc /
- * Start) leaves. The last page waits for a press, which also gives phones the tap they want before the next video may
- * play with sound. Without sound (muted, or a file that will not load) every line stays long enough to be read.
+ * Start) leaves. The last page waits for a press. Without sound (muted, or a file that will not load) every line stays long enough to be read.
  * Upright screens show one panel at a time with its caption underneath.
  */
 import { NOVEL_LAYOUTS, novelImage, novelVoice, type NovelLine, type NovelStory } from './prologueStory';
@@ -15,7 +14,7 @@ export interface NovelAudio {
 }
 
 const DIR = '/audio/prologue';
-const LEVEL = { voice: 1.15, music: 0.3, bed: 0.3, sfx: 0.6 };
+const LEVEL = { voice: 1.15, bed: 0.3, sfx: 0.6 };
 
 /** seconds a line needs when nobody reads it aloud */
 export const readingTime = (text: string): number => Math.max(2.2, 1.1 + text.length * 0.058);
@@ -92,9 +91,7 @@ export function showGraphicNovel(host: HTMLElement, story: NovelStory, audio: No
     s.start();
     return s;
   };
-  for (const [name, gain] of [['score', LEVEL.music], [story.bed, LEVEL.bed]] as const) {
-    void load(`${DIR}/${name}.m4a`).then((b) => b && !over && start(b, gain, true, 2.5));
-  }
+  void load(`${DIR}/${story.bed}.m4a`).then((b) => b && !over && start(b, LEVEL.bed, true, 2.5));
 
   // ---- the story
   let at = -1;

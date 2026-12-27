@@ -363,6 +363,7 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
       else await runCard(s);
     }
     window.clearInterval(padTimer);
+    skipped = true; // nothing left to skip
     skipHint.classList.remove('on');
     video.removeAttribute('src');
     video.load();

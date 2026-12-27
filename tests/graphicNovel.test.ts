@@ -29,13 +29,13 @@ describe('the stories', () => {
     novelLines(s).forEach((_, i) => expect(statSync(`public${novelVoice(h, i)}`).size).toBeGreaterThan(3000));
     expect(existsSync(`public${novelVoice(h, novelLines(s).length)}`)).toBe(false); // no left-over voices
   });
-  it('has its score, weather and every sound effect', () => {
-    for (const h of heroes) for (const n of ['score', NOVELS[h].bed, ...novelLines(NOVELS[h]).flatMap((l) => l.sfx ?? [])]) expect(existsSync(`public/audio/prologue/${n}.m4a`)).toBe(true);
+  it('has its weather and every sound effect', () => {
+    for (const h of heroes) for (const n of [NOVELS[h].bed, ...novelLines(NOVELS[h]).flatMap((l) => l.sfx ?? [])]) expect(existsSync(`public/audio/prologue/${n}.m4a`)).toBe(true);
   });
-  it('is smaller than the two videos it replaced, which are gone; the other videos stay', () => {
+  it('is a small download; of the videos only the two endings are left', () => {
     const size = (d: string) => readdirSync(d).reduce((n, f) => n + statSync(`${d}/${f}`).size, 0);
     expect(size('public/prologue') + size('public/audio/prologue')).toBeLessThan(4_500_000);
-    expect(readdirSync('public/video').sort()).toEqual(['land_kathmandu.mp4', 'quesadilla_swim_away.mp4', 'takeoff_lax.mp4', 'takeoff_toronto.mp4', 'vickey_farewell.mp4']);
+    expect(readdirSync('public/video').sort()).toEqual(['quesadilla_swim_away.mp4', 'vickey_farewell.mp4']);
   });
   it('panels stay on the page and do not cover each other', () => {
     for (const l of Object.values(NOVEL_LAYOUTS)) l.forEach(([x, y, w, h], i) => {

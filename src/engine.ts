@@ -2258,8 +2258,8 @@ export class BeatEmUpEngine {
     // First arrival (Stage 1) is always the Nepal Airlines A350; later arrivals are Yeti Airlines or Buddha Air
     const arrivalAirline: AirlineId = stage === 1 ? 'nepal_airlines_a350' : Math.random() < 0.5 ? 'yeti_airlines' : 'buddha_air';
     this.stageIntroCutscene =
-      // Stage 1's TIA landing is now the LandKathmandu.mp4 video cutscene (main.ts), played before the game starts
-      stage !== 1 && !this.flyCameraMode && !options?.startInIcyCave && startX <= 200
+      // Abhas is in Kathmandu already when his story begins: no plane for him in Stage 1
+      !(stage === 1 && this.selectedFighter === 'khukuri') && !this.flyCameraMode && !options?.startInIcyCave && startX <= 200
         ? { stage, timer: 0, duration: 6.0, airline: arrivalAirline, touchFx: false }
         : null;
     const channels = [

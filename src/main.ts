@@ -2,7 +2,7 @@ import './style.css';
 // glTF textures as <img> (survive iPhone GPU resets; see gltfImages.ts). Lazy: GLTFLoader stays out of the startup chunk.
 void import('./gltfImages');
 import { preloadStageTextures } from './texturePreload';
-import { playVideoCutscene, type CutsceneStep } from './videoCutscene';
+import { playVideoCutscene } from './videoCutscene';
 import { SoundEngine } from './audio';
 import { onGraphicsLowered } from './memoryGuard';
 import { DEFAULT_PRESET, applyGraphicsPreset, isIPhone, getGraphicsSettings, MAX_FEATURE_LABELS, setMaxFeature, updateGraphicsSettings, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
@@ -950,7 +950,7 @@ async function launchContinuedStage(st: StageNo): Promise<void> {
   clearPressEnterListener();
   overlay.innerHTML = '';
   sound.unlockAllAudio();
-  if (st === 1) await playStage1Intro(selectedFighter);
+  if (st === 1) await loadStage1();
   engine.updateViewportMode();
   if (!sprites.loaded) {
     await sprites.loadAll();
@@ -1028,7 +1028,7 @@ function renderDevModeScreen(): void {
   const launchStage = async (stage: 1 | 2 | 3 | 4 | 5, startInIcyCave = false, shmup: false | '1-2' | '3-1' | '2-2' = false) => {
     overlay.innerHTML = '';
     sound.unlockAllAudio();
-    if (stage === 1 && !shmup && !startInIcyCave) await playStage1Intro(selectedFighter);
+    if (stage === 1 && !shmup && !startInIcyCave) await loadStage1();
     engine.updateViewportMode();
     if (!sprites.loaded) {
       await sprites.loadAll();
@@ -1723,7 +1723,7 @@ function renderFighterSelectScreen(resume?: StageNo): void {
     const story = CHARACTER_STORIES[selectedFighter] ?? CHARACTER_STORIES.saroj;
     showCharacterPrologue(story, async () => {
       overlay.innerHTML = '';
-      await playStage1Intro(selectedFighter);
+      await loadStage1();
       engine.updateViewportMode();
       const use2P = local2PEnabled && isPcDevice() && multiplayerCount > 1;
       engine.startNewGame(140, PLAYER_MAX_HP, 7, 0, null, 1, selectedFighter, {
@@ -1774,53 +1774,21 @@ function renderFighterSelectScreen(resume?: StageNo): void {
   });
 }
 
-/** Stage 1 opening, after the graphic novel: the hero's journey (Saroj: Toronto -> Doha, Manoj: LAX; everyone: the TIA landing),
- * then a LOADING screen that holds until every Stage 1 asset is decoded, so the stage starts without stutter. */
-function playStage1Intro(fighter: FighterId): Promise<void> {
-  sound.stopIntroMusic();
-  sound.stopMusic();
-  const landing: CutsceneStep = {
-    kind: 'video',
-    src: '/video/land_kathmandu.mp4',
-    caption: 'LANDED AT TIA, KATHMANDU',
-    sub: 'Tribhuvan International Airport',
-  };
-  const steps: CutsceneStep[] =
-    fighter === 'saroj'
-      ? [
-          { kind: 'video', src: '/video/takeoff_toronto.mp4', caption: 'TOOK OFF FROM TORONTO, CANADA', sub: 'Next stop: Kathmandu, the cheap way' },
-          {
-            kind: 'card',
-            text: 'CHEAP TRANSIT IN DOHA',
-            sub: 'The cheapest ticket money can buy. Saroj spends the layover sleeping on the airport floor.',
-            seconds: 5,
-          },
-          landing,
-        ]
-      : fighter === 'striker'
-        ? [
-            { kind: 'video', src: '/video/takeoff_lax.mp4', caption: 'AND MANOJ TOOK OFF FROM LAX', sub: 'Los Angeles International Airport' },
-            {
-              kind: 'card',
-              text: 'THE TRANSIT OF DOOM',
-              sub: "Still in his sweaty Liverpool jersey, unwashed since the last time Liverpool won the league, Manoj sat through his layover while fellow passengers fainted from the smell.",
-              seconds: 5,
-            },
-            landing,
-          ]
-        : [landing];
+/** After the graphic novel: a LOADING screen that holds until every Stage 1 asset is decoded, so the stage starts
+ * without stutter. The game itself then opens with the plane landing in Kathmandu (engine: stageIntroCutscene). */
+function loadStage1(): Promise<void> {
   const load = async () => {
     if (!sprites.loaded) await sprites.loadAll();
     await preloadStageTextures(1);
     await fetch('/audio/bgm.mp3').then((r) => r.arrayBuffer()).catch(() => undefined); // stage theme into the cache
   };
-  return playVideoCutscene(steps, { load, minLoadingSeconds: 2.5 });
+  return playVideoCutscene([], { load, minLoadingSeconds: 2.5 });
 }
 
 /** The hero's opening story, told as a noir graphic novel. */
 function showCharacterPrologue(story: CharacterStory, onDone: () => void): void {
   const novel = NOVELS[NOVEL_BY_FIGHTER[story.id] ?? 'saroj'];
-  sound.stopIntroMusic();
+  sound.beginStory(); // no game music under the story; it stays off until the stage begins
   showGraphicNovel(overlay, novel, { context: () => sound.novelContext(), isMuted: () => sound.muted }, onDone);
 }
 

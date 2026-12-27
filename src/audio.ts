@@ -275,7 +275,7 @@ export class SoundEngine {
     return this.ctx;
   }
 
-  /** For the graphic-novel prologue, which mixes its own voice, score and weather (null while muted). */
+  /** For the graphic-novel prologue, which mixes its own voices and weather (null while muted). */
   public novelContext(): AudioContext | null {
     return this.ensureCtx();
   }
@@ -407,6 +407,13 @@ export class SoundEngine {
     }
   }
 
+  /** The prologue is on: no game music until the stage or the menu asks for its own (not even when M unmutes). */
+  private storyMode = false;
+  public beginStory(): void {
+    this.stopMusic();
+    this.storyMode = true;
+  }
+
   toggleMute(): boolean {
     this.muted = !this.muted;
     const active = this.endingMode
@@ -419,7 +426,7 @@ export class SoundEngine {
     for (const el of this.tracks.values()) el.muted = this.muted;
     if (!this.muted) {
       this.unlockAllAudio();
-      if (active.paused) {
+      if (active.paused && !this.storyMode) {
         this.intentionallyPaused = false;
         void active.play().catch(() => {});
       }
@@ -433,6 +440,7 @@ export class SoundEngine {
   }
 
   playIntroMusic(): void {
+    this.storyMode = false;
     this.introMode = true;
     this.bossMode = false;
     this.miniBossMode = false;
@@ -469,6 +477,7 @@ export class SoundEngine {
   /** `fromStart`: a fresh stage start (New Game / stage select / Main Menu -> stage) rewinds the stage BGM too;
    *  mid-stage returns to it (after a mini-boss, a revive) keep its position. */
   startMusic(stage: 1 | 2 | 3 | 4 | 5 = this.currentStage, fromStart = false): void {
+    this.storyMode = false;
     this.stopIntroMusic();
     this.stopEndingMusic();
     this.currentStage = stage;
