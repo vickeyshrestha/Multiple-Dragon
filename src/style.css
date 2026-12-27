@@ -1886,29 +1886,6 @@ body.native-landscape .pause-mini-btn {
   align-items: center;
   gap: calc(var(--u) * 1.1);
 }
-.fs-tag-row {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--u) * 0.8);
-  font-size: calc(var(--u) * 1);
-  color: #e9d5ff;
-}
-.fs-tag-row input {
-  width: calc(var(--u) * 16);
-  padding: calc(var(--u) * 0.5) calc(var(--u) * 0.8);
-  font-family: 'Press Start 2P', monospace;
-  font-size: calc(var(--u) * 1);
-  color: #fff;
-  text-transform: uppercase;
-  background: rgba(15, 8, 28, 0.9);
-  border: calc(var(--u) * 0.15) solid #cbd5e1;
-  border-radius: calc(var(--u) * 0.4);
-  outline: none;
-}
-.fs-tag-row input:focus {
-  border-color: #c084fc;
-  box-shadow: 0 0 calc(var(--u) * 0.8) rgba(192, 132, 252, 0.7);
-}
 .fs-btns {
   display: flex;
   flex-wrap: wrap;
@@ -2076,8 +2053,6 @@ body.native-landscape .pause-mini-btn {
   .fs-stat b { display: block; text-align: right; color: #f1f5f9; font-weight: normal; }
   .fs-bar { height: calc(var(--u) * 1.9); border-width: calc(var(--u) * 0.3); border-radius: calc(var(--u) * 0.8); }
   .fs-actions { left: 6%; width: 88%; top: 83.4%; gap: calc(var(--u) * 1.8); }
-  .fs-tag-row { font-size: calc(var(--u) * 2.8); gap: calc(var(--u) * 2); }
-  .fs-tag-row input { width: calc(var(--u) * 46); font-size: calc(var(--u) * 2.8); padding: calc(var(--u) * 1.1) calc(var(--u) * 2); border-width: calc(var(--u) * 0.35); border-radius: calc(var(--u) * 1); }
   .fs-btns { gap: calc(var(--u) * 2); }
   .fs-btn { font-size: calc(var(--u) * 2.6); padding: calc(var(--u) * 2.1) calc(var(--u) * 3.4); border-width: calc(var(--u) * 0.35); border-radius: calc(var(--u) * 1.2); }
   .fs-btn-go { font-size: calc(var(--u) * 2.9); }
@@ -2400,10 +2375,13 @@ body.pad-active .touch-controls * {
   .cs-art.on, .cs-card, .cs-info.in > * { animation: none; }
 }
 
-/* paused: the menu has the whole screen, only the pause button stays */
-body.is-paused .touch-controls > :not(.pause-mini-btn) {
-  opacity: 0 !important;
-  pointer-events: none !important;
+/* paused, phone held sideways: the buttons would lie over the menu, only the pause button stays. (Upright they are under
+   the game and move through the menu.) */
+@media (orientation: landscape) {
+  body.is-paused .touch-controls > :not(.pause-mini-btn) {
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
 }
 
 /* Main menu > Options (all pages): the same comic look as the pause menu */
@@ -2710,68 +2688,33 @@ body:has(.gn-root) .touch-controls {
   color: #b9b19c;
   padding: 0 4px;
 }
-/* upright screens: one picture at a time, its caption underneath */
+/* upright phones: the same 16:9 page across the width, in the middle of the screen like the game, the buttons under it */
 @container (max-aspect-ratio: 1/1) {
   .gn-book {
-    width: 100cqw;
-    height: 100cqh;
-    top: 0;
-    aspect-ratio: auto;
-    --u: 1.7cqw;
+    --u: 1cqw;
+    top: calc((100cqh - 56.25cqw) / 2);
   }
-  .gn-panel {
-    left: 50%;
-    top: 9cqh;
-    width: min(94cqw, calc(56cqh * var(--r, 2)));
-    height: auto;
-    aspect-ratio: var(--a);
-    transform: translateX(-50%);
-  }
-  .gn-panel.gn-high {
-    width: auto;
-    height: 56cqh;
-  }
-  .gn-panel.on:not(.now) {
-    opacity: 0;
-  }
-  .gn-line,
-  .gn-line.gn-tl,
-  .gn-line.gn-tr,
-  .gn-line.gn-bl,
-  .gn-line.gn-br {
-    inset: auto;
-    top: calc(100% + 3cqh);
-    left: 50%;
-    transform: translateX(-50%);
-    width: 90cqw;
-    max-width: none;
-    font-size: clamp(16px, 4.6cqw, 30px);
-  }
-  .gn-line.on:not(.now) {
-    opacity: 0;
-    transition: none;
+  .gn-line {
+    /* larger than the page's own scale, as large as the boxes allow without touching each other */
+    font-size: 2.15cqw;
+    padding: 0.32em 0.55em 0.36em;
   }
   .gn-shout {
-    border-radius: 2em;
-  }
-  .gn-shout::after,
-  .gn-shout.gn-bl::after {
-    display: none;
+    font-size: 2.4cqw;
+    padding: 0.75em 1.35em 0.8em;
   }
   .gn-title {
-    bottom: 14%;
-  }
-  .gn-title b {
-    font-size: 9cqw;
+    bottom: calc((100cqh - 56.25cqw) / 2 + 4cqw);
   }
   .gn-bar {
     left: 0;
     right: 0;
-    bottom: max(14px, 2.5cqh);
+    bottom: auto;
+    top: calc(50cqh + 28.125cqw + 20px);
     justify-content: center;
   }
   .gn-btn {
     font-size: 14px;
-    min-height: 42px;
+    min-height: 44px;
   }
 }

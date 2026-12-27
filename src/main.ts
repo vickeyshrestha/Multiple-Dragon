@@ -13,7 +13,8 @@ import { BeatEmUpEngine, PLAYER_MAX_HP } from './engine';
 import { DeviceChoice, getConnectedGamepads, getNintendoFlip, setNintendoFlip, padHardwareName, pollGamepad } from './gamepad';
 import { SpriteBank } from './sprites';
 import { focusGraphicsPreview, mountGraphicsPreview, type PreviewFeature } from './graphicsPreview';
-import { GamePersistence, getStoredPlayerName, setStoredPlayerName } from './supabaseClient';
+import { touchPad, type TouchAction } from './touchPad';
+import { GamePersistence, getStoredPlayerName } from './supabaseClient';
 import { FighterId, HighScoreRow, SavedSession } from './types';
 import { loadLocalStageSave, saveLocalStageProgress } from './stageSave';
 import { isNewerVersion } from './version';
@@ -528,6 +529,7 @@ function renderPressEnterScreen(film?: HTMLVideoElement): void {
   let running: TitleFilm | null = null;
   if (film) {
     running = runTitleFilm(screen, film, { songWaiting: !sound.muted && !sound.isIntroPlaying() });
+    showLandscapeTip('film');
   }
 
   const proceed = (e?: Event) => {
@@ -550,12 +552,15 @@ function renderPressEnterScreen(film?: HTMLVideoElement): void {
   };
 
   // Mobile dev-mode code is entered on the regular on-screen PUNCH / KICK buttons while this screen is up
-  const onTitlePunch = (e: Event) => {
-    e.stopPropagation();
+  // (a PUNCH that no other press follows is somebody pressing start)
+  let startTimer = 0;
+  const onTitlePunch = () => {
     pushMobileInput('punch');
+    window.clearTimeout(startTimer);
+    startTimer = window.setTimeout(proceed, 700);
   };
-  const onTitleKick = (e: Event) => {
-    e.stopPropagation();
+  const onTitleKick = () => {
+    window.clearTimeout(startTimer);
     pushMobileInput('kick');
   };
   const atkBtn = document.getElementById('btn-atk');
@@ -563,6 +568,7 @@ function renderPressEnterScreen(film?: HTMLVideoElement): void {
   atkBtn?.addEventListener('pointerdown', onTitlePunch);
   kickBtn?.addEventListener('pointerdown', onTitleKick);
   pressStartPadCleanup = () => {
+    window.clearTimeout(startTimer);
     atkBtn?.removeEventListener('pointerdown', onTitlePunch);
     kickBtn?.removeEventListener('pointerdown', onTitleKick);
   };
@@ -1589,7 +1595,6 @@ function renderFighterSelectScreen(resume?: StageNo): void {
   const goBack = () => (resume ? renderContinueStageScreen(resume) : renderMainMenuScreen());
   const resumeAt = CONTINUE_STAGES.find((s) => s.st === resume);
   clearPressEnterListener();
-  const storedName = getStoredPlayerName();
   const pc = isPcDevice();
   const continueBtn = activeSession && !resume
     ? `<button id="btn-continue" class="fs-btn">CONTINUE (${activeSession.score} PTS)</button>`
@@ -1612,10 +1617,6 @@ function renderFighterSelectScreen(resume?: StageNo): void {
           <div class="fs-keys">${pc ? 'Z PUNCH &middot; X KICK &middot; C JUMP &middot; A SPECIAL' : 'TAP A FIGHTER &middot; TAP AGAIN TO FIGHT'}</div>
         </div>
         <div class="fs-actions">
-          <div class="fs-tag-row">
-            <label for="player-name">TAG</label>
-            <input id="player-name" type="text" maxlength="14" value="${escapeHtml(storedName)}" />
-          </div>
           <div class="fs-btns">
             <button id="btn-start" class="fs-btn fs-btn-go"></button>
             ${continueBtn}
@@ -1635,18 +1636,17 @@ function renderFighterSelectScreen(resume?: StageNo): void {
     </div>
   `;
 
-  const nameInput = document.getElementById('player-name') as HTMLInputElement;
   const ringImg = document.getElementById('fs-ring-img') as HTMLImageElement | null;
   const ring = overlay.querySelector<HTMLElement>('.fs-ring');
-  const allTags = ['SAROJ', 'KIRAN', 'STRIKER', 'MANOJ', 'KHUKURI', 'ABHAS', 'ABHAS DHAUBANJAR'];
+
+  /** the high scores list the fighter's name */
+  const scoreName = () => SELECT_ROSTER.find((r) => r.id === selectedFighter)?.tag ?? 'SAROJ';
 
   // highlight a fighter in place (no re-render, so the board doesn't re-animate)
   const show = (id: FighterId, quiet = false) => {
     const r = SELECT_ROSTER.find((x) => x.id === id) ?? SELECT_ROSTER[0];
     const changed = selectedFighter !== r.id || !ringImg?.getAttribute('src');
-    const prevTag = nameInput?.value.trim().toUpperCase() ?? '';
     selectedFighter = r.id;
-    if (nameInput && (prevTag === '' || allTags.includes(prevTag))) nameInput.value = r.tag;
     const story = CHARACTER_STORIES[r.id];
     if (ringImg && changed) {
       ringImg.src = `/portraits/${r.id}.jpg?v=2`;
@@ -1686,20 +1686,19 @@ function renderFighterSelectScreen(resume?: StageNo): void {
     void future.offsetWidth;
     future.classList.add('deny');
   });
-  // keyboard: arrows move along the roster, Enter fights, Esc goes back (typing in the TAG box is left alone)
+  // keyboard: arrows move along the roster, Enter fights, Esc goes back
   pressEnterListener = (e: KeyboardEvent) => {
-    const typing = (e.target as HTMLElement | null)?.tagName === 'INPUT';
     const idx = SELECT_ROSTER.findIndex((r) => r.id === selectedFighter);
-    if (!typing && (e.code === 'ArrowRight' || e.code === 'ArrowDown')) {
+    if (e.code === 'ArrowRight' || e.code === 'ArrowDown') {
       e.preventDefault();
       show(SELECT_ROSTER[(idx + 1) % SELECT_ROSTER.length].id);
-    } else if (!typing && (e.code === 'ArrowLeft' || e.code === 'ArrowUp')) {
+    } else if (e.code === 'ArrowLeft' || e.code === 'ArrowUp') {
       e.preventDefault();
       show(SELECT_ROSTER[(idx - 1 + SELECT_ROSTER.length) % SELECT_ROSTER.length].id);
     } else if (e.code === 'Enter') {
       e.preventDefault();
       document.getElementById('btn-start')?.click();
-    } else if (!typing && e.code === 'Escape') {
+    } else if (e.code === 'Escape') {
       e.preventDefault();
       goBack();
     }
@@ -1707,9 +1706,7 @@ function renderFighterSelectScreen(resume?: StageNo): void {
   window.addEventListener('keydown', pressEnterListener);
 
   document.getElementById('btn-start')?.addEventListener('click', async () => {
-    const cleanName = nameInput.value.trim().toUpperCase() || selectedFighter.toUpperCase();
-    setStoredPlayerName(cleanName);
-    await persistence.initPlayer(cleanName);
+    await persistence.initPlayer(scoreName());
     if (resume) {
       await launchContinuedStage(resume);
       return;
@@ -1735,9 +1732,7 @@ function renderFighterSelectScreen(resume?: StageNo): void {
   document.getElementById('btn-continue')?.addEventListener('click', async () => {
     if (!activeSession) return;
     sound.startMusic();
-    const cleanName = nameInput.value.trim().toUpperCase() || selectedFighter.toUpperCase();
-    setStoredPlayerName(cleanName);
-    await persistence.initPlayer(cleanName);
+    await persistence.initPlayer(scoreName());
     overlay.innerHTML = '';
     await preloadStageTextures(1);
     engine.startNewGame(
@@ -1921,14 +1916,17 @@ function setupNativeFullscreenRotate(): void {
 }
 
 let landscapeTipShown = false;
+let landscapeTipAtFilm = false;
 
 /**
- * Phone browsers held upright: a 4-second tip, once per visit, when a run starts. The page cannot rotate the
- * phone or close other tabs itself, so it only suggests them (rotation still depends on the phone and browser).
+ * Phone browsers held upright: a 4-second tip, once per visit when the opening film starts and once when a run starts.
+ * The page cannot rotate the phone or close other tabs itself, so it only suggests them (rotation still depends on the phone and browser).
  */
-function showLandscapeTip(): void {
-  if (landscapeTipShown || isNativeWrapper() || !('ontouchstart' in window) || window.innerWidth >= window.innerHeight) return;
-  landscapeTipShown = true;
+function showLandscapeTip(at: 'film' | 'run'): void {
+  if ((at === 'film' ? landscapeTipAtFilm : landscapeTipShown) || isNativeWrapper() || !('ontouchstart' in window) || window.innerWidth >= window.innerHeight) return;
+  if (at === 'film') landscapeTipAtFilm = true;
+  else landscapeTipShown = true;
+  document.querySelector('.landscape-tip')?.remove();
   const tip = document.createElement('div');
   tip.className = 'landscape-tip';
   tip.setAttribute('role', 'status');
@@ -2046,11 +2044,16 @@ function bindTouchControls(): void {
   document.addEventListener('dblclick', (e) => e.preventDefault());
   for (const g of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(g, swallow, { passive: false });
 
+  /** every press goes to the game (a run, the pause menu) and to the page's menus */
+  const send = (action: Exclude<TouchAction, 'start'>, pressed: boolean) => {
+    engine.setVirtualInput(action, pressed);
+    touchPad.set(action, pressed);
+  };
   const clearDirs = () => {
-    engine.setVirtualInput('up', false);
-    engine.setVirtualInput('down', false);
-    engine.setVirtualInput('left', false);
-    engine.setVirtualInput('right', false);
+    send('up', false);
+    send('down', false);
+    send('left', false);
+    send('right', false);
     if (nub) nub.style.transform = 'translate(-50%, -50%)';
   };
 
@@ -2084,10 +2087,10 @@ function bindTouchControls(): void {
     const left = (deg >= 112.5 && deg < 157.5) || (deg >= 157.5 && deg < 202.5) || (deg >= 202.5 && deg < 247.5);
     const up = (deg >= 202.5 && deg < 247.5) || (deg >= 247.5 && deg < 292.5) || (deg >= 292.5 && deg < 337.5);
 
-    engine.setVirtualInput('up', up);
-    engine.setVirtualInput('down', down);
-    engine.setVirtualInput('left', left);
-    engine.setVirtualInput('right', right);
+    send('up', up);
+    send('down', down);
+    send('left', left);
+    send('right', right);
   };
 
   pad?.addEventListener('pointerdown', (e) => {
@@ -2117,8 +2120,10 @@ function bindTouchControls(): void {
   const pauseBtn = document.getElementById('btn-pause');
   pauseBtn?.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    engine.togglePause();
+    if (engine.isPlaying) engine.togglePause();
+    else touchPad.set('start', true);
   });
+  for (const up of ['pointerup', 'pointercancel', 'pointerleave']) pauseBtn?.addEventListener(up, () => touchPad.set('start', false));
 
   [
     { id: 'btn-atk', act: 'atk' as const },
@@ -2129,12 +2134,12 @@ function bindTouchControls(): void {
     const el = document.getElementById(id);
     el?.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      engine.setVirtualInput(act, true);
+      send(act, true);
       el.classList.add('pressed'); // lights up the see-through button (iOS does not apply :active reliably)
     });
     // releases matter for held actions (the Stage 3-1 charge beam)
     const release = () => {
-      engine.setVirtualInput(act, false);
+      send(act, false);
       el?.classList.remove('pressed');
     };
     el?.addEventListener('pointerup', release);
@@ -2172,7 +2177,7 @@ async function boot(): Promise<void> {
       document.body.classList.toggle('in-game', engine.isPlaying);
       window.dispatchEvent(new Event('resize'));
     }
-    if (engine.isPlaying && !landscapeTipShown && !engine.isStageLoading) showLandscapeTip();
+    if (engine.isPlaying && !landscapeTipShown && !engine.isStageLoading) showLandscapeTip('run');
   }, 200);
   setupNativeFullscreenRotate();
   applyGraphicsFilter(currentGraphicsFilter);
@@ -2287,25 +2292,51 @@ async function boot(): Promise<void> {
     });
   };
 
+  // the on-screen pad moves the same highlight; a finger on the menu itself puts it away again
+  let touchNav = false;
+  let menuSince = 0;
+  overlay.addEventListener('pointerdown', () => {
+    if (!touchNav) return;
+    touchNav = false;
+    getMenuControls().forEach((el) => el.classList.remove('gp-selected'));
+  });
+
   const pollMenuGamepad = () => {
+    let touch = touchPad.read(); // (always read: a press made in the game must not reach the next menu)
     if (overlay.innerHTML.trim() !== '') {
       const sig = `${overlay.childElementCount}:${overlay.querySelector('.arcade-title')?.textContent ?? ''}:${getMenuControls().map((c) => c.id).join(',')}`;
       const controls = getMenuControls();
       if (sig !== lastOverlaySig) {
+        if (!lastOverlaySig || lastOverlaySig.endsWith(':')) menuSince = performance.now();
         lastOverlaySig = sig;
         menuFocusIdx = Math.max(0, controls.findIndex((c) => c.hasAttribute('data-gp-first')));
       }
       const pads = [pollGamepad(0), pollGamepad(1), pollGamepad(2), pollGamepad(3)];
       const activeIdx = pads.findIndex((p) => p.connected && p.anyActive);
       if (activeIdx >= 0) engine.menuLastPadIndex = activeIdx; // AUTO P1 starts on the pad that drove the menus
+      const fighterGrid = overlay.querySelector<HTMLElement>('.fighter-grid');
+      // a menu that opens in the middle of a fight must not take the punches still being thrown
+      if (engine.isPlaying || performance.now() - menuSince < 500) touch = null;
+      if (touch && touch.punchPressed && document.getElementById('press-enter-bg')) touch = null; // the title counts its punches itself
+      if (touch && !touchNav && !fighterGrid && (touch.mz || touch.mx || touch.confirmPressed)) {
+        // first push after touching: start from the entry the menu already marks, or only show where it starts
+        touchNav = true;
+        const marked = controls.findIndex((c) => c.matches('.is-sel, .cs-card.sel'));
+        if (marked >= 0) menuFocusIdx = marked;
+        else if (!touch.confirmPressed) {
+          lastNavDirY = touch.mz;
+          lastNavDirX = touch.mx;
+          nextNavTimeY = nextNavTimeX = performance.now() + 320;
+        }
+      }
       const g =
+        touch ??
         pads.find((p) => p.connected && p.anyActive) ??
         pads.find((p) => p.connected) ??
         null;
-      const fighterGrid = overlay.querySelector<HTMLElement>('.fighter-grid');
       const fighterOrder: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
 
-      if (controls.length > 0 && g && !fighterGrid) {
+      if (controls.length > 0 && (g || touchNav) && !fighterGrid) {
         menuFocusIdx = Math.max(0, Math.min(controls.length - 1, menuFocusIdx));
         applyMenuHighlight(controls);
       }
@@ -2320,7 +2351,7 @@ async function boot(): Promise<void> {
             if (g.mz !== lastNavDirY || now >= nextNavTimeY) {
               const step = g.mz > 0 ? cols : -cols;
               const nextIdx = (curIdx + step + fighterOrder.length) % fighterOrder.length;
-              document.getElementById(`card-${fighterOrder[nextIdx]}`)?.click();
+              if (nextIdx !== curIdx) document.getElementById(`card-${fighterOrder[nextIdx]}`)?.click();
               nextNavTimeY = now + (g.mz !== lastNavDirY ? 260 : 160);
             }
             lastNavDirY = g.mz;
@@ -2333,7 +2364,7 @@ async function boot(): Promise<void> {
             if (g.mx !== lastNavDirX || now >= nextNavTimeX) {
               const step = g.mx > 0 ? 1 : -1;
               const nextIdx = (curIdx + step + fighterOrder.length) % fighterOrder.length;
-              document.getElementById(`card-${fighterOrder[nextIdx]}`)?.click();
+              if (nextIdx !== curIdx) document.getElementById(`card-${fighterOrder[nextIdx]}`)?.click();
               nextNavTimeX = now + (g.mx !== lastNavDirX ? 260 : 160);
             }
             lastNavDirX = g.mx;
@@ -2433,6 +2464,9 @@ async function boot(): Promise<void> {
             renderPressEnterScreen();
           }
         }
+      } else {
+        lastNavDirY = 0;
+        lastNavDirX = 0;
       }
     } else {
       lastOverlaySig = '';
@@ -2451,15 +2485,18 @@ async function boot(): Promise<void> {
       sound.playIntroMusic();
     }
     document.getElementById('tap-sound-hint')?.remove();
+    overlay.querySelector('.title-film-hint')?.remove();
     if (sound.isIntroPlaying() || !sound.introMode) {
       window.removeEventListener('pointerdown', unlockIntroAudio);
       window.removeEventListener('touchstart', unlockIntroAudio);
+      window.removeEventListener('touchend', unlockIntroAudio);
       window.removeEventListener('click', unlockIntroAudio);
       window.removeEventListener('keydown', unlockIntroAudio);
     }
   };
   window.addEventListener('pointerdown', unlockIntroAudio);
   window.addEventListener('touchstart', unlockIntroAudio);
+  window.addEventListener('touchend', unlockIntroAudio); // browsers allow sound when the finger lifts, not when it lands
   window.addEventListener('click', unlockIntroAudio);
   window.addEventListener('keydown', unlockIntroAudio);
 

@@ -4,7 +4,7 @@
  *
  * It turns its own pages while the voice reads. Next (tap / Enter / Z / X / A) goes on at once, ◀ goes a page back. There is
  * no way to skip the whole story. The last page waits for a press. Without sound (muted, or a file that will not load) every line stays long enough to be read.
- * Upright screens show one panel at a time with its caption underneath.
+ * Upright phones show the same 16:9 page as every other screen, across their width.
  */
 import { NOVEL_LAYOUTS, novelImage, novelVoice, type NovelLine, type NovelStory } from './prologueStory';
 
@@ -40,7 +40,7 @@ function novelHtml(story: NovelStory): string {
     const panels = p.panels.map((q, j) => {
       const [x, y, w, h] = NOVEL_LAYOUTS[p.layout][j];
       const lines = q.lines.map((l) => `<div class="gn-line gn-${l.kind ?? 'think'} gn-${l.at}" data-n="${n++}" style="--lw:${l.w}%">${esc(l.text)}</div>`).join('');
-      return `<div class="gn-panel${h > w ? ' gn-high' : ''}" data-p="${i}-${j}" style="--x:${x / 16}%;--y:${y / 9}%;--w:${w / 16}%;--h:${h / 9}%;--a:${w}/${h}"><img src="${novelImage(q)}" alt="" draggable="false" decoding="async">${lines}</div>`;
+      return `<div class="gn-panel" data-p="${i}-${j}" style="--x:${x / 16}%;--y:${y / 9}%;--w:${w / 16}%;--h:${h / 9}%"><img src="${novelImage(q)}" alt="" draggable="false" decoding="async">${lines}</div>`;
     });
     return `<div class="gn-page" data-page="${i}">${panels.join('')}</div>`;
   });

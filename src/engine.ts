@@ -329,7 +329,7 @@ export class BeatEmUpEngine {
   private get paused(): boolean {
     return this.pausedNow;
   }
-  /** Opening the menu always starts it on its first page; `is-paused` hides the touch buttons underneath. */
+  /** Opening the menu always starts it on its first page; `is-paused` hides the touch buttons where they would lie over it. */
   private set paused(on: boolean) {
     if (on === this.pausedNow) return;
     this.pausedNow = on;
@@ -1454,55 +1454,13 @@ export class BeatEmUpEngine {
         return;
       }
       if (code === 'Escape' || code === 'KeyP') {
-        if (this.paused && this.pauseConfirm) {
-          this.resolvePauseConfirm(false);
-          return;
-        }
-        if (this.paused && this.pauseAssignMode) {
-          this.pauseOptionsBack();
-          return;
-        }
-        this.paused = !this.paused;
+        if (this.paused) this.pauseBack();
+        else this.paused = true;
         return;
       }
       if (this.paused) {
-        if (this.pauseConfirm) {
-          if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Tab'].includes(code)) {
-            e.preventDefault();
-            this.pauseConfirm.sel = this.pauseConfirm.sel === 0 ? 1 : 0;
-            this.sound.playWhoosh();
-          } else if (code === 'Enter' || code === 'Space') {
-            e.preventDefault();
-            this.resolvePauseConfirm(this.pauseConfirm.sel === 0);
-          }
-          return;
-        }
-        if (this.pauseAssignMode) {
-          const rows = this.getPauseOptionsRows();
-          if (code === 'ArrowUp' || code === 'ArrowDown') {
-            this.pauseAssignIdx = (this.pauseAssignIdx + (code === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
-            this.sound.playWhoosh();
-          } else if (code === 'ArrowLeft' || code === 'ArrowRight') {
-            const curRow = rows[this.pauseAssignIdx];
-            if (curRow && curRow.id !== 'back') {
-              this.activatePauseOptionRow(curRow.id, code === 'ArrowRight' ? 1 : -1);
-            }
-          } else if (code === 'Enter' || code === 'Space') {
-            e.preventDefault();
-            const curRow = rows[this.pauseAssignIdx];
-            if (curRow) this.activatePauseOptionRow(curRow.id, 1);
-          }
-          return;
-        }
-
-        if (code === 'ArrowUp' || code === 'ArrowDown') {
-          const dir = code === 'ArrowDown' ? 1 : -1;
-          this.pauseMenuIdx = (this.pauseMenuIdx + dir + 3) % 3;
-          this.sound.playWhoosh();
-        } else if (code === 'Enter' || code === 'Space') {
-          e.preventDefault();
-          this.activatePauseMain();
-        }
+        if (['Enter', 'Space', 'Tab'].includes(code)) e.preventDefault();
+        this.pauseKey(code);
         return;
       }
       if (code === 'KeyM') {
@@ -1699,6 +1657,50 @@ export class BeatEmUpEngine {
     });
   }
 
+  /** one step out of the pause menu: question -> page -> pause menu -> the game */
+  private pauseBack(): void {
+    if (this.pauseConfirm) this.resolvePauseConfirm(false);
+    else if (this.pauseAssignMode) this.pauseOptionsBack();
+    else this.paused = false;
+  }
+
+  /** the pause menu's arrows and Enter (keyboard, and the touch d-pad and buttons) */
+  private pauseKey(code: string): void {
+    if (this.pauseConfirm) {
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Tab'].includes(code)) {
+        this.pauseConfirm.sel = this.pauseConfirm.sel === 0 ? 1 : 0;
+        this.sound.playWhoosh();
+      } else if (code === 'Enter' || code === 'Space') {
+        this.resolvePauseConfirm(this.pauseConfirm.sel === 0);
+      }
+      return;
+    }
+    if (this.pauseAssignMode) {
+      const rows = this.getPauseOptionsRows();
+      if (code === 'ArrowUp' || code === 'ArrowDown') {
+        this.pauseAssignIdx = (this.pauseAssignIdx + (code === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
+        this.sound.playWhoosh();
+      } else if (code === 'ArrowLeft' || code === 'ArrowRight') {
+        const curRow = rows[this.pauseAssignIdx];
+        if (curRow && curRow.id !== 'back') {
+          this.activatePauseOptionRow(curRow.id, code === 'ArrowRight' ? 1 : -1);
+        }
+      } else if (code === 'Enter' || code === 'Space') {
+        const curRow = rows[this.pauseAssignIdx];
+        if (curRow) this.activatePauseOptionRow(curRow.id, 1);
+      }
+      return;
+    }
+
+    if (code === 'ArrowUp' || code === 'ArrowDown') {
+      const dir = code === 'ArrowDown' ? 1 : -1;
+      this.pauseMenuIdx = (this.pauseMenuIdx + dir + 3) % 3;
+      this.sound.playWhoosh();
+    } else if (code === 'Enter' || code === 'Space') {
+      this.activatePauseMain();
+    }
+  }
+
   private activatePauseMain(): void {
     if (this.pauseMenuIdx === 0) this.paused = false;
     else if (this.pauseMenuIdx === 1) {
@@ -1720,6 +1722,7 @@ export class BeatEmUpEngine {
     };
     if (map[action]) {
       const wasDown = this.keys.has(map[action]);
+      if (pressed && !wasDown && this.running && this.paused && !Object.values(map).some((k) => this.keys.has(k))) this.pauseKey(map[action]);
       if (pressed) this.keys.add(map[action]);
       else this.keys.delete(map[action]);
       // Touch d-pad on the Continue hero picker: UP / LEFT = previous hero, DOWN / RIGHT = next (once per push)
@@ -1730,6 +1733,11 @@ export class BeatEmUpEngine {
         padCont.heroIdx = (padCont.heroIdx + (action === 'up' || action === 'left' ? 3 : 1)) % 4;
         this.sound.playWhoosh();
       }
+      return;
+    }
+    if (pressed && this.running && this.paused) {
+      if (action === 'atk' || action === 'jmp') this.pauseKey('Enter');
+      else this.pauseBack();
       return;
     }
     const mobileCont = pressed && this.running && this.player.lives <= 0 ? this.slotContinues.get(this.player) : undefined;

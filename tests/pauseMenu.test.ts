@@ -193,6 +193,32 @@ afterEach(() => engine.stop());
     expect(g.paused).toBe(false);
   });
 
+  it('the touch pad moves through it: PUNCH / JUMP choose, KICK / SPECIAL go back', () => {
+    play();
+    const press = (...acts: Parameters<BeatEmUpEngine['setVirtualInput']>[0][]) => acts.forEach((a) => {
+      engine.setVirtualInput(a, true);
+      if (['up', 'down', 'left', 'right'].includes(a)) engine.setVirtualInput(a, true); // a finger resting on the pad reports it again and again
+      engine.setVirtualInput(a, false);
+    });
+    engine.togglePause();
+    press('down', 'atk');
+    expect([g.pauseAssignMode, g.pauseAssignIdx]).toEqual([true, 0]);
+    while (g.pauseAssignIdx !== row('graphics')) press('down');
+    press('jmp');
+    expect(g.pauseGfxMode).toBe(true);
+    const was = value('gfx_bloom');
+    press('down', 'right');
+    expect(value('gfx_bloom')).not.toBe(was);
+    press('kick', 'spc');
+    expect([g.paused, g.pauseAssignMode]).toEqual([true, false]);
+    press('down', 'atk'); // (OPTIONS is still marked)
+    expect(g.pauseConfirm).toMatchObject({ sel: 1 });
+    press('atk');
+    expect(g.pauseConfirm).toBeNull();
+    press('kick');
+    expect(g.paused).toBe(false);
+  });
+
   it('always opens on its first page again', () => {
     play();
     openGraphics();
