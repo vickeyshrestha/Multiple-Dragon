@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { prepareTitleFilm, runTitleFilm, TITLE_FILM_URL, type TitleFilm } from '../src/titleFilm';
+import { prepareTitleFilm, REVEAL_LEAD, runTitleFilm, TITLE_FILM_URL, type TitleFilm } from '../src/titleFilm';
 
 const FILE = `public${TITLE_FILM_URL.split('?')[0]}`;
 
@@ -34,6 +34,15 @@ describe('opening film', () => {
     vi.advanceTimersByTime(3000);
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('shows the whole 16:9 picture on an upright phone', () => {
+    const css = readFileSync('src/style.css', 'utf8');
+    const upright = css.slice(css.indexOf('/* upright phone: the whole 16:9 picture'), css.indexOf('.title-film-hint {'));
+    expect(upright).toContain('@container (aspect-ratio < 1)');
+    expect(upright).toContain('height: 56.25cqw');
+    expect(upright).toContain('object-fit: contain');
+    expect(upright).toContain(`1.5s ${REVEAL_LEAD}s`);
   });
 
   it('shows the logo just before the end, then clears itself away', async () => {

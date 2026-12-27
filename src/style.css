@@ -1259,6 +1259,28 @@ body.native-landscape .pause-mini-btn {
   animation: none;
   transform: scale(0.926);
 }
+/* upright phone: the whole 16:9 picture across the width, in the middle of the screen like the game itself, black above
+   and below. The upright backdrop comes in only while the film fades out. */
+@container (aspect-ratio < 1) {
+  .title-film,
+  .film-crt {
+    margin: auto 0;
+    height: 56.25cqw;
+  }
+  .title-film {
+    object-fit: contain;
+  }
+  .from-film .brawl-bg,
+  .from-film .brawl-rays,
+  .from-film .brawl-dots {
+    transition: opacity 1.5s 1.3s ease; /* 1.3 s = REVEAL_LEAD */
+  }
+  .film-quick .brawl-bg,
+  .film-quick .brawl-rays,
+  .film-quick .brawl-dots {
+    transition: opacity 0.45s ease;
+  }
+}
 .title-film-hint {
   margin-right: 2.5cqw; /* bottom right, clear of the picture */
 }
