@@ -497,11 +497,6 @@ function renderPressEnterScreen(film?: HTMLVideoElement): void {
         <img class="brawl-logo" src="/title-logo.webp" alt="Injured Dragons" />
         <button id="btn-press-enter" class="brawl-press" type="button">PRESS START</button>
       </div>
-      <div class="brawl-lineup" aria-hidden="true">
-        ${BRAWL_HEROES.map(
-          (h, i) => `<div class="brawl-card" style="--i:${i};--tilt:${[-6, 3, -3, 6][i]}deg;--c:${h.color};"><img src="${h.portrait}" alt="" /><span>${h.name}</span></div>`
-        ).join('')}
-      </div>
       <div class="brawl-copy">&copy; 2026 A GAME BY VICKEY SHRESTHA &bull; ALL RIGHTS RESERVED</div>
     </div>
   `;
