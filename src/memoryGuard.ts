@@ -4,10 +4,10 @@
  * - keeps its own count of what it holds on the GPU (3D models, textures, layers) and in shadow pictures,
  * - draws the 3D scenery layers at 100 / 85 / 70 % when that count or the frame rate asks for it,
  * - remembers a crash (the page died in the middle of a run) or a GPU reset and turns the graphics down one step.
- * Every other device is left alone; ?diag=1 shows the count anywhere.
+ * Every other device only gets the resolution that its frame rate asks for (SpeedGovernor); ?diag=1 shows the count anywhere.
  */
 import { gpuStats, setGlPressure } from './canvasReset';
-import { getGraphicsSettings, isIPhone, setLayerScale, stepDownGraphics } from './graphicsSettings';
+import { getGraphicsSettings, isIPhone, setLayerScale, setRestfulTrees, stepDownGraphics } from './graphicsSettings';
 import { silhouetteBytes, trimSilhouettes } from './sprites';
 
 const MB = 1048576;
@@ -208,14 +208,99 @@ export class ResolutionGovernor {
   }
 }
 
+/** computers, Android, iPads: from 1.5 times the game's own size down to about 0.8 times;
+ *  at the last step the 3D trees are also drawn in every second frame only */
+export const SPEED_SCALES = [1, 0.8, 0.67, 0.55];
+const SPEED_WINDOW_MS = 1500;
+/** 60 fps is 16.7 ms a frame; a screen that skips one frame in ten is already above this */
+const TOO_SLOW_MS = 18.4;
+
+/**
+ * Everything but iPhones: holds 60 fps by drawing the 3D layers smaller. A screen shows a late picture only at its next
+ * refresh, so one step may change nothing although it helps: it goes on to the smallest size before it judges. If even
+ * that is no faster (the processor is the limit, or the browser runs at 30), the sharp picture comes back.
+ */
+export class SpeedGovernor {
+  private i = 0;
+  private sum = 0;
+  private n = 0;
+  private settle = 1500;
+  private slow = 0;
+  private goodMs = 0;
+  private raised = 0;
+  private first = 0;
+  private useless = false;
+
+  public get scale(): number {
+    return SPEED_SCALES[this.i];
+  }
+
+  /** a new stage keeps the size found so far */
+  public reset(): void {
+    this.sum = this.n = this.slow = this.goodMs = this.raised = this.first = 0;
+    this.settle = 1500;
+    this.useless = false;
+  }
+
+  private go(i: number): void {
+    this.i = i;
+    this.settle = 600;
+    this.slow = this.goodMs = 0;
+  }
+
+  public frame(ms: number): number {
+    if (this.settle > 0) {
+      this.settle -= ms;
+      return this.scale;
+    }
+    this.sum += ms;
+    this.n++;
+    if (this.sum < SPEED_WINDOW_MS) return this.scale;
+    const mean = this.sum / this.n;
+    this.sum = this.n = 0;
+    const last = SPEED_SCALES.length - 1;
+    if (mean > TOO_SLOW_MS) {
+      this.goodMs = 0;
+      if (this.useless) return this.scale;
+      if (this.i === last) {
+        if (this.first && mean > this.first * 0.93) {
+          this.useless = true;
+          this.go(0);
+        }
+        this.first = 0;
+      } else if (++this.slow >= 2) {
+        if (!this.first) this.first = mean;
+        this.go(this.i + 1);
+      }
+      return this.scale;
+    }
+    this.slow = this.first = 0;
+    this.goodMs += SPEED_WINDOW_MS;
+    // one try per stage to be sharper again: going back and forth would show
+    if (this.goodMs >= 30000 && this.i > 0 && this.raised < 1) {
+      this.raised++;
+      this.go(this.i - 1);
+    }
+    return this.scale;
+  }
+}
+
 const governor = new ResolutionGovernor();
+const speed = new SpeedGovernor();
 let checkAt = 0;
 let memory = 0;
 let shown = 1;
 
 /** Once per frame of play. True = the layer scale changed: the 3D layers need their new size. */
 export function guardFrame(ms: number): boolean {
-  if (!guardOn) return false;
+  if (!guardOn) {
+    const k = speed.frame(ms);
+    if (k === shown) return false;
+    shown = k;
+    setLayerScale(k);
+    setRestfulTrees(k === SPEED_SCALES[SPEED_SCALES.length - 1]);
+    return true;
+  }
   markRun();
   const now = performance.now();
   const cap = getGraphicsSettings().maxScale;
@@ -235,6 +320,7 @@ export function guardFrame(ms: number): boolean {
 
 export function guardStageStart(): void {
   if (guardOn) governor.reset();
+  else speed.reset();
 }
 
 export function guardReadout(): string {

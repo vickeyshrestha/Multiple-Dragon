@@ -230,6 +230,7 @@ export class Stage123Mountains3D {
     if (this.renderer) {
       this.renderer.setPixelRatio(webglPixelRatio());
       this.renderer.setSize(this.viewW, this.viewH, false);
+      this.shownAt = null;
     }
     if (changed && this.activeStage !== 0) {
       const st = this.activeStage;
@@ -241,6 +242,7 @@ export class Stage123Mountains3D {
   public configureStage(stage: 1 | 2 | 3): void {
     if (this.disposed || this.activeStage === stage) return;
     this.activeStage = stage;
+    this.shownAt = null;
     this.clearMeshes();
 
     if (stage === 1) {
@@ -715,8 +717,18 @@ export class Stage123Mountains3D {
     if (this.godRayGroup) this.godRayGroup.visible = bloomOn;
   }
 
+  /** where the shown picture was taken from; null = it has to be drawn again */
+  private shownAt: { x: number; y: number } | null = null;
+
   public updateAndRender(cameraX: number, cameraY: number, elapsed = 0, lightningIntensity = 0): void {
     if (this.disposed || !this.renderer) return;
+    // so far away that a picture lasts two frames: they move by less than a pixel meanwhile (not for lightning or jumps)
+    const last = this.shownAt;
+    if (last && lightningIntensity <= 0 && Math.abs(cameraX - last.x) < 12 && Math.abs(cameraY - last.y) < 12) {
+      this.shownAt = null;
+      return;
+    }
+    this.shownAt = { x: cameraX, y: cameraY };
     const gfx = getGraphicsSettings();
     const bloomOn = gfx.bloomAndLighting;
     const highWeather = gfx.weatherAndShaders === 'HIGH';
@@ -796,6 +808,7 @@ export class Stage123Mountains3D {
     if (!this.renderer) return;
     this.renderer.setPixelRatio(webglPixelRatio());
     this.renderer.setSize(this.viewW, this.viewH, false);
+    this.shownAt = null;
     this.applyBloomVisibility();
   }
 

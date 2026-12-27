@@ -1,6 +1,6 @@
 import { statSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { FOREST_ZONES, ForestRoad3D, forestStreetTextures, hasForestStreet, ZONE } from '../src/forestRoad3d';
+import { FOREST_ZONES, ForestRoad3D, forestStreetTextures, hasForestStreet, streetTiles, TILE, ZONE } from '../src/forestRoad3d';
 import { WORLD_WIDTH } from '../src/stageRenderer';
 
 describe('street of stages 2-1 and 3-1', () => {
@@ -13,6 +13,14 @@ describe('street of stages 2-1 and 3-1', () => {
       expect(new Set(zones).size).toBe(4);
       zones.forEach((z, i) => i && expect(z).not.toBe(zones[i - 1]));
       expect((zones.length - 1) * ZONE).toBeGreaterThanOrEqual(WORLD_WIDTH);
+    }
+  });
+  it('its painted pieces cover the whole screen wherever the camera is', () => {
+    for (const cam of [-700, -0.5, 0, 319.9, 320, 5000.25]) {
+      const t = streetTiles(cam, 1280);
+      expect(t[0] * TILE).toBeLessThanOrEqual(cam);
+      expect((t[t.length - 1] + 1) * TILE).toBeGreaterThanOrEqual(cam + 1280);
+      t.forEach((i, k) => k && expect(i).toBe(t[k - 1] + 1));
     }
   });
   it('stays a small download in the browser', () => {
@@ -32,11 +40,13 @@ describe('street of stages 2-1 and 3-1', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const road = new ForestRoad3D(2);
     road.resize(1280, 720, 430);
-    expect(road.render(100)).toBeNull();
+    const ctx = { drawImage: vi.fn() } as unknown as CanvasRenderingContext2D;
+    expect(road.draw(ctx, 100, 290)).toBe(false);
     expect(road.isContextLost()).toBe(false);
     road.setLightSource(300, 0xffffff);
     road.applyGraphicsSettings();
     road.dispose();
-    expect(road.render(100)).toBeNull();
+    expect(road.draw(ctx, 100, 290)).toBe(false);
+    expect(ctx.drawImage).not.toHaveBeenCalled();
   });
 });

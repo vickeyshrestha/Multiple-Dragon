@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { webglPixelRatio, isAppleMobile } from './graphicsSettings';
+import { webglPixelRatio, isAppleMobile, restfulTrees } from './graphicsSettings';
 import { drawSilhouetteShadow } from './sprites';
 import { ensureKathmanduFlowers, getKathmanduFlowerVariants, type FlowerVariant } from './kathmanduFlowers';
 import { blowTrees, CELL_BOTTOM, CELL_TOP, ensureWindTree, getWindTree, TREE_TINTS, TREE_YAWS, treeWind, TreeStudio, WindTreeBatch, type TreeKind, type WindTreeModel } from './windTree';
@@ -277,6 +277,7 @@ export class Foliage3DEngine {
     if (!this.renderer || this.film) return; // (painted: nothing left to render)
     this.renderer.setPixelRatio(webglPixelRatio());
     this.renderer.setSize(this.viewW, this.viewH, false);
+    this.rested = true; // the canvas is empty now
   }
 
   public resize(viewW: number, viewH: number, laneTop: number, laneBottom: number): void {
@@ -295,6 +296,7 @@ export class Foliage3DEngine {
     if (this.renderer && !(this.film && !changed)) {
       this.renderer.setPixelRatio(webglPixelRatio());
       this.renderer.setSize(viewW, viewH, false);
+      this.rested = true; // the canvas is empty now
     }
     if (changed && this.activeStage !== 5) {
       this.buildStageFoliage(this.activeStage);
@@ -320,6 +322,7 @@ export class Foliage3DEngine {
     if (this.film && this.renderer) {
       this.renderer.setPixelRatio(webglPixelRatio()); // (Chitwan had switched this layer off)
       this.renderer.setSize(this.viewW, this.viewH, false);
+      this.rested = true; // the canvas is empty now
     }
     this.film = null;
     this.paintedFlowers = null;
@@ -726,7 +729,8 @@ export class Foliage3DEngine {
   /** put the roadside plants and the wind streaks on the game canvas */
   public drawLayer(ctx: CanvasRenderingContext2D, cameraX: number): void {
     if (!this.film) {
-      ctx.drawImage(this.canvas, 0, 0, this.viewW, this.viewH);
+      // (a picture from the frame before moves along with the street)
+      ctx.drawImage(this.canvas, this.shownCamX - cameraX, 0, this.viewW, this.viewH);
       return;
     }
     const mid = this.viewW / 2;
@@ -1052,6 +1056,10 @@ export class Foliage3DEngine {
     });
   }
 
+  /** camera of the picture on the canvas; `rested` = the last frame showed an older one again */
+  private shownCamX = 0;
+  private rested = true;
+
   public updateAndRender(
     dt: number,
     cameraX: number,
@@ -1181,6 +1189,13 @@ export class Foliage3DEngine {
       st.material.opacity = Math.sin(p * Math.PI) * (isStorm ? 0.44 : 0.24);
     }
 
-    if (!this.film) this.renderer.render(this.scene, this.camera);
+    if (this.film) return;
+    if (restfulTrees() && !this.rested && Math.abs(cameraX - this.shownCamX) < 30) {
+      this.rested = true;
+      return;
+    }
+    this.rested = false;
+    this.shownCamX = cameraX;
+    this.renderer.render(this.scene, this.camera);
   }
 }

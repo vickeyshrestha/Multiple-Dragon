@@ -25,7 +25,7 @@ export function renderKathmanduStage(
   _dharaharaImg?: HTMLImageElement,
   weatherLevel: 0 | 1 | 2 = 0,
   mountains3dCanvas?: HTMLCanvasElement | null,
-  streetRoad3D?: ((cameraX: number) => HTMLCanvasElement | null) | null,
+  streetRoad3D?: ((ctx: CanvasRenderingContext2D, cameraX: number) => boolean) | null,
   farBackdrop?: (() => void) | null
 ): void {
   if (stage === 2) {
@@ -92,10 +92,8 @@ export function renderKathmanduStage(
 
   // 5. Playable 2.5D Street Plane (Durbar Marg / Narayanhiti Avenue)
   // Neutral PBR asphalt (Three.js, lit MeshStandardMaterial); falls back to the procedural street without WebGL
-  const asphalt1 = streetRoad3D ? streetRoad3D(cameraX) : null;
-  if (asphalt1) {
-    ctx.drawImage(asphalt1, 0, laneTop, viewW, viewH - laneTop);
-  } else {
+  const asphalt1 = !!streetRoad3D?.(ctx, cameraX);
+  if (!asphalt1) {
     const streetGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
     streetGrad.addColorStop(0, '#3a3238');
     streetGrad.addColorStop(0.12, '#4a4046');
@@ -1812,7 +1810,7 @@ function renderPokharaStage(
   colonelShout: boolean,
   weatherLevel: 0 | 1 | 2 = 2,
   mountains3dCanvas?: HTMLCanvasElement | null,
-  streetRoad3D?: ((cameraX: number) => HTMLCanvasElement | null) | null
+  streetRoad3D?: ((ctx: CanvasRenderingContext2D, cameraX: number) => boolean) | null
 ): void {
   // 1. Pokhara Golden-Teal Himalayan Sky
   const skyGrad = ctx.createLinearGradient(0, 0, 0, laneTop);
@@ -1853,10 +1851,8 @@ function renderPokharaStage(
   drawPokharaLakeside(ctx, cameraX, time, viewW, laneTop, tankMuzzleFlash, tankFacing, tankSmoke, colonelShout, weatherLevel);
 
   // 5. Playable 2.5D Lakeside Street Plane (neutral PBR asphalt; procedural fallback without WebGL)
-  const asphalt2 = streetRoad3D ? streetRoad3D(cameraX) : null;
-  if (asphalt2) {
-    ctx.drawImage(asphalt2, 0, laneTop, viewW, viewH - laneTop);
-  } else {
+  const asphalt2 = !!streetRoad3D?.(ctx, cameraX);
+  if (!asphalt2) {
     const streetGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
     streetGrad.addColorStop(0, '#334155');
     streetGrad.addColorStop(0.14, '#3f4858');

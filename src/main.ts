@@ -13,6 +13,7 @@ import { BeatEmUpEngine, PLAYER_MAX_HP } from './engine';
 import { DeviceChoice, getConnectedGamepads, getNintendoFlip, setNintendoFlip, padHardwareName, pollGamepad } from './gamepad';
 import { SpriteBank } from './sprites';
 import { focusGraphicsPreview, mountGraphicsPreview, type PreviewFeature } from './graphicsPreview';
+import { showNameEntry, type NameEntry } from './nameEntry';
 import { touchPad, type TouchAction } from './touchPad';
 import { GamePersistence, getStoredPlayerName } from './supabaseClient';
 import { FighterId, HighScoreRow, SavedSession } from './types';
@@ -454,17 +455,56 @@ async function handleRunEnd(
   victory: boolean,
   stats: { score: number; koCount: number; timeSeconds: number; bossDefeated: boolean }
 ): Promise<void> {
-  const playerName = getStoredPlayerName();
-  await persistence.submitHighScore({
-    player_name: playerName,
-    score: stats.score,
-    ko_count: stats.koCount,
-    time_seconds: stats.timeSeconds,
-    boss_defeated: stats.bossDefeated,
-  });
-  topScores = await persistence.fetchTopScores(6);
+  const store = (name: string) =>
+    persistence.submitHighScore({
+      player_name: name,
+      score: stats.score,
+      ko_count: stats.koCount,
+      time_seconds: stats.timeSeconds,
+      boss_defeated: stats.bossDefeated,
+    });
   activeSession = null;
+  if (victory) {
+    // the page closed before the name was sealed: the run still counts, under the fighter's name
+    const leaving = () => void store(getStoredPlayerName());
+    window.addEventListener('pagehide', leaving, { once: true });
+    renderNameEntry(
+      stats,
+      async (name) => {
+        window.removeEventListener('pagehide', leaving);
+        await store(name);
+        topScores = await persistence.fetchTopScores(10);
+        const rank = topScores.findIndex((r) => r.player_name === name && r.score === stats.score) + 1;
+        return rank ? `RANK ${rank} IN THE HALL OF LEGENDS` : '';
+      },
+      () => renderEndScreen(true, stats)
+    );
+    return;
+  }
+  await store(getStoredPlayerName());
+  topScores = await persistence.fetchTopScores(6);
   renderEndScreen(victory, stats);
+}
+
+let nameEntry: NameEntry | null = null;
+/** the winner signs the run (nameEntry.ts), over the last picture of the hero's own ending */
+function renderNameEntry(stats: { score: number; koCount: number; timeSeconds: number }, onSeal: (name: string) => Promise<string>, onDone: () => void): void {
+  clearPressEnterListener();
+  sound.playEndingMusic();
+  const hero = ({ saroj: 'saroj', kiran: 'kiran', striker: 'manoj', khukuri: 'abhas' } as Record<string, string>)[selectedFighter] ?? 'saroj';
+  nameEntry = showNameEntry(
+    overlay,
+    {
+      heroName: SELECT_ROSTER.find((r) => r.id === selectedFighter)?.tag ?? 'SAROJ',
+      art: `/prologue/fin_${hero}_9.webp`,
+      stats,
+      touch: !isPcDevice() || 'ontouchstart' in window,
+      blip: () => sound.playTypeBlip(),
+      chime: () => sound.playSealHit(),
+      onSeal,
+    },
+    onDone
+  );
 }
 
 let pressStartPadCleanup: (() => void) | null = null;
@@ -1050,8 +1090,12 @@ function renderDevModeScreen(): void {
 
   document.getElementById('dev-ending')?.addEventListener('click', () => {
     showEndingStories(selectedFighter, () => {
-      sound.playIntroMusic();
-      renderDevModeScreen();
+      // (a try-out: nothing is stored)
+      renderNameEntry({ score: 123450, koCount: 210, timeSeconds: 2715 }, async () => 'RANK 1 IN THE HALL OF LEGENDS', () => {
+        sound.stopEndingMusic();
+        sound.playIntroMusic();
+        renderDevModeScreen();
+      });
     });
   });
   document.getElementById('dev-stage-1')?.addEventListener('click', () => { void launchStage(1); });
@@ -1409,7 +1453,7 @@ function renderOptionsScreen(_from2PMenu = false): void {
 
 function renderCreditsScreen(onDone: () => void, skipLabel = 'SKIP ▶'): void {
   clearPressEnterListener();
-  sound.playEndingMusic();
+  if (!sound.endingMode) sound.playEndingMusic(); // (after the name entry it is already playing)
   overlay.innerHTML = `
     <div class="credits-stage">
       <div class="credits-roll">
@@ -2314,6 +2358,11 @@ async function boot(): Promise<void> {
       const pads = [pollGamepad(0), pollGamepad(1), pollGamepad(2), pollGamepad(3)];
       const activeIdx = pads.findIndex((p) => p.connected && p.anyActive);
       if (activeIdx >= 0) engine.menuLastPadIndex = activeIdx; // AUTO P1 starts on the pad that drove the menus
+      if (nameEntry?.open) {
+        nameEntry.pad(touch ?? pads.find((p) => p.connected && p.anyActive) ?? null, performance.now());
+        requestAnimationFrame(pollMenuGamepad);
+        return;
+      }
       const fighterGrid = overlay.querySelector<HTMLElement>('.fighter-grid');
       // a menu that opens in the middle of a fight must not take the punches still being thrown
       if (engine.isPlaying || performance.now() - menuSince < 500) touch = null;

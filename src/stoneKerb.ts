@@ -22,12 +22,33 @@ export function kerbCopies(cameraX: number, viewW: number): number[] {
   return xs;
 }
 
+/** the strip at the size it is shown (twice, for smooth scrolling) with its light on it: the picture itself is four
+ *  times as large, too much to shrink again in every frame */
+const baked = new Map<string, { from: HTMLImageElement; pic: HTMLCanvasElement }>();
+function bake(img: HTMLImageElement, light: keyof typeof LIGHT): HTMLCanvasElement | null {
+  const had = baked.get(light);
+  if (had?.from === img) return had.pic;
+  const pic = document.createElement('canvas');
+  pic.width = (KERB_LEN + WRAP) * 2;
+  pic.height = KERB_HIGH * 2;
+  const g = pic.getContext('2d');
+  if (!g) return null;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, 0, 0, pic.width, pic.height);
+  g.fillStyle = LIGHT[light];
+  g.fillRect(0, 0, pic.width, pic.height);
+  baked.set(light, { from: img, pic });
+  return pic;
+}
+
 /** Returns false while the picture is not there yet (the caller then paints its plain kerb). */
 export function drawStoneKerb(ctx: CanvasRenderingContext2D, cameraX: number, viewW: number, laneTop: number, light: keyof typeof LIGHT): boolean {
   const img = getPreloadedImage(STONE_KERB_URL);
   if (!img) return false;
   const y = laneTop - KERB_ABOVE;
-  for (const x of kerbCopies(cameraX, viewW)) ctx.drawImage(img, x, y, KERB_LEN + WRAP, KERB_HIGH);
+  const pic = bake(img, light);
+  for (const x of kerbCopies(cameraX, viewW)) ctx.drawImage(pic ?? img, x, y, KERB_LEN + WRAP, KERB_HIGH);
+  if (pic) return true;
   ctx.fillStyle = LIGHT[light];
   ctx.fillRect(0, y, viewW, KERB_HIGH);
   return true;

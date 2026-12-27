@@ -458,11 +458,14 @@ export class BeatEmUpEngine {
   private mountains123: Stage123Mountains3D | null = null;
   /** Neutral PBR asphalt street band for Stages 1-3 */
   private urbanRoad: UrbanRoad3D | ForestRoad3D | null = null;
-  private readonly renderUrbanRoad = (camX: number): HTMLCanvasElement | null => {
-    if (!this.urbanRoad) return null;
+  private readonly renderUrbanRoad = (ctx: CanvasRenderingContext2D, camX: number): boolean => {
+    if (!this.urbanRoad) return false;
     const sun = isMaxFeatureOn('asphaltSheen') ? this.getSunScreenPos() : null;
     if (sun) this.urbanRoad.setLightSource(sun.x, 0xffd27d); // warm golden-amber sun sheen
-    return this.urbanRoad.render(camX);
+    if (this.urbanRoad instanceof ForestRoad3D) return this.urbanRoad.draw(ctx, camX, this.laneTop);
+    const street = this.urbanRoad.render(camX);
+    if (street) ctx.drawImage(street, 0, this.laneTop, this.viewW, this.viewH - this.laneTop);
+    return !!street;
   };
   private chitwan3d: ChitwanWorld3D | null = null;
   private flyCameraMode = false;
@@ -920,7 +923,7 @@ export class BeatEmUpEngine {
     }
   }
 
-  /** iPhones: 3D layers waiting for their new size (dynamic resolution), one every few frames */
+  /** 3D layers waiting for their new size (dynamic resolution), one every few frames */
   private layerQueue: Array<{ applyGraphicsSettings(): void }> = [];
   private layerWait = 0;
   private guardMemory(dt: number): void {
@@ -12786,6 +12789,7 @@ export class BeatEmUpEngine {
     ctx.restore();
   }
 
+  private waterMirrorSeen = { key: '', uses: 0, camX: 0 };
   /**
    * Distant background water (Phewa Lake band in Stages 2-3, Rapti River strip in Chitwan): a wobbling mirror of
    * the scenery just above the waterline, then the animated 3D water surface composited on top (reflective far,
@@ -12814,9 +12818,16 @@ export class BeatEmUpEngine {
       snap.width = snapW;
       snap.height = snapH;
     }
+    // Reading the half-painted picture back makes the graphics chip stop and start again (phones above all), so one copy
+    // lasts three frames: the ripples hide that. Not after a jump or for another water.
+    const key = `${kind} ${snapW} ${snapH} ${Math.round(sy0)}`;
+    const seen = this.waterMirrorSeen;
+    const fresh = seen.key !== key || seen.uses >= 2 || Math.abs(parallaxCamX - seen.camX) > 8;
+    if (fresh) Object.assign(seen, { key, uses: 0, camX: parallaxCamX });
+    else seen.uses++;
     const sg = snap.getContext('2d')!;
-    sg.clearRect(0, 0, snapW, snapH);
-    if (bandH > 0) sg.drawImage(ctx.canvas, sx, sy0, snapW, snapH, 0, 0, snapW, snapH);
+    if (fresh) sg.clearRect(0, 0, snapW, snapH);
+    if (fresh && bandH > 0) sg.drawImage(ctx.canvas, sx, sy0, snapW, snapH, 0, 0, snapW, snapH);
     const slice = 2;
     for (let k = 0; k < h; k += slice) {
       const srcY = y - k - slice;

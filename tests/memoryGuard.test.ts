@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ResolutionGovernor } from '../src/memoryGuard';
+import { ResolutionGovernor, SPEED_SCALES, SpeedGovernor } from '../src/memoryGuard';
 
 const RUN = 'nepal_arcade_run_open_v1';
 const load = async () => ({ guard: await import('../src/memoryGuard'), gfx: await import('../src/graphicsSettings') });
@@ -29,6 +29,41 @@ describe('dynamic resolution', () => {
     const g = new ResolutionGovernor();
     expect(play(g, 12, 16.7, 1.2)).toBe(0.7);
     expect(play(g, 60, 16.7, 0.9)).toBe(0.7);
+  });
+});
+
+describe('60 fps on every other device', () => {
+  const run = (g: SpeedGovernor, seconds: number, ms: (scale: number) => number) => {
+    for (let t = 0; t < seconds * 1000; ) {
+      const m = ms(g.scale);
+      g.frame(m);
+      t += m;
+    }
+    return g.scale;
+  };
+  /** what a 60 Hz screen shows of a picture that takes `work` ms */
+  const refresh = (work: number) => Math.ceil(work / 16.7) * 16.7;
+  const least = SPEED_SCALES[SPEED_SCALES.length - 1];
+
+  it('a fast device keeps the sharp picture', () => {
+    expect(run(new SpeedGovernor(), 60, () => 16.7)).toBe(1);
+    expect(run(new SpeedGovernor(), 60, () => 8.3)).toBe(1);
+  });
+  it('finds the largest size that holds 60 fps, within a few seconds', () => {
+    expect(run(new SpeedGovernor(), 12, (k) => refresh(4 + 16 * k * k))).toBe(0.8);
+  });
+  it('one step may change nothing on a 60 Hz screen: it goes on until it does', () => {
+    expect(run(new SpeedGovernor(), 15, (k) => refresh(8 + 20 * k * k))).toBeLessThanOrEqual(0.67);
+  });
+  it('is sharp again when a smaller picture does not help', () => {
+    const g = new SpeedGovernor();
+    expect(run(g, 12.9, () => 33.4)).toBe(least);
+    expect(run(g, 60, () => 33.4)).toBe(1);
+  });
+  it('does not go up and down all the time', () => {
+    const g = new SpeedGovernor(), seen: number[] = [];
+    run(g, 300, (k) => (seen.push(k), refresh(4 + 16 * k * k)));
+    expect(seen.filter((k, i) => i && k !== seen[i - 1]).length).toBeLessThanOrEqual(3);
   });
 });
 
@@ -71,7 +106,7 @@ describe('crash memory (iPhone)', () => {
   });
 });
 
-it('other devices are left alone', async () => {
+it('other devices: no crash notes, and one slow frame changes nothing', async () => {
   vi.resetModules();
   const { guard } = await load();
   expect(guard.guardOn).toBe(false);

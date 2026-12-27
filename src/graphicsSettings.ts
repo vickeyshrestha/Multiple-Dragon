@@ -241,12 +241,22 @@ export function isTouchDevice(): boolean {
  * above 1x is pure GPU cost (slower frames = laggy-feeling controls); desktops keep up to 1.5x supersampling.
  */
 let layerScale = 1;
-/** iPhones: dynamic resolution of the 3D layers (memoryGuard.ts) */
+/** dynamic resolution of the 3D layers (memoryGuard.ts) */
 export function setLayerScale(k: number): void {
   layerScale = k;
 }
+let restful = false;
+/** a device that cannot hold 60 fps even with small layers: the 3D trees are drawn in every second frame (memoryGuard.ts) */
+export function setRestfulTrees(on: boolean): void {
+  restful = on;
+}
+export const restfulTrees = (): boolean => restful;
 export function webglPixelRatio(): number {
-  if (getGraphicsSettings().resolutionScale === 'PERFORMANCE' || isTouchDevice()) return layerScale;
+  return fullPixelRatio() * layerScale;
+}
+/** the same without the dynamic part: for pictures that are painted once and kept */
+export function fullPixelRatio(): number {
+  if (getGraphicsSettings().resolutionScale === 'PERFORMANCE' || isTouchDevice()) return 1;
   return Math.min(window.devicePixelRatio || 1, 1.5);
 }
 

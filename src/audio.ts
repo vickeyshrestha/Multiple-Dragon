@@ -1634,6 +1634,29 @@ export class SoundEngine {
     this.noiseBurst(ctx, now, 0.25, 'highpass', 3000, 8000, 0.12);
   }
 
+  /** The name is sealed: one deep strike with a long bronze ring over it. */
+  playSealHit(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const tone = (type: OscillatorType, from: number, to: number, gain: number, len: number) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(from, now);
+      o.frequency.exponentialRampToValueAtTime(to, now + len * 0.4);
+      g.gain.setValueAtTime(gain, now);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + len);
+      o.connect(g);
+      g.connect(ctx.destination);
+      o.start(now);
+      o.stop(now + len);
+    };
+    tone('sine', 120, 38, 0.5, 0.9);
+    // the uneven partials of a temple bell
+    for (const [k, gain, len] of [[1, 0.1, 2.6], [2.02, 0.06, 2], [2.74, 0.045, 1.5], [4.1, 0.025, 1]]) tone('sine', 220 * k, 219 * k, gain, len);
+  }
+
   /** Arcade dialogue typewriter blip. */
   playTypeBlip(): void {
     const ctx = this.ensureCtx();
