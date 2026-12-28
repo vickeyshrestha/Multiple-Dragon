@@ -476,8 +476,24 @@ function drawNpcCounter(ctx: CanvasRenderingContext2D, x: number, groundY: numbe
   ctx.restore();
 }
 
-/** Stage 1-1 shops: their painted doors (about 60 px) against a hero at the back of the pavement (about 110 px) */
-const KTM_HOUSE_SCALE = 1.9;
+/** Kathmandu / Pokhara shops: their painted doors (about 60 px) against a hero at the back of the pavement (about 110 px) */
+const HOUSE_SCALE = 1.9;
+/** a scaled shop spans about this far left / right of its x (street lamps keep clear of it) */
+const HOUSE_SPAN = { left: 110, right: 330 };
+
+/** Pokhara's two bat caves (world x), set between the real-size shops */
+const BAT_CAVES = [1430, 3160];
+
+/** a painted shop drawn at real scale around its centre `cx` */
+function drawScaledHouse(ctx: CanvasRenderingContext2D, cx: number, base: number, draw: () => boolean): boolean {
+  ctx.save();
+  ctx.translate(cx, base);
+  ctx.scale(HOUSE_SCALE, HOUSE_SCALE);
+  ctx.translate(-cx, -base);
+  const drawn = draw();
+  ctx.restore();
+  return drawn;
+}
 
 function drawPalaceDistrict(
   ctx: CanvasRenderingContext2D,
@@ -519,13 +535,11 @@ function drawPalaceDistrict(
     const sx = sh.x - cameraX;
     if (sx + 280 < 0 || sx - 60 > viewW) return;
     // drawn at real scale: a door now fits Saroj standing on the pavement in front of it
-    ctx.save();
-    ctx.translate(sx + 108, base);
-    ctx.scale(KTM_HOUSE_SCALE, KTM_HOUSE_SCALE);
-    ctx.translate(-(sx + 108), -base);
-    const drawn = drawNewariHouse(ctx, sh.kind, sx + 108, base, viewW);
-    if (drawn) drawHouseLights(ctx, sh.kind, sx + 108, base, sh.name, time, sh.x);
-    ctx.restore();
+    const drawn = drawScaledHouse(ctx, sx + 108, base, () => {
+      if (!drawNewariHouse(ctx, sh.kind, sx + 108, base, viewW)) return false;
+      drawHouseLights(ctx, sh.kind, sx + 108, base, sh.name, time, sh.x);
+      return true;
+    });
     if (drawn) return;
     drawNepaliShop(ctx, sx, base, sh.name, sh.color, sh.awning, time, false, wallTexForIndex(i));
   });
@@ -535,7 +549,7 @@ function drawPalaceDistrict(
 
   // Ornate Nepali Background Street Lamps & Sidewalk Props along Kathmandu Avenue (placed clear of shop signs)
   for (let lxWorld = 240; lxWorld <= 7580; lxWorld += 340) {
-    if (shops.some((sh) => lxWorld >= sh.x - 24 && lxWorld <= sh.x + 250)) continue;
+    if (shops.some((sh) => lxWorld >= sh.x - HOUSE_SPAN.left && lxWorld <= sh.x + HOUSE_SPAN.right)) continue;
     const lx = lxWorld - cameraX;
     if (lx < -80 || lx > viewW + 80) continue;
     drawStreetLamp(ctx, lx, base - 2, time, 1, 1);
@@ -831,463 +845,6 @@ function drawNepaliShop(
   if (isPokhara || label.includes('MOMO') || label.includes('THAKALI') || /[\u0900-\u097F]/.test(label)) {
     drawStringLights(ctx, x + 6, base - h + 8, w - 12, time, x);
   }
-}
-
-function drawBackgroundNpc(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  kind: 'sit' | 'dance' | 'panic' | 'work' | 'newar_man' | 'newar_woman',
-  shirt: string,
-  time: number,
-  seed = 0
-): void {
-  ctx.save();
-  let ox = x;
-  let oy = y;
-  let armAngle = 0;
-
-  if (kind === 'sit') {
-    // Bench + seated local sipping tea
-    ctx.fillStyle = '#78350f';
-    ctx.fillRect(x - 18, y - 16, 36, 6);
-    ctx.fillRect(x - 14, y - 10, 4, 10);
-    ctx.fillRect(x + 10, y - 10, 4, 10);
-    oy = y - 8;
-    armAngle = Math.sin(time * 3 + seed * 0.02) * 0.25;
-  } else if (kind === 'dance') {
-    oy = y - Math.abs(Math.sin(time * 6 + seed * 0.1)) * 7;
-    armAngle = Math.sin(time * 7 + seed * 0.1) * 0.9;
-  } else if (kind === 'panic') {
-    ox = x + Math.sin(time * 4.5 + seed * 0.07) * 10;
-    oy = y - Math.abs(Math.sin(time * 9 + seed * 0.05)) * 4;
-    armAngle = -1.2 + Math.sin(time * 12 + seed * 0.03) * 0.45;
-  } else if (kind === 'newar_man' || kind === 'newar_woman') {
-    oy = y - Math.abs(Math.sin(time * 3.2 + seed * 0.08)) * 1.5;
-    armAngle = 0.25 + Math.sin(time * 2.8 + seed * 0.05) * 0.35;
-  } else {
-    // Daily work: sweeping/lifting rhythm
-    armAngle = 0.4 + Math.sin(time * 4.5 + seed * 0.06) * 0.4;
-  }
-
-  if (kind === 'newar_woman') {
-    // Traditional Haku Patasi (black sari with crimson red border) + red cholo blouse
-    ctx.fillStyle = '#09090b';
-    ctx.fillRect(ox - 10, oy - 26, 20, 24);
-    // Bold crimson red Haku Patasi lower border & vertical pleats
-    ctx.fillStyle = '#dc2626';
-    ctx.fillRect(ox - 10, oy - 7, 20, 5);
-    ctx.fillRect(ox - 1, oy - 25, 3, 22);
-    // Red cholo blouse + gold tilhari necklace
-    ctx.fillStyle = shirt;
-    ctx.fillRect(ox - 9, oy - 43, 18, 18);
-    ctx.fillStyle = '#facc15';
-    ctx.beginPath();
-    ctx.arc(ox, oy - 39, 4.5, 0.2, Math.PI - 0.2);
-    ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-  } else if (kind === 'newar_man') {
-    // Traditional Newari Daura-Suruwal / Tapalan + dark waistcoat + red patuka sash
-    ctx.fillStyle = '#e2e8f0';
-    ctx.fillRect(ox - 6.5, oy - 22, 5.5, 20);
-    ctx.fillRect(ox + 1, oy - 22, 5.5, 20);
-    ctx.fillStyle = '#09090b';
-    ctx.fillRect(ox - 7.5, oy - 4, 7, 4);
-    ctx.fillRect(ox + 0.5, oy - 4, 7, 4);
-    // Cream tunic + dark vest
-    ctx.fillStyle = shirt;
-    ctx.fillRect(ox - 9, oy - 43, 18, 22);
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(ox - 8, oy - 42, 16, 15);
-    // Red & gold Patuka waist sash
-    ctx.fillStyle = '#dc2626';
-    ctx.fillRect(ox - 9, oy - 27, 18, 5);
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(ox - 9, oy - 25, 18, 1.5);
-  } else {
-    // Legs & shoes
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(ox - 6.5, oy - 22, 5.5, 20);
-    ctx.fillRect(ox + 1, oy - 22, 5.5, 20);
-    ctx.fillStyle = '#09090b';
-    ctx.fillRect(ox - 7.5, oy - 4, 7, 4);
-    ctx.fillRect(ox + 0.5, oy - 4, 7, 4);
-
-    // Torso + collar
-    ctx.fillStyle = shirt;
-    ctx.fillRect(ox - 9, oy - 43, 18, 22);
-    ctx.fillStyle = 'rgba(255,255,255,0.28)';
-    ctx.fillRect(ox - 4, oy - 43, 8, 4);
-  }
-
-  // Arms + hands
-  ctx.strokeStyle = kind === 'newar_man' ? '#f8fafc' : shirt;
-  ctx.lineWidth = 4.5;
-  const lhX = ox - 16;
-  const lhY = oy - 38 + Math.sin(armAngle) * 14;
-  const rhX = ox + 16;
-  const rhY = oy - 38 - Math.cos(armAngle) * 14;
-  ctx.beginPath();
-  ctx.moveTo(ox - 8, oy - 38);
-  ctx.lineTo(lhX, lhY);
-  ctx.moveTo(ox + 8, oy - 38);
-  ctx.lineTo(rhX, rhY);
-  ctx.stroke();
-  ctx.fillStyle = '#d6a374';
-  ctx.beginPath();
-  ctx.arc(lhX, lhY, 2.5, 0, Math.PI * 2);
-  ctx.arc(rhX, rhY, 2.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Detailed Head with Hair, Blinking Eyes, Eyebrows & Animated Mouth
-  const headY = oy - 52;
-  ctx.fillStyle = '#d6a374';
-  ctx.beginPath();
-  ctx.arc(ox, headY, 8.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Hair / Dhaka Topi / Traditional Woman's Braided Hair & Bindi
-  if (kind === 'sit' || kind === 'work' || kind === 'newar_man') {
-    // Patterned Nepali Dhaka Topi
-    ctx.fillStyle = '#b91c1c';
-    ctx.fillRect(ox - 8, headY - 11, 16, 7);
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(ox - 8, headY - 8, 16, 2);
-    ctx.fillStyle = '#09090b';
-    ctx.fillRect(ox - 4, headY - 10, 3, 2);
-    ctx.fillRect(ox + 2, headY - 10, 3, 2);
-  } else if (kind === 'newar_woman') {
-    // Dark hair bun + red flower + tika/bindi
-    ctx.fillStyle = '#18181b';
-    ctx.beginPath();
-    ctx.arc(ox, headY - 2.5, 8.8, Math.PI, 0, false);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(ox + 7, headY - 7, 3.8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ef4444';
-    ctx.beginPath();
-    ctx.arc(ox + 7, headY - 8, 2, 0, Math.PI * 2);
-    ctx.arc(ox, headY - 4.8, 1.4, 0, Math.PI * 2); // Red tika
-    ctx.fill();
-  } else {
-    ctx.fillStyle = '#18181b';
-    ctx.beginPath();
-    ctx.arc(ox, headY - 2, 8.5, Math.PI, 0, false);
-    ctx.fill();
-  }
-
-  // Eyes (periodic blink + subtle glance using stable world seed)
-  const blinkPhase = (time * 0.7 + seed * 0.03) % 3.4;
-  const isBlinking = blinkPhase > 3.25;
-  const glance = Math.sin(time * 2.1 + seed * 0.05) * 0.9;
-
-  if (isBlinking) {
-    ctx.strokeStyle = '#18181b';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(ox - 5, headY - 1);
-    ctx.lineTo(ox - 1.5, headY - 1);
-    ctx.moveTo(ox + 1.5, headY - 1);
-    ctx.lineTo(ox + 5, headY - 1);
-    ctx.stroke();
-  } else {
-    // Eye whites
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.ellipse(ox - 3.2, headY - 1.2, 2.2, kind === 'panic' ? 2.4 : 1.7, 0, 0, Math.PI * 2);
-    ctx.ellipse(ox + 3.2, headY - 1.2, 2.2, kind === 'panic' ? 2.4 : 1.7, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Pupils
-    ctx.fillStyle = '#09090b';
-    ctx.beginPath();
-    ctx.arc(ox - 3.2 + glance, headY - 1.2, 1.1, 0, Math.PI * 2);
-    ctx.arc(ox + 3.2 + glance, headY - 1.2, 1.1, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Eyebrows
-  ctx.strokeStyle = '#18181b';
-  ctx.lineWidth = 1.2;
-  const browLift = kind === 'panic' ? -2.2 : kind === 'dance' ? -0.8 : 0;
-  ctx.beginPath();
-  ctx.moveTo(ox - 5.2, headY - 3.8 + browLift);
-  ctx.lineTo(ox - 1.4, headY - 4.2 + browLift);
-  ctx.moveTo(ox + 1.4, headY - 4.2 + browLift);
-  ctx.lineTo(ox + 5.2, headY - 3.8 + browLift);
-  ctx.stroke();
-
-  // Animated Mouth
-  ctx.fillStyle = '#7f1d1d';
-  if (kind === 'panic') {
-    const openR = 1.8 + Math.abs(Math.sin(time * 12)) * 1.1;
-    ctx.beginPath();
-    ctx.ellipse(ox, headY + 4, 2.2, openR, 0, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (kind === 'dance' || Math.sin(time * 4 + x) > 0.35) {
-    ctx.strokeStyle = '#7f1d1d';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.arc(ox, headY + 2.6, 2.6, 0.15, Math.PI - 0.15);
-    ctx.stroke();
-  } else {
-    ctx.fillRect(ox - 2.2, headY + 3.8, 4.4, 1.4);
-  }
-  ctx.restore();
-}
-
-function drawStreetFoodVendor(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  time: number,
-  label: string,
-  seed = 0
-): void {
-  ctx.save();
-
-  // Vendor standing behind the cart, stirring/tossing food
-  const stir = Math.sin(time * 6.5 + seed * 0.02);
-  const vx = x - 10;
-  const vy = y - 6;
-
-  // Vendor torso & apron + Dhaka Topi
-  ctx.fillStyle = '#0f766e';
-  ctx.fillRect(vx - 8, vy - 44, 16, 22);
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(vx - 6, vy - 40, 12, 18); // White cooking apron
-  ctx.fillStyle = '#d6a374';
-  ctx.beginPath();
-  ctx.arc(vx, vy - 52, 7.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#b91c1c';
-  ctx.fillRect(vx - 7, vy - 62, 14, 6);
-  ctx.fillStyle = '#facc15';
-  ctx.fillRect(vx - 7, vy - 59, 14, 1.8);
-
-  // Stirring arm + spatula/ladle
-  const handX = vx + 14 + stir * 5;
-  const handY = vy - 33 + Math.cos(time * 6.5) * 3;
-  ctx.strokeStyle = '#d6a374';
-  ctx.lineWidth = 3.5;
-  ctx.beginPath();
-  ctx.moveTo(vx + 6, vy - 38);
-  ctx.lineTo(handX, handY);
-  ctx.stroke();
-  ctx.strokeStyle = '#cbd5e1';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(handX, handY);
-  ctx.lineTo(handX + 8, handY + 7);
-  ctx.stroke();
-
-  // 3D Wooden Street Food Cart
-  // Side bevel (3D depth)
-  ctx.fillStyle = '#451a03';
-  ctx.beginPath();
-  ctx.moveTo(x + 36, y - 34);
-  ctx.lineTo(x + 48, y - 40);
-  ctx.lineTo(x + 48, y - 12);
-  ctx.lineTo(x + 36, y - 6);
-  ctx.closePath();
-  ctx.fill();
-
-  // Front cart body
-  ctx.fillStyle = '#78350f';
-  ctx.fillRect(x - 36, y - 34, 72, 28);
-  ctx.fillStyle = '#92400e';
-  ctx.fillRect(x - 32, y - 30, 64, 18);
-
-  // Cart banner text
-  ctx.fillStyle = '#fef3c7';
-  ctx.font = 'bold 8px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(label, x, y - 18);
-
-  // Canopy poles & striped awning
-  ctx.fillStyle = '#cbd5e1';
-  ctx.fillRect(x - 34, y - 78, 3, 44);
-  ctx.fillRect(x + 31, y - 78, 3, 44);
-  const stripes = 6;
-  const sw = 78 / stripes;
-  for (let i = 0; i < stripes; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#dc2626' : '#facc15';
-    ctx.fillRect(x - 39 + i * sw, y - 84, sw, 10);
-  }
-
-  // Cart wheels
-  [-24, 24].forEach((wx) => {
-    ctx.fillStyle = '#18181b';
-    ctx.beginPath();
-    ctx.arc(x + wx, y - 6, 7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#94a3b8';
-    ctx.beginPath();
-    ctx.arc(x + wx, y - 6, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-  });
-
-  // Glowing stove + sizzling tawa & bamboo momo steamer
-  ctx.fillStyle = `rgba(249, 115, 22, ${0.45 + Math.sin(time * 10) * 0.15})`;
-  ctx.fillRect(x - 6, y - 37, 26, 4);
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(x - 10, y - 39, 20, 3); // Tawa pan
-  ctx.fillStyle = '#d97706';
-  ctx.fillRect(x + 14, y - 47, 16, 13); // Bamboo steamer
-  ctx.fillStyle = '#92400e';
-  ctx.fillRect(x + 13, y - 49, 18, 3);
-
-  // Animated rising cooking steam puffs
-  for (let s = 0; s < 4; s++) {
-    const phase = (time * 0.9 + s * 0.25) % 1;
-    const sx = x + 6 + Math.sin(time * 3 + s * 2) * 6 + s * 3;
-    const sy = y - 48 - phase * 26;
-    ctx.fillStyle = `rgba(255, 255, 255, ${(1 - phase) * 0.45})`;
-    ctx.beginPath();
-    ctx.arc(sx, sy, 3 + phase * 4.5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Waiting customer beside the cart
-  const cx = x + 52;
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(cx - 5, y - 20, 4.5, 18);
-  ctx.fillRect(cx + 0.5, y - 20, 4.5, 18);
-  ctx.fillStyle = '#2563eb';
-  ctx.fillRect(cx - 7, y - 39, 14, 20);
-  ctx.fillStyle = '#d6a374';
-  ctx.beginPath();
-  ctx.arc(cx, y - 47, 7, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#18181b';
-  ctx.beginPath();
-  ctx.arc(cx, y - 49, 7, Math.PI, 0);
-  ctx.fill();
-
-  ctx.restore();
-}
-
-function drawKidsFlyingKites(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  time: number
-): void {
-  ctx.save();
-
-  // Kid 1 (holding wooden lattai spool & tugging string)
-  const tug = Math.sin(time * 4.5 + x * 0.03);
-  const k1x = x - 16;
-  const k1y = y - Math.abs(Math.sin(time * 3.5)) * 2;
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(k1x - 4.5, k1y - 16, 4, 15);
-  ctx.fillRect(k1x + 0.5, k1y - 16, 4, 15);
-  ctx.fillStyle = '#f97316';
-  ctx.fillRect(k1x - 6, k1y - 31, 12, 16);
-  ctx.fillStyle = '#d6a374';
-  ctx.beginPath();
-  ctx.arc(k1x, k1y - 38, 6.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#18181b';
-  ctx.beginPath();
-  ctx.arc(k1x, k1y - 40, 6.2, Math.PI, 0);
-  ctx.fill();
-
-  const hand1X = k1x + 9;
-  const hand1Y = k1y - 34 + tug * 4;
-  ctx.strokeStyle = '#f97316';
-  ctx.lineWidth = 3.2;
-  ctx.beginPath();
-  ctx.moveTo(k1x + 5, k1y - 28);
-  ctx.lineTo(hand1X, hand1Y);
-  ctx.stroke();
-
-  // Kid 2 (cheering & holding second kite string)
-  const k2x = x + 18;
-  const k2y = y - Math.abs(Math.cos(time * 4.2)) * 3;
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(k2x - 4.5, k2y - 15, 4, 14);
-  ctx.fillRect(k2x + 0.5, k2y - 15, 4, 14);
-  ctx.fillStyle = '#22c55e';
-  ctx.fillRect(k2x - 6, k2y - 29, 12, 15);
-  ctx.fillStyle = '#d6a374';
-  ctx.beginPath();
-  ctx.arc(k2x, k2y - 36, 6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#18181b';
-  ctx.beginPath();
-  ctx.arc(k2x, k2y - 38, 6, Math.PI, 0);
-  ctx.fill();
-
-  const hand2X = k2x - 8;
-  const hand2Y = k2y - 33 - tug * 3;
-  ctx.strokeStyle = '#22c55e';
-  ctx.lineWidth = 3.2;
-  ctx.beginPath();
-  ctx.moveTo(k2x - 5, k2y - 26);
-  ctx.lineTo(hand2X, hand2Y);
-  ctx.stroke();
-
-  // Two colorful Nepali changa kites high in the sky
-  const kites = [
-    {
-      hx: hand1X,
-      hy: hand1Y,
-      kx: x + 28 + Math.sin(time * 2.1) * 14,
-      ky: y - 165 + Math.cos(time * 2.6) * 10,
-      c1: '#ef4444',
-      c2: '#facc15',
-    },
-    {
-      hx: hand2X,
-      hy: hand2Y,
-      kx: x - 32 + Math.cos(time * 1.9) * 12,
-      ky: y - 142 + Math.sin(time * 2.4) * 9,
-      c1: '#38bdf8',
-      c2: '#f97316',
-    },
-  ];
-
-  kites.forEach((kt, idx) => {
-    // Taut kite string
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(kt.hx, kt.hy);
-    ctx.quadraticCurveTo((kt.hx + kt.kx) * 0.5 - 8, (kt.hy + kt.ky) * 0.5 + 14, kt.kx, kt.ky);
-    ctx.stroke();
-
-    // Diamond Changa Kite
-    ctx.save();
-    ctx.translate(kt.kx, kt.ky);
-    ctx.rotate(Math.sin(time * 2.5 + idx) * 0.22);
-    ctx.fillStyle = kt.c1;
-    ctx.beginPath();
-    ctx.moveTo(0, -13);
-    ctx.lineTo(11, 0);
-    ctx.lineTo(0, 13);
-    ctx.lineTo(-11, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = kt.c2;
-    ctx.beginPath();
-    ctx.moveTo(0, -13);
-    ctx.lineTo(11, 0);
-    ctx.lineTo(0, 0);
-    ctx.closePath();
-    ctx.fill();
-    // Fluttering kite tail
-    ctx.strokeStyle = kt.c2;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(0, 13);
-    ctx.quadraticCurveTo(Math.sin(time * 8 + idx) * 7, 21, Math.cos(time * 7 + idx) * 6, 30);
-    ctx.stroke();
-    ctx.restore();
-  });
-
-  ctx.restore();
 }
 
 function drawLadiesGroupDance(
@@ -1997,11 +1554,14 @@ function drawPokharaLakeside(
   shops.forEach((s, i) => {
     if (ciyaTower && s.kind === 'lakeBoats') return; // the tower of stage 3-1 stands there
     const sx = s.x - cameraX;
-    if (sx + s.w < -60 || sx > viewW + 60) return;
-    if (drawNewariHouse(ctx, s.kind, sx + 108, base, viewW, 'night')) {
+    if (sx + HOUSE_SPAN.right < -60 || sx - HOUSE_SPAN.left > viewW + 60) return;
+    // drawn at real scale: a door fits a hero standing on the promenade in front of it
+    const drawn = drawScaledHouse(ctx, sx + 108, base, () => {
+      if (!drawNewariHouse(ctx, s.kind, sx + 108, base, viewW, 'night')) return false;
       drawHouseLights(ctx, s.kind, sx + 108, base, s.sign, time, s.x, viewW);
-      return;
-    }
+      return true;
+    });
+    if (drawn) return;
     drawNepaliShop(ctx, sx, base, s.sign, s.wall, s.awning, time, true, wallTexForIndex(i));
   });
 
@@ -2012,46 +1572,18 @@ function drawPokharaLakeside(
     drawNepalFlag(ctx, fx, base - 160, time, weatherLevel, 160, base + 2);
   });
 
-  // Bat Cave (Chamero Gufa) rocky cliff & fluttering bats in Pokhara!
-  [1460, 3160].forEach((cxWorld) => {
+  // Bat Cave (Chamero Gufa) rocky cliff & fluttering bats in Pokhara, at the shops' scale (a person fits its mouth)
+  BAT_CAVES.forEach((cxWorld) => {
     const cx = cxWorld - cameraX;
-    if (cx + 160 < 0 || cx - 60 > viewW) return;
-    drawBatCave(ctx, cx, base, time);
-  });
-
-  // Daily-life NPCs along Pokhara Lakeside (including Dhaka Topi Newari men & traditional women)
-  const npcs = [
-    { x: 490, kind: 'newar_man' as const, shirt: '#f8fafc' },
-    { x: 650, kind: 'newar_woman' as const, shirt: '#dc2626' },
-    { x: 1220, kind: 'sit' as const, shirt: '#38bdf8' },
-    { x: 2050, kind: 'newar_woman' as const, shirt: '#b91c1c' },
-    { x: 2420, kind: 'newar_man' as const, shirt: '#f1f5f9' },
-    { x: 2910, kind: 'work' as const, shirt: '#ec4899' },
-    { x: 3800, kind: 'newar_woman' as const, shirt: '#991b1b' },
-    { x: 4050, kind: 'newar_man' as const, shirt: '#e2e8f0' },
-    { x: 4580, kind: 'dance' as const, shirt: '#f59e0b' },
-  ];
-  for (const n of npcs) {
-    const nx = n.x - cameraX;
-    if (nx < -60 || nx > viewW + 60) continue;
-    drawBackgroundNpc(ctx, nx, base + 4, n.kind, n.shirt, time, n.x);
-  }
-
-  // Pokhara Lakeside street food vendors
-  [
-    { x: 780, label: 'SEKWA' },
-    { x: 3360, label: 'CHATPATE' },
-  ].forEach((v) => {
-    const vx = v.x - cameraX;
-    if (vx < -140 || vx > viewW + 140) return;
-    drawStreetFoodVendor(ctx, vx, base + 4, time, v.label, v.x);
+    if (cx + 260 < 0 || cx - 110 > viewW) return;
+    drawScaledHouse(ctx, cx + 75, base, () => { drawBatCave(ctx, cx, base, time); return true; });
   });
 
   // Background Pokhara Party Street Lamps with multi-color god rays (placed clear of shop & cave signs)
   let pLampIdx = 0;
   for (let lxWorld = 220; lxWorld <= 7580; lxWorld += 360) {
-    if (shops.some((s) => lxWorld >= s.x - 24 && lxWorld <= s.x + s.w + 24)) continue;
-    if ([1460, 3160].some((cx) => lxWorld >= cx - 20 && lxWorld <= cx + 170)) continue;
+    if (shops.some((s) => lxWorld >= s.x - HOUSE_SPAN.left && lxWorld <= s.x + HOUSE_SPAN.right)) continue;
+    if (BAT_CAVES.some((cx) => lxWorld >= cx - 100 && lxWorld <= cx + 260)) continue;
     const lx = lxWorld - cameraX;
     if (lx < -120 || lx > viewW + 120) continue;
     drawPokharaPartyLamp(ctx, lx, base - 2, time, pLampIdx++, 1, 1);
@@ -2062,18 +1594,11 @@ function drawPokharaLakeside(
     }
   }
 
-  // Kids flying kites along Pokhara Lakeside
-  [1660, 4160].forEach((kxWorld) => {
-    const kx = kxWorld - cameraX;
-    if (kx < -140 || kx > viewW + 140) return;
-    drawKidsFlyingKites(ctx, kx, base + 4, time);
-  });
-
   // Street musicians along Lakeside (guitar duo on cajons + saxophone)
   [2240, 4760].forEach((dxWorld) => {
     const dx = dxWorld - cameraX;
     if (dx < -140 || dx > viewW + 140) return;
-    if (!drawStreetMusicians(ctx, dx, base + 4, time, 'night')) drawLadiesGroupDance(ctx, dx, base + 4, time); // baked 3D street musicians
+    if (!drawStreetMusicians(ctx, dx, base + 4, time, 'night', 1.8)) drawLadiesGroupDance(ctx, dx, base + 4, time); // baked 3D street musicians
   });
 
   // Stage 2 Boss Arena: Pokhara Peace Plaza + Background Tank!
