@@ -6,6 +6,7 @@ import { beginSkyFrame, drawSkyBalloons, drawSkyPlanes } from './skyTraffic';
 import { GlowColorKey, stampAdditiveGlow } from './sprites';
 import { getGraphicsSettings } from './graphicsSettings';
 import { drawPalace, PALACE_X } from './palace';
+import { drawKtmCity } from './ktmCityscape';
 import { drawNewariHouse, eavesLine, HOUSES, type HouseKind } from './newariHouses';
 import { fillTexturedWall, wallTexForIndex, type WallTex } from './wallTextures';
 
@@ -82,8 +83,8 @@ export function renderKathmanduStage(
   // Foreground Sky Traffic passing in front of Himalayas
   drawSkyTrafficAndClouds(ctx, cameraX, time, viewW, laneTop, 'front');
 
-  // 3. Mid-Far Parallax: Kathmandu Valley Skyline + Swayambhu Stupa (0.22x)
-  drawValleySkyline(ctx, cameraX * 0.22, time, viewW, laneTop);
+  // 3. Mid-Far Parallax: the crowded valley, rows of varied houses behind the landmarks (0.22x)
+  drawKtmCity(ctx, 'far', cameraX, viewW, laneTop - 18);
 
   // 4. Midground: Narayanhiti Palace Wall, Nepali Shops, Temples, Flags & Living NPCs
   // 3b. HD Kathmandu landmarks (Dharahara, Hanuman Dhoka, Ghantaghar, Boudhanath, Swayambhunath, Pashupatinath)
@@ -338,13 +339,14 @@ function drawKathmanduLandmarks(ctx: CanvasRenderingContext2D, cameraX: number, 
   // far city (they are kilometres away, the shops in front are a few metres from the street)
   const groundY = laneTop - 40;
   drawLandmarkSet(ctx, KTM_LANDMARKS, 'kathmandu', cameraX, viewW, groundY, 1.3);
-  const hazeTop = groundY - 110;
-  const haze = ctx.createLinearGradient(0, hazeTop, 0, laneTop - 18);
+  const hazeTop = groundY - 120;
+  const haze = ctx.createLinearGradient(0, hazeTop, 0, groundY);
   haze.addColorStop(0, 'rgba(92, 58, 92, 0)');
-  haze.addColorStop(0.55, 'rgba(92, 58, 92, 0.55)');
-  haze.addColorStop(1, 'rgba(62, 40, 66, 0.96)');
+  haze.addColorStop(1, 'rgba(92, 58, 92, 0.4)');
   ctx.fillStyle = haze;
-  ctx.fillRect(0, hazeTop, viewW, laneTop - 18 - hazeTop);
+  ctx.fillRect(0, hazeTop, viewW, groundY - hazeTop);
+  // nearer rooftops packed in front of the landmarks' bases: the temples stand among the houses
+  drawKtmCity(ctx, 'near', cameraX, viewW, laneTop - 14);
 }
 
 /**
@@ -367,8 +369,8 @@ type KtmNpcDef = {
   counter?: 'stall' | 'ledge';
 };
 const KTM_NPC_FH = 300;
-/** Global on-screen size boost for the Stage 1 bystanders (+35%). */
-const KTM_NPC_SCALE = 1.35;
+/** On-screen size of the Stage 1 bystanders: an adult stands about as tall as a hero on the back of the pavement. */
+const KTM_NPC_SCALE = 2.1;
 const KTM_NPCS: KtmNpcDef[] = [
   { name: 'grandfather', x: 610, frames: 2, fw: 172, fullH: 63, visible: 1, srcFacing: 1 },
   { name: 'chiya_vendor', x: 1060, frames: 2, fw: 313, fullH: 67, visible: 0.58, srcFacing: 1, counter: 'stall' },
@@ -474,61 +476,6 @@ function drawNpcCounter(ctx: CanvasRenderingContext2D, x: number, groundY: numbe
   ctx.restore();
 }
 
-function drawValleySkyline(ctx: CanvasRenderingContext2D, scrollX: number, _time: number, viewW: number, laneTop: number): void {
-  const base = laneTop - 40;
-  const span = 1200;
-  for (let r = 0; r <= 2; r++) {
-    const ox = -(scrollX % span) + r * span;
-    if (ox > viewW + 200) continue;
-    const bldgs = [40, 95, 160, 440, 520, 610, 720, 810, 910, 1020, 1110];
-    bldgs.forEach((bx, idx) => {
-      const h = 54 + (idx % 3) * 28;
-      const bw = 60;
-      const depth = 12;
-      // Front face
-      ctx.fillStyle = '#23162a';
-      ctx.fillRect(ox + bx, base - h, bw, h + 40);
-      // 3D shaded side face
-      ctx.fillStyle = '#160d1c';
-      ctx.beginPath();
-      ctx.moveTo(ox + bx + bw, base - h);
-      ctx.lineTo(ox + bx + bw + depth, base - h + 6);
-      ctx.lineTo(ox + bx + bw + depth, base + 40);
-      ctx.lineTo(ox + bx + bw, base + 40);
-      ctx.closePath();
-      ctx.fill();
-
-      // Pitched 3D roof on alternating buildings
-      if (idx % 2 === 0) {
-        ctx.fillStyle = '#2d1c36';
-        ctx.beginPath();
-        ctx.moveTo(ox + bx - 6, base - h);
-        ctx.lineTo(ox + bx + bw / 2, base - h - 18);
-        ctx.lineTo(ox + bx + bw + 6, base - h);
-        ctx.closePath();
-        ctx.fill();
-      } else {
-        ctx.fillStyle = '#31203b';
-        ctx.fillRect(ox + bx - 2, base - h - 4, bw + 4, 4);
-      }
-
-      // Glowing dusk windows
-      const rows = h > 80 ? 3 : 2;
-      for (let wr = 0; wr < rows; wr++) {
-        for (let wc = 0; wc < 3; wc++) {
-          const lit = (idx + wr + wc) % 3 !== 0;
-          ctx.fillStyle = lit ? 'rgba(251, 191, 36, 0.42)' : 'rgba(15, 23, 42, 0.65)';
-          ctx.fillRect(ox + bx + 8 + wc * 16, base - h + 10 + wr * 18, 9, 11);
-        }
-      }
-      // Ground-level doorway
-      ctx.fillStyle = '#120a17';
-      ctx.fillRect(ox + bx + 22, base - 16, 15, 22);
-    });
-
-  }
-}
-
 /** Stage 1-1 shops: their painted doors (about 60 px) against a hero at the back of the pavement (about 110 px) */
 const KTM_HOUSE_SCALE = 1.9;
 
@@ -603,7 +550,7 @@ function drawPalaceDistrict(
   [2420, 4340].forEach((dxWorld) => {
     const dx = dxWorld - cameraX;
     if (dx < -140 || dx > viewW + 140) return;
-    if (!drawStreetMusicians(ctx, dx, base + 4, time, 'dusk')) drawLadiesGroupDance(ctx, dx, base + 4, time); // baked 3D street musicians
+    if (!drawStreetMusicians(ctx, dx, base + 4, time, 'dusk', 1.8)) drawLadiesGroupDance(ctx, dx, base + 4, time); // baked 3D street musicians
   });
 
   // Narayanhiti Palace with its forecourt: the boss arena

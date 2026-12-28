@@ -94,20 +94,22 @@ function getSheet(i: number, light: MusicianLight): CanvasImageSource | null {
 }
 
 /** Draw the trio with its ground line at (x, y). Returns false until the sheets have loaded. */
-export function drawStreetMusicians(ctx: CanvasRenderingContext2D, x: number, y: number, time: number, light: MusicianLight = 'dusk'): boolean {
+/** `size` = 1 at the old sidewalk scale (Stage 1-1 draws them life-size next to the heroes) */
+export function drawStreetMusicians(ctx: CanvasRenderingContext2D, x: number, y: number, time: number, light: MusicianLight = 'dusk', size = 1): boolean {
+  const pxPerM = PX_PER_M * size;
   if (!loading) void ensureStreetMusicians();
   if (images.some((im) => !im)) return false;
   ctx.save();
   ctx.imageSmoothingEnabled = true;
   SHEETS.forEach((s, i) => {
     const img = getSheet(i, light)!;
-    const k = PX_PER_M / s.ppm;
-    const px = x + (s.worldX - GROUP_CENTRE_X) * PX_PER_M;
+    const k = pxPerM / s.ppm;
+    const px = x + (s.worldX - GROUP_CENTRE_X) * pxPerM;
     // soft contact shadow
     ctx.globalAlpha = 1;
     ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
     ctx.beginPath();
-    ctx.ellipse(px, y, s.shadowW * PX_PER_M, 3.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(px, y, s.shadowW * pxPerM, 3.2, 0, 0, Math.PI * 2);
     ctx.fill();
     // groove cycle: cross-fade the two nearest baked frames for smooth motion
     const f = ((((time / s.cycle + s.phase) % 1) + 1) % 1) * s.frames;
@@ -134,8 +136,8 @@ export function drawStreetMusicians(ctx: CanvasRenderingContext2D, x: number, y:
   for (let n = 0; n < 3; n++) {
     const s = SHEETS[n];
     const t = (time * 0.55 + n * 0.37) % 1;
-    const nx = x + (s.worldX - GROUP_CENTRE_X) * PX_PER_M + Math.sin(time * 2.6 + n * 2) * 6 + (n === 2 ? 4 : 10);
-    const ny = y - (n === 2 ? 76 : 58) - t * 26;
+    const nx = x + (s.worldX - GROUP_CENTRE_X) * pxPerM + Math.sin(time * 2.6 + n * 2) * 6 + (n === 2 ? 4 : 10);
+    const ny = y - ((n === 2 ? 76 : 58) + t * 26) * size;
     ctx.fillStyle = `rgba(250, 204, 21, ${(Math.sin(t * Math.PI) * 0.95).toFixed(3)})`;
     ctx.fillText(n === 1 ? '♪' : '♫', nx, ny);
   }
