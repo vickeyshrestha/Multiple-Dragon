@@ -5,8 +5,7 @@ import { drawStoneKerb } from './stoneKerb';
 import { beginSkyFrame, drawSkyBalloons, drawSkyPlanes } from './skyTraffic';
 import { GlowColorKey, stampAdditiveGlow } from './sprites';
 import { getGraphicsSettings } from './graphicsSettings';
-import { drawPalace, PALACE_HALF, PALACE_URL, PALACE_X } from './palace';
-import { getPreloadedImage } from './texturePreload';
+import { drawPalace, PALACE_X } from './palace';
 import { drawNewariHouse, eavesLine, HOUSES, type HouseKind } from './newariHouses';
 import { fillTexturedWall, wallTexForIndex, type WallTex } from './wallTextures';
 
@@ -319,13 +318,14 @@ function drawLandmarkSet(
   tint: LandmarkTint,
   cameraX: number,
   viewW: number,
-  groundY: number
+  groundY: number,
+  scale = 1
 ): void {
   const camCentre = cameraX + viewW / 2;
   for (const lm of defs) {
     const tex = getTintedLandmark(lm.name, tint, lm.edgeFade);
     if (!tex) continue;
-    const h = Math.min(lm.h, Math.max(50, groundY - lm.lift - 24));
+    const h = Math.min(lm.h * scale, Math.max(50, groundY - lm.lift - 24));
     const w = (tex.width / tex.height) * h;
     const cx = viewW / 2 + (lm.x - camCentre) * lm.rate;
     if (cx + w / 2 < -20 || cx - w / 2 > viewW + 20) continue;
@@ -334,7 +334,17 @@ function drawLandmarkSet(
 }
 
 function drawKathmanduLandmarks(ctx: CanvasRenderingContext2D, cameraX: number, viewW: number, laneTop: number): void {
-  drawLandmarkSet(ctx, KTM_LANDMARKS, 'kathmandu', cameraX, viewW, laneTop - 70); // bases hidden behind the palace wall
+  // No compound wall in front any more: the landmarks stand larger, and their bases sink into the evening haze of the
+  // far city (they are kilometres away, the shops in front are a few metres from the street)
+  const groundY = laneTop - 40;
+  drawLandmarkSet(ctx, KTM_LANDMARKS, 'kathmandu', cameraX, viewW, groundY, 1.3);
+  const hazeTop = groundY - 110;
+  const haze = ctx.createLinearGradient(0, hazeTop, 0, laneTop - 18);
+  haze.addColorStop(0, 'rgba(92, 58, 92, 0)');
+  haze.addColorStop(0.55, 'rgba(92, 58, 92, 0.55)');
+  haze.addColorStop(1, 'rgba(62, 40, 66, 0.96)');
+  ctx.fillStyle = haze;
+  ctx.fillRect(0, hazeTop, viewW, laneTop - 18 - hazeTop);
 }
 
 /**
@@ -519,71 +529,8 @@ function drawValleySkyline(ctx: CanvasRenderingContext2D, scrollX: number, _time
   }
 }
 
-/** Newari carved-wood lattice window (46x56 opening + 8px surround), drawn once into a cached canvas. */
-let newariWindowCanvas: HTMLCanvasElement | null = null;
-function getNewariWindow(): HTMLCanvasElement {
-  if (newariWindowCanvas) return newariWindowCanvas;
-  const W = 62;
-  const H = 74;
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const g = c.getContext('2d')!;
-  const ox = 8;
-  const oy = 8;
-  const ow = 46;
-  const oh = 56;
-  // Soft recess shadow on the wall
-  g.fillStyle = 'rgba(0,0,0,0.28)';
-  g.fillRect(ox - 4, oy - 2, ow + 10, oh + 10);
-  // Outer carved frame (dark sal wood)
-  g.fillStyle = '#3b2314';
-  g.fillRect(ox - 4, oy - 4, ow + 8, oh + 8);
-  g.fillStyle = '#5a3620';
-  g.fillRect(ox - 2, oy - 2, ow + 4, oh + 4);
-  // Dark interior behind the lattice
-  g.fillStyle = '#1a0f0a';
-  g.fillRect(ox, oy, ow, oh);
-  // Diagonal lattice (ankhi jhyal) clipped to the opening
-  g.save();
-  g.beginPath();
-  g.rect(ox + 2, oy + 2, ow - 4, oh - 4);
-  g.clip();
-  g.strokeStyle = '#7a4a2a';
-  g.lineWidth = 2;
-  for (let k = -oh; k < ow + oh; k += 7) {
-    g.beginPath();
-    g.moveTo(ox + k, oy);
-    g.lineTo(ox + k + oh, oy + oh);
-    g.moveTo(ox + k + oh, oy);
-    g.lineTo(ox + k, oy + oh);
-    g.stroke();
-  }
-  g.strokeStyle = 'rgba(255, 200, 140, 0.18)';
-  g.lineWidth = 1;
-  for (let k = -oh; k < ow + oh; k += 7) {
-    g.beginPath();
-    g.moveTo(ox + k - 1, oy);
-    g.lineTo(ox + k + oh - 1, oy + oh);
-    g.stroke();
-  }
-  g.restore();
-  // Centre mullion
-  g.fillStyle = '#4a2c18';
-  g.fillRect(ox + ow / 2 - 1.5, oy, 3, oh);
-  // Lintel with extended "ears" (classic Newari lintel) + sill
-  g.fillStyle = '#3b2314';
-  g.fillRect(0, oy - 8, W, 6);
-  g.fillRect(2, oy + oh + 3, W - 4, 5);
-  g.fillStyle = '#6b4226';
-  g.fillRect(1, oy - 8, W - 2, 2);
-  g.fillRect(3, oy + oh + 3, W - 6, 1.5);
-  // Carved tick pattern on the lintel
-  g.fillStyle = '#24140b';
-  for (let tx = 4; tx < W - 3; tx += 5) g.fillRect(tx, oy - 5, 2, 2);
-  newariWindowCanvas = c;
-  return c;
-}
+/** Stage 1-1 shops: their painted doors (about 60 px) against a hero at the back of the pavement (about 110 px) */
+const KTM_HOUSE_SCALE = 1.9;
 
 function drawPalaceDistrict(
   ctx: CanvasRenderingContext2D,
@@ -594,49 +541,8 @@ function drawPalaceDistrict(
   weatherLevel: 0 | 1 | 2 = 0
 ): void {
   const base = laneTop - 18;
-  const wallStart = -cameraX;
-  const palaceThere = getPreloadedImage(PALACE_URL) !== null;
-
-  if (palaceThere) {
-    // the wall ends at the gate pillars of the palace
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(-10, 0, PALACE_X - PALACE_HALF + 18 - cameraX + 10, laneTop);
-    ctx.rect(PALACE_X + PALACE_HALF - 18 - cameraX, 0, viewW * 2, laneTop);
-    ctx.clip();
-  }
-  // Perimeter Red-Brick & Cream Palace Compound Wall (extends to -6400 for far-left police scroll)
-  for (let wx = -6400; wx < WORLD_WIDTH; wx += 240) {
-    const sx = wallStart + wx;
-    if (sx + 260 < 0 || sx > viewW) continue;
-
-    // Compound wall panel: textured, alternating left-to-right so neighbouring panels never match
-    if (!fillTexturedWall(ctx, wallTexForIndex(Math.round((wx + 6400) / 240), 1), sx, base - 110, 220, 110, { paint: '#b98f7a' })) {
-      ctx.fillStyle = '#b98f7a';
-      ctx.fillRect(sx, base - 110, 220, 110);
-    }
-    ctx.fillStyle = '#7c2d2a';
-    ctx.fillRect(sx, base - 116, 220, 12);
-    ctx.fillRect(sx, base - 24, 220, 24);
-
-    // Carved Newari lattice windows (ankhi jhyal), baked once
-    const win = getNewariWindow();
-    ctx.drawImage(win, sx + 40 - 8, base - 92 - 8);
-    ctx.drawImage(win, sx + 134 - 8, base - 92 - 8);
-
-    ctx.fillStyle = '#d9c7b8';
-    ctx.fillRect(sx + 216, base - 134, 28, 134);
-    ctx.fillStyle = '#f2b705';
-    ctx.fillRect(sx + 212, base - 140, 36, 8);
-
-    if (wx % 480 === 0) {
-      drawLantern(ctx, sx + 230, base - 175, time);
-    } else if (wx % 960 === 240) {
-      drawNepalFlag(ctx, sx + 230, base - 184, time, weatherLevel);
-    }
-  }
-
-  if (palaceThere) ctx.restore();
+  // (the long red-brick compound wall that joined the shops is gone: it hid the landmarks and made the shops look
+  // like toys; the Narayanhiti palace keeps its own gate and walls)
 
   // Ground-mounted Roadside & Courtyard Nepal Flagpoles (anchored flush into pavement with stone base)
   [240, 1420, 2650, 3880, 5120].forEach((fxWorld) => {
@@ -654,58 +560,31 @@ function drawPalaceDistrict(
     { x: 4050, kind: 'sweets', name: 'मिठाई पसल', color: '#4c1d95', awning: '#facc15' },
     { x: 5350, kind: 'books', name: 'THAMEL BOOKS', color: '#0f766e', awning: '#f59e0b' },
     { x: 6450, kind: 'herbs', name: 'HIMALAYAN HERBS', color: '#166534', awning: '#ef4444' },
+    // left of the start: the street the camera pans along while the police / army specials arrive
+    { x: -820, kind: 'sweets', name: 'मिठाई पसल', color: '#4c1d95', awning: '#facc15' },
+    { x: -1780, kind: 'books', name: 'THAMEL BOOKS', color: '#0f766e', awning: '#f59e0b' },
+    { x: -2740, kind: 'momo', name: 'म:म: हाउस', color: '#7f1d1d', awning: '#dc2626' },
+    { x: -3700, kind: 'herbs', name: 'HIMALAYAN HERBS', color: '#166534', awning: '#ef4444' },
+    { x: -4660, kind: 'tea', name: 'चिया पसल', color: '#9a3412', awning: '#f59e0b' },
+    { x: -5620, kind: 'grocery', name: 'किराना पसल', color: '#1e3a8a', awning: '#eab308' },
   ];
   shops.forEach((sh, i) => {
     const sx = sh.x - cameraX;
     if (sx + 280 < 0 || sx - 60 > viewW) return;
-    if (drawNewariHouse(ctx, sh.kind, sx + 108, base, viewW)) {
-      drawHouseLights(ctx, sh.kind, sx + 108, base, sh.name, time, sh.x);
-      return;
-    }
+    // drawn at real scale: a door now fits Saroj standing on the pavement in front of it
+    ctx.save();
+    ctx.translate(sx + 108, base);
+    ctx.scale(KTM_HOUSE_SCALE, KTM_HOUSE_SCALE);
+    ctx.translate(-(sx + 108), -base);
+    const drawn = drawNewariHouse(ctx, sh.kind, sx + 108, base, viewW);
+    if (drawn) drawHouseLights(ctx, sh.kind, sx + 108, base, sh.name, time, sh.x);
+    ctx.restore();
+    if (drawn) return;
     drawNepaliShop(ctx, sx, base, sh.name, sh.color, sh.awning, time, false, wallTexForIndex(i));
   });
 
-  // Living Background NPCs (sitting outside shops, dancing near temples, panicking/watching, traditional Newari men & women)
-  const npcs: Array<{ x: number; kind: 'sit' | 'dance' | 'panic' | 'work' | 'newar_man' | 'newar_woman'; shirt: string }> = [
-    { x: 465, kind: 'sit', shirt: '#f59e0b' },
-    { x: 520, kind: 'newar_woman', shirt: '#dc2626' },
-    { x: 760, kind: 'newar_man', shirt: '#f8fafc' },
-    { x: 890, kind: 'dance', shirt: '#ec4899' },
-    { x: 935, kind: 'newar_woman', shirt: '#b91c1c' },
-    { x: 1240, kind: 'sit', shirt: '#22c55e' },
-    { x: 1520, kind: 'panic', shirt: '#ef4444' },
-    { x: 2080, kind: 'newar_man', shirt: '#f1f5f9' },
-    { x: 2210, kind: 'newar_woman', shirt: '#991b1b' },
-    { x: 2680, kind: 'dance', shirt: '#f97316' },
-    { x: 3120, kind: 'newar_man', shirt: '#e2e8f0' },
-    { x: 3360, kind: 'newar_woman', shirt: '#dc2626' },
-    { x: 3530, kind: 'panic', shirt: '#eab308' },
-    { x: 4120, kind: 'work', shirt: '#3b82f6' },
-    { x: 4460, kind: 'newar_man', shirt: '#f8fafc' },
-    { x: 4620, kind: 'newar_woman', shirt: '#b91c1c' },
-    { x: 5210, kind: 'dance', shirt: '#ec4899' },
-    { x: 5980, kind: 'newar_man', shirt: '#f1f5f9' },
-    { x: 6320, kind: 'panic', shirt: '#f59e0b' },
-    { x: 7020, kind: 'newar_woman', shirt: '#dc2626' },
-  ];
-  for (const n of npcs) {
-    const nx = n.x - cameraX;
-    if (nx < -40 || nx > viewW + 40) continue;
-    drawBackgroundNpc(ctx, nx, base + 4, n.kind, n.shirt, time, n.x);
-  }
-
-  // HD animated Newari bystanders (kept alongside the classic NPCs above)
+  // HD animated Newari bystanders (the small cartoon people that stood with them are gone)
   drawKtmNpcs(ctx, cameraX, time, viewW, base + 4);
-
-  // Street food vendors cooking momo / chatpate
-  [
-    { x: 680, label: 'CHATPATE' },
-    { x: 2920, label: 'HOT MOMO' },
-  ].forEach((v) => {
-    const vx = v.x - cameraX;
-    if (vx < -140 || vx > viewW + 140) return;
-    drawStreetFoodVendor(ctx, vx, base + 4, time, v.label, v.x);
-  });
 
   // Ornate Nepali Background Street Lamps & Sidewalk Props along Kathmandu Avenue (placed clear of shop signs)
   for (let lxWorld = 240; lxWorld <= 7580; lxWorld += 340) {
@@ -719,13 +598,6 @@ function drawPalaceDistrict(
       drawSidewalkProp(ctx, lx + 56, base + 2, 'gagri');
     }
   }
-
-  // Kids flying Nepali changa kites
-  [1410, 3880].forEach((kxWorld) => {
-    const kx = kxWorld - cameraX;
-    if (kx < -140 || kx > viewW + 140) return;
-    drawKidsFlyingKites(ctx, kx, base + 4, time);
-  });
 
   // Street musicians (guitar duo on cajons + saxophone), baked from a 3D scan
   [2420, 4340].forEach((dxWorld) => {
@@ -1550,22 +1422,6 @@ function drawLadiesGroupDance(
   ctx.restore();
 }
 
-function drawLantern(ctx: CanvasRenderingContext2D, x: number, y: number, time: number): void {
-  ctx.fillStyle = '#2b2429';
-  ctx.fillRect(x - 3, y + 18, 6, 158);
-  const pulse = 0.78 + Math.sin(time * 5 + x * 0.01) * 0.15;
-  const glow = ctx.createRadialGradient(x, y + 10, 4, x, y + 10, 46);
-  glow.addColorStop(0, `rgba(255, 220, 120, ${pulse})`);
-  glow.addColorStop(1, 'rgba(255, 160, 50, 0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(x - 46, y - 36, 92, 92);
-
-  ctx.fillStyle = '#ffe999';
-  ctx.fillRect(x - 9, y, 18, 20);
-  ctx.fillStyle = '#5c1f1c';
-  ctx.fillRect(x - 13, y - 5, 26, 6);
-}
-
 /** Until the picture of the palace is loaded. */
 function drawPlainPalace(ctx: CanvasRenderingContext2D, x: number, base: number, time: number): void {
   ctx.fillStyle = '#e7dfd4';
@@ -1983,7 +1839,6 @@ let distantWaterRenderer: DistantWaterRenderer | null = null;
 /** Engine registers the WebGL distant-water renderer used for background lakes / rivers (Stages 2-4). */
 onCanvasCacheReset(() => {
   landmarkTinted.clear();
-  newariWindowCanvas = null;
 });
 
 export function setDistantWaterRenderer(fn: DistantWaterRenderer | null): void {

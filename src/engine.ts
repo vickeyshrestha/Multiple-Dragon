@@ -3673,7 +3673,8 @@ export class BeatEmUpEngine {
   }
 
   private specialSedanScale(z: number): number {
-    return (this.isMobilePortrait ? 0.975 : 1.44) * this.getDepthScale(z);
+    // x0.7: a real saloon next to the heroes (roof about shoulder high on Saroj), no longer as big as the pickup
+    return (this.isMobilePortrait ? 0.975 : 1.44) * 0.7 * this.getDepthScale(z);
   }
 
   private specialJetScale(): number {
@@ -15654,7 +15655,8 @@ export class BeatEmUpEngine {
 
   /** Same on-screen size as the old police/*.png art (truck ~305 "old px" bumper to bumper). */
   private l1PickupScale(): number {
-    return (this.isMobilePortrait ? 1.38 : 2.35) * 0.95 * POLICE_TRUCK_SCALE;
+    // x0.85: the officer beside the pickup stands as tall as Saroj, so a hero fits through its doors
+    return (this.isMobilePortrait ? 1.38 : 2.35) * 0.95 * POLICE_TRUCK_SCALE * 0.85;
   }
 
   /** RPG muzzle (world x / screen y) relative to the truck centre and ground line. */
