@@ -1,4 +1,4 @@
-import { drawCiyaTower, TOWER_DOOR, TOWER_SIGN_Y, towerSide } from './ciyaTower';
+import { drawCiyaTower, TOWER_DOOR, TOWER_SCALE, TOWER_SIGN_Y, towerSide } from './ciyaTower';
 import { stampAdditiveGlow } from './sprites';
 import { fillTexturedWall } from './wallTextures';
 /** The elevator behind the doorway: lit cabin and the two sliding doors. */
@@ -75,34 +75,34 @@ function drawTowerFront(ctx: CanvasRenderingContext2D, cx: number, elapsed: numb
   ctx.rect(0, groundY - 1, viewW, 16);
   ctx.clip();
   ctx.translate(cx + (dir * width) / 2, groundY - 1);
-  ctx.scale((372 + width) / 2, 13);
+  ctx.scale((372 * TOWER_SCALE + width) / 2, 13);
   const shade = ctx.createRadialGradient(0, 0, 0.3, 0, 0, 1);
   shade.addColorStop(0, 'rgba(6, 6, 16, 0.7)');
   shade.addColorStop(1, 'rgba(6, 6, 16, 0)');
   ctx.fillStyle = shade;
   ctx.fillRect(-1, 0, 2, 1);
   ctx.restore();
-  stampAdditiveGlow(ctx, 'amber', cx, groundY + 4, 78, 20, 0.12 + 0.4 * doorOpen);
-  stampAdditiveGlow(ctx, 'amber', cx - 111, groundY - 48, 62, 44, 0.2);
-  stampAdditiveGlow(ctx, 'amber', cx + 111, groundY - 48, 62, 44, 0.2);
+  stampAdditiveGlow(ctx, 'amber', cx, groundY + 4, 78 * TOWER_SCALE, 22, 0.12 + 0.4 * doorOpen);
+  stampAdditiveGlow(ctx, 'amber', cx - 111 * TOWER_SCALE, groundY - 48 * TOWER_SCALE, 62 * TOWER_SCALE, 44 * TOWER_SCALE, 0.2);
+  stampAdditiveGlow(ctx, 'amber', cx + 111 * TOWER_SCALE, groundY - 48 * TOWER_SCALE, 62 * TOWER_SCALE, 44 * TOWER_SCALE, 0.2);
   // neon name on its board
-  const w = 208;
-  const h = 32;
+  const w = 208 * TOWER_SCALE;
+  const h = 32 * TOWER_SCALE;
   const y = groundY - TOWER_SIGN_Y;
   const power = 0.86 + 0.14 * Math.sin(elapsed * 4);
   ctx.fillStyle = '#120a1a';
   ctx.fillRect(cx - w / 2, y - h / 2, w, h);
-  stampAdditiveGlow(ctx, 'amber', cx, y, w * 0.72, 44, 0.42 * power);
+  stampAdditiveGlow(ctx, 'amber', cx, y, w * 0.72, 44 * TOWER_SCALE, 0.42 * power);
   ctx.strokeStyle = '#facc15';
   ctx.lineWidth = 3;
   ctx.strokeRect(cx - w / 2, y - h / 2, w, h);
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
   ctx.lineWidth = 1;
   ctx.strokeRect(cx - w / 2, y - h / 2, w, h);
-  ctx.font = 'bold 17px "Press Start 2P", monospace';
+  ctx.font = 'bold 25px "Press Start 2P", monospace';
   ctx.fillStyle = '#fef08a';
   ctx.textAlign = 'center';
-  ctx.fillText('CIYA CAFE', cx, y + 9, w - 20);
+  ctx.fillText('CIYA CAFE', cx, y + 13, w - 30);
   return true;
 }
 

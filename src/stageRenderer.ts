@@ -17,7 +17,7 @@ export function renderKathmanduStage(
   viewW = 1280,
   viewH = 720,
   laneTop = 435,
-  stage: 1 | 2 = 1,
+  stage: 1 | 2 | 3 = 1,
   tankMuzzleFlash = 0,
   tankFacing: 1 | -1 = -1,
   tankSmoke = 0,
@@ -29,7 +29,7 @@ export function renderKathmanduStage(
   streetRoad3D?: ((ctx: CanvasRenderingContext2D, cameraX: number) => boolean) | null,
   farBackdrop?: (() => void) | null
 ): void {
-  if (stage === 2) {
+  if (stage !== 1) {
     renderPokharaStage(
       ctx,
       cameraX,
@@ -43,7 +43,8 @@ export function renderKathmanduStage(
       colonelShout,
       weatherLevel,
       mountains3dCanvas,
-      streetRoad3D
+      streetRoad3D,
+      stage === 3
     );
     return;
   }
@@ -1873,7 +1874,8 @@ function renderPokharaStage(
   colonelShout: boolean,
   weatherLevel: 0 | 1 | 2 = 2,
   mountains3dCanvas?: HTMLCanvasElement | null,
-  streetRoad3D?: ((ctx: CanvasRenderingContext2D, cameraX: number) => boolean) | null
+  streetRoad3D?: ((ctx: CanvasRenderingContext2D, cameraX: number) => boolean) | null,
+  ciyaTower = false
 ): void {
   // 1. Pokhara Golden-Teal Himalayan Sky
   const skyGrad = ctx.createLinearGradient(0, 0, 0, laneTop);
@@ -1911,7 +1913,7 @@ function renderPokharaStage(
   drawPhewaLakeAndLandmarks(ctx, cameraX, time, viewW, laneTop);
 
   // 4. Lakeside Promenade, Pokhara Shops, Daily-Life NPCs & Boss Plaza
-  drawPokharaLakeside(ctx, cameraX, time, viewW, laneTop, tankMuzzleFlash, tankFacing, tankSmoke, colonelShout, weatherLevel);
+  drawPokharaLakeside(ctx, cameraX, time, viewW, laneTop, tankMuzzleFlash, tankFacing, tankSmoke, colonelShout, weatherLevel, ciyaTower);
 
   // 5. Playable 2.5D Lakeside Street Plane (neutral PBR asphalt; procedural fallback without WebGL)
   const asphalt2 = !!streetRoad3D?.(ctx, cameraX);
@@ -2298,7 +2300,8 @@ function drawPokharaLakeside(
   tankFacing: 1 | -1,
   tankSmoke: number,
   colonelShout: boolean,
-  weatherLevel: 0 | 1 | 2 = 2
+  weatherLevel: 0 | 1 | 2 = 2,
+  ciyaTower = false
 ): void {
   const base = laneTop - 16;
 
@@ -2323,6 +2326,7 @@ function drawPokharaLakeside(
     { x: 7150, kind: 'lakeSouvenirs', w: 225, h: 116, sign: 'ANNAPURNA SOUVENIRS', wall: '#7c2d12', awning: '#38bdf8' },
   ];
   shops.forEach((s, i) => {
+    if (ciyaTower && s.kind === 'lakeBoats') return; // the tower of stage 3-1 stands there
     const sx = s.x - cameraX;
     if (sx + s.w < -60 || sx > viewW + 60) return;
     if (drawNewariHouse(ctx, s.kind, sx + 108, base, viewW, 'night')) {

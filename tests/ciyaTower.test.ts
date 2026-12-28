@@ -2,6 +2,8 @@ import { readFileSync, statSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as preload from '../src/texturePreload';
 import { CIYA_TOWER_URL, drawCiyaTower, TOWER_DOOR, towerSide } from '../src/ciyaTower';
+import * as houses from '../src/newariHouses';
+import { renderKathmanduStage } from '../src/stageRenderer';
 import { renderStage3StreetBuilding } from '../src/stage3Assets';
 
 const calls: string[] = [];
@@ -38,6 +40,21 @@ describe('the Ciya Cafe tower of stage 3-1', () => {
     expect(x + w / 2).toBeCloseTo(850, 0);
     expect(y + h).toBeCloseTo(453);
     expect(y).toBeLessThan(-30); // runs off the top of the screen
+  });
+  it('has a doorway taller than the tallest hero (150 px at the door)', () => {
+    expect(TOWER_DOOR.h).toBeGreaterThan(155);
+    expect(TOWER_DOOR.w).toBeLessThan(TOWER_DOOR.h);
+  });
+  it('takes the place of the boat shop in stage 3 only', () => {
+    vi.spyOn(preload, 'getPreloadedImage').mockReturnValue({} as HTMLImageElement);
+    const shop = vi.spyOn(houses, 'drawNewariHouse').mockReturnValue(true);
+    for (const stage of [2, 3] as const) {
+      shop.mockClear();
+      renderKathmanduStage(fakeCtx().ctx, 300, 1, 1280, 720, 435, stage);
+      const kinds = shop.mock.calls.map((c) => c[1]);
+      expect(kinds).toContain('lakeMomo');
+      expect(kinds.includes('lakeBoats')).toBe(stage === 2);
+    }
   });
   it('keeps the old building until the picture is there, and gives back every saved state', () => {
     for (const img of [null, {} as HTMLImageElement]) for (const cam of [-190, 210, 760]) for (const door of [0, 0.5, 1]) {
