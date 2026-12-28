@@ -27,8 +27,10 @@ interface LayerSpec {
   backRow: boolean;
 }
 const SPEC: Record<Layer, LayerSpec> = {
-  far: { seed: 7, w: 3072, h: 180, minH: 52, maxH: 118, minW: 26, maxW: 62, storey: 11, haze: 'rgba(74, 44, 86, 0.7)', backRow: true },
-  near: { seed: 23, w: 3072, h: 150, minH: 48, maxH: 112, minW: 34, maxW: 78, storey: 15, haze: 'rgba(58, 34, 66, 0.36)', backRow: false },
+  // storeys on the same scale as the landmarks (a floor of Ghantaghar is about 30 px): houses of 3-6 floors far
+  // away, 2-4 floors on the nearer rooftops
+  far: { seed: 7, w: 4096, h: 240, minH: 70, maxH: 136, minW: 54, maxW: 118, storey: 22, haze: 'rgba(74, 44, 86, 0.7)', backRow: true },
+  near: { seed: 23, w: 4096, h: 190, minH: 58, maxH: 112, minW: 66, maxW: 140, storey: 26, haze: 'rgba(58, 34, 66, 0.36)', backRow: false },
 };
 /** parallax: the far rows move with the valley, the near rooftops a little faster than the landmarks (0.36-0.4) */
 const RATE: Record<Layer, number> = { far: 0.22, near: 0.47 };
@@ -70,6 +72,8 @@ interface Lights {
 function house(g: CanvasRenderingContext2D, x: number, ground: number, w: number, h: number, sp: LayerSpec, r: () => number, dark: number, lights: Lights[]): void {
   const paint = PAINT[Math.floor(r() * PAINT.length)];
   const top = ground - h;
+  /** roof details grow with the storey height */
+  const u = sp.storey / 12;
   g.fillStyle = shade(paint, dark);
   g.fillRect(x, top, w, h);
   // the side wall that catches no sun
@@ -82,8 +86,8 @@ function house(g: CanvasRenderingContext2D, x: number, ground: number, w: number
   g.fillStyle = shade(paint, dark * 0.8);
   for (let f = 1; f < floors; f++) g.fillRect(x, Math.round(ground - f * storey), w - side, 1);
   // windows: a grid per storey, some lit
-  const cols = Math.max(1, Math.floor((w - side - 4) / (sp.storey * 0.62)));
-  const ww = Math.max(2, Math.round(sp.storey * 0.32));
+  const cols = Math.max(1, Math.floor((w - side - 4) / (sp.storey * 0.85)));
+  const ww = Math.max(2, Math.round(sp.storey * 0.4));
   const wh = Math.max(3, Math.round(storey * 0.5));
   const gap = (w - side - cols * ww) / (cols + 1);
   for (let f = 0; f < floors; f++) {
@@ -110,7 +114,7 @@ function house(g: CanvasRenderingContext2D, x: number, ground: number, w: number
     // a balcony rail now and then
     if (f > 0 && r() < 0.18) {
       g.fillStyle = shade('#3b2b2b', dark);
-      g.fillRect(x - 1, wy + wh + 1, w - side + 2, 2);
+      g.fillRect(x - 1, wy + wh + 1, w - side + 2, 2 * u);
     }
   }
   // roof
@@ -118,32 +122,32 @@ function house(g: CanvasRenderingContext2D, x: number, ground: number, w: number
   if (kind < 0.42) {
     // flat roof: parapet, often a black water tank, sometimes rebar left for the next storey
     g.fillStyle = shade(paint, dark * 0.85);
-    g.fillRect(x - 1, top - 2, w + 2, 2);
+    g.fillRect(x - 1, top - 2 * u, w + 2, 2 * u);
     if (r() < 0.7) {
-      const tw = Math.max(5, Math.round(w * 0.22));
+      const tw = Math.max(5 * u, Math.min(w * 0.22, 12 * u));
       const tx = x + Math.round(r() * (w - tw));
       g.fillStyle = '#16131a';
-      g.fillRect(tx, top - tw - 2, tw, tw);
-      g.fillRect(tx - 1, top - tw - 3, tw + 2, 2);
+      g.fillRect(tx, top - tw - 2 * u, tw, tw);
+      g.fillRect(tx - u, top - tw - 3 * u, tw + 2 * u, 2 * u);
     }
     if (r() < 0.3) {
       g.fillStyle = shade('#4a4040', dark);
-      for (let k = 0; k < 4; k++) g.fillRect(x + 2 + k * Math.max(3, Math.floor(w / 5)), top - 6, 1, 4);
+      for (let k = 0; k < 4; k++) g.fillRect(x + 2 + k * Math.max(3, Math.floor(w / 5)), top - 6 * u, Math.max(1, u * 0.6), 4 * u);
     }
   } else if (kind < 0.62) {
     // stair hut on the roof
     const hw = Math.max(8, Math.round(w * 0.35));
     const hx = x + Math.round(r() * (w - hw));
     g.fillStyle = shade(paint, dark * 0.9);
-    g.fillRect(hx, top - 9, hw, 9);
+    g.fillRect(hx, top - 9 * u, hw, 9 * u);
     g.fillStyle = shade(paint, dark * 0.7);
-    g.fillRect(hx - 1, top - 10, hw + 2, 2);
+    g.fillRect(hx - u, top - 10 * u, hw + 2 * u, 2 * u);
     g.fillStyle = shade(paint, dark * 0.85);
-    g.fillRect(x - 1, top - 2, w + 2, 2);
+    g.fillRect(x - 1, top - 2 * u, w + 2, 2 * u);
   } else if (kind < 0.9) {
     // tiled roof (old Newari houses)
-    const over = 3;
-    const rise = Math.round(6 + r() * 6);
+    const over = 3 * u;
+    const rise = Math.round((6 + r() * 6) * u);
     g.fillStyle = shade('#7a3426', dark);
     g.beginPath();
     g.moveTo(x - over, top);
@@ -153,7 +157,7 @@ function house(g: CanvasRenderingContext2D, x: number, ground: number, w: number
     g.closePath();
     g.fill();
     g.fillStyle = shade('#4c2018', dark);
-    g.fillRect(x - over, top, w + over * 2, 2);
+    g.fillRect(x - over, top, w + over * 2, 2 * u);
   } else {
     // a small temple top above the houses
     const tw = Math.max(12, Math.round(w * 0.7));
@@ -161,16 +165,16 @@ function house(g: CanvasRenderingContext2D, x: number, ground: number, w: number
     g.fillStyle = shade('#6e2f22', dark);
     for (let tier = 0; tier < 3; tier++) {
       const tws = tw * (1 - tier * 0.28);
-      const ty = top - tier * 7;
+      const ty = top - tier * 7 * u;
       g.beginPath();
-      g.moveTo(tx + (tw - tws) / 2 - 3, ty);
-      g.lineTo(tx + tw / 2, ty - 8);
-      g.lineTo(tx + (tw + tws) / 2 + 3, ty);
+      g.moveTo(tx + (tw - tws) / 2 - 3 * u, ty);
+      g.lineTo(tx + tw / 2, ty - 8 * u);
+      g.lineTo(tx + (tw + tws) / 2 + 3 * u, ty);
       g.closePath();
       g.fill();
     }
     g.fillStyle = '#c9a035';
-    g.fillRect(tx + tw / 2 - 1, top - 30, 2, 9);
+    g.fillRect(tx + tw / 2 - u, top - 30 * u, 2 * u, 9 * u);
   }
 }
 
@@ -193,7 +197,7 @@ function bake(layer: Layer): HTMLCanvasElement {
       const h = Math.round(minH + Math.pow(tall, 1.6) * (maxH - minH));
       const seed = Math.floor(r() * 1e9);
       for (const ox of x + w > sp.w ? [0, -sp.w] : [0]) house(g, x + ox, ground, w, h, sp, rng(seed), dark, lights);
-      x += w - Math.floor(r() * 6); // packed close, a little overlapping
+      x += w - Math.floor(r() * 10); // packed close, a little overlapping
     }
   };
   if (sp.backRow) row(sp.minH + 18, sp.maxH + 26, 0.62, -20);
@@ -221,8 +225,8 @@ function bake(layer: Layer): HTMLCanvasElement {
     const cols = ['#2563eb', '#f8fafc', '#dc2626', '#16a34a', '#facc15'];
     for (let fx = 40; fx < sp.w - 160; fx += 260 + Math.floor(fr() * 220)) {
       const span = 90 + fr() * 70;
-      const y0 = ground - 70 - fr() * 30;
-      const y1 = ground - 70 - fr() * 30;
+      const y0 = ground - 90 - fr() * 20;
+      const y1 = ground - 90 - fr() * 20;
       g.strokeStyle = 'rgba(40, 30, 40, 0.6)';
       g.lineWidth = 1;
       g.beginPath();
