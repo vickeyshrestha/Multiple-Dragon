@@ -1,4 +1,111 @@
+import { drawCiyaTower, TOWER_DOOR, TOWER_SIGN_Y, towerSide } from './ciyaTower';
+import { stampAdditiveGlow } from './sprites';
 import { fillTexturedWall } from './wallTextures';
+/** The elevator behind the doorway: lit cabin and the two sliding doors. */
+function drawElevator(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, doorOpen: number): void {
+  const cab = ctx.createLinearGradient(x, y, x, y + h);
+  cab.addColorStop(0, '#fef3c7');
+  cab.addColorStop(0.45, '#f59e0b');
+  cab.addColorStop(1, '#78350f');
+  ctx.fillStyle = cab;
+  ctx.fillRect(x - 1, y - 1, w + 2, h + 1);
+  // back wall, floor and handrail of the cabin
+  ctx.fillStyle = 'rgba(120, 53, 15, 0.35)';
+  ctx.fillRect(x + 12, y + 10, w - 24, h - 26);
+  ctx.strokeStyle = 'rgba(120, 53, 15, 0.6)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (const [cx, dx] of [[x, 12], [x + w, -12]]) {
+    ctx.moveTo(cx, y);
+    ctx.lineTo(cx + dx, y + 10);
+    ctx.lineTo(cx + dx, y + h - 16);
+    ctx.lineTo(cx, y + h);
+  }
+  ctx.moveTo(x + 12, y + h - 16);
+  ctx.lineTo(x + w - 12, y + h - 16);
+  ctx.moveTo(x + 12, y + h * 0.55);
+  ctx.lineTo(x + w - 12, y + h * 0.55);
+  ctx.stroke();
+  const half = (w / 2) * (1 - Math.max(0, Math.min(1, doorOpen)));
+  if (half <= 1) return;
+  for (const [dx, flip] of [[x, 1], [x + w, -1]]) {
+    // each leaf slides into the wall: carved brass panels, framed
+    ctx.save();
+    ctx.translate(dx, y);
+    ctx.scale(flip, 1);
+    ctx.beginPath();
+    ctx.rect(0, 0, half, h);
+    ctx.clip();
+    ctx.translate(half - w / 2, 0);
+    const g = ctx.createLinearGradient(0, 0, w / 2, h);
+    g.addColorStop(0, '#8a6a34');
+    g.addColorStop(0.35, '#c99f55');
+    g.addColorStop(0.55, '#8d6b36');
+    g.addColorStop(1, '#4f3a1e');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w / 2, h);
+    ctx.strokeStyle = 'rgba(52, 33, 12, 0.85)';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(5, 6, w / 2 - 10, h * 0.42);
+    ctx.strokeRect(5, h * 0.42 + 12, w / 2 - 10, h * 0.58 - 18);
+    ctx.beginPath();
+    for (const cy of [6 + h * 0.21, h * 0.71 + 3]) {
+      ctx.moveTo(w / 4, cy - 15);
+      ctx.lineTo(w / 2 - 9, cy);
+      ctx.lineTo(w / 4, cy + 15);
+      ctx.lineTo(9, cy);
+      ctx.closePath();
+      ctx.moveTo(w / 4 + 5, cy);
+      ctx.arc(w / 4, cy, 5, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 236, 180, 0.7)';
+    ctx.fillRect(w / 2 - 1.4, 0, 1.4, h);
+    ctx.restore();
+  }
+}
+
+/** The painted tower with its neon name; false while its picture is not there yet. */
+function drawTowerFront(ctx: CanvasRenderingContext2D, cx: number, elapsed: number, viewW: number, groundY: number, doorOpen: number): boolean {
+  if (!drawCiyaTower(ctx, cx, groundY, viewW, (x, y) => drawElevator(ctx, x, y, TOWER_DOOR.w, TOWER_DOOR.h, doorOpen))) return false;
+  // shade where the tower meets the street, and the light of the cabin on it
+  const { dir, width } = towerSide(cx, viewW);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, groundY - 1, viewW, 16);
+  ctx.clip();
+  ctx.translate(cx + (dir * width) / 2, groundY - 1);
+  ctx.scale((372 + width) / 2, 13);
+  const shade = ctx.createRadialGradient(0, 0, 0.3, 0, 0, 1);
+  shade.addColorStop(0, 'rgba(6, 6, 16, 0.7)');
+  shade.addColorStop(1, 'rgba(6, 6, 16, 0)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(-1, 0, 2, 1);
+  ctx.restore();
+  stampAdditiveGlow(ctx, 'amber', cx, groundY + 4, 78, 20, 0.12 + 0.4 * doorOpen);
+  stampAdditiveGlow(ctx, 'amber', cx - 111, groundY - 48, 62, 44, 0.2);
+  stampAdditiveGlow(ctx, 'amber', cx + 111, groundY - 48, 62, 44, 0.2);
+  // neon name on its board
+  const w = 208;
+  const h = 32;
+  const y = groundY - TOWER_SIGN_Y;
+  const power = 0.86 + 0.14 * Math.sin(elapsed * 4);
+  ctx.fillStyle = '#120a1a';
+  ctx.fillRect(cx - w / 2, y - h / 2, w, h);
+  stampAdditiveGlow(ctx, 'amber', cx, y, w * 0.72, 44, 0.42 * power);
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(cx - w / 2, y - h / 2, w, h);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(cx - w / 2, y - h / 2, w, h);
+  ctx.font = 'bold 17px "Press Start 2P", monospace';
+  ctx.fillStyle = '#fef08a';
+  ctx.textAlign = 'center';
+  ctx.fillText('CIYA CAFE', cx, y + 9, w - 20);
+  return true;
+}
+
 export function renderStage3StreetBuilding(
   ctx: CanvasRenderingContext2D,
   cameraX: number,
@@ -11,7 +118,7 @@ export function renderStage3StreetBuilding(
   showEnterPrompt: boolean
 ): void {
   const bx = 680 - cameraX;
-  if (bx > viewW + 120 || bx + 360 < -120) return;
+  if (bx > viewW + 120 || bx + 360 < -160) return;
 
   const bw = 340;
   const sideW = 46; // 3D side perspective depth
@@ -21,116 +128,119 @@ export function renderStage3StreetBuilding(
 
   ctx.save();
 
-  // 3D left side wall (perspective)
-  ctx.fillStyle = '#1e1b2e';
-  ctx.beginPath();
-  ctx.moveTo(bx - sideW, topY + 18);
-  ctx.lineTo(bx, topY);
-  ctx.lineTo(bx, groundY);
-  ctx.lineTo(bx - sideW, groundY - 12);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = '#334155';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  // Main 3D front facade
-  const facadeGrad = ctx.createLinearGradient(bx, topY, bx, groundY);
-  facadeGrad.addColorStop(0, '#1e293b');
-  facadeGrad.addColorStop(0.55, '#2b2440');
-  facadeGrad.addColorStop(1, '#181424');
-  // River-stone facade: differs from the stucco / brick lakeside shops either side of it in Stage 3
-  if (!fillTexturedWall(ctx, 'stone', bx, topY, bw, bh, { light: 'night' })) {
-    ctx.fillStyle = facadeGrad;
-    ctx.fillRect(bx, topY, bw, bh);
-  }
-  ctx.strokeStyle = '#64748b';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(bx, topY, bw, bh);
-
-  // Upper illuminated windows (3 floors visible)
-  for (let row = 0; row < 2; row++) {
-    for (let col = 0; col < 4; col++) {
-      const wx = bx + 26 + col * 76;
-      const wy = topY + 22 + row * 68;
-      ctx.fillStyle = (row + col) % 2 === 0 ? 'rgba(251, 191, 36, 0.72)' : 'rgba(56, 189, 248, 0.45)';
-      ctx.fillRect(wx, wy, 56, 44);
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(wx, wy, 56, 44);
-      // 3D window sill
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(wx - 3, wy + 44, 62, 5);
-    }
-  }
-
-  // Neon "CIYA CAFE" sign
-  const signX = bx + 38;
-  const signY = groundY - 168;
-  const signW = bw - 76;
-  const signH = 42;
-  ctx.save();
-  ctx.shadowColor = '#f59e0b';
-  ctx.shadowBlur = 14 + Math.sin(elapsed * 4) * 4;
-  ctx.fillStyle = '#1c1026';
-  ctx.fillRect(signX, signY, signW, signH);
-  ctx.strokeStyle = '#facc15';
-  ctx.lineWidth = 2.5;
-  ctx.strokeRect(signX, signY, signW, signH);
-  ctx.font = 'bold 17px "Press Start 2P", monospace';
-  ctx.fillStyle = '#fef08a';
-  ctx.textAlign = 'center';
-  ctx.fillText('CIYA CAFE', signX + signW / 2, signY + 28);
-  ctx.restore();
-
-  // 3D Marble & Brass Elevator Frame
-  const doorW = 116;
-  const doorH = 118;
+  const painted = drawTowerFront(ctx, bx + bw / 2, elapsed, viewW, groundY, doorOpen);
+  const doorW = painted ? TOWER_DOOR.w : 116;
+  const doorH = painted ? TOWER_DOOR.h : 118;
   const doorX = bx + bw / 2 - doorW / 2;
   const doorY = groundY - doorH;
-
-  // 3D Pillar surrounds
-  ctx.fillStyle = '#475569';
-  ctx.fillRect(doorX - 18, doorY - 14, 18, doorH + 14);
-  ctx.fillRect(doorX + doorW, doorY - 14, 18, doorH + 14);
-  ctx.fillStyle = '#b45309';
-  ctx.fillRect(doorX - 20, doorY - 18, doorW + 40, 18);
-  ctx.strokeStyle = '#fbbf24';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(doorX - 20, doorY - 18, doorW + 40, 18);
-
-  // Warm interior elevator cabin glow behind doors
-  const cabGrad = ctx.createLinearGradient(doorX, doorY, doorX, groundY);
-  cabGrad.addColorStop(0, '#fef3c7');
-  cabGrad.addColorStop(0.5, '#f59e0b');
-  cabGrad.addColorStop(1, '#78350f');
-  ctx.fillStyle = cabGrad;
-  ctx.fillRect(doorX, doorY, doorW, doorH);
-
-  // Inner 3D perspective lines inside open elevator
-  ctx.strokeStyle = 'rgba(120, 53, 15, 0.55)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(doorX, doorY);
-  ctx.lineTo(doorX + 18, doorY + 18);
-  ctx.lineTo(doorX + doorW - 18, doorY + 18);
-  ctx.lineTo(doorX + doorW, doorY);
-  ctx.stroke();
-
-  // Sliding double brass/steel doors
-  const halfW = (doorW / 2) * (1 - Math.max(0, Math.min(1, doorOpen)));
-  if (halfW > 1) {
-    const dGradL = ctx.createLinearGradient(doorX, doorY, doorX + halfW, doorY);
-    dGradL.addColorStop(0, '#64748b');
-    dGradL.addColorStop(0.8, '#94a3b8');
-    dGradL.addColorStop(1, '#334155');
-    ctx.fillStyle = dGradL;
-    ctx.fillRect(doorX, doorY, halfW, doorH);
-    ctx.fillRect(doorX + doorW - halfW, doorY, halfW, doorH);
-    ctx.strokeStyle = '#eab308';
+  if (!painted) {
+    // 3D left side wall (perspective)
+    ctx.fillStyle = '#1e1b2e';
+    ctx.beginPath();
+    ctx.moveTo(bx - sideW, topY + 18);
+    ctx.lineTo(bx, topY);
+    ctx.lineTo(bx, groundY);
+    ctx.lineTo(bx - sideW, groundY - 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#334155';
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(doorX, doorY, halfW, doorH);
-    ctx.strokeRect(doorX + doorW - halfW, doorY, halfW, doorH);
+    ctx.stroke();
+
+    // Main 3D front facade
+    const facadeGrad = ctx.createLinearGradient(bx, topY, bx, groundY);
+    facadeGrad.addColorStop(0, '#1e293b');
+    facadeGrad.addColorStop(0.55, '#2b2440');
+    facadeGrad.addColorStop(1, '#181424');
+    // River-stone facade: differs from the stucco / brick lakeside shops either side of it in Stage 3
+    if (!fillTexturedWall(ctx, 'stone', bx, topY, bw, bh, { light: 'night' })) {
+      ctx.fillStyle = facadeGrad;
+      ctx.fillRect(bx, topY, bw, bh);
+    }
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(bx, topY, bw, bh);
+
+    // Upper illuminated windows (3 floors visible)
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col < 4; col++) {
+        const wx = bx + 26 + col * 76;
+        const wy = topY + 22 + row * 68;
+        ctx.fillStyle = (row + col) % 2 === 0 ? 'rgba(251, 191, 36, 0.72)' : 'rgba(56, 189, 248, 0.45)';
+        ctx.fillRect(wx, wy, 56, 44);
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(wx, wy, 56, 44);
+        // 3D window sill
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(wx - 3, wy + 44, 62, 5);
+      }
+    }
+
+    // Neon "CIYA CAFE" sign
+    const signX = bx + 38;
+    const signY = groundY - 168;
+    const signW = bw - 76;
+    const signH = 42;
+    ctx.save();
+    ctx.shadowColor = '#f59e0b';
+    ctx.shadowBlur = 14 + Math.sin(elapsed * 4) * 4;
+    ctx.fillStyle = '#1c1026';
+    ctx.fillRect(signX, signY, signW, signH);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(signX, signY, signW, signH);
+    ctx.font = 'bold 17px "Press Start 2P", monospace';
+    ctx.fillStyle = '#fef08a';
+    ctx.textAlign = 'center';
+    ctx.fillText('CIYA CAFE', signX + signW / 2, signY + 28);
+    ctx.restore();
+
+    // 3D Marble & Brass Elevator Frame
+    // 3D Pillar surrounds
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(doorX - 18, doorY - 14, 18, doorH + 14);
+    ctx.fillRect(doorX + doorW, doorY - 14, 18, doorH + 14);
+    ctx.fillStyle = '#b45309';
+    ctx.fillRect(doorX - 20, doorY - 18, doorW + 40, 18);
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(doorX - 20, doorY - 18, doorW + 40, 18);
+
+    // Warm interior elevator cabin glow behind doors
+    const cabGrad = ctx.createLinearGradient(doorX, doorY, doorX, groundY);
+    cabGrad.addColorStop(0, '#fef3c7');
+    cabGrad.addColorStop(0.5, '#f59e0b');
+    cabGrad.addColorStop(1, '#78350f');
+    ctx.fillStyle = cabGrad;
+    ctx.fillRect(doorX, doorY, doorW, doorH);
+
+    // Inner 3D perspective lines inside open elevator
+    ctx.strokeStyle = 'rgba(120, 53, 15, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(doorX, doorY);
+    ctx.lineTo(doorX + 18, doorY + 18);
+    ctx.lineTo(doorX + doorW - 18, doorY + 18);
+    ctx.lineTo(doorX + doorW, doorY);
+    ctx.stroke();
+
+    // Sliding double brass/steel doors
+    const halfW = (doorW / 2) * (1 - Math.max(0, Math.min(1, doorOpen)));
+    if (halfW > 1) {
+      const dGradL = ctx.createLinearGradient(doorX, doorY, doorX + halfW, doorY);
+      dGradL.addColorStop(0, '#64748b');
+      dGradL.addColorStop(0.8, '#94a3b8');
+      dGradL.addColorStop(1, '#334155');
+      ctx.fillStyle = dGradL;
+      ctx.fillRect(doorX, doorY, halfW, doorH);
+      ctx.fillRect(doorX + doorW - halfW, doorY, halfW, doorH);
+      ctx.strokeStyle = '#eab308';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(doorX, doorY, halfW, doorH);
+      ctx.strokeRect(doorX + doorW - halfW, doorY, halfW, doorH);
+    }
+
   }
 
   // Upward arrow indicator above elevator
@@ -173,7 +283,7 @@ export function renderStage3StreetBuilding(
 
   // Sidewalk apron to street
   ctx.fillStyle = '#334155';
-  ctx.fillRect(bx - sideW, groundY, bw + sideW, Math.max(0, Math.min(14, laneBottom - groundY)));
+  if (!painted) ctx.fillRect(bx - sideW, groundY, bw + sideW, Math.max(0, Math.min(14, laneBottom - groundY)));
   ctx.restore();
 }
 

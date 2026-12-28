@@ -40,7 +40,7 @@ const CHITWAN = [
 const STAGE_TEXTURES: Record<number, string[]> = {
   1: [...STAGE123, T('newari_houses.webp')], // drawn by newariHouses.ts
   2: [...STAGE123, T('lakeside_houses.webp')],
-  3: [...STAGE123, T('lakeside_houses.webp')],
+  3: [...STAGE123, T('lakeside_houses.webp'), T('ciya_tower.webp')], // drawn by ciyaTower.ts
   4: [...CHITWAN, T('stage4_chitwan_paddy_ground.jpg')],
   5: [
     T('himalayan_snow_albedo.png'),
