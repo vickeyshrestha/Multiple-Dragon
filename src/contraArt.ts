@@ -1558,6 +1558,23 @@ export function creatureArt(): CreatureArt {
   return bank;
 }
 
+/** iPhone memory: Stage 2-2 is over, let every keyed sheet and canvas go (ensureContraAssets warms them again). */
+export function releaseContraArt(): void {
+  sheetImgs.clear();
+  sheets.clear();
+  walkImgs.clear();
+  walks.clear();
+  diagImgs.clear();
+  diags.clear();
+  upImg = null;
+  ups.clear();
+  alienImg = null;
+  alienFrames = null;
+  terrainImg = null;
+  terrain = null;
+  bank = null;
+}
+
 /** small square portrait of the mid-boss head for the radio (data URL, built once) */
 export function bossPortrait(): string {
   const a = creatureArt();

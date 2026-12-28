@@ -14,10 +14,12 @@
  * hind hips (0.1, 1.4); neck base (-1.2, 3.1, 0.4); snout tip (-0.95, 3.8, 1.85); tail root (0.6, 0.9, -0.6).
  */
 import * as THREE from 'three';
-import { isTouchDevice } from './graphicsSettings';
+import { isTouchDevice, useFullModels } from './graphicsSettings';
 import { glIdleMs, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 const MODEL_URL = '/assets/models/stage2_2_mid.glb';
+/** phones / tablets in a browser: the same model with 1K textures (a quarter of the memory; Safari kills a tab that holds too much) */
+const MODEL_URL_LITE = '/assets/models/stage2_2_mid_lite.glb';
 /** world units per rig unit at depth 1 */
 export const DRAGON_SCALE = 110;
 /** side of the square render box (world units at depth 1), centred on the chest pivot */
@@ -294,7 +296,7 @@ export function ensureDragonModel(): void {
     ]);
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
-    const gltf = await loader.loadAsync(MODEL_URL);
+    const gltf = await loader.loadAsync(isTouchDevice() && !useFullModels() ? MODEL_URL_LITE : MODEL_URL);
     const root = gltf.scene;
     root.updateMatrixWorld(true);
     const rootInv = root.matrixWorld.clone().invert();

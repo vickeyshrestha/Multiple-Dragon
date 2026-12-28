@@ -193,6 +193,14 @@ export function ensurePanorama(): Promise<void> {
   return building;
 }
 
+/** iPhone memory: Stage 3-1 is over, drop the stitched strip (only once it was built; ensurePanorama builds it again). */
+export function releasePanorama(): void {
+  if (!strip) return;
+  strip = null;
+  building = null;
+  wisps = null;
+}
+
 export function panoramaReady(): boolean {
   return strip !== null;
 }

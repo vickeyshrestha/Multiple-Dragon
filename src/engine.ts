@@ -1,5 +1,5 @@
 import { SoundEngine } from './audio';
-import { preloadStageTextures, warmStageTextures } from './texturePreload';
+import { preloadStageTextures, releaseOtherStageTextures, warmStageTextures } from './texturePreload';
 import { setLoadingHero } from './loadingScreen';
 import { promiseStep, ShmupLoader, type WarmStep } from './shmupLoader';
 import { chickenModelSettled } from './chicken3d';
@@ -38,7 +38,8 @@ import { GamePersistence } from './supabaseClient';
 import { BloodParticle, BloodPool, BreakableProp, Enemy, EnemyType, FighterId, GoonTactic, GoreChunk, GroundItem, HitSpark, ItemType, MachineBrain, Player, SoccerBall } from './types';
 import { RetroWaterShader } from './waterShader';
 import { consumeGpuReset, gpuStats, resetCanvasCaches } from './canvasReset';
-import { guardFrame, guardGpuReset, guardReadout, guardRunClosed, guardStageStart } from './memoryGuard';
+import { guardFrame, guardGpuReset, guardOn, guardReadout, guardRunClosed, guardStageStart } from './memoryGuard';
+import { releaseSectionArt } from './sectionMemory';
 import { drawHeli3D, drawHeliGroundShadow, ensureHeliModel, heliModelFailed, heliModelReady, type HeliDrawResult } from './heli3d';
 import { Wildlife, type WildZone } from './wildlife';
 import { drawWindLeaf, ensureWindLeaves, windLeafKinds, windLeavesPending, windLeavesReady } from './windLeaves';
@@ -2052,6 +2053,7 @@ export class BeatEmUpEngine {
       startInIcyCave?: boolean;
     }
   ): void {
+    releaseOtherStageTextures(stage); // iPhones only: the other stages' textures go
     warmStageTextures(stage);
     if (stage < 5) warmStageTextures(stage + 1);
     if (stage === 1) ensureShmupAssets(); // Stage 1-2 jets, dragon, UFO and sky load in the background
@@ -2810,6 +2812,7 @@ export class BeatEmUpEngine {
         const sh = this.shmup;
         this.shmup = null;
         sh?.destroy();
+        if (guardOn) releaseSectionArt(kind); // iPhones: the finished section's art goes (it loads again if replayed)
         this.touchHeld.clear();
         this.setTouchLabels(null);
         const [chapter, nextStage] = ({ '1-2': ['2-1', 2], '2-2': ['3-1', 3], '3-1': ['4', 4] } as const)[kind];

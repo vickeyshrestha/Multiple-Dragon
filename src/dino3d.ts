@@ -186,6 +186,14 @@ export function dinoFrames(s: Species): DinoFrames | null {
   return frames[s] ?? null;
 }
 
+/** iPhone memory: Stage 2-2 is over, drop the baked frames (only once the bake has finished; ensureDinoFrames bakes again). */
+export function releaseDinoFrames(): void {
+  if (!bakeSettled) return;
+  for (const k of Object.keys(frames) as Species[]) delete frames[k];
+  started = false;
+  bakeSettled = false;
+}
+
 /** load both models and bake their animation frames (idempotent, async, failure leaves the 2D art in place) */
 export function ensureDinoFrames(): void {
   if (started) return;

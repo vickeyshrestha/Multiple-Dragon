@@ -65,6 +65,12 @@ function img(src: string): HTMLImageElement {
 }
 const ready = (i: HTMLImageElement | null | undefined): i is HTMLImageElement => !!i && i.complete && i.naturalWidth > 0;
 
+
+/** iPhone memory: the section is over, let its art go (it loads again by itself if the section is played again). */
+export function releaseSideShmupArt(): void {
+  imgCache.clear();
+}
+
 /** Warm every Stage 3-1 asset (call when Stage 3 starts so the hand-off is instant). */
 export function ensureSideShmupAssets(): void {
   img(ASSETS.enemies);

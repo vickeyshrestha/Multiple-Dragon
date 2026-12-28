@@ -8,10 +8,12 @@
  * Rendered by an orthographic camera into a square offscreen canvas the side-scroller blits at the boss position.
  */
 import * as THREE from 'three';
-import { isTouchDevice } from './graphicsSettings';
+import { isTouchDevice, useFullModels } from './graphicsSettings';
 import { glIdleMs, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 const MODEL_URL = '/assets/models/stage2_2_golem.glb';
+/** phones / tablets in a browser: the same model with 1K textures (a quarter of the memory; Safari kills a tab that holds too much) */
+const MODEL_URL_LITE = '/assets/models/stage2_2_golem_lite.glb';
 export type GolemClip =
   | 'walk'
   | 'run'
@@ -104,7 +106,7 @@ export function ensureGolemModel(): void {
     ]);
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
-    const gltf = await loader.loadAsync(MODEL_URL);
+    const gltf = await loader.loadAsync(isTouchDevice() && !useFullModels() ? MODEL_URL_LITE : MODEL_URL);
     const root = gltf.scene;
     root.updateMatrixWorld(true);
     // bind-pose bounds: feet on y = 0, centred in x / z, scaled to GOLEM_H

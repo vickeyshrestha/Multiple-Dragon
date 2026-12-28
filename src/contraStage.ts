@@ -83,6 +83,12 @@ function img(src: string): HTMLImageElement {
 const ready = (i: HTMLImageElement | null | undefined): i is HTMLImageElement => !!i && i.complete && i.naturalWidth > 0;
 const prop = (k: PropKey) => img(PROPS[k]);
 
+
+/** iPhone memory: the section is over, let its art go (it loads again by itself if the section is played again). */
+export function releaseContraStageArt(): void {
+  imgCache.clear();
+}
+
 /** Warm every Stage 2-2 asset (call when Stage 2 starts so the hand-off is instant). */
 export function ensureContraAssets(): void {
   warmHeroSheets();

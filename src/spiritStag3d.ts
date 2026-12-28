@@ -14,10 +14,12 @@
  * Rendered by an orthographic camera into a square offscreen canvas the side-scroller blits at the boss position.
  */
 import * as THREE from 'three';
-import { isTouchDevice } from './graphicsSettings';
+import { isTouchDevice, useFullModels } from './graphicsSettings';
 import { glIdleMs, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
 
 const MODEL_URL = '/assets/models/stage2_2_boss.glb';
+/** phones / tablets in a browser: the same model with 1K textures (a quarter of the memory; Safari kills a tab that holds too much) */
+const MODEL_URL_LITE = '/assets/models/stage2_2_boss_lite.glb';
 /** world units per rig unit (stag ~390 world units tall with antlers) */
 export const STAG_SCALE = 206;
 /** side of the square render box, world units, and the rig-space y at its centre */
@@ -204,7 +206,7 @@ export function ensureStagModel(): void {
     ]);
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
-    const gltf = await loader.loadAsync(MODEL_URL);
+    const gltf = await loader.loadAsync(isTouchDevice() && !useFullModels() ? MODEL_URL_LITE : MODEL_URL);
     const root = gltf.scene;
     root.updateMatrixWorld(true);
     const rootInv = root.matrixWorld.clone().invert();

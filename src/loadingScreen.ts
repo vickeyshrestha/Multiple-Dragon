@@ -7,6 +7,7 @@
  */
 import { clamp01, COMIC, comicBar, comicLetters, comicTitle, halftone, INK, loadComicFont, pop, TEXT, wrapText, YELLOW } from './comicArt';
 import type { FighterId } from './types';
+import { isIPhone } from './graphicsSettings';
 
 interface StagePage { name: string; line: string; art: string; color: string; tips: string[] }
 const ALWAYS = ['Hurt? Eat. Momos give you your health back.', 'Smash the crates. There is food in them.'];
@@ -79,7 +80,12 @@ export class LoadingView {
   }
 
   private fetch(): void {
-    picture(`/select/${this.page.art}.webp`);
+    const art = `/select/${this.page.art}.webp`;
+    if (isIPhone()) {
+      // iPhone memory: only this stage's poster stays (each is a 7.9 MB picture once decoded)
+      for (const url of [...pictures.keys()]) if (url.startsWith('/select/') && url !== art && url !== '/select/loading_heroes.webp') pictures.delete(url);
+    }
+    picture(art);
     picture('/select/loading_heroes.webp');
     picture('/sprites/props/prop_momo.png');
     picture('/sprites/props/prop_momo_plate.png');
