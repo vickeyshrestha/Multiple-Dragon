@@ -7,6 +7,7 @@ import { GlowColorKey, stampAdditiveGlow } from './sprites';
 import { getGraphicsSettings } from './graphicsSettings';
 import { drawPalace, PALACE_X } from './palace';
 import { drawKtmCity } from './ktmCityscape';
+import { batCaveHalfWidth, drawBatCaveArt } from './batCave';
 import { drawNewariHouse, eavesLine, HOUSES, type HouseKind } from './newariHouses';
 import { fillTexturedWall, wallTexForIndex, type WallTex } from './wallTextures';
 
@@ -481,8 +482,8 @@ const HOUSE_SCALE = 1.9;
 /** a scaled shop spans about this far left / right of its x (street lamps keep clear of it) */
 const HOUSE_SPAN = { left: 110, right: 330 };
 
-/** Pokhara's two bat caves (world x), set between the real-size shops */
-const BAT_CAVES = [1430, 3160];
+/** Pokhara's two bat caves (world x of their centres), in the gaps between the real-size shops */
+const BAT_CAVES = [3190, 1356];
 
 /** a painted shop drawn at real scale around its centre `cx` */
 function drawScaledHouse(ctx: CanvasRenderingContext2D, cx: number, base: number, draw: () => boolean): boolean {
@@ -1551,6 +1552,16 @@ function drawPokharaLakeside(
     { x: 6350, kind: 'lakeBakery', w: 230, h: 115, sign: 'POKHARA BAKERY', wall: '#14532d', awning: '#fde047' },
     { x: 7150, kind: 'lakeSouvenirs', w: 225, h: 116, sign: 'ANNAPURNA SOUVENIRS', wall: '#7c2d12', awning: '#38bdf8' },
   ];
+
+  // Bat Cave (Chamero Gufa): painted limestone cave mouths set into the hillside between the shops (drawn first, so the
+  // shops overlap their rocky sides); the old hand-drawn cliff stands in until the picture has loaded
+  BAT_CAVES.forEach((cxWorld, v) => {
+    const cx = cxWorld - cameraX;
+    const half = batCaveHalfWidth(v);
+    if (cx + half < 0 || cx - half > viewW) return;
+    if (drawBatCaveArt(ctx, v, cx, base, time)) return;
+    drawScaledHouse(ctx, cx, base, () => { drawBatCave(ctx, cx - 75, base, time); return true; });
+  });
   shops.forEach((s, i) => {
     if (ciyaTower && s.kind === 'lakeBoats') return; // the tower of stage 3-1 stands there
     const sx = s.x - cameraX;
@@ -1572,18 +1583,12 @@ function drawPokharaLakeside(
     drawNepalFlag(ctx, fx, base - 160, time, weatherLevel, 160, base + 2);
   });
 
-  // Bat Cave (Chamero Gufa) rocky cliff & fluttering bats in Pokhara, at the shops' scale (a person fits its mouth)
-  BAT_CAVES.forEach((cxWorld) => {
-    const cx = cxWorld - cameraX;
-    if (cx + 260 < 0 || cx - 110 > viewW) return;
-    drawScaledHouse(ctx, cx + 75, base, () => { drawBatCave(ctx, cx, base, time); return true; });
-  });
 
   // Background Pokhara Party Street Lamps with multi-color god rays (placed clear of shop & cave signs)
   let pLampIdx = 0;
   for (let lxWorld = 220; lxWorld <= 7580; lxWorld += 360) {
     if (shops.some((s) => lxWorld >= s.x - HOUSE_SPAN.left && lxWorld <= s.x + HOUSE_SPAN.right)) continue;
-    if (BAT_CAVES.some((cx) => lxWorld >= cx - 100 && lxWorld <= cx + 260)) continue;
+    if (BAT_CAVES.some((cx, v) => Math.abs(lxWorld - cx) <= batCaveHalfWidth(v) - 60)) continue;
     const lx = lxWorld - cameraX;
     if (lx < -120 || lx > viewW + 120) continue;
     drawPokharaPartyLamp(ctx, lx, base - 2, time, pLampIdx++, 1, 1);
