@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { BeatEmUpEngine, PLAYER_MAX_HP, type GameCallbacks } from '../src/engine';
+import { PALACE_X } from '../src/palace';
 import type { SoundEngine } from '../src/audio';
 import { SpriteBank } from '../src/sprites';
 import { GamePersistence } from '../src/supabaseClient';
@@ -259,5 +260,27 @@ describe('the story pages between the stages', () => {
     expect(film).not.toHaveBeenCalled();
     callbacks.onStory.mock.calls[0][2]();
     expect(film).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the way to Vickey in stage 1-1', () => {
+  it('leads a few steps on from the excavator, to a fight right in front of the palace', () => {
+    start(1);
+    const boss = g.waves.find((w) => w.isBoss)!;
+    const digger = g.waves.find((w) => w.machine)!;
+    const arenaEnd = digger.lockX + 1280 - 35; // as far right as a hero can stand when the excavator falls
+    expect(boss.triggerX - arenaEnd).toBeGreaterThan(200);
+    expect(boss.lockX + 640).toBe(PALACE_X);
+    for (const w of g.waves) if (!w.isBoss) w.spawned = w.cleared = true;
+    g.player.x = arenaEnd;
+    g.updateWavesAndCamera();
+    expect(boss.spawned).toBe(false);
+    g.player.x = boss.triggerX + 1;
+    g.updateWavesAndCamera();
+    expect(boss.spawned).toBe(true);
+  });
+  it('is unchanged in stage 2-1', () => {
+    start(2);
+    expect(g.waves.find((w) => w.isBoss)!.lockX).toBe(7820);
   });
 });

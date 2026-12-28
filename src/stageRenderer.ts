@@ -5,6 +5,8 @@ import { drawStoneKerb } from './stoneKerb';
 import { beginSkyFrame, drawSkyBalloons, drawSkyPlanes } from './skyTraffic';
 import { GlowColorKey, stampAdditiveGlow } from './sprites';
 import { getGraphicsSettings } from './graphicsSettings';
+import { drawPalace, PALACE_HALF, PALACE_URL, PALACE_X } from './palace';
+import { getPreloadedImage } from './texturePreload';
 import { drawNewariHouse, eavesLine, HOUSES, type HouseKind } from './newariHouses';
 import { fillTexturedWall, wallTexForIndex, type WallTex } from './wallTextures';
 
@@ -22,8 +24,6 @@ export function renderKathmanduStage(
   tankFacing: 1 | -1 = -1,
   tankSmoke = 0,
   colonelShout = false,
-  palaceImg?: HTMLImageElement,
-  _dharaharaImg?: HTMLImageElement,
   weatherLevel: 0 | 1 | 2 = 0,
   mountains3dCanvas?: HTMLCanvasElement | null,
   streetRoad3D?: ((ctx: CanvasRenderingContext2D, cameraX: number) => boolean) | null,
@@ -90,7 +90,7 @@ export function renderKathmanduStage(
   // 3b. HD Kathmandu landmarks (Dharahara, Hanuman Dhoka, Ghantaghar, Boudhanath, Swayambhunath, Pashupatinath)
   drawKathmanduLandmarks(ctx, cameraX, viewW, laneTop);
 
-  drawPalaceDistrict(ctx, cameraX, time, viewW, laneTop, palaceImg, weatherLevel);
+  drawPalaceDistrict(ctx, cameraX, time, viewW, laneTop, weatherLevel);
 
   // 5. Playable 2.5D Street Plane (Durbar Marg / Narayanhiti Avenue)
   // Neutral PBR asphalt (Three.js, lit MeshStandardMaterial); falls back to the procedural street without WebGL
@@ -591,12 +591,20 @@ function drawPalaceDistrict(
   time: number,
   viewW: number,
   laneTop: number,
-  palaceImg?: HTMLImageElement,
   weatherLevel: 0 | 1 | 2 = 0
 ): void {
   const base = laneTop - 18;
   const wallStart = -cameraX;
+  const palaceThere = getPreloadedImage(PALACE_URL) !== null;
 
+  if (palaceThere) {
+    // the wall ends at the gate pillars of the palace
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-10, 0, PALACE_X - PALACE_HALF + 18 - cameraX + 10, laneTop);
+    ctx.rect(PALACE_X + PALACE_HALF - 18 - cameraX, 0, viewW * 2, laneTop);
+    ctx.clip();
+  }
   // Perimeter Red-Brick & Cream Palace Compound Wall (extends to -6400 for far-left police scroll)
   for (let wx = -6400; wx < WORLD_WIDTH; wx += 240) {
     const sx = wallStart + wx;
@@ -627,6 +635,8 @@ function drawPalaceDistrict(
       drawNepalFlag(ctx, sx + 230, base - 184, time, weatherLevel);
     }
   }
+
+  if (palaceThere) ctx.restore();
 
   // Ground-mounted Roadside & Courtyard Nepal Flagpoles (anchored flush into pavement with stone base)
   [240, 1420, 2650, 3880, 5120].forEach((fxWorld) => {
@@ -724,10 +734,10 @@ function drawPalaceDistrict(
     if (!drawStreetMusicians(ctx, dx, base + 4, time, 'dusk')) drawLadiesGroupDance(ctx, dx, base + 4, time); // baked 3D street musicians
   });
 
-  // Grand Narayanhiti Palace Complex & Ceremonial Gates (Boss Arena: x=7750..9550)
-  const palaceX = 7850 - cameraX;
-  if (palaceX < viewW + 200 && palaceX + 1250 > -200) {
-    drawNarayanhitiPalace(ctx, palaceX, base, time, cameraX >= 7250, palaceImg);
+  // Narayanhiti Palace with its forecourt: the boss arena
+  if (!drawPalace(ctx, cameraX, base, viewW, time, (x, y, pole) => drawNepalFlag(ctx, x, y, time, weatherLevel, pole))) {
+    const palaceX = PALACE_X - 520 - cameraX;
+    if (palaceX < viewW + 200 && palaceX + 1250 > -200) drawPlainPalace(ctx, palaceX, base, time);
   }
 }
 
@@ -1556,49 +1566,8 @@ function drawLantern(ctx: CanvasRenderingContext2D, x: number, y: number, time: 
   ctx.fillRect(x - 13, y - 5, 26, 6);
 }
 
-function drawNarayanhitiPalace(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  base: number,
-  time: number,
-  bossActive = false,
-  palaceImg?: HTMLImageElement
-): void {
-  if (palaceImg && palaceImg.complete && palaceImg.naturalWidth > 0) {
-    const dw = 780;
-    const dh = Math.round((palaceImg.height / palaceImg.width) * dw);
-    const px = x + 130;
-    const py = base - dh + 4;
-
-    // Subtle ground contact shadow & warm Kathmandu dusk atmospheric blend
-    ctx.save();
-    ctx.fillStyle = 'rgba(20, 12, 16, 0.35)';
-    ctx.fillRect(px - 12, base - 10, dw + 24, 14);
-    ctx.drawImage(getPalaceTinted(palaceImg), px, py, dw, dh); // dusk tint baked once (no per-frame ctx.filter)
-    ctx.restore();
-
-    // Warm sunset rim glow along palace base to blend with sidewalk
-    const blendGrad = ctx.createLinearGradient(0, base - 45, 0, base + 4);
-    blendGrad.addColorStop(0, 'rgba(65, 32, 36, 0)');
-    blendGrad.addColorStop(1, 'rgba(42, 24, 29, 0.42)');
-    ctx.fillStyle = blendGrad;
-    ctx.fillRect(px, base - 45, dw, 49);
-
-    // Palace Security Guard NPCs stationed at the wings during boss fight
-    if (bossActive) {
-      const guards = [
-        { gx: x + 175, dir: 1, phase: 0.2 },
-        { gx: x + 285, dir: 1, phase: 1.4 },
-        { gx: x + 760, dir: -1, phase: 1.9 },
-        { gx: x + 870, dir: -1, phase: 3.1 },
-      ];
-      for (const g of guards) {
-        drawPalaceSecurityGuard(ctx, g.gx, base + 2, g.dir, time, g.phase);
-      }
-    }
-    return;
-  }
-
+/** Until the picture of the palace is loaded. */
+function drawPlainPalace(ctx: CanvasRenderingContext2D, x: number, base: number, time: number): void {
   ctx.fillStyle = '#e7dfd4';
   ctx.fillRect(x + 80, base - 240, 880, 240);
 
@@ -1650,95 +1619,6 @@ function drawNarayanhitiPalace(
   drawNepalFlag(ctx, gateX + 24, base - 262, time, 0, 48);
   drawNepalFlag(ctx, gateX + 296, base - 262, time, 0, 48);
   drawNepalFlag(ctx, x + 520, base - 468, time, 0, 46);
-
-  // Palace Security Guard NPCs stationed at the palace & gates during boss fight
-  if (bossActive) {
-    const guards = [
-      { gx: x + 195, dir: 1, phase: 0.2 },
-      { gx: x + 315, dir: 1, phase: 1.4 },
-      { gx: gateX + 24, dir: -1, phase: 2.3 },
-      { gx: gateX + 296, dir: 1, phase: 0.8 },
-      { gx: x + 785, dir: -1, phase: 1.9 },
-      { gx: x + 905, dir: -1, phase: 3.1 },
-    ];
-    for (const g of guards) {
-      drawPalaceSecurityGuard(ctx, g.gx, base + 2, g.dir, time, g.phase);
-    }
-  }
-}
-
-function drawPalaceSecurityGuard(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  dir: number,
-  time: number,
-  phase: number
-): void {
-  const breathe = Math.sin(time * 3.2 + phase) * 1.1;
-  const headLook = Math.sin(time * 1.8 + phase) * 1.8;
-
-  ctx.save();
-  // Ground shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.38)';
-  ctx.beginPath();
-  ctx.ellipse(x, y, 13, 4.5, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Polished black boots & olive/navy tactical trousers
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(x - 7, y - 5, 6, 5);
-  ctx.fillRect(x + 1, y - 5, 6, 5);
-  ctx.fillStyle = '#1e3a2f';
-  ctx.fillRect(x - 7, y - 28, 6, 23);
-  ctx.fillRect(x + 1, y - 28, 6, 23);
-
-  // Uniform tunic (dark olive-green Palace Guard)
-  ctx.fillStyle = '#2d4a3e';
-  ctx.fillRect(x - 9, y - 53 + breathe * 0.5, 18, 26);
-  // Gold ceremonial shoulder tabs & belt
-  ctx.fillStyle = '#facc15';
-  ctx.fillRect(x - 9, y - 53 + breathe * 0.5, 4, 3);
-  ctx.fillRect(x + 5, y - 53 + breathe * 0.5, 4, 3);
-  ctx.fillStyle = '#111827';
-  ctx.fillRect(x - 9, y - 33 + breathe * 0.5, 18, 4);
-  ctx.fillStyle = '#facc15';
-  ctx.fillRect(x - 2, y - 33 + breathe * 0.5, 4, 4);
-
-  // Radio LED glint on chest
-  if (Math.floor(time * 4 + phase) % 2 === 0) {
-    ctx.fillStyle = '#22c55e';
-    ctx.fillRect(x + 4, y - 47 + breathe * 0.5, 2.5, 2.5);
-  }
-
-  // Head & peaked guard cap
-  ctx.fillStyle = '#d49a73';
-  ctx.beginPath();
-  ctx.arc(x + headLook * 0.4, y - 61 + breathe * 0.7, 6.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#14261f';
-  ctx.fillRect(x - 7 + headLook * 0.4, y - 70 + breathe * 0.7, 14, 6);
-  ctx.fillStyle = '#09090b';
-  ctx.fillRect(x - 7 + dir * 2 + headLook * 0.4, y - 65 + breathe * 0.7, 13, 2.5);
-  ctx.fillStyle = '#facc15';
-  ctx.fillRect(x - 1 + headLook * 0.4, y - 69 + breathe * 0.7, 2.5, 2.5);
-
-  // Guard rifle / baton held at ready
-  ctx.strokeStyle = '#1f2937';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(x + dir * 6, y - 42 + breathe * 0.5);
-  ctx.lineTo(x + dir * 10, y - 62 + breathe * 0.5);
-  ctx.stroke();
-  ctx.strokeStyle = '#78350f';
-  ctx.lineWidth = 3.5;
-  ctx.beginPath();
-  ctx.moveTo(x + dir * 5, y - 34 + breathe * 0.5);
-  ctx.lineTo(x + dir * 7, y - 44 + breathe * 0.5);
-  ctx.stroke();
-
-  ctx.restore();
 }
 
 function drawNepalFlag(
@@ -2101,23 +1981,10 @@ export type DistantWaterRenderer = (
 
 let distantWaterRenderer: DistantWaterRenderer | null = null;
 /** Engine registers the WebGL distant-water renderer used for background lakes / rivers (Stages 2-4). */
-let palaceTinted: { src: string; c: HTMLCanvasElement } | null = null;
 onCanvasCacheReset(() => {
   landmarkTinted.clear();
   newariWindowCanvas = null;
-  palaceTinted = null;
 });
-function getPalaceTinted(img: HTMLImageElement): CanvasImageSource {
-  if (palaceTinted && palaceTinted.src === img.src) return palaceTinted.c;
-  const c = document.createElement('canvas');
-  c.width = img.naturalWidth;
-  c.height = img.naturalHeight;
-  const g = c.getContext('2d')!;
-  g.filter = 'brightness(0.88) sepia(0.14) saturate(0.95)';
-  g.drawImage(img, 0, 0);
-  palaceTinted = { src: img.src, c };
-  return c;
-}
 
 export function setDistantWaterRenderer(fn: DistantWaterRenderer | null): void {
   distantWaterRenderer = fn;
@@ -3401,18 +3268,3 @@ function drawStringLights(
   ctx.restore();
 }
 
-/**
- * Screen rect + dusk-tinted image of the Stage 1 Narayanhiti Palace exactly as drawPalaceDistrict() draws it, so
- * effects can be occluded by the palace silhouette (destination-out with the image's alpha).
- */
-export function getNarayanhitiPalaceLayer(
-  cameraX: number,
-  laneTop: number,
-  palaceImg?: HTMLImageElement | null
-): { img: CanvasImageSource; x: number; y: number; w: number; h: number } | null {
-  if (!palaceImg || !palaceImg.complete || palaceImg.naturalWidth === 0) return null;
-  const dw = 780;
-  const dh = Math.round((palaceImg.height / palaceImg.width) * dw);
-  const base = laneTop - 18;
-  return { img: getPalaceTinted(palaceImg), x: 7850 - cameraX + 130, y: base - dh + 4, w: dw, h: dh };
-}

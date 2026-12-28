@@ -376,7 +376,7 @@ export class Foliage3DEngine {
     // Sparse, hand-picked scenic world X positions so a few 3D trees & flowers frame the street
     const treePositions =
       stage === 1
-        ? [620, 1740, 2940, 4240, 5660, 7120, 8850]
+        ? [620, 1740, 2940, 4240, 5660, 7120, 7840]
         : stage === 2
           ? [520, 1620, 2860, 4120, 5580, 6940, 8720]
           : stage === 3

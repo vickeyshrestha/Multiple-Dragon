@@ -17,7 +17,8 @@ import { ensureWindTree } from './windTree';
 import { brandLabel, ControllerBrand, detectControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
 import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank } from './sprites';
 import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
-import { getNarayanhitiPalaceLayer, pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, renderPokharaBackdrop, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
+import { getPalaceLayer, PALACE_X } from './palace';
+import { pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, renderPokharaBackdrop, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
 import { drawUfo3D, drawUfoGroundShadow, ensureUfoModel, ufoPortraitCanvas } from './ufo3d';
 import { IronStalker } from './ironStalker';
 import { acquireTankRig, drawTank3D, ensureTankModel, releaseTankRig, tankModelReady, type TankRig } from './tank3d';
@@ -2535,7 +2536,7 @@ export class BeatEmUpEngine {
         { triggerX: 3580, lockX: 3450, count: 3, spawned: false, cleared: false, isBoss: true },
       ];
     } else {
-      // 1.5x Longer Stages 1 & 2 (9600px): 10 street waves + Boss Arena at 7820
+      // 1.5x Longer Stages 1 & 2 (9600px): 10 street waves + Boss Arena
       this.waves = [
         { triggerX: 320, lockX: 250, count: 3, spawned: false, cleared: false },
         { triggerX: 1120, lockX: 1050, count: 4, spawned: false, cleared: false },
@@ -2548,7 +2549,10 @@ export class BeatEmUpEngine {
         { triggerX: 7050, lockX: 6950, count: 4, spawned: false, cleared: false },
         // heavy-machinery mini-boss parked where the roadblock car used to be (arena keeps it on screen)
         this.machineWaveZone(stage === 1 ? 'excavator' : 'truck'),
-        { triggerX: 7920, lockX: 7820, count: 3, spawned: false, cleared: false, isBoss: true },
+        // stage 1: a walk along the palace first, then the fight with the palace in the middle of the screen
+        stage === 1
+          ? { triggerX: PALACE_X - this.viewW / 2 + 460, lockX: PALACE_X - this.viewW / 2, count: 3, spawned: false, cleared: false, isBoss: true }
+          : { triggerX: 7920, lockX: 7820, count: 3, spawned: false, cleared: false, isBoss: true },
       ];
     }
 
@@ -13864,8 +13868,6 @@ export class BeatEmUpEngine {
             -1,
             0,
             false,
-            this.sprites.get('props/narayanhiti_palace.png'),
-            this.sprites.get('props/dharahara.png'),
             1,
             this.mountains123?.canvas,
             this.renderUrbanRoad
@@ -13901,8 +13903,6 @@ export class BeatEmUpEngine {
             -1,
             0,
             false,
-            this.sprites.get('props/narayanhiti_palace.png'),
-            this.sprites.get('props/dharahara.png'),
             1,
             this.mountains123?.canvas,
             this.renderUrbanRoad
@@ -13980,8 +13980,6 @@ export class BeatEmUpEngine {
         this.tankState.facing,
         this.tankState.smokeTimer,
         colonelShout,
-        this.sprites.get('props/narayanhiti_palace.png'),
-        this.sprites.get('props/dharahara.png'),
         this.currentStage === 2 ? 2 : 0,
         this.mountains123?.canvas,
         this.renderUrbanRoad,
@@ -14877,9 +14875,9 @@ export class BeatEmUpEngine {
 
   /** where the wreck ends up: behind the middle of the palace roof (screen px) */
   private newsHeliCrashPoint(): { x: number; y: number } {
-    const pal = getNarayanhitiPalaceLayer(this.cameraX, this.laneTop, this.sprites.get('props/narayanhiti_palace.png'));
+    const pal = getPalaceLayer(this.cameraX, this.laneTop - 18, this.viewW);
     if (!pal) return { x: this.viewW * 0.45, y: this.laneTop - 120 };
-    return { x: Math.max(80, Math.min(this.viewW - 80, pal.x + pal.w * 0.55)), y: pal.y + pal.h * 0.62 };
+    return { x: Math.max(80, Math.min(this.viewW - 80, pal.cx + 40)), y: pal.roofY };
   }
 
   private newsHeliCrashZ(ct: number): number {
@@ -14908,7 +14906,7 @@ export class BeatEmUpEngine {
     g.clearRect(0, 0, cw, ch);
     g.setTransform(main.getTransform());
     draw(g);
-    const pal = getNarayanhitiPalaceLayer(this.cameraX, this.laneTop, this.sprites.get('props/narayanhiti_palace.png'));
+    const pal = getPalaceLayer(this.cameraX, this.laneTop - 18, this.viewW);
     if (pal) {
       g.globalCompositeOperation = 'destination-out';
       g.drawImage(pal.img, pal.x, pal.y, pal.w, pal.h);
@@ -15165,7 +15163,7 @@ export class BeatEmUpEngine {
       }
     });
     // orange-red rim light on the palace edge facing the blast
-    const pal = getNarayanhitiPalaceLayer(this.cameraX, this.laneTop, this.sprites.get('props/narayanhiti_palace.png'));
+    const pal = getPalaceLayer(this.cameraX, this.laneTop - 18, this.viewW);
     if (pal && fade > 0.02) {
       let c = this.heliRimCanvas;
       if (!c) c = this.heliRimCanvas = document.createElement('canvas');
@@ -15180,7 +15178,7 @@ export class BeatEmUpEngine {
       g.clearRect(0, 0, w, h);
       g.drawImage(pal.img, 0, 0, w, h);
       g.globalCompositeOperation = 'source-in';
-      const rg = g.createRadialGradient(ex - pal.x, ey - pal.y, 10, ex - pal.x, ey - pal.y, Math.max(w, h) * 0.7);
+      const rg = g.createRadialGradient(ex - pal.x, ey - pal.y, 10, ex - pal.x, ey - pal.y, 546);
       rg.addColorStop(0, 'rgba(255, 170, 90, 1)');
       rg.addColorStop(0.5, 'rgba(234, 88, 12, 0.5)');
       rg.addColorStop(1, 'rgba(120, 20, 10, 0)');

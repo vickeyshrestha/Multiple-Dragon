@@ -496,7 +496,6 @@ export class SpriteBank {
       'props/car_s2_3.png',
       'props/car_s2_4.png',
       'props/car_s2_5.png',
-      'props/narayanhiti_palace.png',
       'props/dharahara.png',
       'props/ufo.png',
       'hazard/microbus_01.png',
