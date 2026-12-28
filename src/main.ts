@@ -3,6 +3,7 @@ import './style.css';
 void import('./gltfImages');
 import { preloadStageTextures } from './texturePreload';
 import { prepareTitleFilm, runTitleFilm, type TitleFilm } from './titleFilm';
+import { setLoadingHero } from './loadingScreen';
 import { playVideoCutscene } from './videoCutscene';
 import { SoundEngine } from './audio';
 import { onGraphicsLowered } from './memoryGuard';
@@ -1815,7 +1816,8 @@ function loadStage1(): Promise<void> {
     await preloadStageTextures(1);
     await fetch('/audio/bgm.mp3').then((r) => r.arrayBuffer()).catch(() => undefined); // stage theme into the cache
   };
-  return playVideoCutscene([], { load, minLoadingSeconds: 2.5 });
+  setLoadingHero(selectedFighter);
+  return playVideoCutscene([], { load, minLoadingSeconds: 1.6 });
 }
 
 /** The hero's opening story, told as a noir graphic novel. */

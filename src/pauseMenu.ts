@@ -5,7 +5,7 @@
  * Only looks and geometry live here; what is selected and what a row does stays in the engine. Everything is laid out
  * on a 1280 x 720 sheet that is scaled to the view, and `rows()` is shared by drawing and by mouse / touch.
  */
-import { onCanvasCacheReset } from './canvasReset';
+import { clamp01, COMIC, comicBar, comicLetters, comicTitle, halftone, INK, loadComicFont, pop, TEXT, wrapText, YELLOW } from './comicArt';
 
 export type PausePage = 'main' | 'options' | 'graphics';
 export interface PauseRow {
@@ -46,19 +46,8 @@ export interface Rect {
 
 const W = 1280;
 const H = 720;
-const INK = '#0a0612';
-const YELLOW = '#facc15';
-const COMIC = '"Bangers", "Impact", "Arial Black", sans-serif';
-const TEXT = '"Rajdhani", system-ui, sans-serif';
 const TONES = { blue: '#0369a1', red: '#991b1b', pink: '#9d174d', green: '#15803d' } as const;
 const GFX_LEFT = 5; // graphics: the quality rows on the left, the MAXIMUM features on the right
-
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
-/** quick slide with a little overshoot */
-const pop = (v: number): number => {
-  const t = clamp01(v) - 1;
-  return 1 + 2.4 * t * t * t + 1.4 * t * t;
-};
 
 /** Where every row sits on the 1280 x 720 sheet. */
 export function pauseRowRects(page: PausePage, n: number): Rect[] {
@@ -87,11 +76,9 @@ export class PauseMenuView {
   private lastSel = -1;
   private confirmAt = 0;
   private hadConfirm = false;
-  private dots: HTMLCanvasElement | null = null;
 
   constructor() {
-    onCanvasCacheReset(() => (this.dots = null));
-    void document.fonts?.load(`40px ${COMIC}`).catch(() => undefined); // (a canvas does not fetch a font by itself)
+    loadComicFont();
   }
 
   /** The menu was just opened: play the entrance again. */
@@ -189,7 +176,7 @@ export class PauseMenuView {
     edge(w * 0.011, YELLOW);
     edge(0, 'rgba(20, 11, 44, 0.95)');
     // halftone, thicker towards the bottom
-    const dots = this.halftone();
+    const dots = halftone();
     if (dots) {
       const p = ctx.createPattern(dots, 'repeat');
       if (p) {
@@ -203,87 +190,10 @@ export class PauseMenuView {
     ctx.globalAlpha = 1;
   }
 
-  private halftone(): HTMLCanvasElement | null {
-    if (this.dots) return this.dots;
-    const c = document.createElement('canvas');
-    c.width = c.height = 14;
-    const x = c.getContext('2d');
-    if (!x) return null;
-    x.fillStyle = '#7c3aed';
-    for (const [px, py] of [[3.5, 3.5], [10.5, 10.5]]) {
-      x.beginPath();
-      x.arc(px, py, 2.4, 0, 7);
-      x.fill();
-    }
-    return (this.dots = c);
-  }
-
-  /** Slanted bar: hard shadow, ink edge, fill. */
-  private bar(ctx: CanvasRenderingContext2D, r: Rect, fill: string, shadow = 'rgba(0,0,0,0.7)', edge = 5, slant = 0.2): void {
-    const d = (r.h * slant) / 2;
-    const path = (g: number, ox = 0, oy = 0) => {
-      ctx.beginPath();
-      ctx.moveTo(r.x + d - g + ox, r.y - g + oy);
-      ctx.lineTo(r.x + r.w + d + g + ox, r.y - g + oy);
-      ctx.lineTo(r.x + r.w - d + g + ox, r.y + r.h + g + oy);
-      ctx.lineTo(r.x - d - g + ox, r.y + r.h + g + oy);
-      ctx.closePath();
-    };
-    ctx.fillStyle = shadow;
-    path(edge / 2, 8, 8);
-    ctx.fill();
-    ctx.fillStyle = INK;
-    path(edge / 2);
-    ctx.fill();
-    ctx.fillStyle = fill;
-    path(-edge / 2);
-    ctx.fill();
-  }
-
-  /** Comic lettering with an ink outline, shrunk when it would be wider than `max`. Returns its width. */
-  private letters(ctx: CanvasRenderingContext2D, t: string, x: number, y: number, px: number, fill: string, o: { ink?: number; max?: number; align?: CanvasTextAlign; font?: string } = {}): number {
-    const font = o.font ?? COMIC;
-    ctx.font = `${px}px ${font}`;
-    ctx.textAlign = o.align ?? 'left';
-    let width = ctx.measureText(t).width;
-    if (o.max && width > o.max) {
-      ctx.font = `${(px * o.max) / width}px ${font}`;
-      width = o.max;
-    }
-    if (o.ink) {
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = o.ink;
-      ctx.strokeText(t, x, y);
-    }
-    ctx.fillStyle = fill;
-    ctx.fillText(t, x, y);
-    return width;
-  }
-
-  private title(ctx: CanvasRenderingContext2D, t: string, x: number, y: number, px: number, k: number): void {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(-0.045);
-    const s = 1 + (1 - pop(k / 0.3)) * 0.9;
-    ctx.scale(s, s);
-    ctx.globalAlpha = clamp01(k / 0.12);
-    ctx.transform(1, 0, -0.14, 1, 0, 0);
-    ctx.font = `${px}px ${COMIC}`;
-    ctx.textAlign = 'left';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = px * 0.24;
-    ctx.strokeText(t, 0, 0);
-    ctx.strokeText(t, 5, 9);
-    ctx.fillStyle = '#dc2626';
-    ctx.fillText(t, 4, 7);
-    const g = ctx.createLinearGradient(0, -px * 0.75, 0, 0);
-    g.addColorStop(0, '#fff7c2');
-    g.addColorStop(0.45, '#fde047');
-    g.addColorStop(1, '#f59e0b');
-    ctx.fillStyle = g;
-    ctx.fillText(t, 0, 0);
-    ctx.restore();
-  }
+  private bar = comicBar;
+  private letters = comicLetters;
+  private title = comicTitle;
+  private wrap = wrapText;
 
   private mainPage(ctx: CanvasRenderingContext2D, m: PauseModel, k: number, now: number): void {
     this.title(ctx, 'PAUSED', 74, 158, 128, k);
@@ -422,20 +332,6 @@ export class PauseMenuView {
     this.bar(ctx, { x: -w / 2 - 26, y: h / 2 - 34, w: nw, h: 48 }, m.hero.color, 'rgba(0,0,0,0.7)', 6);
     this.letters(ctx, m.hero.name, -w / 2 - 4, h / 2 + 4, 38, '#fff', { ink: 7 });
     ctx.restore();
-  }
-
-  private wrap(ctx: CanvasRenderingContext2D, t: string, max: number): string[] {
-    const out: string[] = [];
-    let line = '';
-    for (const word of t.split(' ')) {
-      const next = line ? `${line} ${word}` : word;
-      if (line && ctx.measureText(next).width > max) {
-        out.push(line);
-        line = word;
-      } else line = next;
-    }
-    if (line) out.push(line);
-    return out;
   }
 
   private bubble(ctx: CanvasRenderingContext2D, t: string, cx: number, cy: number, max: number, k: number): void {

@@ -11,6 +11,8 @@
  * - A clip that fails to load, or stalls for 12 s, is skipped instead of hanging the game.
  */
 
+import { LoadingView } from './loadingScreen';
+
 export type CutsceneStep =
   | {
       kind: 'video';
@@ -46,6 +48,8 @@ export interface CutsceneOptions {
   load?: () => Promise<unknown>;
   /** minimum time on the LOADING screen after the last step (s) */
   minLoadingSeconds?: number;
+  /** the stage whose LOADING page is shown (default STAGE 1-1) */
+  loadingTitle?: string;
   /** false = no LOADING screen at the end (mid-game cutscenes) */
   loadingScreen?: boolean;
 }
@@ -69,13 +73,11 @@ const CSS = `
 .vcs-card b{font-family:'Press Start 2P',monospace;color:#f8fafc;font-size:clamp(13px,3.4vw,26px);line-height:1.7;
   text-shadow:0 0 18px rgba(250,204,21,.35)}
 .vcs-card span{font-family:'Rajdhani',sans-serif;font-weight:600;color:#cbd5e1;font-size:clamp(14px,3.6vw,22px);line-height:1.4;max-width:720px}
-.vcs-load{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px}
-.vcs-load.on{display:flex}
+.vcs-load{position:absolute;inset:0;display:none}
+.vcs-load canvas{width:100%;height:100%;display:block}
+.vcs-load.on{display:block}
 .vcs-skip{position:absolute;right:2.2vw;bottom:2.4vh;font-family:'Press Start 2P',monospace;font-size:clamp(8px,1.4vw,12px);color:#e2e8f0;background:rgba(0,0,0,.55);border:1px solid rgba(250,204,21,.6);padding:7px 10px;border-radius:4px;opacity:0;transition:opacity .5s ease;pointer-events:none}
 .vcs-skip.on{opacity:.85}
-.vcs-load b{font-family:'Press Start 2P',monospace;color:#facc15;font-size:clamp(12px,3vw,20px);letter-spacing:2px}
-.vcs-bar{width:min(420px,72vw);height:12px;border:2px solid #facc15;border-radius:3px;padding:2px;box-sizing:border-box}
-.vcs-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#f59e0b,#facc15);transition:width .25s ease}
 .vcs-fancy{position:absolute;left:50%;transform:translateX(-50%);width:min(860px,94vw);box-sizing:border-box;text-align:center;
   top:max(4vh,calc((100vh - 56.25vw)/2 + 3vh));pointer-events:none;opacity:0;transition:opacity .5s ease;
   background:linear-gradient(180deg,rgba(2,6,23,.82),rgba(2,6,23,.62));border:1px solid rgba(250,204,21,.35);border-radius:10px;padding:14px 14px 16px}
@@ -117,7 +119,6 @@ const CSS = `
   box-shadow:0 0 10px #a78bfa;animation:vcsBlink 0.8s steps(2,start) infinite}
 @keyframes vcsFlicker{0%,100%{opacity:1;transform:none}46%{opacity:1}47%{opacity:.35;transform:translateX(2px) skewX(-6deg)}48%{opacity:1;transform:none}
   83%{opacity:.85}84%{opacity:.2;transform:translateX(-3px)}85%{opacity:1;transform:none}}
-.vcs-load span{font-family:'Rajdhani',sans-serif;font-weight:600;color:#94a3b8;font-size:clamp(12px,3vw,16px)}
 `;
 
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
@@ -139,7 +140,7 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
     <div class="vcs-veil"></div>
     <div class="vcs-beat"><b></b><span></span></div>
     <div class="vcs-skip">SKIP ▶ ENTER / A / TAP</div>
-    <div class="vcs-load"><b>LOADING</b><div class="vcs-bar"><i></i></div><span>Getting Kathmandu ready...</span></div>`;
+    <div class="vcs-load"><canvas></canvas></div>`;
   document.body.appendChild(root);
   const video = root.querySelector('video') as HTMLVideoElement;
   const cap = root.querySelector('.vcs-cap') as HTMLElement;
@@ -148,7 +149,6 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
   const fancy = root.querySelector('.vcs-fancy') as HTMLElement;
   const beatEl = root.querySelector('.vcs-beat') as HTMLElement;
   const veil = root.querySelector('.vcs-veil') as HTMLElement;
-  const bar = root.querySelector('.vcs-bar i') as HTMLElement;
 
   // background work, kicked off once the first clip is safely buffered: asset loading + buffering the later clips
   // (the browser cache then serves the real <video>)
@@ -383,7 +383,7 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
     cap.style.display = 'none';
     card.style.display = 'none';
     load.classList.add('on');
-    const minMs = (opts.minLoadingSeconds ?? 2.5) * 1000;
+    const minMs = (opts.minLoadingSeconds ?? 1.6) * 1000;
     const t0 = performance.now();
     startBackground();
     let loaded = false;
@@ -391,16 +391,23 @@ export function playVideoCutscene(steps: CutsceneStep[], opts: CutsceneOptions =
       () => (loaded = true),
       () => (loaded = true)
     );
+    // the same page as the stage's own loading screen, which goes on from where this one ends
+    const view = new LoadingView(opts.loadingTitle ?? 'STAGE 1-1');
+    const canvas = load.querySelector('canvas') as HTMLCanvasElement;
+    const ctx = canvas.getContext('2d');
     for (;;) {
       const el = performance.now() - t0;
-      const k = loaded ? Math.min(1, el / minMs) : Math.min(0.9, (el / minMs) * 0.9);
-      bar.style.width = `${Math.round(k * 100)}%`;
+      const w = Math.min(1600, Math.round(window.innerWidth * Math.min(1.5, window.devicePixelRatio || 1)));
+      const h = Math.round((w * window.innerHeight) / Math.max(1, window.innerWidth));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      if (ctx) view.draw(ctx, w, h, 0.6 * (1 - Math.exp(-el / minMs)));
       if (loaded && el >= minMs) break;
       if (el > 45000) break; // never trap the player on a broken network
-      await sleep(100);
+      await new Promise((r) => requestAnimationFrame(r));
     }
-    bar.style.width = '100%';
-    await sleep(250);
     window.removeEventListener('keydown', onKey, true);
     root.remove();
   })();

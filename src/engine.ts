@@ -1,5 +1,6 @@
 import { SoundEngine } from './audio';
 import { preloadStageTextures, warmStageTextures } from './texturePreload';
+import { setLoadingHero } from './loadingScreen';
 import { promiseStep, ShmupLoader, type WarmStep } from './shmupLoader';
 import { chickenModelSettled } from './chicken3d';
 import { dragonModelSettled } from './crystalDragon3d';
@@ -2585,6 +2586,7 @@ export class BeatEmUpEngine {
       this.stalkerWave = w && !w.spawned ? w : null;
     }
 
+    setLoadingHero(this.selectedFighter);
     this.stageLoad = new ShmupLoader(this.stageLoadSteps(stage), STAGE_LOAD_TITLE[stage], () => {
       this.stageLoad = null;
     });
@@ -2705,6 +2707,7 @@ export class BeatEmUpEngine {
     this.shmupStageKind = kind;
     if (this.shmup) return;
     this.stageLoad = null; // the shmup / run & gun stages hold their own LOADING screen
+    setLoadingHero(this.selectedFighter);
     this.sound.stopVoiceClip(ALIEN_EXTRACT_VOICE);
     this.touchChargeHeld = false;
     this.touchHeld.clear();
