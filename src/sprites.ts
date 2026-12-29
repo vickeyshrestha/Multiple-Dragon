@@ -38,6 +38,41 @@ const sjRun = (sheet: number, first: number, count: number, t: number, dur: numb
 /** landing squash length (impact, deep crouch, rising, settling into the guard) */
 export const SAROJ_LAND_T = 0.22;
 export const SAROJ_ATTACK_DUR = { punch1: 0.24, punch2: 0.24, punch3: 0.36, kick: 0.34, whirl: 0.5, airAttack: 0.36, airPunch: 0.36 };
+/**
+ * Saroj's attacks with per-frame timing: quick wind-up, the strike frame(s) held longest, quick recovery, so the frame
+ * before contact reads (no flicker) and the knockdown freeze lands on the full strike. `w` = relative frame lengths,
+ * `impact` = strike frames (1-based); the whole move still lasts `dur` (the engine's state timer).
+ */
+export interface SarojMove { sheet: number; first: number; dur: number; w: number[]; impact: number[] }
+export const SAROJ_MOVES: Record<'punch1' | 'punch2' | 'punch3' | 'kick' | 'whirl' | 'airAttack' | 'airPunch', SarojMove> = {
+  punch1: { sheet: 3, first: 1, dur: 0.24, w: [0.8, 0.9, 1.3, 2.2, 1, 0.8], impact: [4] },
+  punch2: { sheet: 3, first: 7, dur: 0.24, w: [0.8, 0.9, 1.3, 2.2, 1, 0.8], impact: [4] },
+  punch3: { sheet: 4, first: 1, dur: 0.36, w: [0.7, 0.8, 0.9, 0.9, 1.3, 2.4, 1.6, 0.8, 0.6, 0.5, 0.5, 0.5], impact: [6] },
+  kick: { sheet: 5, first: 1, dur: 0.34, w: [0.5, 0.6, 0.8, 1, 1.5, 2.6, 1.7, 0.8, 0.6, 0.5, 0.5, 0.4], impact: [6] },
+  whirl: { sheet: 8, first: 1, dur: 0.5, w: [0.7, 0.8, 0.8, 0.8, 1.1, 1.8, 0.8, 1.8, 0.8, 1.8, 1.1, 0.6], impact: [6, 8, 10] },
+  airAttack: { sheet: 7, first: 1, dur: 0.36, w: [0.7, 0.8, 1.2, 2.4, 1.7, 0.8], impact: [4] },
+  airPunch: { sheet: 7, first: 7, dur: 0.36, w: [0.7, 0.8, 1.2, 2.4, 1.7, 0.8], impact: [4] },
+};
+/** seconds into the move at which frame `f` (1-based) starts */
+export function sarojFrameStart(m: SarojMove, f: number): number {
+  const tot = m.w.reduce((a, b) => a + b, 0);
+  let acc = 0;
+  for (let i = 0; i < f - 1; i++) acc += m.w[i];
+  return (acc / tot) * m.dur;
+}
+/** the frame (1-based) showing `t` seconds into the move (holds the last) */
+export function sarojFrameAt(m: SarojMove, t: number): number {
+  const tot = m.w.reduce((a, b) => a + b, 0);
+  let acc = 0;
+  const k = (Math.max(0, t) / m.dur) * tot;
+  for (let i = 0; i < m.w.length; i++) {
+    acc += m.w[i];
+    if (k < acc) return i + 1;
+  }
+  return m.w.length;
+}
+const sjMove = (m: SarojMove, t: number) => sj(m.sheet, m.first + sarojFrameAt(m, t) - 1);
+
 /** guard -> relaxed -> looks at you -> scans the street -> turns away -> back into the guard (after 6 s idle, every 10 s) */
 const SAROJ_LOOK = ['m06', 'm05', 'm02', 'm01', 'm01', 'm02', 'm03', 'm04', 'm04', 'm03', 'm02', 'm05'];
 
@@ -47,9 +82,9 @@ export const SAROJ_HD_FILES: string[] = [
 ];
 
 function sarojHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c: HeroAnimCtx): string {
-  const D = SAROJ_ATTACK_DUR;
-  if (state === 'airAttack') return sjRun(7, 1, 6, t, D.airAttack); // flying side kick
-  if (state === 'airPunch') return sjRun(7, 7, 6, t, D.airPunch); // diving air punch
+  const M = SAROJ_MOVES;
+  if (state === 'airAttack') return sjMove(M.airAttack, t); // flying side kick
+  if (state === 'airPunch') return sjMove(M.airPunch, t); // diving air punch
   if (air && state !== 'falling' && state !== 'hurt' && state !== 'down') {
     // the jump arc by vertical speed: burst off the ground, tuck to the apex, legs reaching for the landing
     if (vy < -600) return sj(6, 2);
@@ -76,15 +111,15 @@ function sarojHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c
       if (c.blockHitT > 0) return sj(1, 11);
       return t < 0.06 ? sj(1, 9) : sj(1, 10);
     case 'punch1':
-      return sjRun(3, 1, 6, t, D.punch1); // jab
+      return sjMove(M.punch1, t); // jab
     case 'punch2':
-      return sjRun(3, 7, 6, t, D.punch2); // cross
+      return sjMove(M.punch2, t); // cross
     case 'punch3':
-      return sjRun(4, 1, 12, t, D.punch3); // rising uppercut
+      return sjMove(M.punch3, t); // rising uppercut
     case 'kick':
-      return c.whirl ? sjRun(8, 1, 12, t, D.whirl) : sjRun(5, 1, 12, t, D.kick);
+      return sjMove(c.whirl ? M.whirl : M.kick, t);
     case 'special':
-      return sjRun(8, 1, 12, t, D.whirl);
+      return sjMove(M.whirl, t);
     case 'hurt':
       return c.hurtVar === 2 ? sjRun(9, 7, 6, t, 0.26) : c.hurtVar === 1 ? sjRun(9, 4, 3, t, 0.26) : sjRun(9, 1, 3, t, 0.26);
     case 'falling':

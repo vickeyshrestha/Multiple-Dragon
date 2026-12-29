@@ -16,7 +16,7 @@ import { chickenModelReady, drawChicken3D, ensureChickenModel, type ChickenKind 
 import { dragonModelReady, ensureDragonModel, renderDragon, unprojectDragonPoint, type DragonAnim, type DragonFrame } from './crystalDragon3d';
 import { ensureWindTree } from './windTree';
 import { brandLabel, ControllerBrand, detectControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
-import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank, HD_GOON, hdGoonFrame, hdGoonPoseScale, SAROJ_ATTACK_DUR, SAROJ_LAND_T } from './sprites';
+import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank, HD_GOON, hdGoonFrame, hdGoonPoseScale, SAROJ_ATTACK_DUR, SAROJ_LAND_T, SAROJ_MOVES, sarojFrameAt, sarojFrameStart, type SarojMove } from './sprites';
 import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
 import { getPalaceLayer, PALACE_X } from './palace';
 import { pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, renderPokharaBackdrop, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
@@ -6821,33 +6821,56 @@ export class BeatEmUpEngine {
    * jab / cross: arm out on frames 3-5 of 6; uppercut: frames 5-8 of 12; side kick: frames 5-8; Dragon Whirlwind: the two
    * spinning kicks and the palm strike (each target can be hit again by the palm); air attacks: from the extension on.
    */
-  private sarojHitbox(p: Player): number | null {
-    const D = SAROJ_ATTACK_DUR;
-    const win = (dur: number, a: number, b: number) => {
-      const k = p.animTime / dur;
-      return k >= a && k <= b;
-    };
+  /** the timed move Saroj is performing now (the 'kick' state is either the side kick or the Dragon Whirlwind) */
+  private sarojMove(p: Player): SarojMove | null {
+    const M = SAROJ_MOVES;
     switch (p.state) {
       case 'punch1':
-        return win(D.punch1, 0.33, 0.84) ? 95 : null;
       case 'punch2':
-        return win(D.punch2, 0.33, 0.84) ? 95 : null;
       case 'punch3':
-        return win(D.punch3, 0.33, 0.67) ? 78 : null;
-      case 'kick':
-        if (!p.whirl) return win(D.kick, 0.33, 0.7) ? 115 : null;
-        if (!p.whirlReset && p.animTime / D.whirl >= 0.74) {
-          p.whirlReset = true;
-          p.attackHitIds.clear(); // the closing palm strike lands as its own hit
-        }
-        return win(D.whirl, 0.38, 0.95) ? 112 : null;
       case 'airAttack':
-        return p.animTime / D.airAttack >= 0.3 ? 135 : null;
       case 'airPunch':
-        return p.animTime / D.airPunch >= 0.3 ? 100 : null;
+        return M[p.state];
+      case 'kick':
+        return p.whirl ? M.whirl : M.kick;
       default:
-        return 92;
+        return null;
     }
+  }
+
+  /**
+   * A strike connected: if a wind-up frame is still on screen, jump to the move's next impact frame so the knockdown
+   * freeze always holds the full strike (the move still ends on time).
+   */
+  private sarojSnapToImpact(p: Player): void {
+    const m = this.sarojMove(p);
+    if (!m) return;
+    const cur = sarojFrameAt(m, p.animTime);
+    const target = m.impact.find((f) => f >= cur);
+    if (target === undefined || target === cur) return;
+    const t = sarojFrameStart(m, target) + 0.001;
+    p.stateTimer = Math.max(0.02, p.stateTimer - (t - p.animTime));
+    p.animTime = t;
+  }
+
+  /**
+   * Saroj's measured strike boxes (game px from his body centre to the striking fist / boot on the HD frames, plus ~20 px
+   * for the target's body). A strike connects from the first frame its fist / boot is fully out until the frame after
+   * its last impact (air attacks: until landing). The Dragon Whirlwind's closing palm strike can hit a target again.
+   */
+  private sarojHitbox(p: Player): number | null {
+    const m = this.sarojMove(p);
+    if (!m) return 92;
+    const last = m.impact[m.impact.length - 1];
+    const from = sarojFrameStart(m, m.impact[0]);
+    const to = p.state === 'airAttack' || p.state === 'airPunch' ? 99 : sarojFrameStart(m, Math.min(m.w.length, last + 1) + 1);
+    if (p.whirl && p.state === 'kick' && !p.whirlReset && p.animTime >= sarojFrameStart(m, 10)) {
+      p.whirlReset = true;
+      p.attackHitIds.clear(); // the closing palm strike lands as its own hit
+    }
+    if (p.animTime < from || p.animTime > to) return null;
+    const reach: Record<string, number> = { punch1: 95, punch2: 95, punch3: 78, airAttack: 135, airPunch: 100 };
+    return p.state === 'kick' ? (p.whirl ? 112 : 115) : reach[p.state];
   }
 
   private checkPlayerHits(p: Player = this.player, fighter: FighterId = this.selectedFighter): void {
@@ -7015,6 +7038,7 @@ export class BeatEmUpEngine {
 
       en.hp = this.oneHitFor(en) ? 0 : en.hp - baseDmg;
       en.hitFlash = 0.14;
+      if (fighter === 'saroj') this.sarojSnapToImpact(p); // the hit-stop holds the full strike, not a wind-up frame
       p.score += en.type === 'vickey' ? 60 : 40;
       p.specialCharge = Math.min(100, p.specialCharge + 8);
 
