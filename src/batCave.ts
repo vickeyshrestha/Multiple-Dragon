@@ -110,3 +110,31 @@ export function drawBatCaveArt(ctx: CanvasRenderingContext2D, variant: number, c
   ctx.restore();
   return true;
 }
+
+/** Pokhara's fruit bats crossing the night outside the Stage 3-1 elevator's glass, behind the shaft: smaller and
+ * dimmer the further off they are, sliding down past the window while the cabin rises. False until the atlas loads. */
+export function drawBatFlock(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, time: number, rideDist: number): boolean {
+  const img = getPreloadedImage(BAT_CAVE_URL);
+  if (!img) return false;
+  for (let i = 0; i < 7; i++) {
+    const depth = 0.45 + ((i * 37) % 11) / 20; // 0.45 .. 0.95
+    const dir = i % 2 ? -1 : 1;
+    const speed = 70 + depth * 70;
+    const span = w + 120;
+    const along = (((time * speed + i * 173) % span) + span) % span;
+    const bx = dir > 0 ? x - 60 + along : x + w + 60 - along;
+    const rangeY = h + 80;
+    const down = (((i * 0.137 * rangeY + rideDist * 0.22 * depth) % rangeY) + rangeY) % rangeY;
+    const by = y - 40 + down + Math.sin(time * 2.2 + i * 1.9) * 9;
+    const k = Math.floor(time * (11 + depth * 5) + i * 2) % FLY.length;
+    const f = FLY[k];
+    const s = (BAT_W * depth) / f[2];
+    ctx.save();
+    ctx.globalAlpha = 0.55 + depth * 0.45;
+    ctx.translate(bx, by);
+    ctx.scale(dir * s, s);
+    blit(ctx, img, f, 40 - FLY_NOSE[k][0], -FLY_NOSE[k][1], f[2], f[3]);
+    ctx.restore();
+  }
+  return true;
+}

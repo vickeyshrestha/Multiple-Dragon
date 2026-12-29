@@ -1552,10 +1552,12 @@ function drawPokharaLakeside(
     { x: 6350, kind: 'lakeBakery', w: 230, h: 115, sign: 'POKHARA BAKERY', wall: '#14532d', awning: '#fde047' },
     { x: 7150, kind: 'lakeSouvenirs', w: 225, h: 116, sign: 'ANNAPURNA SOUVENIRS', wall: '#7c2d12', awning: '#38bdf8' },
   ];
+  // Stage 3-1's short street: the Bat Cave belongs to Stage 2-1 alone, so a lakeside hotel stands past the Ciya tower
+  if (ciyaTower) shops.push({ x: 1250, kind: 'lakeHotel', w: 225, h: 114, sign: 'होटल फेवा', wall: '#581c87', awning: '#fde047' });
 
   // Bat Cave (Chamero Gufa): painted limestone cave mouths set into the hillside between the shops (drawn first, so the
   // shops overlap their rocky sides); the old hand-drawn cliff stands in until the picture has loaded
-  BAT_CAVES.forEach((cxWorld, v) => {
+  if (!ciyaTower) BAT_CAVES.forEach((cxWorld, v) => {
     const cx = cxWorld - cameraX;
     const half = batCaveHalfWidth(v);
     if (cx + half < 0 || cx - half > viewW) return;
@@ -1588,7 +1590,7 @@ function drawPokharaLakeside(
   let pLampIdx = 0;
   for (let lxWorld = 220; lxWorld <= 7580; lxWorld += 360) {
     if (shops.some((s) => lxWorld >= s.x - HOUSE_SPAN.left && lxWorld <= s.x + HOUSE_SPAN.right)) continue;
-    if (BAT_CAVES.some((cx, v) => Math.abs(lxWorld - cx) <= batCaveHalfWidth(v) - 60)) continue;
+    if (!ciyaTower && BAT_CAVES.some((cx, v) => Math.abs(lxWorld - cx) <= batCaveHalfWidth(v) - 60)) continue;
     const lx = lxWorld - cameraX;
     if (lx < -120 || lx > viewW + 120) continue;
     drawPokharaPartyLamp(ctx, lx, base - 2, time, pLampIdx++, 1, 1);

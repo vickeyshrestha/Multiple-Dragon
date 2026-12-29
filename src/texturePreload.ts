@@ -41,7 +41,7 @@ const CHITWAN = [
 const STAGE_TEXTURES: Record<number, string[]> = {
   1: [...STAGE123, T('newari_houses.webp'), T('narayanhiti.webp')], // drawn by newariHouses.ts and palace.ts
   2: [...STAGE123, T('lakeside_houses.webp'), T('bat_cave.webp')], // bat_cave: batCave.ts
-  3: [...STAGE123, T('lakeside_houses.webp'), T('ciya_tower.webp'), T('bat_cave.webp')], // drawn by ciyaTower.ts
+  3: [...STAGE123, T('lakeside_houses.webp'), T('ciya_tower.webp'), T('bat_cave.webp')], // bat_cave: the bats outside the elevator glass // drawn by ciyaTower.ts
   4: [...CHITWAN, T('stage4_chitwan_paddy_ground.jpg')],
   5: [
     T('himalayan_snow_albedo.png'),

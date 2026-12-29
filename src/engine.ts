@@ -260,6 +260,23 @@ const BLOOD_PALETTE = ['#dc2626', '#991b1b', '#ef4444', '#7f1d1d'];
 /** player health pool (doubled from the original 100) */
 export const PLAYER_MAX_HP = 200;
 
+let smokePuff: HTMLCanvasElement | null = null;
+/** one soft pale-grey smoke puff, drawn once and stamped along the Level 3 missiles' trails */
+function missileSmokePuff(): HTMLCanvasElement {
+  if (smokePuff) return smokePuff;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(226, 228, 232, 0.85)');
+  grad.addColorStop(0.5, 'rgba(190, 194, 202, 0.45)');
+  grad.addColorStop(1, 'rgba(160, 165, 175, 0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  smokePuff = c;
+  return c;
+}
+
 export class BeatEmUpEngine {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -15379,11 +15396,13 @@ export class BeatEmUpEngine {
           ctx.save();
           ctx.translate(rx + rw / 2, ry + rh / 2);
           ctx.rotate(diveAngle);
-          this.drawRocketExhaustBloom(-rw * 0.24, 0, rw * 0.44);
-          ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
-          ctx.globalCompositeOperation = 'lighter';
-          ctx.globalAlpha = 0.28;
-          ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
+          if (!(ps.variant === 3 && this.drawJetMissile(r))) {
+            this.drawRocketExhaustBloom(-rw * 0.24, 0, rw * 0.44);
+            ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = 0.28;
+            ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
+          }
           ctx.restore();
         }
       }
@@ -15567,11 +15586,13 @@ export class BeatEmUpEngine {
           ctx.save();
           ctx.translate(rx, ry);
           ctx.rotate(launchAngle);
-          this.drawRocketExhaustBloom(-rw * 0.24, 0, rw * 0.44);
-          ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
-          ctx.globalCompositeOperation = 'lighter';
-          ctx.globalAlpha = 0.28;
-          ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
+          if (!(ps.variant === 3 && this.drawJetMissile(r))) {
+            this.drawRocketExhaustBloom(-rw * 0.24, 0, rw * 0.44);
+            ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = 0.28;
+            ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
+          }
           ctx.restore();
         }
         ctx.restore();
@@ -15600,11 +15621,13 @@ export class BeatEmUpEngine {
           ctx.save();
           ctx.translate(curX, curY);
           ctx.rotate(diveAngle);
-          this.drawRocketExhaustBloom(-rw * 0.24, 0, rw * 0.44);
-          ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
-          ctx.globalCompositeOperation = 'lighter';
-          ctx.globalAlpha = 0.28;
-          ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
+          if (!(ps.variant === 3 && this.drawJetMissile(tgt.delay * 7))) {
+            this.drawRocketExhaustBloom(-rw * 0.24, 0, rw * 0.44);
+            ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = 0.28;
+            ctx.drawImage(rImg, -rw / 2, -rh / 2, rw, rh);
+          }
           ctx.restore();
         }
       }
@@ -15760,6 +15783,59 @@ export class BeatEmUpEngine {
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
     ctx.restore();
+  }
+
+  /**
+   * Level 3: one of the F-16's air-to-air missiles (a smooth pre-rendered 3D model, no polygons at run time), drawn
+   * nose-first along +x at the current transform: a grey smoke trail streaming behind, the motor's flame and bloom
+   * at the nozzle, then the missile itself. False while its picture is not loaded (the old rocket stands in).
+   */
+  private drawJetMissile(seed: number): boolean {
+    const img = this.sprites.get('special/l3_missile.png');
+    if (!img) return false;
+    const ctx = this.ctx;
+    const len = this.isMobilePortrait ? 82 : 128; // a real missile is about a fifth of the F-16's length
+    const h = (len * img.height) / img.width;
+    const tail = -len / 2 + 2;
+    const t = this.elapsed;
+    // smoke trail: soft pale puffs that grow, drift and thin out the further behind they are
+    const puff = missileSmokePuff();
+    for (let k = 9; k >= 1; k--) {
+      const f = k / 9;
+      const px = tail - len * (0.18 + f * 2.2);
+      const py = Math.sin(t * 3.1 + k * 1.7 + seed * 2.3) * (2 + f * 10);
+      const pr = h * (0.55 + f * 1.7);
+      ctx.globalAlpha = 0.7 * (1 - f) + 0.1;
+      ctx.drawImage(puff, px - pr, py - pr, pr * 2, pr * 2);
+    }
+    ctx.globalAlpha = 1;
+    this.drawRocketExhaustBloom(tail - len * 0.12, 0, len * 0.42);
+    // motor flame: amber plume around a white-hot core, flickering in length
+    const fl = len * (0.42 + Math.random() * 0.14);
+    const fh = h * 0.42;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const plume = ctx.createLinearGradient(tail, 0, tail - fl, 0);
+    plume.addColorStop(0, 'rgba(255, 214, 120, 0.95)');
+    plume.addColorStop(0.35, 'rgba(255, 128, 32, 0.75)');
+    plume.addColorStop(1, 'rgba(200, 40, 0, 0)');
+    ctx.fillStyle = plume;
+    ctx.beginPath();
+    ctx.moveTo(tail, -fh);
+    ctx.quadraticCurveTo(tail - fl * 0.45, -fh * 0.9, tail - fl, 0);
+    ctx.quadraticCurveTo(tail - fl * 0.45, fh * 0.9, tail, fh);
+    ctx.closePath();
+    ctx.fill();
+    const core = ctx.createLinearGradient(tail, 0, tail - fl * 0.45, 0);
+    core.addColorStop(0, 'rgba(255, 255, 255, 1)');
+    core.addColorStop(1, 'rgba(255, 240, 200, 0)');
+    ctx.fillStyle = core;
+    ctx.beginPath();
+    ctx.ellipse(tail - fl * 0.16, 0, fl * 0.24, fh * 0.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.drawImage(img, -len / 2, -h / 2, len, h);
+    return true;
   }
 
   private drawRocketExhaustBloom(lx: number, ly: number, baseR: number): void {

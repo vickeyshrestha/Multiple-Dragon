@@ -1,3 +1,4 @@
+import { drawBatFlock } from './batCave';
 import { drawCiyaTower, TOWER_DOOR, TOWER_SCALE, TOWER_SIGN_Y, towerSide } from './ciyaTower';
 import { stampAdditiveGlow } from './sprites';
 import { fillTexturedWall } from './wallTextures';
@@ -336,6 +337,9 @@ export function renderStage3Elevator(
     ctx.fillStyle = sky;
     ctx.fillRect(winX, winY, winW, winH);
   }
+
+  // Pokhara's fruit bats out in the night beyond the glass (from the Bat Cave)
+  drawBatFlock(ctx, winX, winY, winW, winH, elapsed, rideDist);
 
   // Passing steel shaft girders & floor lights rushing DOWNWARD as elevator goes UP (fade out as rooftop emerges)
   if (rooftopReveal < 0.98) {

@@ -522,6 +522,7 @@ export class SpriteBank {
       'special/l2_duck.png',
       'special/l2_exit.png',
       'special/l3_entry.png',
+      'special/l3_missile.png',
       'special/l3_lock.png',
       'special/l3_salvo.png',
       'special/l3_barrage.png',

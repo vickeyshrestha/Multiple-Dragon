@@ -482,8 +482,8 @@ async function handleRunEnd(
     );
     return;
   }
-  await store(getStoredPlayerName());
-  topScores = await persistence.fetchTopScores(6);
+  // the continue countdown already ran out: straight to the game-over screen, the score is saved meanwhile
+  void store(getStoredPlayerName());
   renderEndScreen(victory, stats);
 }
 
@@ -1864,50 +1864,60 @@ function renderEndScreen(
     return;
   }
 
-  const rowsHtml = topScores
-    .map(
-      (r, idx) => `
-      <div class="lb-row">
-        <span>#${idx + 1}</span>
-        <span>${escapeHtml(r.player_name)}</span>
-        <span>${r.score}</span>
-        <span>${r.ko_count} KO</span>
-        <span>${r.boss_defeated ? 'WIN' : 'KO'}</span>
-      </div>`
-    )
+  renderGameOverScreen(stats);
+}
+
+/** The run is lost (every continue ran out): a full-screen GAME OVER, then the game starts again from the very
+ * beginning, "Vickey Entertainment presents". Enter / a tap skips once the title has landed. */
+function renderGameOverScreen(stats: { score: number; koCount: number }): void {
+  clearPressEnterListener();
+  sound.stopMusic();
+  const letters = 'GAME OVER'
+    .split('')
+    .map((ch, i) => (ch === ' ' ? '<span class="go-gap"></span>' : `<span style="animation-delay:${0.25 + i * 0.09}s">${ch}</span>`))
     .join('');
-
   overlay.innerHTML = `
-    <div class="panel">
-      <div class="arcade-title">GAME OVER</div>
-      <div class="subtitle">TRY AGAIN OR RETURN TO MAIN MENU</div>
-      <div class="controls-grid">
-        <div><b>FINAL SCORE:</b> ${stats.score}</div>
-        <div><b>ENEMIES KO:</b> ${stats.koCount}</div>
-        <div><b>TIME:</b> ${Math.floor(stats.timeSeconds / 60)}:${String(stats.timeSeconds % 60).padStart(2, '0')}</div>
-        <div><b>WARDEN:</b> ${stats.bossDefeated ? 'DEFEATED' : 'STILL STANDING'}</div>
-      </div>
-      <div class="btn-row">
-        <button id="btn-retry" class="arcade-btn">RETRY STAGE 1-1</button>
-        <button id="btn-menu" class="arcade-btn secondary">MAIN MENU</button>
-      </div>
-      <div class="leaderboard">
-        <h3><span>HIGH SCORES</span></h3>
-        ${rowsHtml}
-      </div>
-    </div>
-  `;
-
-  document.getElementById('btn-retry')?.addEventListener('click', () => {
+    <div class="game-over-stage">
+      <div class="go-title">${letters}</div>
+      <div class="go-rule"></div>
+      <div class="go-stats">FINAL SCORE <b>${stats.score}</b> &nbsp;·&nbsp; ENEMIES KO <b>${stats.koCount}</b></div>
+      <div class="go-fade"></div>
+    </div>`;
+  let done = false;
+  const timers: number[] = [];
+  const finish = (): void => {
+    if (done) return;
+    done = true;
+    timers.forEach((t) => clearTimeout(t));
+    window.removeEventListener('keydown', onKey, true);
+    overlay.removeEventListener('pointerdown', onTap);
     overlay.innerHTML = '';
-    engine.startNewGame(140, PLAYER_MAX_HP, 7, 0, null, 1, selectedFighter, {
-      p1Device: isPcDevice() ? p1DeviceChoice : 'any',
-      slotDevices: [p2DeviceChoice, p3DeviceChoice, p4DeviceChoice],
-    });
-  });
-  document.getElementById('btn-menu')?.addEventListener('click', () => {
-    renderMainMenuScreen();
-  });
+    // the stopped run's last frame (CONTINUE? 0) must not show through the intro as it fades in
+    const c2d = canvas.getContext('2d');
+    if (c2d) {
+      c2d.save();
+      c2d.setTransform(1, 0, 0, 1, 0, 0);
+      c2d.fillStyle = '#000';
+      c2d.fillRect(0, 0, canvas.width, canvas.height);
+      c2d.restore();
+    }
+    void restartFromVickeyIntro();
+  };
+  let canSkip = false;
+  const onKey = (e: KeyboardEvent): void => {
+    if (e.repeat || !canSkip || (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Escape')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    finish();
+  };
+  const onTap = (): void => {
+    if (canSkip) finish();
+  };
+  window.addEventListener('keydown', onKey, true);
+  overlay.addEventListener('pointerdown', onTap);
+  timers.push(window.setTimeout(() => (canSkip = true), 1800));
+  timers.push(window.setTimeout(() => overlay.querySelector('.game-over-stage')?.classList.add('go-out'), 5200));
+  timers.push(window.setTimeout(finish, 6400));
 }
 
 const NATIVE_LANDSCAPE_KEY = 'cik_native_landscape';
