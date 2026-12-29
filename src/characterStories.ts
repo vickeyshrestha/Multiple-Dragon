@@ -48,7 +48,7 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
   saroj: {
     id: 'saroj',
     displayName: 'SAROJ',
-    portraitPath: '/portraits/saroj.jpg',
+    portraitPath: '/portraits/saroj.jpg?v=3',
     prologueTitle: 'EPISODE I',
     prologueSubtitle: 'THE MOMO MENACE',
     stage1ArrivalTitle: 'TOUCHDOWN: KATHMANDU (FROM CANADA)',
@@ -219,7 +219,7 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
   striker: {
     id: 'striker',
     displayName: 'MANOJ',
-    portraitPath: '/portraits/striker.jpg?v=2',
+    portraitPath: '/portraits/striker.jpg?v=3',
     prologueTitle: 'EPISODE III',
     prologueSubtitle: 'NO CHELSEA ALLOWED IN NEPAL',
     stage1ArrivalTitle: 'KICKOFF: KATHMANDU (YNWA!)',

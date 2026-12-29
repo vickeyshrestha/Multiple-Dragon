@@ -16,7 +16,7 @@ import { chickenModelReady, drawChicken3D, ensureChickenModel, type ChickenKind 
 import { dragonModelReady, ensureDragonModel, renderDragon, unprojectDragonPoint, type DragonAnim, type DragonFrame } from './crystalDragon3d';
 import { ensureWindTree } from './windTree';
 import { brandLabel, ControllerBrand, detectControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
-import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank, HD_GOON, hdGoonFrame, hdGoonPoseScale, SAROJ_ATTACK_DUR, SAROJ_LAND_T, SAROJ_MOVES, sarojFrameAt, sarojFrameStart, type SarojMove } from './sprites';
+import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank, HD_GOON, hdGoonFrame, hdGoonPoseScale, SAROJ_ATTACK_DUR, SAROJ_LAND_T, SAROJ_MOVES, sarojFrameAt, sarojFrameStart, type SarojMove, MANOJ_BICYCLE_DUR, manojMoveFor, manojJuggleBall } from './sprites';
 import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
 import { getPalaceLayer, PALACE_X } from './palace';
 import { pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, renderPokharaBackdrop, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
@@ -902,11 +902,11 @@ export class BeatEmUpEngine {
     window.addEventListener('resize', () => this.updateViewportMode());
 
     this.sarojPortrait = new Image();
-    this.sarojPortrait.src = '/portraits/saroj.jpg';
+    this.sarojPortrait.src = '/portraits/saroj.jpg?v=3';
     this.kiranPortrait = new Image();
     this.kiranPortrait.src = '/portraits/kiran.jpg';
     this.strikerPortrait = new Image();
-    this.strikerPortrait.src = '/portraits/striker.jpg?v=2';
+    this.strikerPortrait.src = '/portraits/striker.jpg?v=3';
     this.khukuriPortrait = new Image();
     this.khukuriPortrait.src = '/portraits/khukuri.jpg';
     this.vickeyPortrait = new Image();
@@ -3460,7 +3460,7 @@ export class BeatEmUpEngine {
         p.animTime = 0;
         p.attackHitIds.clear();
         this.sound.playWhoosh();
-        if (fighter === 'striker') this.launchSoccerSpike(p);
+        if (fighter === 'striker') this.queueBall(p, 'spike', 0);
       }
       return;
     }
@@ -3479,15 +3479,15 @@ export class BeatEmUpEngine {
         // 4th kick combo: spectacular bicycle kick!
         p.soccerHitCombo = 0;
         p.state = 'kick';
-        p.stateTimer = 0.46;
+        p.stateTimer = MANOJ_BICYCLE_DUR; // scissor in the air, landing roll, back up
         p.animTime = 0;
         p.vy = -380;
         p.yOffset = -1;
         p.vx = -p.facing * 90;
-        p.invulnTimer = Math.max(p.invulnTimer, 0.46);
+        p.invulnTimer = Math.max(p.invulnTimer, 0.6);
         p.attackHitIds.clear();
         this.sound.playPunch(true);
-        this.launchSoccerShot(p, 3);
+        this.queueBall(p, 'shot', 3);
         return;
       }
       p.state = 'kick';
@@ -3497,7 +3497,7 @@ export class BeatEmUpEngine {
       p.comboWindow = 0.45;
       p.attackHitIds.clear();
       this.sound.playWhoosh();
-      this.launchSoccerShot(p, step);
+      this.queueBall(p, 'shot', step);
       return;
     }
 
@@ -3525,7 +3525,7 @@ export class BeatEmUpEngine {
         p.animTime = 0;
         p.attackHitIds.clear();
         this.sound.playWhoosh();
-        if (fighter === 'striker') this.launchSoccerSpike(p);
+        if (fighter === 'striker') this.queueBall(p, 'header', 0);
       }
       return;
     }
@@ -6084,6 +6084,26 @@ export class BeatEmUpEngine {
     }
   }
 
+  /** Manoj: arm the ball for the move he just started; it leaves on the move's contact frame (updatePlayer) */
+  private queueBall(p: Player, kind: 'shot' | 'spike' | 'header', step: number): void {
+    const m = manojMoveFor(p.state, step);
+    p.pendingBall = { kind, step, state: p.state, at: m ? sarojFrameStart(m, m.impact[0]) : 0 };
+  }
+
+  /** release a queued ball on its contact frame (or at once if the move was cut short by landing / the next move) */
+  private updatePendingBall(p: Player): void {
+    const pb = p.pendingBall;
+    if (!pb) return;
+    if (p.state === 'hurt' || p.state === 'falling' || p.state === 'down' || p.state === 'recovery' || p.lives <= 0) {
+      p.pendingBall = null; // knocked out of the move: the ball stays at his feet
+      return;
+    }
+    if (p.state === pb.state && p.animTime < pb.at) return;
+    p.pendingBall = null;
+    if (pb.kind === 'shot') this.launchSoccerShot(p, pb.step);
+    else this.launchSoccerSpike(p, pb.kind === 'header');
+  }
+
   private createSoccerBall(owner: string, p: Player): SoccerBall {
     return {
       owner,
@@ -6119,12 +6139,13 @@ export class BeatEmUpEngine {
     const speeds = [640, 750, 860, 980];
     const powers = [28, 34, 42, 62];
     const vyArcs = [-120, -165, -210, -250];
-    ball.x = p.x + p.facing * 32;
+    // from the boot on the contact frame: low on the ground shots; the bicycle kick drives down from above his head
+    ball.x = p.x + p.facing * (step === 3 ? 30 : 36);
     ball.z = p.z + 2;
-    ball.yOffset = step === 3 ? -78 : -16;
+    ball.yOffset = step === 3 ? Math.min(-78, p.yOffset - 112) : -16;
     ball.vx = p.facing * speeds[step];
     ball.vz = 0;
-    ball.vy = vyArcs[step];
+    ball.vy = step === 3 ? 60 : vyArcs[step];
     ball.spin = p.facing * (14 + step * 5);
     ball.mode = 'shot';
     ball.power = powers[step];
@@ -6135,19 +6156,20 @@ export class BeatEmUpEngine {
     this.spawnSpark(ball.x, ball.z - 22, step === 3 ? 'BICYCLE KICK!' : 'STRIKE!', step === 3 ? '#facc15' : '#ef4444');
   }
 
-  private launchSoccerSpike(p: Player): void {
+  private launchSoccerSpike(p: Player, header = false): void {
     const ball = this.getBallForPlayer(p);
     if (!ball) return;
     if (ball.mode !== 'possessed') {
       const nearBody = Math.hypot(ball.x - p.x, ball.z - p.z) < 96;
       if (!nearBody) return;
     }
-    ball.x = p.x + p.facing * 36;
+    // air volley: off the boot in front of him; flying header: off his forehead at the end of the dive
+    ball.x = p.x + p.facing * (header ? 56 : 50);
     ball.z = p.z + 2;
-    ball.yOffset = Math.min(-55, p.yOffset - 22);
-    ball.vx = p.facing * 520;
+    ball.yOffset = Math.min(-55, p.yOffset - (header ? 88 : 50));
+    ball.vx = p.facing * (header ? 500 : 520);
     ball.vz = 0;
-    ball.vy = 640; // spike sharply downward toward ground-level opponents
+    ball.vy = header ? 620 : 640; // spike sharply downward toward ground-level opponents
     ball.spin = p.facing * 20;
     ball.mode = 'spike';
     ball.power = 46;
@@ -6155,7 +6177,7 @@ export class BeatEmUpEngine {
     ball.hitIds.clear();
     ball.bounces = 0;
     ball.timer = 0;
-    this.spawnSpark(ball.x, ball.z + ball.yOffset - 16, 'VOLLEY SPIKE!', '#38bdf8');
+    this.spawnSpark(ball.x, ball.z + ball.yOffset - 16, header ? 'DIVING HEADER!' : 'VOLLEY SPIKE!', '#38bdf8');
   }
 
   private startBallRebound(ball: SoccerBall, p: Player, bounceScale = 1): void {
@@ -6193,6 +6215,30 @@ export class BeatEmUpEngine {
         ball.z = p.z + 3;
         ball.yOffset = p.yOffset < 0 ? p.yOffset * 0.85 : p.state === 'idle' ? -Math.abs(Math.sin(p.animTime * 7)) * 5 : 0;
         ball.angle += (p.state === 'walk' ? p.facing * 8 : footSide * 0.4) * dt;
+        // HD Manoj: the ball follows his touches (keepy-uppy, dribble) and sits on the boot / head until contact
+        const juggle = p.state === 'idle' && p.yOffset === 0 ? manojJuggleBall(p.idleFor ?? 0) : null;
+        if (juggle) {
+          ball.x = p.x + p.facing * juggle.dx;
+          ball.yOffset = -juggle.h;
+          ball.angle += p.facing * 6 * dt;
+        } else if (p.state === 'walk' && p.yOffset === 0) {
+          // touches on dribble frames 1 and 7: pushed ahead, rolls on, he catches it up
+          const ph = ((p.animTime * 16) % 6) / 6;
+          ball.x = p.x + p.facing * (24 + Math.sin(ph * Math.PI) * 18);
+          ball.yOffset = 0;
+        } else if (p.pendingBall && p.state === 'kick' && p.pendingBall.step < 3) {
+          ball.x = p.x + p.facing * 36; // planted in front, waiting for the boot
+          ball.yOffset = 0;
+        } else if (p.pendingBall && p.state === 'kick') {
+          ball.x = p.x + p.facing * 22; // flicked up for the bicycle kick
+          ball.yOffset = Math.min(-20, p.yOffset - 40 - Math.min(1, p.animTime / 0.2) * 70);
+        } else if (p.pendingBall && p.state === 'airPunch') {
+          ball.x = p.x + p.facing * (34 + Math.min(1, p.animTime / 0.2) * 22);
+          ball.yOffset = p.yOffset - 88;
+        } else if (p.pendingBall && p.state === 'airAttack') {
+          ball.x = p.x + p.facing * (30 + Math.min(1, p.animTime / 0.2) * 20);
+          ball.yOffset = p.yOffset - 50;
+        }
         continue;
       }
 
@@ -6250,7 +6296,7 @@ export class BeatEmUpEngine {
           if (en.hp <= 0 || en.state === 'down' || ball.hitIds.has(en.id) || this.isBhimMounted(en)) continue;
           if (Math.abs(en.z - ball.z) > (en.machine ? this.machineSpan(en).halfZ + 12 : 40)) continue;
           if (en.machine ? this.machineEdgeDist(en, ball.x) > 10 : Math.abs(en.x - ball.x) > (en.type === 'stalker' ? this.stalker.halfX(en.z) + 10 : 36)) continue;
-          if (Math.abs(en.yOffset - ball.yOffset) > (en.type === 'stalker' || en.machine ? 160 : 95)) continue;
+          if (Math.abs(en.yOffset - ball.yOffset) > (en.type === 'stalker' || en.machine ? 160 : ball.isBicycle ? 170 : 95)) continue;
           this.applyBallHitEnemy(ball, p, en);
           hitEnemy = true;
           break;
@@ -6477,6 +6523,7 @@ export class BeatEmUpEngine {
     if (p.blockHitT) p.blockHitT = Math.max(0, p.blockHitT - dt);
     if (p.blockOutT) p.blockOutT = Math.max(0, p.blockOutT - dt);
     p.idleFor = p.state === 'idle' && p.yOffset === 0 ? (p.idleFor ?? 0) + dt : 0;
+    if (p.pendingBall) this.updatePendingBall(p);
 
     // Airborne physics
     if (p.yOffset < 0 || p.vy !== 0) {
@@ -6842,8 +6889,8 @@ export class BeatEmUpEngine {
    * A strike connected: if a wind-up frame is still on screen, jump to the move's next impact frame so the knockdown
    * freeze always holds the full strike (the move still ends on time).
    */
-  private sarojSnapToImpact(p: Player): void {
-    const m = this.sarojMove(p);
+  private sarojSnapToImpact(p: Player, move?: SarojMove | null): void {
+    const m = move === undefined ? this.sarojMove(p) : move;
     if (!m) return;
     const cur = sarojFrameAt(m, p.animTime);
     const target = m.impact.find((f) => f >= cur);
@@ -6873,6 +6920,21 @@ export class BeatEmUpEngine {
     return p.state === 'kick' ? (p.whirl ? 112 : 115) : reach[p.state];
   }
 
+  /**
+   * Manoj's measured fist / shoulder boxes on the HD frames (jab 77 px, hook 65 px, shoulder charge ~60 px out from his
+   * body centre, plus ~20 px for the target's body): live from the contact frame until the frame after the last one.
+   * His kicks, the bicycle kick, the air volley and the flying header hit through the ball (updateSoccerBalls).
+   */
+  private manojHitbox(p: Player): number | null {
+    const m = manojMoveFor(p.state, p.soccerKickStep);
+    if (!m || (p.state !== 'punch1' && p.state !== 'punch2' && p.state !== 'punch3')) return 92;
+    const last = m.impact[m.impact.length - 1];
+    const from = sarojFrameStart(m, m.impact[0]);
+    const to = sarojFrameStart(m, Math.min(m.w.length, last + 1) + 1);
+    if (p.animTime < from || p.animTime > to) return null;
+    return p.state === 'punch1' ? 97 : p.state === 'punch2' ? 85 : 80;
+  }
+
   private checkPlayerHits(p: Player = this.player, fighter: FighterId = this.selectedFighter): void {
     this.strikeCtx = { p, fighter, t: this.elapsed };
     const isP2 = p.id === 'player2';
@@ -6897,6 +6959,10 @@ export class BeatEmUpEngine {
     if (fighter === 'saroj' && !isSpecial) {
       // HD Saroj: each strike connects only on its impact frames, as far as the fist / boot actually reaches
       const hb = this.sarojHitbox(p);
+      if (!hb) return;
+      reach = hb;
+    } else if (fighter === 'striker' && !isSpecial) {
+      const hb = this.manojHitbox(p);
       if (!hb) return;
       reach = hb;
     }
@@ -7039,6 +7105,7 @@ export class BeatEmUpEngine {
       en.hp = this.oneHitFor(en) ? 0 : en.hp - baseDmg;
       en.hitFlash = 0.14;
       if (fighter === 'saroj') this.sarojSnapToImpact(p); // the hit-stop holds the full strike, not a wind-up frame
+      else if (fighter === 'striker' && (p.state === 'punch1' || p.state === 'punch2' || p.state === 'punch3')) this.sarojSnapToImpact(p, manojMoveFor(p.state, 0));
       p.score += en.type === 'vickey' ? 60 : 40;
       p.specialCharge = Math.min(100, p.specialCharge + 8);
 
@@ -13690,7 +13757,7 @@ export class BeatEmUpEngine {
           ];
     const lines: RadioLine[] = script.map(([i, text]) => {
       const r = roster[i % roster.length];
-      return { tag: r.tag, name: names[r.f], portrait: `/portraits/${r.f}.jpg?v=2`, color: r.color, text };
+      return { tag: r.tag, name: names[r.f], portrait: `/portraits/${r.f}.jpg?v=3`, color: r.color, text };
     });
     if (!this.boaRadio) this.boaRadio = new ShmupRadio(this.canvas.parentElement ?? document.body, this.sound);
     if (which !== 'herd') this.boaRadio.dropQueued(); // the snake is here / gone: straight on to that
@@ -16603,14 +16670,14 @@ export class BeatEmUpEngine {
       fighter === 'kiran'
         ? 'kiran/kiran_01.png'
         : fighter === 'striker'
-          ? 'striker/striker_01.png'
+          ? 'manoj_hd/s01_01.webp'
           : fighter === 'khukuri'
             ? 'khukuri/khukuri_01.png'
             : 'saroj_hd/s01_01.webp'; // HD guard stance = standard human height
-    const fallbackScale = fighter === 'striker' ? 0.82 : fighter === 'khukuri' ? 0.48 : 0.458;
+    const fallbackScale = fighter === 'khukuri' ? 0.48 : 0.458;
     const scale = this.sprites.getStandardHumanScale(refFrame, fallbackScale) * ds;
     const walkBob =
-      p.state === 'walk' && p.yOffset === 0 && fighter !== 'saroj' && fighter !== 'kiran'
+      p.state === 'walk' && p.yOffset === 0 && fighter !== 'saroj' && fighter !== 'kiran' && fighter !== 'striker'
         ? Math.abs(Math.sin(p.animTime * 12)) * -3
         : 0;
     const koRot = fighter === 'kiran' && (p.state === 'down' || p.state === 'falling') ? -Math.PI / 2 : 0;

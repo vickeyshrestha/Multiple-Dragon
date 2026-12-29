@@ -138,6 +138,147 @@ function sarojHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c
   return sj(1, 1);
 }
 
+/** Manoj HD sheets (public/sprites/manoj_hd): sNN_FF = sheet NN frame FF, mNN = master turnaround views */
+const mj = (sheet: number, f: number) => `manoj_hd/s${String(sheet).padStart(2, '0')}_${String(f).padStart(2, '0')}.webp`;
+const mjRun = (sheet: number, first: number, count: number, t: number, dur: number) =>
+  mj(sheet, first + Math.min(count - 1, Math.floor((Math.max(0, t) / dur) * count)));
+/** the bicycle kick: airborne scissor (frames 1-8, ~0.5 s of jump), landing roll and back up into the guard */
+export const MANOJ_BICYCLE_DUR = 0.72;
+/**
+ * Manoj's timed moves (same shape as Saroj's): `impact` = the fist / shoulder contact frames, or the frame the boot /
+ * head meets the ball (the ball is launched then, not on the button press).
+ */
+export const MANOJ_MOVES: Record<'punch1' | 'punch2' | 'punch3' | 'kick0' | 'kick1' | 'kick2' | 'bicycle' | 'airAttack' | 'airPunch', SarojMove> = {
+  punch1: { sheet: 3, first: 1, dur: 0.24, w: [0.8, 0.9, 1.3, 2.2, 1, 0.8], impact: [4] }, // jab
+  punch2: { sheet: 3, first: 7, dur: 0.24, w: [0.8, 0.9, 1.3, 2.2, 1, 0.8], impact: [4] }, // hook
+  punch3: { sheet: 4, first: 1, dur: 0.36, w: [0.6, 0.7, 0.8, 1.2, 2.4, 1.6, 0.9, 0.7, 0.6, 0.5, 0.5, 0.5], impact: [4, 5, 6] }, // shoulder charge
+  kick0: { sheet: 5, first: 1, dur: 0.34, w: [0.5, 0.6, 0.8, 1, 2.2, 1.5, 1, 0.8, 0.6, 0.5, 0.5, 0.4], impact: [5] }, // instep shot
+  kick1: { sheet: 6, first: 1, dur: 0.34, w: [0.5, 0.6, 0.8, 1, 2.2, 1.5, 1, 0.8, 0.6, 0.5, 0.5, 0.4], impact: [5] }, // side-foot drive
+  kick2: { sheet: 7, first: 1, dur: 0.34, w: [0.5, 0.6, 0.8, 1, 2.2, 1.5, 1, 0.8, 0.6, 0.5, 0.5, 0.4], impact: [5] }, // volley
+  bicycle: { sheet: 8, first: 1, dur: MANOJ_BICYCLE_DUR, w: [0.5, 0.5, 0.6, 0.7, 0.8, 1.6, 1, 1, 0.8, 0.8, 0.7, 0.5], impact: [6] },
+  airAttack: { sheet: 10, first: 1, dur: 0.36, w: [0.6, 0.7, 1, 2.4, 1.7, 1], impact: [4] }, // air volley smash
+  airPunch: { sheet: 10, first: 7, dur: 0.36, w: [0.6, 0.7, 1, 2.4, 1.7, 1], impact: [4] }, // flying header
+};
+/** Manoj's move for an attack state (the kick state is one of three shots, or the bicycle kick on step 3) */
+export function manojMoveFor(state: PlayerState, kickStep: number): SarojMove | null {
+  const M = MANOJ_MOVES;
+  switch (state) {
+    case 'punch1':
+    case 'punch2':
+    case 'punch3':
+    case 'airAttack':
+    case 'airPunch':
+      return M[state];
+    case 'kick':
+      return kickStep >= 3 ? M.bicycle : kickStep === 2 ? M.kick2 : kickStep === 1 ? M.kick1 : M.kick0;
+    case 'special':
+      return M.bicycle;
+    default:
+      return null;
+  }
+}
+const mjMove = (m: SarojMove, t: number) => mj(m.sheet, m.first + sarojFrameAt(m, t) - 1);
+const MANOJ_LOOK = SAROJ_LOOK.map((v) => v);
+
+/**
+ * Standing idle long enough (6 s, then every 10 s): even cycles are the keepy-uppy juggle, odd ones the look-around.
+ * Returns the juggle clock (0..4 s) while juggling.
+ */
+function manojJuggleT(idleFor: number): number | null {
+  if (idleFor <= 6) return null;
+  const cyc = idleFor % 10;
+  if (cyc < 6 || Math.floor(idleFor / 10) % 2 !== 0) return null;
+  return cyc - 6;
+}
+/** juggle clip over 4 s: two runs of touches 1-10 (0.14 s each), the neck catch (11, 12 held), then the drop to the feet */
+function manojJuggleFrame(jt: number): number {
+  if (jt < 2.8) return (Math.floor(jt / 0.14) % 10) + 1;
+  if (jt < 3.0) return 11;
+  if (jt < 3.5) return 12;
+  return 1;
+}
+/** where the ball sits on each juggle frame (game px in front of the body centre, height above the feet) */
+const JUGGLE_BALL: Array<[number, number]> = [
+  [30, 24], [66, 36], [44, 92], [46, 98], [34, 128], [52, 96], [10, 214], [24, 186], [40, 118], [78, 42], [14, 162], [12, 150],
+];
+/** the possessed ball during the keepy-uppy idle ({dx, h}), interpolated between touches; null when not juggling */
+export function manojJuggleBall(idleFor: number): { dx: number; h: number } | null {
+  const jt = manojJuggleT(idleFor);
+  if (jt === null) return null;
+  if (jt >= 3.5) {
+    // rolls off the neck and drops back to the feet
+    const k = Math.min(1, (jt - 3.5) / 0.4);
+    return { dx: 12 + (26 - 12) * k, h: 150 * (1 - k * k) };
+  }
+  if (jt >= 2.8) return { dx: jt < 3.0 ? 14 + (12 - 14) * ((jt - 2.8) / 0.2) : 12, h: jt < 3.0 ? 118 + (150 - 118) * ((jt - 2.8) / 0.2) : 150 };
+  const u = jt / 0.14;
+  const i = Math.floor(u) % 10;
+  const k = u - Math.floor(u);
+  const a = JUGGLE_BALL[i];
+  const b = JUGGLE_BALL[(i + 1) % 10 === 0 && jt + 0.14 >= 2.8 ? 10 : (i + 1) % 10];
+  // a little loft between touches
+  return { dx: a[0] + (b[0] - a[0]) * k, h: a[1] + (b[1] - a[1]) * k + Math.sin(k * Math.PI) * 18 };
+}
+
+export const MANOJ_HD_FILES: string[] = [
+  ...Array.from({ length: 15 * 12 }, (_, i) => mj(Math.floor(i / 12) + 1, (i % 12) + 1)),
+  ...[1, 2, 3, 4, 5, 6].map((n) => `manoj_hd/m0${n}.webp`),
+];
+
+function manojHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c: HeroAnimCtx, kickStep: number): string {
+  const mv = manojMoveFor(state, kickStep);
+  if (mv && (state === 'airAttack' || state === 'airPunch' || mv === MANOJ_MOVES.bicycle)) return mjMove(mv, t);
+  if (air && state !== 'falling' && state !== 'hurt' && state !== 'down') {
+    // jump arc by vertical speed: takeoff, rising tuck, apex, legs reaching for the ground
+    if (vy < -600) return mj(9, 2);
+    if (vy < -480) return mj(9, 3);
+    if (vy < -300) return mj(9, 4);
+    if (vy < -120) return mj(9, 5);
+    if (vy < 120) return mj(9, 6);
+    if (vy < 300) return mj(9, 7);
+    if (vy < 460) return mj(9, 8);
+    return mj(9, 9);
+  }
+  switch (state) {
+    case 'idle': {
+      if (c.blockOutT > 0) return mj(1, 12);
+      if (c.landT > 0) return mj(9, [10, 11, 12, 1][Math.min(3, Math.floor((SAROJ_LAND_T - c.landT) / 0.055))]);
+      const jt = manojJuggleT(c.idleFor);
+      if (jt !== null) return mj(15, manojJuggleFrame(jt)); // keepy-uppy
+      const cyc = c.idleFor % 10;
+      if (c.idleFor > 6 && cyc >= 6) return `manoj_hd/${MANOJ_LOOK[Math.min(11, Math.floor(((cyc - 6) / 4) * 12))]}.webp`;
+      return mj(1, (Math.floor(t * 8) % 8) + 1); // bouncing ready stance
+    }
+    case 'walk':
+      if (c.landT > 0) return mj(9, 12);
+      return mj(2, (Math.floor(t * 16) % 12) + 1); // dribbling jog (touches on 1 and 7)
+    case 'block':
+      if (c.blockHitT > 0) return mj(1, 11);
+      return t < 0.06 ? mj(1, 9) : mj(1, 10);
+    case 'punch1':
+    case 'punch2':
+    case 'punch3':
+    case 'kick':
+    case 'special':
+      return mjMove(mv!, t);
+    case 'hurt':
+      return c.hurtVar === 2 ? mjRun(11, 7, 6, t, 0.26) : c.hurtVar === 1 ? mjRun(11, 4, 3, t, 0.26) : mjRun(11, 1, 3, t, 0.26);
+    case 'falling':
+      return mjRun(12, 1, 9, t, 0.38);
+    case 'down':
+      return c.dead ? mj(12, 12) : mj(12, 10 + (Math.floor(t * 2.5) % 2));
+    case 'recovery':
+      return mjRun(13, 1, 12, t, 0.5); // kip-up
+    case 'victory': {
+      // goal celebration: the run, the knee slide, arms up, points to the sky, kisses the crest, then fists up
+      const seq = [0.14, 0.3, 0.46, 0.66, 0.9, 1.2, 1.6, 1.85, 2.2, 2.55];
+      const i = seq.findIndex((s) => t < s);
+      return i >= 0 ? mj(14, i + 1) : mj(14, 11 + (Math.floor((t - 2.55) / 0.7) % 2));
+    }
+  }
+  return mj(1, 1);
+}
+
 export function hdGoonFrame(id: string, n: number): string {
   return `goons/${id}/${id}_${String(n).padStart(2, '0')}.webp`;
 }
@@ -612,7 +753,7 @@ export class SpriteBank {
   async loadAll(): Promise<void> {
     const files: string[] = ['enemy_01_punch.png', 'saroj_air_punch.png', 'boss_alien_dead.png', 'bg_pokhara_night.png'];
     for (let i = 1; i <= 19; i++) files.push(`saroj_${String(i).padStart(2, '0')}.png`);
-    files.push(...SAROJ_HD_FILES);
+    files.push(...SAROJ_HD_FILES, ...MANOJ_HD_FILES);
     for (let i = 1; i <= 30; i++) files.push(`kiran/kiran_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 72; i++) files.push(`striker/striker_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 38; i++) files.push(`khukuri/khukuri_${String(i).padStart(2, '0')}.png`);
@@ -931,6 +1072,7 @@ export class SpriteBank {
     hd?: HeroAnimCtx
   ): string {
     if (fighter === 'saroj' && hd) return sarojHdFrame(state, animTime, isAirborne, vy, hd);
+    if (fighter === 'striker' && hd) return manojHdFrame(state, animTime, isAirborne, vy, hd, soccerKickStep);
     if (fighter === 'kiran') {
       return this.getKiranFrame(state, animTime, isAirborne, vy);
     }

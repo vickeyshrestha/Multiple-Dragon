@@ -633,9 +633,9 @@ function renderPressEnterScreen(film?: HTMLVideoElement): void {
 
 /** the four fighters shown on the title and main menu (photo panels, comic style) */
 const BRAWL_HEROES = [
-  { id: 'saroj', name: 'SAROJ', portrait: '/portraits/saroj.jpg', color: '#ef4444' },
+  { id: 'saroj', name: 'SAROJ', portrait: '/portraits/saroj.jpg?v=3', color: '#ef4444' },
   { id: 'kiran', name: 'KIRAN', portrait: '/portraits/kiran.jpg', color: '#22c55e' },
-  { id: 'striker', name: 'MANOJ', portrait: '/portraits/striker.jpg?v=2', color: '#3b82f6' },
+  { id: 'striker', name: 'MANOJ', portrait: '/portraits/striker.jpg?v=3', color: '#3b82f6' },
   { id: 'khukuri', name: 'ABHAS', portrait: '/portraits/khukuri.jpg', color: '#f59e0b' },
 ] as const;
 
@@ -1673,7 +1673,7 @@ function renderFighterSelectScreen(resume?: StageNo): void {
         <div class="fs-slots fighter-grid">
           ${SELECT_ROSTER.map(
             (r, i) =>
-              `<button type="button" class="fs-slot" id="card-${r.id}" style="--i:${i};--c:${r.color};" aria-label="${r.name}"><img src="/portraits/${r.id}.jpg?v=2" alt="" /><span>${r.tag}</span></button>`
+              `<button type="button" class="fs-slot" id="card-${r.id}" style="--i:${i};--c:${r.color};" aria-label="${r.name}"><img src="/portraits/${r.id}.jpg?v=3" alt="" /><span>${r.tag}</span></button>`
           ).join('')}
           <div class="fs-slot fs-slot-q" id="fs-slot-future" style="--i:4;" role="img" aria-label="Future fighter: coming soon"><b>?</b><span>SOON</span></div>
         </div>
@@ -1694,7 +1694,7 @@ function renderFighterSelectScreen(resume?: StageNo): void {
     selectedFighter = r.id;
     const story = CHARACTER_STORIES[r.id];
     if (ringImg && changed) {
-      ringImg.src = `/portraits/${r.id}.jpg?v=2`;
+      ringImg.src = `/portraits/${r.id}.jpg?v=3`;
       ring?.classList.remove('swap');
       void ring?.offsetWidth;
       ring?.classList.add('swap');

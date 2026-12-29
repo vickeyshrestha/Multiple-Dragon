@@ -371,7 +371,7 @@ export class SideShmupStage {
     for (let n = 1; n <= 4; n++) {
       const real = infos[n - 1];
       const f = real ? real.fighter : spare.shift() ?? 'kiran';
-      this.speakers.set(n, { name: `P${n} · ${FIGHTER_NAMES[f]}`, portrait: `/portraits/${f}.jpg?v=2`, color: real ? real.color : WING_COLORS[n - 1] });
+      this.speakers.set(n, { name: `P${n} · ${FIGHTER_NAMES[f]}`, portrait: `/portraits/${f}.jpg?v=3`, color: real ? real.color : WING_COLORS[n - 1] });
     }
     infos.forEach((info) => this.addPilot(info));
     this.view();
@@ -817,7 +817,7 @@ export class SideShmupStage {
       if (who === 'EMBER')
         return { tag: 'BOSS', name: 'PIRO ACHAR', portrait: this.emberPortraitUrl || '/sprites/boss_alien_dead.png', color: '#fb923c', text, hostile: true };
       const s = this.speakers.get(who);
-      return { tag: `P${who}`, name: s?.name ?? `P${who}`, portrait: s?.portrait ?? '/portraits/saroj.jpg', color: s?.color ?? '#facc15', text };
+      return { tag: `P${who}`, name: s?.name ?? `P${who}`, portrait: s?.portrait ?? '/portraits/saroj.jpg?v=3', color: s?.color ?? '#facc15', text };
     });
   }
 

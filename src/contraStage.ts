@@ -495,7 +495,7 @@ export class ContraStage {
     for (let n = 1; n <= 4; n++) {
       const real = infos[n - 1];
       const f = real ? real.fighter : spare.shift() ?? 'kiran';
-      this.speakers.set(n, { name: `P${n} · ${FIGHTER_NAMES[f]}`, portrait: `/portraits/${f}.jpg?v=2`, color: real ? real.color : SLOT_COLORS[n - 1] });
+      this.speakers.set(n, { name: `P${n} · ${FIGHTER_NAMES[f]}`, portrait: `/portraits/${f}.jpg?v=3`, color: real ? real.color : SLOT_COLORS[n - 1] });
     }
     this.view();
     infos.forEach((info) => this.addHero(info, 120 + this.heroes.length * 60));
@@ -2633,7 +2633,7 @@ export class ContraStage {
     const out: RadioLine[] = lines.map(([who, text]) => {
       if (who === 'KRAMPUS') return { tag: 'KRAMPUS', name: 'KRAMPUS, THE HORNED WINTER DEMON', portrait: krampusPortraitUrl || this.midPic, color: '#f87171', text, hostile: true };
       if (who === 'GOLEM') return { tag: 'GOLEM', name: 'DHUNGE DAITYA, THE STONE GOLEM', portrait: golemPortraitUrl || this.midPic, color: '#fdba74', text, hostile: true };
-      const sp = this.speakers.get(who) ?? { name: `P${who}`, portrait: '/portraits/saroj.jpg', color: '#e2e8f0' };
+      const sp = this.speakers.get(who) ?? { name: `P${who}`, portrait: '/portraits/saroj.jpg?v=3', color: '#e2e8f0' };
       return { tag: `P${who}`, name: sp.name, portrait: sp.portrait, color: sp.color, text };
     });
     this.radio.play(out);
