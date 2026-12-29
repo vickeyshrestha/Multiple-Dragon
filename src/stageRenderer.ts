@@ -7,6 +7,7 @@ import { GlowColorKey, stampAdditiveGlow } from './sprites';
 import { getGraphicsSettings } from './graphicsSettings';
 import { drawPalace, PALACE_X } from './palace';
 import { drawKtmCity } from './ktmCityscape';
+import { drawKtmCrowd } from './ktmCrowd';
 import { batCaveHalfWidth, drawBatCaveArt, drawBatsCircling } from './batCave';
 import { CROWD, drawCrowdPerson } from './spriteCrowd';
 import { drawNewariHouse, eavesLine, HOUSES, type HouseKind } from './newariHouses';
@@ -90,7 +91,7 @@ export function renderKathmanduStage(
 
   // 4. Midground: Narayanhiti Palace Wall, Nepali Shops, Temples, Flags & Living NPCs
   // 3b. HD Kathmandu landmarks (Dharahara, Hanuman Dhoka, Ghantaghar, Boudhanath, Swayambhunath, Pashupatinath)
-  drawKathmanduLandmarks(ctx, cameraX, viewW, laneTop);
+  drawKathmanduLandmarks(ctx, cameraX, viewW, laneTop, time);
 
   drawPalaceDistrict(ctx, cameraX, time, viewW, laneTop, weatherLevel);
 
@@ -336,7 +337,7 @@ function drawLandmarkSet(
   }
 }
 
-function drawKathmanduLandmarks(ctx: CanvasRenderingContext2D, cameraX: number, viewW: number, laneTop: number): void {
+function drawKathmanduLandmarks(ctx: CanvasRenderingContext2D, cameraX: number, viewW: number, laneTop: number, time: number): void {
   // No compound wall in front any more: the landmarks stand larger, and their bases sink into the evening haze of the
   // far city (they are kilometres away, the shops in front are a few metres from the street)
   const groundY = laneTop - 40;
@@ -347,8 +348,11 @@ function drawKathmanduLandmarks(ctx: CanvasRenderingContext2D, cameraX: number, 
   haze.addColorStop(1, 'rgba(92, 58, 92, 0.4)');
   ctx.fillStyle = haze;
   ctx.fillRect(0, hazeTop, viewW, groundY - hazeTop);
-  // nearer rooftops packed in front of the landmarks' bases: the temples stand among the houses
-  drawKtmCity(ctx, 'near', cameraX, viewW, laneTop - 14);
+  // nearer rooftops packed in front of the landmarks' bases: the temples stand among the houses (set back a little,
+  // so the crowd stands in front of their ground floors)
+  drawKtmCity(ctx, 'near', cameraX, viewW, laneTop - 34);
+  // the packed Kathmandu crowd between those houses and the street's shops
+  drawKtmCrowd(ctx, cameraX, viewW, laneTop, time);
 }
 
 /**
