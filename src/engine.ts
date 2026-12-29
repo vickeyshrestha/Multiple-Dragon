@@ -9033,10 +9033,12 @@ export class BeatEmUpEngine {
   }
 
   // ===================== Stage 1: Two-Way Vehicle Hazard =====================
-  /** Depth (z) of a traffic lane: bottom lane drives right-to-left, top lane left-to-right. */
+  /** Depth (z) of a traffic lane: bottom lane drives right-to-left, top lane left-to-right; each drives down the
+   * middle of its own half of the road (not hugging the kerb). */
   private hazardLaneZ(dir: 1 | -1): number {
-    if (dir < 0) return this.laneBottom - 14;
-    return this.getWalkableBounds(this.cameraX + this.viewW / 2).minY + 14;
+    const top = this.getWalkableBounds(this.cameraX + this.viewW / 2).minY;
+    const span = this.laneBottom - top;
+    return dir < 0 ? top + span * 0.75 : top + span * 0.25;
   }
 
   /** The end-of-level roadblock car has entered the viewport: no new traffic, so nothing clips through it. */
@@ -9127,8 +9129,8 @@ export class BeatEmUpEngine {
         });
       }
 
-      // Frame-accurate footprint collision (~body length x 60px, centred on the hazard lane)
-      const inBox = (x: number, z: number) => Math.abs(z - hz.z) <= 30 && x >= hz.x - half && x <= hz.x + half;
+      // Footprint collision: body length x 80px of depth (a vehicle is far wider than a person), centred on its lane
+      const inBox = (x: number, z: number) => Math.abs(z - hz.z) <= 40 && x >= hz.x - half && x <= hz.x + half;
       let crashed = false;
       for (const { p } of this.getAllPlayerEntries()) {
         if (p.lives <= 0 || p.hp <= 0 || hz.hitIds.has(p.id)) continue;
@@ -9220,7 +9222,7 @@ export class BeatEmUpEngine {
         if (this.hazardOblivious.get(en.id)) continue;
         const b = this.getWalkableBounds(en.x);
         // run vertically away from whichever lane is live
-        en.hazardDodgeZ = dir < 0 ? b.minY + 60 + Math.random() * 60 : b.maxY - 60 - Math.random() * 60;
+        en.hazardDodgeZ = dir < 0 ? Math.min(b.minY + 30 + Math.random() * 50, laneZ - 104) : Math.max(b.maxY - 20 - Math.random() * 50, laneZ + 104);
         if (['windup', 'punch', 'kick', 'baton', 'sweep', 'charge', 'special', 'slam'].includes(en.state)) {
           en.state = 'walk';
         }
@@ -9287,7 +9289,7 @@ export class BeatEmUpEngine {
     const fromLeft = hz.dir > 0;
     const laneY = hz.laneZ - 16;
     const x = fromLeft ? 14 : this.viewW - w - 14;
-    const y = fromLeft ? Math.round(laneY + 14 + 12) : Math.round(this.laneBottom - 30 - 14 - 12 - h);
+    const y = fromLeft ? Math.round(laneY + 14 + 12) : Math.round(hz.laneZ - 42 - h);
     ctx.save();
     ctx.globalAlpha = on ? 1 : 0.55;
     ctx.fillStyle = on ? 'rgba(185, 28, 28, 0.9)' : 'rgba(69, 10, 10, 0.85)';
