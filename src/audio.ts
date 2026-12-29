@@ -25,10 +25,7 @@ const BGM_GAIN = 1.2;
 /** recorded combat / voice / weather one-shots */
 const SFX = {
   punch: '/audio/sfx/punch.mp3',
-  kick: '/audio/sfx/kick.mp3',
   football: '/audio/sfx/football_impact.mp3',
-  jumpKick: '/audio/sfx/jump_kick.mp3',
-  jumpPunch: '/audio/sfx/jump_punch.mp3',
   menDead: '/audio/sfx/men_dead.mp3',
   girlDead: '/audio/sfx/girl_dead.mp3',
   thunder: '/audio/sfx/thunder.mp3',
@@ -621,10 +618,7 @@ export class SoundEngine {
     const urls = [
       '/audio/hit_effect.mp3',
       SFX.punch,
-      SFX.kick,
       SFX.football,
-      SFX.jumpKick,
-      SFX.jumpPunch,
       SFX.menDead,
       SFX.girlDead,
       SFX.thunder,
@@ -716,17 +710,17 @@ export class SoundEngine {
     this.playSfxBuffer(SFX.punch, heavy ? 1.1 : 0.95);
   }
 
-  /** the default kick impact */
+  /** kicks, jump kicks and jump punches all land with the punch impact */
   playKick(heavy = false): void {
-    this.playSfxBuffer(SFX.kick, heavy ? 1.1 : 0.95);
+    this.playPunch(heavy);
   }
 
   playJumpKick(): void {
-    this.playSfxBuffer(SFX.jumpKick, 1.05);
+    this.playPunch(true);
   }
 
   playJumpPunch(): void {
-    this.playSfxBuffer(SFX.jumpPunch, 1.05);
+    this.playPunch(true);
   }
 
   /** Manoj's football smacking into someone / something */
