@@ -21,6 +21,17 @@ const HD_GETUP = 0.42;
 export function hdGoonFrame(id: string, n: number): string {
   return `goons/${id}/${id}_${String(n).padStart(2, '0')}.webp`;
 }
+/** lying-body length (px) of each sheet's frame 10, against a 361 px standing frame: the generator drew some bodies
+ *  short, so a goon visibly shrank on hitting the road */
+const HD_LIE_LEN: Record<string, number> = { olive: 253, hoodie: 296, leather: 286, punk: 309, kala: 293, rekha: 321, kalyani: 307 };
+/** Extra draw scale for the airborne / lying / getting-up frames (9-12) so a body on the ground reads ~90% of its
+ *  standing height; 1 for every other frame. */
+export function hdGoonPoseScale(fname: string): number {
+  const m = /^goons\/(\w+)\/\w+_(\d\d)\.webp$/.exec(fname);
+  if (!m || Number(m[2]) < 9) return 1;
+  const len = HD_LIE_LEN[m[1]];
+  return len ? Math.min(1.3, Math.max(1, 325 / len)) : 1;
+}
 
 export type GlowColorKey = 'fire' | 'amber' | 'cyan' | 'magenta' | 'red' | 'green';
 

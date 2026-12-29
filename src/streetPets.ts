@@ -57,7 +57,7 @@ export interface PetHost {
   enemies(): Enemy[];
   isBoss(e: Enemy): boolean;
   spark(x: number, y: number, text: string, color: string): void;
-  sound: { voice(kind: 'bark' | 'yip' | 'meow' | 'growl' | 'yelp'): void; cage(broken: boolean): void; hit(): void };
+  sound: { voice(kind: 'bark' | 'yip' | 'meow' | 'growl' | 'yelp', x?: number): void; cage(broken: boolean): void; hit(): void };
 }
 
 type PetState = 'caged' | 'free' | 'help' | 'bite' | 'flinch' | 'leave';
@@ -280,10 +280,11 @@ export class StreetPets {
             p.restT = 2.5 + Math.random() * 3;
           }
           const near = this.host.players().some((h) => h.lives > 0 && Math.abs(h.x - p.x) < 380);
-          if (near && p.voiceCd <= 0 && this.onScreen(p.x, -40)) {
-            this.host.sound.voice(def.voice);
-            p.voiceCd = 2.5 + Math.random() * 2.5;
-            this.setClip(p, def.rest.includes('wag-tail') ? 'wag-tail' : 'idle');
+          if (p.voiceCd <= 0 && this.onScreen(p.x, -40)) {
+            // calls out for help whenever it's in view: eagerly once a hero is close, now and then from afar
+            this.host.sound.voice(def.voice, p.x);
+            p.voiceCd = near ? 2.5 + Math.random() * 2.5 : 4 + Math.random() * 4;
+            if (near) this.setClip(p, def.rest.includes('wag-tail') ? 'wag-tail' : 'idle');
           }
           break;
         }
@@ -349,7 +350,7 @@ export class StreetPets {
             }
             this.host.sound.hit();
             if (p.voiceCd <= 0) {
-              this.host.sound.voice(def.voice);
+              this.host.sound.voice(def.voice, p.x);
               p.voiceCd = 1.2;
             }
             this.host.spark(t.x, t.z - 120, def.words[Math.floor(Math.random() * def.words.length)], '#fbbf24');
@@ -368,7 +369,7 @@ export class StreetPets {
           if (p.timer <= 0) p.state = p.hp <= 0 ? 'leave' : 'help';
           if (p.hp <= 0) {
             p.exitDir = this.nearSide(p.x);
-            this.host.sound.voice('yelp');
+            this.host.sound.voice('yelp', p.x);
           }
           break;
         case 'leave':
@@ -415,7 +416,7 @@ export class StreetPets {
     p.target = null;
     p.exitDir = this.nearSide(p.x);
     if (p.voiceCd <= 0) {
-      this.host.sound.voice(PETS[p.sp].voice);
+      this.host.sound.voice(PETS[p.sp].voice, p.x);
       p.voiceCd = 3;
     }
   }
@@ -469,7 +470,7 @@ export class StreetPets {
       }
       // burst open: bars fly, the animal hops out
       this.host.sound.cage(true);
-      this.host.sound.voice(PETS[p.sp].voice);
+      this.host.sound.voice(PETS[p.sp].voice, p.x);
       this.host.spark(p.x, p.z - this.cageHeightPx(p) * ds - 10, 'FREED!', '#4ade80');
       p.cageBroke = 0.001;
       p.state = p.wave.cleared ? 'leave' : 'free';
@@ -506,7 +507,7 @@ export class StreetPets {
           p.state = 'flinch';
           p.timer = 0.3;
           p.x += (p.x >= fromX ? 1 : -1) * 26;
-          this.host.sound.voice('yelp');
+          this.host.sound.voice('yelp', p.x);
         },
       }));
   }

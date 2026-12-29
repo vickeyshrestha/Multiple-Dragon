@@ -173,6 +173,13 @@ export interface MachineDrawResult {
 type LoadState = 'idle' | 'loading' | 'ready' | 'failed';
 const state: Record<MachineKind, LoadState> = { excavator: 'idle', truck: 'idle' };
 const rigs: Partial<Record<MachineKind, MachineRig>> = {};
+/** when a failed model load may be retried (a network blip must not leave the boss a box for the whole run) */
+const retryAt: Record<MachineKind, number> = { excavator: 0, truck: 0 };
+/** WebGL refused a context: don't hammer it every frame */
+let rendererRetryAt = 0;
+/** last good render per kind, drawn when WebGL is briefly unavailable (context lost / context limit) */
+interface MachineSnap { c: HTMLCanvasElement; L: number; above: number; cssW: number; cssH: number; face: number; at: number }
+const snaps: Partial<Record<MachineKind, MachineSnap>> = {};
 
 let renderer: THREE.WebGLRenderer | null = null;
 let rendererW = 0;
@@ -210,7 +217,11 @@ const shadowGround = new THREE.Mesh(
   camera.lookAt(0, 0, 0);
 }
 
-onCanvasCacheReset(() => dropRenderer());
+onCanvasCacheReset(() => {
+  dropRenderer();
+  delete snaps.excavator;
+  delete snaps.truck;
+});
 
 /** loaded OR failed for this kind (the stage loader stops waiting) */
 export function machineModelSettled(kind: MachineKind): boolean {
@@ -223,6 +234,7 @@ export function machineModelReady(kind: MachineKind): boolean {
 
 /** Kick off the (single) model load for a kind; safe to call every stage start. */
 export function ensureMachineModel(kind: MachineKind): void {
+  if (state[kind] === 'failed' && performance.now() >= retryAt[kind]) state[kind] = 'idle';
   if (state[kind] !== 'idle') return;
   state[kind] = 'loading';
   void buildRig(kind).then(
@@ -233,6 +245,7 @@ export function ensureMachineModel(kind: MachineKind): void {
     (err) => {
       console.warn('[heavyMachine3d] model load failed', kind, err);
       state[kind] = 'failed';
+      retryAt[kind] = performance.now() + 4000;
     }
   );
 }
@@ -441,6 +454,7 @@ export function releaseMachineRenderer(): void {
 function getRenderer(): THREE.WebGLRenderer | null {
   if (renderer && renderer.getContext().isContextLost()) dropRenderer();
   if (!renderer) {
+    if (performance.now() < rendererRetryAt) return null;
     try {
       const canvas = document.createElement('canvas');
       renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !isTouchDevice(), powerPreference: 'high-performance' });
@@ -453,6 +467,7 @@ function getRenderer(): THREE.WebGLRenderer | null {
       renderer.shadowMap.type = THREE.PCFShadowMap;
     } catch {
       renderer = null;
+      rendererRetryAt = performance.now() + 1500;
       return null;
     }
   }
@@ -486,9 +501,12 @@ export function drawMachine3D(ctx: CanvasRenderingContext2D, kind: MachineKind, 
     tipH: L * 0.2,
   };
   const rig = rigs[kind];
-  if (!rig) return res;
+  if (!rig) {
+    ensureMachineModel(kind);
+    return res;
+  }
   const r = getRenderer();
-  if (!r) return res;
+  if (!r || r.getContext().isContextLost()) return drawSnap(ctx, kind, o, res);
   lastUse = performance.now();
   const def = rig.def;
   const cssW = Math.ceil(L * def.halfW * 2);
@@ -607,6 +625,40 @@ export function drawMachine3D(ctx: CanvasRenderingContext2D, kind: MachineKind, 
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.drawImage(r.domElement, 0, 0, pw, ph, left, top, cssW, cssH);
+  ctx.restore();
+  res.ok = true;
+  const now = performance.now();
+  const snap = snaps[kind];
+  if (!snap || now - snap.at > 400) {
+    const c = snap?.c ?? document.createElement('canvas');
+    if (c.width !== pw || c.height !== ph) {
+      c.width = pw;
+      c.height = ph;
+    }
+    const g = c.getContext('2d');
+    if (g) {
+      g.clearRect(0, 0, pw, ph);
+      g.drawImage(r.domElement, 0, 0);
+      snaps[kind] = { c, L, above, cssW, cssH, face: Math.cos(o.heading) < 0 ? -1 : 1, at: now };
+    }
+  }
+  return res;
+}
+
+/** WebGL is out: show the last good frame (mirrored to the current facing) instead of a placeholder box. */
+function drawSnap(ctx: CanvasRenderingContext2D, kind: MachineKind, o: MachinePose, res: MachineDrawResult): MachineDrawResult {
+  const sn = snaps[kind];
+  if (!sn) return res;
+  const k = o.lenPx / sn.L;
+  const w = sn.cssW * k;
+  const h = sn.cssH * k;
+  const top = o.groundY - sn.above * k + (o.vibY ?? 0);
+  const face = Math.cos(o.heading) < 0 ? -1 : 1;
+  ctx.save();
+  ctx.globalAlpha = o.alpha ?? 1;
+  ctx.translate(o.screenX, 0);
+  if (face !== sn.face) ctx.scale(-1, 1);
+  ctx.drawImage(sn.c, -w / 2, top, w, h);
   ctx.restore();
   res.ok = true;
   return res;

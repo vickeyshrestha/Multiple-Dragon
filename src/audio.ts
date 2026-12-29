@@ -31,9 +31,12 @@ const SFX = {
   thunder: '/audio/sfx/thunder.mp3',
   thunder2: '/audio/sfx/thunder2.mp3',
   rain: '/audio/sfx/rain.mp3',
+  dog: '/audio/sfx/dog.mp3',
+  cat: '/audio/sfx/cat.mp3',
+  metal: '/audio/sfx/metal_hit.mp3',
 } as const;
 /** recorded one-shots that start with dead air (or a soft whoosh) before the hit: played from the attack */
-const AudioEngineTrim = new Set<string>(Object.values(SFX).filter((u) => u !== SFX.rain));
+const AudioEngineTrim = new Set<string>([...Object.values(SFX).filter((u) => u !== SFX.rain), '/audio/go_speech.mp3']);
 const MUSIC: Record<MusicKey, { src: string; volume: number }> = {
   intro: { src: '/audio/intro.mp3', volume: 0.55 },
   stage1: { src: '/audio/bgm.mp3', volume: 0.42 },
@@ -623,6 +626,9 @@ export class SoundEngine {
       SFX.girlDead,
       SFX.thunder,
       SFX.thunder2,
+      SFX.dog,
+      SFX.cat,
+      SFX.metal,
       '/audio/police2.mp3',
       '/audio/khukri.wav',
       '/audio/khukriblood.wav',
@@ -730,7 +736,51 @@ export class SoundEngine {
 
   /** a human dies: the last breath as the body settles on the ground */
   playDeathVoice(female: boolean): void {
-    this.playSfxBuffer(female ? SFX.girlDead : SFX.menDead, 1.0);
+    this.playSfxBuffer(female ? SFX.girlDead : SFX.menDead, 1.5);
+  }
+
+  /** a hero's blow lands on steel (the excavator, the utility truck, the iron stalker, a car) */
+  playMetalHit(heavy = false): void {
+    this.playSpatial(SFX.metal, heavy ? 1.25 : 1.0, 0, 0.94 + Math.random() * 0.12);
+  }
+
+  /**
+   * A recorded street-animal call placed in the scene: pan -1..1 from where it is on screen, volume falling off with
+   * distance, and a slightly different pitch every time so repeats don't sound pasted (a small dog plays it higher).
+   */
+  playSpatial(url: string, volume: number, pan: number, rate = 1): void {
+    if (this.muted) return;
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    this.preloadSfx();
+    const go = (buf: AudioBuffer) => {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.value = rate;
+      const gain = ctx.createGain();
+      gain.gain.value = volume;
+      src.connect(gain);
+      let out: AudioNode = gain;
+      if (pan !== 0 && typeof ctx.createStereoPanner === 'function') {
+        const sp = ctx.createStereoPanner();
+        sp.pan.value = Math.max(-1, Math.min(1, pan));
+        gain.connect(sp);
+        out = sp;
+      }
+      out.connect(ctx.destination);
+      src.start(0, this.sfxLeadIn(url, buf));
+    };
+    const cached = this.voiceBuffers.get(url);
+    if (cached) go(cached);
+    else void this.getVoiceBuffer(url).then((b) => b && !this.muted && go(b));
+  }
+
+  /** a recorded dog bark / cat meow from a street animal at `pan`, `near` 0..1 (1 = right by the heroes) */
+  playAnimalCall(kind: 'bark' | 'yip' | 'meow', pan: number, near: number): void {
+    const v = 0.45 + 0.55 * Math.max(0, Math.min(1, near));
+    if (kind === 'meow') this.playSpatial(SFX.cat, 0.9 * v, pan, 0.95 + Math.random() * 0.1);
+    else if (kind === 'yip') this.playSpatial(SFX.dog, 0.8 * v, pan, 1.35 + Math.random() * 0.12); // dachshund: smaller, higher
+    else this.playSpatial(SFX.dog, 1.0 * v, pan, 0.92 + Math.random() * 0.12);
   }
 
   /** the music's current volume (0..1), so weather sounds can sit at the same level */

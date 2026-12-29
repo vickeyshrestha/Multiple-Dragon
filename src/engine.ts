@@ -16,7 +16,7 @@ import { chickenModelReady, drawChicken3D, ensureChickenModel, type ChickenKind 
 import { dragonModelReady, ensureDragonModel, renderDragon, unprojectDragonPoint, type DragonAnim, type DragonFrame } from './crystalDragon3d';
 import { ensureWindTree } from './windTree';
 import { brandLabel, ControllerBrand, detectControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
-import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank, HD_GOON, hdGoonFrame } from './sprites';
+import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank, HD_GOON, hdGoonFrame, hdGoonPoseScale } from './sprites';
 import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
 import { getPalaceLayer, PALACE_X } from './palace';
 import { pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, renderPokharaBackdrop, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
@@ -680,7 +680,13 @@ export class BeatEmUpEngine {
     isBoss: (e) => this.isBossType(e.type),
     spark: (x, y, text, color) => this.spawnSpark(x, y, text, color),
     sound: {
-      voice: (k) => this.sound.playPetVoice(k),
+      voice: (k, x) => {
+        if (x !== undefined && (k === 'bark' || k === 'yip' || k === 'meow')) {
+          const pan = ((x - this.cameraX) / this.viewW - 0.5) * 1.4;
+          const d = Math.min(...this.getAllPlayerEntries().map((e) => Math.abs(e.p.x - x)), 2000);
+          this.sound.playAnimalCall(k, pan, 1 - Math.min(1, d / 900));
+        } else this.sound.playPetVoice(k);
+      },
       cage: (broken) => this.sound.playCageHit(broken),
       hit: () => this.playCallbackHit(),
     },
@@ -6250,6 +6256,7 @@ export class BeatEmUpEngine {
           brk.hp = Math.max(0, brk.hp - (ball.isBicycle ? 3 : 2));
           brk.hitFlash = 0.16;
           this.sound.playSoccerHit();
+          if (brk.type === 'car') this.sound.playMetalHit(brk.hp <= 0);
           this.screenShake = Math.max(this.screenShake, brk.hp <= 0 ? 10 : 5);
           this.spawnSpark(ball.x, ball.z - 40, brk.hp <= 0 ? 'SMASH!' : 'THUD!', '#fb923c');
           if (brk.hp <= 0) {
@@ -6343,7 +6350,7 @@ export class BeatEmUpEngine {
       this.stalker.hurt(dmg);
       en.hitFlash = isKnockdown ? 0.16 : 0.08;
       this.sound.playSoccerHit();
-      this.sound.playMetalClang();
+      this.sound.playMetalHit(false);
       this.screenShake = Math.max(this.screenShake, isKnockdown ? 8 : 3);
       this.vibratePlayerPad(p, isKnockdown ? 0.55 : 0.2, 0.7, isKnockdown ? 120 : 60);
       const hl = this.stalker.halfX(en.z);
@@ -6752,7 +6759,8 @@ export class BeatEmUpEngine {
   private strikeCtx: { p: Player; fighter: FighterId; t: number } | null = null;
   /** an enemy's kick is the hit being applied (damagePlayer plays the kick impact instead of the punch) */
   private incomingKick = false;
-  private lastDeathVoice = -9;
+  /** last time each death voice played (men / women), so two goons dying together still both cry out */
+  private lastDeathVoice = { m: -9, f: -9 };
 
   /** impact sound for a hero's move: punch, kick, jump kick, jump punch (Manoj's kicks thump like his football) */
   private playStrikeSfx(p: Player, fighter: FighterId, heavy: boolean): void {
@@ -6776,8 +6784,9 @@ export class BeatEmUpEngine {
     const female = type === 'kala' || type === 'rekha' || type === 'kalyani' || type === 'champa';
     const male = type === 'hero' || type === 'thug1' || type === 'thug2' || type === 'thug3' || type === 'punk' || type === 'gunner' || type === 'vickey' || type === 'bhim';
     if (!female && !male) return;
-    if (this.elapsed - this.lastDeathVoice < 0.35) return;
-    this.lastDeathVoice = this.elapsed;
+    const k = female ? 'f' : 'm';
+    if (this.elapsed - this.lastDeathVoice[k] < 0.2) return;
+    this.lastDeathVoice[k] = this.elapsed;
     this.sound.playDeathVoice(female);
   }
 
@@ -6852,7 +6861,7 @@ export class BeatEmUpEngine {
       brk.hp = Math.max(0, brk.hp - hitPower);
       brk.hitFlash = 0.14;
       if (brk.type === 'car') {
-        this.playStrikeSfx(p, fighter, brk.hp <= 0 || isFinisher);
+        this.sound.playMetalHit(brk.hp <= 0 || isFinisher);
         if (brk.hp <= 0) this.sound.playSlam();
       } else {
         this.playStrikeSfx(p, fighter, brk.hp <= 0);
@@ -10374,7 +10383,7 @@ export class BeatEmUpEngine {
     p.score += light ? 10 : 40;
     p.specialCharge = Math.min(100, p.specialCharge + (light ? 3 : 8));
     const heavy = isFinisher || isSpecial || p.state === 'punch3';
-    this.sound.playMetalClang();
+    this.sound.playMetalHit(heavy);
     if (heavy) this.sound.playPunch(true);
     this.screenShake = heavy ? 7 : 3;
     this.vibratePlayerPad(p, heavy ? 0.55 : 0.2, heavy ? 0.75 : 0.35, heavy ? 120 : 60);
@@ -11444,8 +11453,7 @@ export class BeatEmUpEngine {
     en.hitFlash = heavy ? 0.16 : 0.08;
     mb.lastHitter = p.id;
     mb.rollV += (heavy ? 1.6 : 0.6) * (p.x < en.x ? 1 : -1);
-    this.sound.playMetalClang();
-    if (heavy) this.sound.playPunch(true);
+    this.sound.playMetalHit(heavy); // recorded steel impact (heavier on finishers / specials)
     this.screenShake = Math.max(this.screenShake, heavy ? 6 : 3);
     if (en.hp <= 0) {
       p.koCount++;
@@ -16735,7 +16743,7 @@ export class BeatEmUpEngine {
                       : 1.26;
       baseScale = this.sprites.getStandardHumanScale(refFrame, fallbackScale) * (en.type === 'thug2' ? 1.06 : 1); // the Heavyweight stands a head taller
     }
-    const scale = baseScale * ds;
+    const scale = baseScale * ds * (HD_GOON[en.type] ? hdGoonPoseScale(fname) : 1);
     const walkBob = en.state === 'walk' ? Math.abs(Math.sin(en.animTime * 11)) * -4 : 0;
     const attackOffset =
       en.state === 'punch' ? en.facing * 14 * ds : en.state === 'windup' ? -en.facing * 6 * ds : 0;
