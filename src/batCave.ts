@@ -138,3 +138,31 @@ export function drawBatFlock(ctx: CanvasRenderingContext2D, x: number, y: number
   }
   return true;
 }
+
+/** `n` fruit bats looping around a roofline (centre cx, cy; radii rx, ry), each on its own orbit and speed, turned the
+ * way it flies: the Bat Cave's colony out hunting over the neighbouring buildings. False until the atlas loads. */
+export function drawBatsCircling(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number, time: number, n: number, seed: number): boolean {
+  const img = getPreloadedImage(BAT_CAVE_URL);
+  if (!img) return false;
+  for (let i = 0; i < n; i++) {
+    const k0 = seed * 7 + i * 13;
+    const depth = 0.75 + ((k0 * 37) % 11) / 40; // 0.75 .. 1.0
+    const dir = (k0 % 2) * 2 - 1;
+    const speed = (0.55 + ((k0 * 17) % 7) * 0.08) * dir;
+    const a = time * speed + k0 * 0.9;
+    const orx = rx * (0.6 + ((k0 * 5) % 9) / 20);
+    const ory = ry * (0.7 + ((k0 * 3) % 7) / 15);
+    const bx = cx + Math.cos(a) * orx;
+    const by = cy + Math.sin(a) * ory + Math.sin(time * 4.1 + k0) * 5;
+    const vx = -Math.sin(a) * speed; // the way it is heading
+    const k = Math.floor(time * (13 + depth * 4) + k0) % FLY.length;
+    const f = FLY[k];
+    const s = (BAT_W * depth) / f[2];
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.scale((vx >= 0 ? 1 : -1) * s, s);
+    blit(ctx, img, f, 40 - FLY_NOSE[k][0], -FLY_NOSE[k][1], f[2], f[3]);
+    ctx.restore();
+  }
+  return true;
+}

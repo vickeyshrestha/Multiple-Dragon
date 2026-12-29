@@ -1,3 +1,4 @@
+import { CROWD, drawCrowdPerson } from './spriteCrowd';
 import { drawSilhouetteShadow } from './sprites';
 import { getPreloadedImage } from './texturePreload';
 import { getGraphicsSettings } from './graphicsSettings';
@@ -255,6 +256,8 @@ function drawPaddyGround(
   }
   ctx.restore();
 }
+
+const CHITWAN_TOURISTS = ['trekker_couple', 'map_backpacker', 'backpacker_woman', 'indian_tourist'];
 
 export function renderChitwanStage(
   ctx: CanvasRenderingContext2D,
@@ -661,6 +664,14 @@ export function renderChitwanStage(
       const seq = [0, 0, 1, 2, 3, 2, 1, 0];
       npcImg = animals.tharuChildFrames[seq[Math.floor(cycle)]];
       npcH = 62;
+    }
+
+    // Now and then a tourist on safari stops by the fence too (not many: it is the Tharu villagers' road)
+    if (((s % 6) + 6) % 6 === 3) {
+      const who = CHITWAN_TOURISTS[((Math.floor(s / 6) % CHITWAN_TOURISTS.length) + CHITWAN_TOURISTS.length) % CHITWAN_TOURISTS.length];
+      const twx = s * segW + 445;
+      const tsx = twx - cameraX;
+      drawCrowdPerson(ctx, who, tsx, topAt(twx) - 14, (84 * CROWD[who].units) / 66, elapsed, Math.abs(s), tsx < viewW / 2);
     }
 
     if (npcImg) {

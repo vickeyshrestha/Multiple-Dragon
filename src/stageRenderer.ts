@@ -7,7 +7,8 @@ import { GlowColorKey, stampAdditiveGlow } from './sprites';
 import { getGraphicsSettings } from './graphicsSettings';
 import { drawPalace, PALACE_X } from './palace';
 import { drawKtmCity } from './ktmCityscape';
-import { batCaveHalfWidth, drawBatCaveArt } from './batCave';
+import { batCaveHalfWidth, drawBatCaveArt, drawBatsCircling } from './batCave';
+import { CROWD, drawCrowdPerson } from './spriteCrowd';
 import { drawNewariHouse, eavesLine, HOUSES, type HouseKind } from './newariHouses';
 import { fillTexturedWall, wallTexForIndex, type WallTex } from './wallTextures';
 
@@ -431,6 +432,54 @@ function drawKtmNpcs(ctx: CanvasRenderingContext2D, cameraX: number, time: numbe
     ctx.restore();
     if (n.counter) drawNpcCounter(ctx, sx, groundY, bottom - fullH * 0.08, Math.max(22, drawW * 0.62), n.counter);
   }
+  drawStreetCrowd(ctx, KTM_TOURISTS, cameraX, time, viewW, groundY);
+}
+
+interface StreetPerson {
+  x: number;
+  name: string;
+}
+
+/** Stage 2-1 (and the start of 3-1): who stands where along Lakeside, each by the place they belong */
+const PKR_PEOPLE: StreetPerson[] = [
+  { x: 250, name: 'momo_vendor' }, // outside the momo house
+  { x: 780, name: 'gurung_grandma' },
+  { x: 1090, name: 'boatman' }, // Fewa Boat Rentals
+  { x: 1230, name: 'paraglider' }, // down from Sarangkot
+  { x: 1450, name: 'backpacker_man' },
+  { x: 1900, name: 'backpacker_woman' },
+  { x: 2060, name: 'college_girl' }, // filming the street musicians
+  { x: 2440, name: 'hippie' }, // drum in hand, by the musicians
+  { x: 2580, name: 'sherpa_guide' }, // outside the hotel...
+  { x: 3110, name: 'porter' }, // ...with his trekking group's bags
+  { x: 3330, name: 'map_backpacker' }, // found the Bat Cave
+  { x: 4330, name: 'magar_woman' }, // on her way past the cafe with her doko basket
+  { x: 4470, name: 'selfie_tourist' }, // Lakeside cafe
+  { x: 4980, name: 'teen' },
+  { x: 5090, name: 'gurkha' }, // by the flag
+  { x: 5260, name: 'schoolboys' }, // the sweet shop
+  { x: 5800, name: 'tibetan_grandma' },
+  { x: 5980, name: 'monk' },
+  { x: 6450, name: 'trekker_couple' }, // Pokhara bakery
+  { x: 7120, name: 'indian_tourist' }, // Annapurna souvenirs
+];
+
+/** a few tourists in Kathmandu too (not too many: it is the locals' street) */
+const KTM_TOURISTS: StreetPerson[] = [
+  { x: 2700, name: 'backpacker_man' },
+  { x: 4660, name: 'selfie_tourist' },
+  { x: 6050, name: 'indian_tourist' },
+];
+
+/** life-size photo bystanders on the back of the pavement, turned toward the fight and livelier when it comes close */
+function drawStreetCrowd(ctx: CanvasRenderingContext2D, people: StreetPerson[], cameraX: number, time: number, viewW: number, ground: number): void {
+  for (let i = 0; i < people.length; i++) {
+    const n = people[i];
+    const sx = n.x - cameraX;
+    if (sx < -160 || sx > viewW + 160) continue;
+    const excited = time < crowdExcite.until && Math.abs(crowdExcite.x - n.x) < 900;
+    drawCrowdPerson(ctx, n.name, sx, ground, CROWD[n.name].units * KTM_NPC_SCALE, time, n.x % 97, stageFocusX >= n.x, excited);
+  }
 }
 
 /** Waist-high prop in front of a waist-up NPC: wooden chiya stall or low Newari brick ledge. */
@@ -482,8 +531,10 @@ const HOUSE_SCALE = 1.9;
 /** a scaled shop spans about this far left / right of its x (street lamps keep clear of it) */
 const HOUSE_SPAN = { left: 110, right: 330 };
 
-/** Pokhara's two bat caves (world x of their centres), in the gaps between the real-size shops */
-const BAT_CAVES = [3190, 1356];
+/** Pokhara's Bat Cave (world x of its centre): one only, in open ground between the hotel and the cafe */
+const BAT_CAVES = [3588];
+/** roofs the cave's bats circle (world x of the building centre, seed): the hotel left of it and the cafe right of it */
+const BAT_ROOSTS: Array<[number, number]> = [[2748, 1], [4428, 2]];
 
 /** a painted shop drawn at real scale around its centre `cx` */
 function drawScaledHouse(ctx: CanvasRenderingContext2D, cx: number, base: number, draw: () => boolean): boolean {
@@ -1546,7 +1597,6 @@ function drawPokharaLakeside(
     { x: 980, kind: 'lakeBoats', w: 220, h: 110, sign: 'FEWA BOAT RENTALS', wall: '#075985', awning: '#38bdf8' },
     { x: 1780, kind: 'lakeTea', w: 240, h: 122, sign: 'चिया पसल', wall: '#14532d', awning: '#fb923c' },
     { x: 2640, kind: 'lakeHotel', w: 225, h: 114, sign: 'होटल नेपाल', wall: '#581c87', awning: '#fde047' },
-    { x: 3520, kind: 'lakeGrocery', w: 240, h: 120, sign: 'किराना पसल', wall: '#7f1d1d', awning: '#22c55e' },
     { x: 4320, kind: 'lakeCafe', w: 230, h: 116, sign: 'LAKESIDE CAFE & MOMOS', wall: '#1e3a8a', awning: '#facc15' },
     { x: 5300, kind: 'lakeSweets', w: 235, h: 118, sign: 'मिठाई पसल', wall: '#3b0764', awning: '#ec4899' },
     { x: 6350, kind: 'lakeBakery', w: 230, h: 115, sign: 'POKHARA BAKERY', wall: '#14532d', awning: '#fde047' },
@@ -1578,6 +1628,15 @@ function drawPokharaLakeside(
     drawNepaliShop(ctx, sx, base, s.sign, s.wall, s.awning, time, true, wallTexForIndex(i));
   });
 
+  // The Bat Cave's colony out over its neighbours: bats looping round the hotel roof before the cave and the cafe after it
+  if (!ciyaTower) {
+    for (const [wx, seed] of BAT_ROOSTS) {
+      const cx = wx - cameraX;
+      if (cx < -320 || cx > viewW + 320) continue;
+      drawBatsCircling(ctx, cx, base - 300, 250, 60, time, 5, seed);
+    }
+  }
+
   // Ground-mounted Nepal National Flagpoles along Pokhara promenade (anchored with stone base)
   [180, 1280, 2480, 3920, 5120].forEach((fxWorld) => {
     const fx = fxWorld - cameraX;
@@ -1600,6 +1659,9 @@ function drawPokharaLakeside(
       drawSidewalkProp(ctx, lx + 46, base + 2, 'bollard');
     }
   }
+
+  // Lakeside bystanders: Pokhara locals going about their evening, and the trekkers and tourists of Lakeside
+  drawStreetCrowd(ctx, ciyaTower ? PKR_PEOPLE.filter((n) => n.x < 780 || n.x > 1180) : PKR_PEOPLE, cameraX, time, viewW, base + 4);
 
   // Street musicians along Lakeside (guitar duo on cajons + saxophone)
   [2240, 4760].forEach((dxWorld) => {
