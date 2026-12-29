@@ -16,7 +16,7 @@ import { chickenModelReady, drawChicken3D, ensureChickenModel, type ChickenKind 
 import { dragonModelReady, ensureDragonModel, renderDragon, unprojectDragonPoint, type DragonAnim, type DragonFrame } from './crystalDragon3d';
 import { ensureWindTree } from './windTree';
 import { brandLabel, ControllerBrand, detectControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
-import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank, HD_GOON, hdGoonFrame, hdGoonPoseScale } from './sprites';
+import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank, HD_GOON, hdGoonFrame, hdGoonPoseScale, SAROJ_ATTACK_DUR, SAROJ_LAND_T } from './sprites';
 import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
 import { getPalaceLayer, PALACE_X } from './palace';
 import { pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, renderPokharaBackdrop, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
@@ -3491,6 +3491,7 @@ export class BeatEmUpEngine {
       return;
     }
 
+    p.whirl = false; // the kick button is the plain high side kick (sheet 5)
     p.state = 'kick';
     p.stateTimer = 0.34;
     p.animTime = 0;
@@ -3536,14 +3537,19 @@ export class BeatEmUpEngine {
 
     const states = ['punch1', 'punch2', 'punch3', 'kick'] as const;
     p.state = states[p.comboStep];
+    // Saroj's 4th chain hit is his spinning Dragon Whirlwind (sheet 8), his 3rd a full rising uppercut
+    p.whirl = fighter === 'saroj' && p.state === 'kick';
+    p.whirlReset = false;
     p.stateTimer =
-      p.state === 'kick'
-        ? 0.34
-        : p.state === 'punch3' && (fighter === 'striker' || fighter === 'khukuri')
-          ? 0.36
-          : fighter === 'khukuri'
-            ? 0.26
-            : 0.24;
+      p.whirl
+        ? SAROJ_ATTACK_DUR.whirl
+        : p.state === 'kick'
+          ? 0.34
+          : p.state === 'punch3' && (fighter === 'striker' || fighter === 'khukuri' || fighter === 'saroj')
+            ? 0.36
+            : fighter === 'khukuri'
+              ? 0.26
+              : 0.24;
     p.animTime = 0;
     p.comboWindow = 0.55;
     p.attackHitIds.clear();
@@ -6456,6 +6462,11 @@ export class BeatEmUpEngine {
     if (p.hitFlash > 0) p.hitFlash -= dt;
     if (p.comboWindow > 0) p.comboWindow -= dt;
     p.specialCharge = Math.min(100, p.specialCharge + dt * 5.5);
+    // HD hero animation clocks (landing squash, block flinch / release, standing-idle time for the look-around)
+    if (p.landT) p.landT = Math.max(0, p.landT - dt);
+    if (p.blockHitT) p.blockHitT = Math.max(0, p.blockHitT - dt);
+    if (p.blockOutT) p.blockOutT = Math.max(0, p.blockOutT - dt);
+    p.idleFor = p.state === 'idle' && p.yOffset === 0 ? (p.idleFor ?? 0) + dt : 0;
 
     // Airborne physics
     if (p.yOffset < 0 || p.vy !== 0) {
@@ -6495,6 +6506,7 @@ export class BeatEmUpEngine {
         if (p.state === 'airAttack' || p.state === 'airPunch') {
           p.state = 'idle';
         }
+        if (p.state === 'idle' || p.state === 'walk') p.landT = SAROJ_LAND_T;
         if (this.isInChitwanRiver(p.x, p.z)) {
           this.spawnRiverSplash(p.x, p.z, 10);
         }
@@ -6515,7 +6527,7 @@ export class BeatEmUpEngine {
             return;
           }
           p.state = 'recovery';
-          p.stateTimer = 0.42;
+          p.stateTimer = 0.5;
           p.invulnTimer = 1.1;
         } else {
           p.state = 'idle';
@@ -6629,17 +6641,19 @@ export class BeatEmUpEngine {
 
     const bossVictoryWave = this.waves.find((w) => w.spawned && !w.cleared);
     if (bossVictoryWave?.isBoss && bossVictoryWave.bossKind !== 'mini' && (this.enemies.find((e) => this.isBossType(e.type))?.hp ?? 1) <= 0) {
-      if (this.selectedFighter === 'striker' && this.player.yOffset === 0 && ['idle', 'walk'].includes(this.player.state)) {
+      if ((this.selectedFighter === 'striker' || this.selectedFighter === 'saroj') && this.player.yOffset === 0 && ['idle', 'walk'].includes(this.player.state)) {
         this.player.state = 'victory';
+        this.player.animTime = 0;
       }
-      if (this.player2 && this.p2Fighter === 'striker' && this.player2.yOffset === 0 && ['idle', 'walk'].includes(this.player2.state)) {
+      if (this.player2 && (this.p2Fighter === 'striker' || this.p2Fighter === 'saroj') && this.player2.yOffset === 0 && ['idle', 'walk'].includes(this.player2.state)) {
         this.player2.state = 'victory';
+        this.player2.animTime = 0;
       }
     }
     const checkFighter = slot ? slot.fighter : isP2 ? this.p2Fighter : this.selectedFighter;
     // Khukuri fighter also supports Shift block & boss victory pose
     if (
-      (checkFighter === 'striker' || checkFighter === 'khukuri') &&
+      (checkFighter === 'striker' || checkFighter === 'khukuri' || checkFighter === 'saroj') &&
       !isP2 &&
       p.yOffset === 0 &&
       ['idle', 'walk', 'block'].includes(p.state) &&
@@ -6648,6 +6662,7 @@ export class BeatEmUpEngine {
       p.state = 'block';
     } else if (p.state === 'block' && !this.keys.has('ShiftLeft') && !this.keys.has('ShiftRight')) {
       p.state = 'idle';
+      p.blockOutT = 0.09;
     }
     // Check player attack hitboxes (striker's kicks/aerials deal damage through the physical ball!)
     if (['punch1', 'punch2', 'punch3', 'kick', 'airAttack', 'airPunch', 'special'].includes(p.state)) {
@@ -6790,6 +6805,41 @@ export class BeatEmUpEngine {
     this.sound.playDeathVoice(female);
   }
 
+  /**
+   * Saroj's measured strike boxes (game px from his body centre to the striking fist / boot on the HD frames, plus ~20 px
+   * for the target's body) and the part of each move that can connect: null while winding up or recovering.
+   * jab / cross: arm out on frames 3-5 of 6; uppercut: frames 5-8 of 12; side kick: frames 5-8; Dragon Whirlwind: the two
+   * spinning kicks and the palm strike (each target can be hit again by the palm); air attacks: from the extension on.
+   */
+  private sarojHitbox(p: Player): number | null {
+    const D = SAROJ_ATTACK_DUR;
+    const win = (dur: number, a: number, b: number) => {
+      const k = p.animTime / dur;
+      return k >= a && k <= b;
+    };
+    switch (p.state) {
+      case 'punch1':
+        return win(D.punch1, 0.33, 0.84) ? 95 : null;
+      case 'punch2':
+        return win(D.punch2, 0.33, 0.84) ? 95 : null;
+      case 'punch3':
+        return win(D.punch3, 0.33, 0.67) ? 78 : null;
+      case 'kick':
+        if (!p.whirl) return win(D.kick, 0.33, 0.7) ? 115 : null;
+        if (!p.whirlReset && p.animTime / D.whirl >= 0.74) {
+          p.whirlReset = true;
+          p.attackHitIds.clear(); // the closing palm strike lands as its own hit
+        }
+        return win(D.whirl, 0.38, 0.95) ? 112 : null;
+      case 'airAttack':
+        return p.animTime / D.airAttack >= 0.3 ? 135 : null;
+      case 'airPunch':
+        return p.animTime / D.airPunch >= 0.3 ? 100 : null;
+      default:
+        return 92;
+    }
+  }
+
   private checkPlayerHits(p: Player = this.player, fighter: FighterId = this.selectedFighter): void {
     this.strikeCtx = { p, fighter, t: this.elapsed };
     const isP2 = p.id === 'player2';
@@ -6810,7 +6860,13 @@ export class BeatEmUpEngine {
       ];
     }
     const isFinisher = p.state === 'kick' || p.state === 'airAttack' || p.state === 'airPunch';
-    const reach = (fighter === 'kiran' ? 98 : 92) + (isSpecial ? 55 : 0);
+    let reach = (fighter === 'kiran' ? 98 : 92) + (isSpecial ? 55 : 0);
+    if (fighter === 'saroj' && !isSpecial) {
+      // HD Saroj: each strike connects only on its impact frames, as far as the fist / boot actually reaches
+      const hb = this.sarojHitbox(p);
+      if (!hb) return;
+      reach = hb;
+    }
     const baseDmg =
       isKhukuriSlash
         ? p.state === 'punch1'
@@ -8931,6 +8987,7 @@ export class BeatEmUpEngine {
       const chip = Math.max(2, Math.floor(amount * 0.25));
       p.hp = Math.max(1, p.hp - chip);
       p.vx = dir * 90;
+      p.blockHitT = 0.18;
       this.sound.playPunch(false);
       this.spawnSpark(p.x + p.facing * 20, p.z - 105, `BLOCK -${chip}`, '#38bdf8');
       return;
@@ -8944,6 +9001,8 @@ export class BeatEmUpEngine {
       p.kdMeter = (p.kdMeter ?? 0) + (byKick ? 1.5 : 1);
       if (p.kdMeter >= 4) knockdown = true;
     }
+    // hit reaction (HD heroes): reeling stagger once the knockdown meter is close to full, else face or stomach
+    p.hurtVar = (p.kdMeter ?? 0) >= 2.5 ? 2 : byKick ? 1 : Math.random() < 0.5 ? 0 : 1;
     if (knockdown) p.kdMeter = 0;
     if (byKick) this.sound.playKick(knockdown);
     else this.sound.playPunch(knockdown);
@@ -16493,7 +16552,15 @@ export class BeatEmUpEngine {
     tagLabel = isExtra ? 'P2' : 'P1',
     tagColor = isExtra ? '#38bdf8' : '#facc15'
   ): void {
-    const fname = this.sprites.getPlayerFrame(p.state, p.animTime, p.yOffset < 0, p.vy, fighter, p.soccerKickStep);
+    const fname = this.sprites.getPlayerFrame(p.state, p.animTime, p.yOffset < 0, p.vy, fighter, p.soccerKickStep, {
+      idleFor: p.idleFor ?? 0,
+      landT: p.landT ?? 0,
+      blockHitT: p.blockHitT ?? 0,
+      blockOutT: p.blockOutT ?? 0,
+      hurtVar: p.hurtVar ?? 0,
+      whirl: !!p.whirl,
+      dead: p.hp <= 0,
+    });
     const img = this.sprites.getClean(fname);
     if (!img) return;
 
@@ -16505,8 +16572,8 @@ export class BeatEmUpEngine {
           ? 'striker/striker_01.png'
           : fighter === 'khukuri'
             ? 'khukuri/khukuri_01.png'
-            : 'saroj_01.png';
-    const fallbackScale = fighter === 'striker' ? 0.82 : fighter === 'khukuri' ? 0.48 : 1.28;
+            : 'saroj_hd/s01_01.webp'; // HD guard stance = standard human height
+    const fallbackScale = fighter === 'striker' ? 0.82 : fighter === 'khukuri' ? 0.48 : 0.458;
     const scale = this.sprites.getStandardHumanScale(refFrame, fallbackScale) * ds;
     const walkBob =
       p.state === 'walk' && p.yOffset === 0 && fighter !== 'saroj' && fighter !== 'kiran'

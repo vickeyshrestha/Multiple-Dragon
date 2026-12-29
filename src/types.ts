@@ -140,6 +140,15 @@ export interface Fighter {
   /** Streets of Rage stagger: hits taken in a quick run; enough of them floors the hero (decays after a pause) */
   kdMeter?: number;
   kdLastHit?: number;
+  /** HD hero animation helpers (Saroj): seconds standing idle, landing squash, block hit / release, hurt kind, and the
+   *  combo-finisher flag (the 4th punch-chain hit is his spinning Dragon Whirlwind instead of the plain side kick) */
+  idleFor?: number;
+  landT?: number;
+  blockHitT?: number;
+  blockOutT?: number;
+  hurtVar?: 0 | 1 | 2;
+  whirl?: boolean;
+  whirlReset?: boolean;
   hitFlash: number;
 }
 

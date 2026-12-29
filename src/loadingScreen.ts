@@ -32,10 +32,10 @@ export const LOADING_HEROES: ReadonlyArray<{ id: FighterId; name: string; color:
 ];
 const pad = (n: number) => String(n).padStart(2, '0');
 const RUN: Record<FighterId, { files: string[]; fps: number; h: number }> = {
-  saroj: { files: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `saroj_walk/saroj_walk_${pad(n)}`), fps: 13, h: 104 },
-  kiran: { files: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `kiran_walk/kiran_walk_${pad(n)}`), fps: 13, h: 104 },
-  striker: { files: [7, 8, 9, 10, 11, 12].map((n) => `striker/striker_${pad(n)}`), fps: 12, h: 124 },
-  khukuri: { files: [31, 32, 33, 34, 35, 36, 37, 38].map((n) => `khukuri/khukuri_${pad(n)}`), fps: 14, h: 106 },
+  saroj: { files: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => `saroj_hd/s02_${pad(n)}.webp`), fps: 16, h: 104 },
+  kiran: { files: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `kiran_walk/kiran_walk_${pad(n)}.png`), fps: 13, h: 104 },
+  striker: { files: [7, 8, 9, 10, 11, 12].map((n) => `striker/striker_${pad(n)}.png`), fps: 12, h: 124 },
+  khukuri: { files: [31, 32, 33, 34, 35, 36, 37, 38].map((n) => `khukuri/khukuri_${pad(n)}.png`), fps: 14, h: 106 },
 };
 
 const pictures = new Map<string, HTMLImageElement>();
@@ -89,7 +89,7 @@ export class LoadingView {
     picture('/select/loading_heroes.webp');
     picture('/sprites/props/prop_momo.png');
     picture('/sprites/props/prop_momo_plate.png');
-    for (const f of RUN[hero].files) picture(`/sprites/${f}.png`);
+    for (const f of RUN[hero].files) picture(`/sprites/${f}`);
   }
 
   /** `shown` = 0..1 along the bar, `leave` = 0..1 while the page is wiped away at the end. */
@@ -406,7 +406,7 @@ export class LoadingView {
     }
     // the hero
     const run = RUN[hero];
-    const img = picture(`/sprites/${run.files[Math.floor(t * run.fps) % run.files.length]}.png`);
+    const img = picture(`/sprites/${run.files[Math.floor(t * run.fps) % run.files.length]}`);
     if (img) {
       const iw = (img.naturalWidth / img.naturalHeight) * run.h;
       // a glow in his colour, so that he stands out from the dark

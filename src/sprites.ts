@@ -18,6 +18,91 @@ export const HD_GOON: Partial<Record<EnemyType, string>> = {
 };
 /** seconds at the end of a live knockdown spent getting up (matches the engine's GETUP_TIME) */
 const HD_GETUP = 0.42;
+/** what the HD hero sheets need beyond state + animTime (kept on the Player by the engine) */
+export interface HeroAnimCtx {
+  idleFor: number;
+  landT: number;
+  blockHitT: number;
+  blockOutT: number;
+  hurtVar: 0 | 1 | 2;
+  whirl: boolean;
+  dead: boolean;
+}
+
+/** Saroj HD sheets (public/sprites/saroj_hd): sNN_FF = sheet NN frame FF, mNN = master turnaround views */
+const sj = (sheet: number, f: number) => `saroj_hd/s${String(sheet).padStart(2, '0')}_${String(f).padStart(2, '0')}.webp`;
+/** frame `first + i` of a sheet, i stepping through `count` frames evenly over `dur` seconds (holds the last) */
+const sjRun = (sheet: number, first: number, count: number, t: number, dur: number) =>
+  sj(sheet, first + Math.min(count - 1, Math.floor((Math.max(0, t) / dur) * count)));
+/** seconds each Saroj attack lasts (the engine's state timers): the frame sequences are timed to these */
+/** landing squash length (impact, deep crouch, rising, settling into the guard) */
+export const SAROJ_LAND_T = 0.22;
+export const SAROJ_ATTACK_DUR = { punch1: 0.24, punch2: 0.24, punch3: 0.36, kick: 0.34, whirl: 0.5, airAttack: 0.36, airPunch: 0.36 };
+/** guard -> relaxed -> looks at you -> scans the street -> turns away -> back into the guard (after 6 s idle, every 10 s) */
+const SAROJ_LOOK = ['m06', 'm05', 'm02', 'm01', 'm01', 'm02', 'm03', 'm04', 'm04', 'm03', 'm02', 'm05'];
+
+export const SAROJ_HD_FILES: string[] = [
+  ...Array.from({ length: 12 * 12 }, (_, i) => sj(Math.floor(i / 12) + 1, (i % 12) + 1)),
+  ...[1, 2, 3, 4, 5, 6].map((n) => `saroj_hd/m0${n}.webp`),
+];
+
+function sarojHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c: HeroAnimCtx): string {
+  const D = SAROJ_ATTACK_DUR;
+  if (state === 'airAttack') return sjRun(7, 1, 6, t, D.airAttack); // flying side kick
+  if (state === 'airPunch') return sjRun(7, 7, 6, t, D.airPunch); // diving air punch
+  if (air && state !== 'falling' && state !== 'hurt' && state !== 'down') {
+    // the jump arc by vertical speed: burst off the ground, tuck to the apex, legs reaching for the landing
+    if (vy < -600) return sj(6, 2);
+    if (vy < -560) return sj(6, 3);
+    if (vy < -400) return sj(6, 4);
+    if (vy < -220) return sj(6, 5);
+    if (vy < 120) return sj(6, 6);
+    if (vy < 300) return sj(6, 7);
+    if (vy < 460) return sj(6, 8);
+    return sj(6, 9);
+  }
+  switch (state) {
+    case 'idle': {
+      if (c.blockOutT > 0) return sj(1, 12); // arms coming down out of the block
+      if (c.landT > 0) return sj(6, [10, 11, 12, 1][Math.min(3, Math.floor((SAROJ_LAND_T - c.landT) / 0.055))]); // landing squash
+      const cyc = c.idleFor % 10;
+      if (c.idleFor > 6 && cyc >= 6) return `saroj_hd/${SAROJ_LOOK[Math.min(11, Math.floor(((cyc - 6) / 4) * 12))]}.webp`;
+      return sj(1, (Math.floor(t * 8) % 8) + 1); // breathing / bouncing guard
+    }
+    case 'walk':
+      if (c.landT > 0) return sj(6, 12);
+      return sj(2, (Math.floor(t * 16) % 12) + 1);
+    case 'block':
+      if (c.blockHitT > 0) return sj(1, 11);
+      return t < 0.06 ? sj(1, 9) : sj(1, 10);
+    case 'punch1':
+      return sjRun(3, 1, 6, t, D.punch1); // jab
+    case 'punch2':
+      return sjRun(3, 7, 6, t, D.punch2); // cross
+    case 'punch3':
+      return sjRun(4, 1, 12, t, D.punch3); // rising uppercut
+    case 'kick':
+      return c.whirl ? sjRun(8, 1, 12, t, D.whirl) : sjRun(5, 1, 12, t, D.kick);
+    case 'special':
+      return sjRun(8, 1, 12, t, D.whirl);
+    case 'hurt':
+      return c.hurtVar === 2 ? sjRun(9, 7, 6, t, 0.26) : c.hurtVar === 1 ? sjRun(9, 4, 3, t, 0.26) : sjRun(9, 1, 3, t, 0.26);
+    case 'falling':
+      return sjRun(10, 1, 9, t, 0.38); // launched, airborne, slams down, bounces, slides
+    case 'down':
+      return c.dead ? sj(10, 12) : sj(10, 10 + (Math.floor(t * 2.5) % 2)); // groaning on his back / knocked out
+    case 'recovery':
+      return sjRun(11, 1, 12, t, 0.5);
+    case 'victory': {
+      // fist pump, a smile, dusts the jacket, straightens the collar, then arms crossed
+      const seq = [0.14, 0.3, 0.46, 0.6, 0.8, 1.15, 1.5, 1.7, 2.0, 2.35, 2.7];
+      const i = seq.findIndex((s) => t < s);
+      return i >= 0 ? sj(12, i + 1) : sj(12, 11 + (Math.floor((t - 2.7) / 0.7) % 2));
+    }
+  }
+  return sj(1, 1);
+}
+
 export function hdGoonFrame(id: string, n: number): string {
   return `goons/${id}/${id}_${String(n).padStart(2, '0')}.webp`;
 }
@@ -492,6 +577,7 @@ export class SpriteBank {
   async loadAll(): Promise<void> {
     const files: string[] = ['enemy_01_punch.png', 'saroj_air_punch.png', 'boss_alien_dead.png', 'bg_pokhara_night.png'];
     for (let i = 1; i <= 19; i++) files.push(`saroj_${String(i).padStart(2, '0')}.png`);
+    files.push(...SAROJ_HD_FILES);
     for (let i = 1; i <= 30; i++) files.push(`kiran/kiran_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 72; i++) files.push(`striker/striker_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 38; i++) files.push(`khukuri/khukuri_${String(i).padStart(2, '0')}.png`);
@@ -806,8 +892,10 @@ export class SpriteBank {
     isAirborne: boolean,
     vy = 0,
     fighter: FighterId = 'saroj',
-    soccerKickStep = 0
+    soccerKickStep = 0,
+    hd?: HeroAnimCtx
   ): string {
+    if (fighter === 'saroj' && hd) return sarojHdFrame(state, animTime, isAirborne, vy, hd);
     if (fighter === 'kiran') {
       return this.getKiranFrame(state, animTime, isAirborne, vy);
     }
