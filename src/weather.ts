@@ -70,6 +70,8 @@ export class WeatherSystem {
   public groundY: number;
   public enabled: boolean;
   public preset: WeatherPreset = 'sunny';
+  /** a clear night (Stage 3-1): the 'sunny' preset's light clouds without its sun glow, rays and dust motes */
+  public clearNight = false;
   private lastPreset: WeatherPreset | null = null;
   private time = 0;
   private sunFromRight = false;
@@ -226,6 +228,14 @@ export class WeatherSystem {
     return chosen;
   }
 
+  /** Stage 1-1's halfway storm: the thunderstorm rolls in, its rain arriving from the sky over a second or so and the
+   * first lightning cracking almost at once, so the change of weather reads as a storm breaking, not a switch. */
+  public rollInStorm(): void {
+    this.setPreset('rain');
+    for (const d of this.drops) d.y = -20 - Math.random() * this.groundY;
+    this.lightningTimer = 25;
+  }
+
   public setPreset(preset: WeatherPreset): void {
     this.preset = WeatherSystem.PRESETS.includes(preset) ? preset : 'sunny';
     this.lastPreset = this.preset;
@@ -262,7 +272,7 @@ export class WeatherSystem {
       for (let i = 0; i < flakeCount; i++) {
         this.flakes.push(this._makeFlake(true));
       }
-    } else if (this.preset === 'sunny') {
+    } else if (this.preset === 'sunny' && !this.clearNight) {
       this.sunFromRight = Math.random() < 0.5;
       const rayCount = compact ? 4 : 6;
       for (let i = 0; i < rayCount; i++) {
@@ -597,7 +607,7 @@ export class WeatherSystem {
       this._drawRainLayer(ctx, false);
     } else if (this.preset === 'snow') {
       this._drawSnowLayer(ctx, false);
-    } else if (this.preset === 'sunny') {
+    } else if (this.preset === 'sunny' && !this.clearNight) {
       const originX = this.sunFromRight ? this.width - 55 : 55;
       const originY = 24;
       const pulse = 0.85 + Math.sin(this.time * 0.025) * 0.15;

@@ -260,6 +260,9 @@ const BLOOD_PALETTE = ['#dc2626', '#991b1b', '#ef4444', '#7f1d1d'];
 /** player health pool (doubled from the original 100) */
 export const PLAYER_MAX_HP = 200;
 
+/** Stage 1-1 (about 9600 px): windy first half, thunderstorm and rain from here on */
+const STAGE1_STORM_X = 4800;
+
 let smokePuff: HTMLCanvasElement | null = null;
 /** one soft pale-grey smoke puff, drawn once and stamped along the Level 3 missiles' trails */
 function missileSmokePuff(): HTMLCanvasElement {
@@ -2369,14 +2372,21 @@ export class BeatEmUpEngine {
       elevatorAscentProgress: 0,
     };
 
-    if (stage === 2) {
+    // Fixed weather for every stage (no random rolls): Stage 1-1 windy, then the storm breaks halfway (see
+    // STAGE1_STORM_X); 2-1 rain; 3-1 a clear night; Chitwan sunny; the Himalaya snow
+    this.weather.clearNight = stage === 3;
+    if (stage === 1) {
+      this.weather.setPreset('cloudy');
+    } else if (stage === 3) {
+      this.weather.setPreset('sunny');
+    } else if (stage === 2) {
       this.weather.setPreset('rain');
     } else if (stage === 4) {
       this.weather.setPreset('sunny');
     } else if (stage === 5) {
       this.weather.setPreset('snow');
     } else {
-      this.weather.resetForStage(true);
+      this.weather.setPreset('sunny');
     }
     if (stage === 5) {
       if (!this.stage5World3d) {
@@ -4791,6 +4801,7 @@ export class BeatEmUpEngine {
       return;
     }
     this.elapsed += dt;
+    if (this.currentStage === 1 && this.weather.preset !== 'rain' && this.player.x >= STAGE1_STORM_X) this.weather.rollInStorm();
     this.weather.update(dt * 60);
     if (this.currentStage === 1) this.updateNewsHeli(dt);
 
