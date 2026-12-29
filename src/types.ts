@@ -137,6 +137,9 @@ export interface Fighter {
   invulnTimer: number;
   /** knockdown hold override (seconds on the ground before getting up), consumed when landing */
   downHold?: number;
+  /** Streets of Rage stagger: hits taken in a quick run; enough of them floors the hero (decays after a pause) */
+  kdMeter?: number;
+  kdLastHit?: number;
   hitFlash: number;
 }
 

@@ -6507,7 +6507,7 @@ export class BeatEmUpEngine {
         if (p.state === 'falling') {
           if (p.hp <= 0) this.playDeathVoiceFor('hero');
           p.state = 'down';
-          p.stateTimer = p.downHold ?? 0.45;
+          p.stateTimer = p.downHold ?? (p.hp > 0 ? 0.95 : 0.45); // stays down a beat before getting up (SoR2 / SoR4)
           p.downHold = undefined;
         } else if (p.state === 'down') {
           if (p.hp <= 0) {
@@ -6515,8 +6515,8 @@ export class BeatEmUpEngine {
             return;
           }
           p.state = 'recovery';
-          p.stateTimer = 0.34;
-          p.invulnTimer = 1.0;
+          p.stateTimer = 0.42;
+          p.invulnTimer = 1.1;
         } else {
           p.state = 'idle';
         }
@@ -8937,6 +8937,14 @@ export class BeatEmUpEngine {
     }
     p.hp = Math.max(0, p.hp - amount);
     p.hitFlash = 0.2;
+    // Streets of Rage: a hero caught by a quick run of hits (4 inside ~1.2 s, or a kick finishing 3) is floored too
+    if (!knockdown && p.hp > 0) {
+      if (p.kdLastHit === undefined || this.elapsed - p.kdLastHit > 1.2) p.kdMeter = 0;
+      p.kdLastHit = this.elapsed;
+      p.kdMeter = (p.kdMeter ?? 0) + (byKick ? 1.5 : 1);
+      if (p.kdMeter >= 4) knockdown = true;
+    }
+    if (knockdown) p.kdMeter = 0;
     if (byKick) this.sound.playKick(knockdown);
     else this.sound.playPunch(knockdown);
     this.screenShake = knockdown ? 9 : 4;
