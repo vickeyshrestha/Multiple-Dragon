@@ -1360,7 +1360,7 @@ export class SpriteBank {
         case 'idle':
           return 'exp_29.png';
         case 'walk':
-          return Math.floor(animTime * 6) % 2 === 0 ? 'exp_29.png' : 'exp_06.png';
+          return 'exp_29.png'; // no stride frames yet: hold the guard (alternating with the wind-up pumped the fists)
         case 'windup':
           return 'exp_06.png';
         case 'punch':
@@ -1404,7 +1404,7 @@ export class SpriteBank {
       case 'windup':
         return 'enemy_07.png';
       case 'walk':
-        return Math.floor(animTime * 6.5) % 2 === 0 ? 'enemy_07.png' : 'enemy_08.png';
+        return 'enemy_07.png'; // no stride frames yet: hold the guard (alternating with the punch pumped the fists)
       case 'punch':
         return 'enemy_08.png';
       case 'hurt':
