@@ -27,6 +27,7 @@ import { ensureKrampusModel, KRAMPUS_BOX, KRAMPUS_CLIP_LEN, KRAMPUS_CY, krampusS
 import { ensureGolemModel, GOLEM_BOX, GOLEM_CLIP_LEN, GOLEM_CY, GOLEM_H, golemSettled, renderGolem, type GolemClip, type GolemPose } from './stoneGolem3d';
 import { drawTreeCell, type TreeSheet } from './foliage3d';
 import type { ShmupHost, ShmupPilotInfo } from './shmupStage';
+import type { Player } from './types';
 import type { FighterId } from './types';
 
 export interface ContraHost extends ShmupHost {
@@ -44,6 +45,10 @@ export interface ContraHost extends ShmupHost {
   pokharaForeground(ctx: CanvasRenderingContext2D): void;
   /** is it raining in the shared Pokhara weather (drives the rain splash rings) */
   pokharaRaining(): boolean;
+  /** a hero has lost their last life: the host starts that player's 10 s CONTINUE countdown (as in the brawler stages) */
+  heroOut(p: Player): void;
+  /** draw the host's CONTINUE / hero re-select card for an out player in place of their HUD panel */
+  continueCard(ctx: CanvasRenderingContext2D, p: Player, x: number, y: number, w: number, h: number): void;
 }
 
 const TAU = Math.PI * 2;
@@ -107,7 +112,9 @@ const SPEED = 270;
 const JUMP_V = 940;
 const GRAV = 2500;
 const HERO_W = 50;
-const HP_MAX = 5;
+/** Contra rules: any hit kills (hp 1); a momo / chiya pickup or a checkpoint adds a one-hit BARRIER (hp 2) */
+const HP_MAX = 2;
+const HP_BASE = 1;
 const SHOT_SPEED = 1180;
 /** turrets sit on a pedestal so the gun is above the crouching-shot line (no ground enemy below it but the crawler bugs) */
 const TURRET_LIFT = 66;
@@ -596,7 +603,7 @@ export class ContraStage {
       h.vy = 0;
       h.ground = null;
       h.state = 'play';
-      h.hp = HP_MAX;
+      h.hp = Math.max(h.hp, HP_BASE);
     });
     this.radio.clear();
   }
@@ -650,7 +657,7 @@ export class ContraStage {
     const h: Hero = {
       info, idx: this.heroes.length, fighter: info.fighter, color: info.color || SLOT_COLORS[this.heroes.length % 4], x, y: GY - 260, vx: 0, vy: 0, face: 1,
       ground: null, dropId: 0, dropT: 0, aimX: 1, aimY: 0, crouch: false, firing: false, wet: false, sub: false, subT: 0, grace: 0,
-      hp: HP_MAX, invuln: 2.5, hurtT: 0, state: 'play', deadT: 0, weapon: 'N', bombs: 2, fireCd: 0, flashT: 0, animT: 0, walkT: 0, moving: false,
+      hp: HP_BASE, invuln: 2.5, hurtT: 0, state: 'play', deadT: 0, weapon: 'N', bombs: 2, fireCd: 0, flashT: 0, animT: 0, walkT: 0, moving: false,
       prevJump: true, prevBomb: true, bubbleT: 0, shotN: 0,
     };
     this.heroes.push(h);
@@ -1293,9 +1300,16 @@ export class ContraStage {
     h.fireCd -= dt;
     if (h.state === 'dead') {
       h.deadT += dt;
+      // out of lives: wait for the host's CONTINUE (confirming it refills lives, maybe with a new hero)
+      if (h.info.p.lives <= 0) return;
       if (h.deadT > 1.5) {
+        const fresh = this.hostApi.pilots().find((i) => i.p === h.info.p);
+        if (fresh && fresh.fighter !== h.fighter) {
+          h.info = fresh;
+          h.fighter = fresh.fighter;
+        }
         h.state = 'play';
-        h.hp = HP_MAX;
+        h.hp = HP_BASE;
         h.invuln = 3;
         h.x = this.camX + 120 + h.idx * 40;
         h.y = -60;
@@ -1526,7 +1540,8 @@ export class ContraStage {
 
   private hurtHero(h: Hero, dmg: number, fromX: number): void {
     if (h.state !== 'play' || h.invuln > 0 || h.grace > 0 || h.sub || this.dev.invuln || this.phase !== 'play') return;
-    h.hp -= dmg;
+    void dmg; // Contra rules: every hit costs a life (or the barrier)
+    h.hp -= 1;
     h.invuln = 1.6;
     h.hurtT = 0.4;
     this.hostApi.rumble?.(h.info.slotIdx, h.hp <= 0 ? 0.95 : 0.6, h.hp <= 0 ? 1 : 0.85, h.hp <= 0 ? 280 : 150);
@@ -1543,9 +1558,13 @@ export class ContraStage {
     if (h.hp <= 0) {
       h.state = 'dead';
       h.deadT = 0;
-      h.info.p.lives = Math.max(1, h.info.p.lives - 1);
+      h.hp = 0;
+      h.info.p.lives = Math.max(0, h.info.p.lives - 1);
       this.boom(h.x, h.y - 80, 90);
       this.hostApi.sound.playKoGrunt();
+      if (h.info.p.lives <= 0) this.hostApi.heroOut(h.info.p);
+    } else {
+      this.popText(h.x, h.y - 190, 'BARRIER BROKEN', '#38bdf8');
     }
   }
 
@@ -1553,9 +1572,9 @@ export class ContraStage {
     p.on = false;
     const sc = h.info.p;
     if (p.kind === 'hp') {
-      h.hp = Math.min(HP_MAX, h.hp + 2);
+      h.hp = HP_MAX;
       this.hostApi.sound.playPickup();
-      this.popText(h.x, h.y - 190, '+HEALTH', '#4ade80');
+      this.popText(h.x, h.y - 190, 'BARRIER!', '#38bdf8');
     } else if (p.kind === 'rupee' || p.kind === 'gold') {
       sc.score += p.kind === 'gold' ? 1000 : 500;
       this.hostApi.sound.playStarPickup();
@@ -4769,6 +4788,16 @@ export class ContraStage {
     ctx.scale(h.face * sh.k, sh.k);
     ctx.drawImage(f.c, -f.ax, -f.ay);
     ctx.restore();
+    if (h.hp >= HP_MAX) {
+      ctx.save();
+      ctx.globalAlpha = 0.35 + 0.2 * Math.sin(this.time * 8);
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(h.x, h.y + yOff - 78, 46, 92, 0, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
     // procedural muzzle flash for poses without a baked one
     if (h.flashT > 0 && !h.sub) {
       const m = this.heroMuzzle(h);
@@ -5328,6 +5357,10 @@ export class ContraStage {
       const x = pad + i * (colW + pad);
       const y = pad;
       const bh = 50 * u;
+      if (h.state === 'dead' && h.info.p.lives <= 0) {
+        this.hostApi.continueCard(ctx, h.info.p, x, y, colW, bh);
+        return;
+      }
       ctx.fillStyle = 'rgba(2,6,23,0.72)';
       ctx.fillRect(x, y, colW, bh);
       ctx.strokeStyle = h.color;
@@ -5340,10 +5373,18 @@ export class ContraStage {
       ctx.textAlign = 'right';
       ctx.fillStyle = '#f8fafc';
       ctx.fillText(String(Math.floor(h.info.p.score)).padStart(8, '0'), x + colW - 6 * u, y + 13 * u);
-      // HP pips
-      for (let j = 0; j < HP_MAX; j++) {
-        ctx.fillStyle = j < h.hp && h.state === 'play' ? '#ef4444' : '#334155';
+      // remaining lives as medals (one hit = one life), plus the barrier when it's up
+      const lives = Math.min(9, h.info.p.lives);
+      for (let j = 0; j < lives; j++) {
+        ctx.fillStyle = '#ef4444';
         ctx.fillRect(x + 6 * u + j * 13 * u, y + 20 * u, 10 * u, 9 * u);
+        ctx.fillStyle = '#fca5a5';
+        ctx.fillRect(x + 6 * u + j * 13 * u, y + 20 * u, 10 * u, 3 * u);
+      }
+      if (h.hp >= HP_MAX && h.state === 'play') {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 6 * u + lives * 13 * u + 2 * u, y + 19 * u, 11 * u, 11 * u);
       }
       // weapon badge
       const wc = h.weapon === 'N' ? '#94a3b8' : CAP_COLORS[h.weapon];
@@ -5356,7 +5397,7 @@ export class ContraStage {
       ctx.fillStyle = '#e2e8f0';
       ctx.fillText(`B×${h.bombs}`, x + 26 * u, y + 44 * u);
       ctx.textAlign = 'right';
-      ctx.fillText(h.state === 'dead' ? 'RESPAWN' : `LIFE×${h.info.p.lives}`, x + colW - 6 * u, y + 44 * u);
+      ctx.fillText(h.state === 'dead' ? 'RESPAWN' : h.hp >= HP_MAX ? 'BARRIER' : `LIFE×${h.info.p.lives}`, x + colW - 6 * u, y + 44 * u);
     });
     // persistent stage info, centred at the top (like the other stages); drops below the hero panels when they span the width
     {

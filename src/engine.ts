@@ -1476,6 +1476,7 @@ export class BeatEmUpEngine {
       if (this.shmup && !this.paused && code !== 'Escape' && code !== 'KeyP' && !kbJoinKey) {
         if (code === 'Space') e.preventDefault();
         this.keys.add(code); // the jets steer from the held arrow keys
+        if (!e.repeat && this.slotContinues.size > 0 && this.kbContinueKey(code)) return; // Stage 2-2: CONTINUE
         if (!e.repeat) this.shmup.onKey(code);
         return;
       }
@@ -1530,35 +1531,7 @@ export class BeatEmUpEngine {
           }
 
           // Per-player Continue / Hero Re-select on Keyboard when dead while teammates are alive
-          const kbContPlayer =
-            (this.p1Device === 'any' || this.p1Device === 'keyboard') && this.slotContinues.has(this.player)
-              ? this.player
-              : this.extraPlayers.find((s) => s.device === 'keyboard' && this.slotContinues.has(s.player))?.player;
-          if (kbContPlayer) {
-            const cont = this.slotContinues.get(kbContPlayer)!;
-            if (cont.phase === 'countdown') {
-              if (code === 'Enter' || code === 'KeyZ' || code === 'Space' || code === 'KeyC') {
-                cont.phase = 'hero_select';
-                this.sound.playGoChime();
-                return;
-              }
-            } else if (cont.phase === 'hero_select') {
-              if (code === 'ArrowUp' || code === 'ArrowLeft') {
-                cont.heroIdx = (cont.heroIdx + 3) % 4;
-                this.sound.playWhoosh();
-                return;
-              }
-              if (code === 'ArrowDown' || code === 'ArrowRight') {
-                cont.heroIdx = (cont.heroIdx + 1) % 4;
-                this.sound.playWhoosh();
-                return;
-              }
-              if (code === 'Enter' || code === 'KeyZ' || code === 'Space') {
-                this.confirmSlotContinue(kbContPlayer);
-                return;
-              }
-            }
-          }
+          if (this.kbContinueKey(code)) return;
 
           // Drop-in extra player via Keyboard Enter ONLY when P1 is on a Controller and keyboard is free
           if (
@@ -2824,6 +2797,14 @@ export class BeatEmUpEngine {
       windTrees: (dt: number, treePx: number) => this.foliage3d.liveSheet(dt, treePx),
       pokharaForeground: (ctx: CanvasRenderingContext2D) => this.weather.drawForegroundWeather(ctx),
       pokharaRaining: () => this.weather.preset === 'rain',
+      heroOut: (p: Player) => this.startSlotContinue(p),
+      continueCard: (ctx: CanvasRenderingContext2D, p: Player, x: number, y: number, w: number, h: number) => {
+        const cont = this.slotContinues.get(p);
+        const e = this.getAllPlayerEntries().find((en) => en.p === p);
+        if (!cont || !e) return;
+        const isKb = e.slot ? e.slot.device === 'keyboard' : this.p1ActiveBrand === 'keyboard';
+        this.drawSlotContinueCard(ctx, x, y, w, h, e.label, e.color, isKb, cont);
+      },
       buttons: (slotIdx: number) => {
         const kb = usesKeyboard(slotIdx);
         const t = slotIdx === 0 ? this.touchHeld : null;
@@ -8843,6 +8824,13 @@ export class BeatEmUpEngine {
       else this.respawnDropPending = true;
       this.spawnSpark(p.x, p.z - 130, `${p.lives} LIVES LEFT`, '#facc15');
     } else {
+      this.startSlotContinue(p);
+    }
+  }
+
+  /** A player is out of lives: start their 10 s CONTINUE countdown (brawler stages and Stage 2-2). */
+  private startSlotContinue(p: Player): void {
+    {
       const label = this.getAllPlayerEntries().find((e) => e.p === p)?.label ?? 'P1';
       p.hp = 0;
       const roster: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
@@ -8859,6 +8847,40 @@ export class BeatEmUpEngine {
     }
   }
 
+  /** Keyboard input for a pending per-player CONTINUE / hero re-select; true when the key was used. */
+  private kbContinueKey(code: string): boolean {
+    const kbContPlayer =
+      (this.p1Device === 'any' || this.p1Device === 'keyboard') && this.slotContinues.has(this.player)
+        ? this.player
+        : this.extraPlayers.find((s) => s.device === 'keyboard' && this.slotContinues.has(s.player))?.player;
+    if (kbContPlayer) {
+      const cont = this.slotContinues.get(kbContPlayer)!;
+      if (cont.phase === 'countdown') {
+        if (code === 'Enter' || code === 'KeyZ' || code === 'Space' || code === 'KeyC') {
+          cont.phase = 'hero_select';
+          this.sound.playGoChime();
+          return true;
+        }
+      } else if (cont.phase === 'hero_select') {
+        if (code === 'ArrowUp' || code === 'ArrowLeft') {
+          cont.heroIdx = (cont.heroIdx + 3) % 4;
+          this.sound.playWhoosh();
+          return true;
+        }
+        if (code === 'ArrowDown' || code === 'ArrowRight') {
+          cont.heroIdx = (cont.heroIdx + 1) % 4;
+          this.sound.playWhoosh();
+          return true;
+        }
+        if (code === 'Enter' || code === 'KeyZ' || code === 'Space') {
+          this.confirmSlotContinue(kbContPlayer);
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   private confirmSlotContinue(p: Player): void {
     const cont = this.slotContinues.get(p);
     if (!cont) return;
@@ -8870,11 +8892,11 @@ export class BeatEmUpEngine {
     if (slot) {
       slot.fighter = chosen;
       p.lives = 5;
-      slot.respawnDropPending = true;
+      if (!this.shmup) slot.respawnDropPending = true;
     } else {
       this.selectedFighter = chosen;
       p.lives = 7;
-      this.respawnDropPending = true;
+      if (!this.shmup) this.respawnDropPending = true;
     }
     p.hp = p.maxHp;
     p.state = 'idle';
@@ -8888,6 +8910,10 @@ export class BeatEmUpEngine {
     p.specialUses = 3; // continue = full special stock
     p.specialTier = 1; // continue = new life-cycle: escalation restarts at Level 1
     const ownerId = slot ? slot.id : 'player';
+    if (this.shmup) {
+      this.sound.playGoChime(); // Stage 2-2: the run & gun respawns the hero itself
+      return;
+    }
     if (chosen === 'striker') {
       if (!this.soccerBalls.some((b) => b.owner === ownerId)) {
         this.soccerBalls.push(this.createSoccerBall(ownerId, p));
@@ -13606,6 +13632,8 @@ export class BeatEmUpEngine {
     const ctx = this.ctx;
     if (this.shmup) {
       this.shmup.render(ctx);
+      const soloCont = this.player.lives <= 0 ? this.slotContinues.get(this.player) : undefined;
+      if (soloCont?.phase === 'countdown' && this.getActivePlayerCount() === 1) this.drawArcadeContinueOverlay(soloCont, this.p1ActiveBrand === 'keyboard');
       if (!this.isMobilePortrait && this.viewW >= 700 && !this.shmup.docked && !(this.shmup as { ending?: boolean }).ending) this.drawJoinSlots(ctx, this.viewW, this.viewH - 92, true); // drop-in mid-flight
       if (this.paused) this.drawPauseOverlay(ctx, this.viewW, this.viewH, this.viewW < 700 || this.viewH < 420);
       return;
