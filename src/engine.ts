@@ -79,7 +79,7 @@ const KO_HEAD_SIDE: Record<string, 1 | -1> = {
 /** pump 0.20 s + raise + locked aim: the whole fair telegraph before the blast */
 const GUNNER_WINDUP = 0.65;
 import { CIYA_COMBAT, CIYA_POSE, CIYA_SCALE, CIYA_WALK, CIYA_WALK_CYCLE } from './vickeyCiya';
-import { ensureMonkeySprites, getMonkeyFrame, MONKEY_DRAW_SCALE, monkeySpritesReady, type MonkeyAnim } from './monkeyEnemy';
+import { getMonkeyFrame, MONKEY_DRAW_SCALE, type MonkeyAnim } from './monkeyEnemy';
 import { setWallStage } from './wallTextures';
 import { WeatherSystem } from './weather';
 import { drawTalkingPortrait, mouthFor, talkOpen } from './talkingPortrait';
@@ -2352,7 +2352,6 @@ export class BeatEmUpEngine {
     this.mountains123?.resize(this.viewW, this.viewH, this.laneTop);
     this.setTreeGround();
     this.foliage3d.configureStage(stage);
-    if (stage === 1) void ensureMonkeySprites();
     if (stage === 1) ensureHeliModel(); // Stage 1 boss: live 3D Nepal News chopper
     if (stage === 1 || stage === 2 || stage === 3) void ensureWindTree('street'); // animated trees (normally already preloaded)
     if (stage === 4) void ensureWindTree('chitwan');
@@ -2678,8 +2677,7 @@ export class BeatEmUpEngine {
     if (stage === 1) {
       steps.push(
         { ready: heliModelSettled, model: true, warm: (c, w, h) => void drawHeli3D(c, { x: w / 2, y: h * 0.35, lengthPx: 320, viewW: w, viewH: h, yaw: 0, pitch: 0, roll: 0, time: 0 }) },
-        machine('excavator'),
-        promiseStep(ensureMonkeySprites())
+        machine('excavator')
       );
     }
     if (stage === 2) steps.push(machine('truck'));
@@ -7579,7 +7577,6 @@ export class BeatEmUpEngine {
         this.enemies.push(this.createEnemy(t, sx, sz));
       }
     }
-    if (this.currentStage === 1 && !inElevator && monkeySpritesReady() && Math.random() < 0.7) this.spawnTempleMonkey(wave);
     if (this.gunnerQuotaWaves.has(wave)) {
       this.gunnerQuotaWaves.delete(wave);
       this.spawnGunner();
@@ -7588,18 +7585,6 @@ export class BeatEmUpEngine {
       this.stalkerWave = null;
       this.spawnStalker();
     }
-  }
-
-  /** Stage 1: a temple macaque scampers in from a random side with the batch. */
-  private spawnTempleMonkey(wave: WaveZone): void {
-    const { viewLeft, viewRight } = this.getViewportWorldBounds();
-    const fromRight = Math.random() < 0.5;
-    const sx = fromRight ? Math.max(viewRight, wave.lockX + this.viewW) + 90 : Math.min(viewLeft, wave.lockX) - 90;
-    const b = this.getWalkableBounds(wave.lockX + this.viewW * 0.5);
-    const sz = b.minY + 30 + Math.random() * Math.max(40, b.maxY - b.minY - 50);
-    const m = this.createEnemy('monkey', sx, sz);
-    m.aiCooldown = 0.6 + Math.random() * 0.6;
-    this.enemies.push(m);
   }
 
   private createEnemy(type: EnemyType, x: number, z: number): Enemy {
