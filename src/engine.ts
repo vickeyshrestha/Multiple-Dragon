@@ -520,6 +520,8 @@ export class BeatEmUpEngine {
   private hazardOblivious = new Map<string, boolean>();
   private bhimDeferredWave: WaveZone | null = null;
   private hitStop = 0;
+  /** when the last full knockdown hit-stop fired (game seconds) */
+  private lastKdStopAt = -9;
   private riverCrocs: ChitwanCroc[] = [];
   /** Boss drawn outside this.enemies during outro / exit cutscenes (Mahanayak, Quesadilla mid-boss) */
   private cutsceneActor: Enemy | null = null;
@@ -1919,7 +1921,15 @@ export class BeatEmUpEngine {
     en.vz = 0;
     en.attackHitPlayer = false;
     en.armor = 0;
-    this.hitStop = Math.max(this.hitStop, 0.06);
+    // knockdown hit-stop: the frame holds for 0.16 s, then the goon launches out of it with a harder shake. Knockdowns
+    // landing close together (crowds, juggles) keep the short 0.06 s freeze so the fight never stutters.
+    if (this.elapsed - this.lastKdStopAt > 0.5) {
+      this.lastKdStopAt = this.elapsed;
+      this.hitStop = Math.max(this.hitStop, 0.16);
+      this.screenShake = Math.max(this.screenShake, heavy ? 11 : 9);
+    } else {
+      this.hitStop = Math.max(this.hitStop, 0.06);
+    }
   }
 
   /** 0 = not getting up; otherwise 0..1 progress through the get-up at the end of a live knockdown. */
