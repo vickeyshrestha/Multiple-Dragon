@@ -80,6 +80,7 @@ const KO_HEAD_SIDE: Record<string, 1 | -1> = {
 /** pump 0.20 s + raise + locked aim: the whole fair telegraph before the blast */
 const GUNNER_WINDUP = 0.65;
 import { CIYA_COMBAT, CIYA_POSE, CIYA_SCALE, CIYA_WALK, CIYA_WALK_CYCLE } from './vickeyCiya';
+import { BloodFx } from './bloodFx';
 import { getMonkeyFrame, MONKEY_DRAW_SCALE, type MonkeyAnim } from './monkeyEnemy';
 import { setWallStage } from './wallTextures';
 import { WeatherSystem } from './weather';
@@ -565,6 +566,8 @@ export class BeatEmUpEngine {
   public sparks: HitSpark[] = [];
   public blood: BloodParticle[] = [];
   public bloodPools: BloodPool[] = [];
+  /** ground splat decals (Gilla pack): spill, creep, wash away in the rain */
+  private bloodFx = new BloodFx();
   public gore: GoreChunk[] = [];
   private waves: WaveZone[] = [];
   private nearItem: GroundItem | null = null;
@@ -2231,6 +2234,8 @@ export class BeatEmUpEngine {
     this.sparks = [];
     this.blood = [];
     this.bloodPools = [];
+    this.bloodFx.clear();
+    this.bloodFx.preload();
     this.gore = [];
     this.nearItem = null;
     this.policeSpecial = null;
@@ -4024,8 +4029,16 @@ export class BeatEmUpEngine {
 
   /** Blood pools are capped at 25: the oldest one is recycled so long fights never pile up draw calls. */
   private addBloodPool(pool: (typeof this.bloodPools)[number]): void {
-    if (this.bloodPools.length >= 25) this.bloodPools.shift();
-    this.bloodPools.push(pool);
+    // a death pool waits for the body to land, then keeps creeping out (with a couple of runs off its edge);
+    // a khukuri slash leaves a smaller wet splat that spills quickly
+    const death = pool.maxRx >= 40;
+    const w = pool.maxRx * (death ? 2.6 : 2.4);
+    this.bloodFx.splat(pool.x, pool.z, w, { delay: death ? 0.4 : 0.05, grow: death ? 2.8 : 0.9, life: death ? 26 : 14 });
+    if (death) {
+      const dir = Math.random() < 0.5 ? 1 : -1;
+      this.bloodFx.splat(pool.x + dir * w * 0.42, pool.z + 3, w * 0.45, { delay: 1.0, grow: 1.6, life: 24 });
+      this.bloodFx.splat(pool.x - dir * w * 0.3, pool.z - 2, w * 0.32, { delay: 1.6, grow: 1.4, life: 22 });
+    }
   }
 
   /** `img` drawn once through `filter` into a cached canvas: same look as ctx.filter, none of the per-frame cost. */
@@ -13416,6 +13429,7 @@ export class BeatEmUpEngine {
       }
       if (b.life <= 0) this.blood.splice(i, 1);
     }
+    this.bloodFx.update(dt, this.weather.preset === 'rain' && !this.shmup);
     for (let i = this.bloodPools.length - 1; i >= 0; i--) {
       const pool = this.bloodPools[i];
       pool.life -= dt;
@@ -13735,6 +13749,11 @@ export class BeatEmUpEngine {
 
   private spawnBlood(x: number, y: number, z: number, dir: 1 | -1, count: number): void {
     const palette = BLOOD_PALETTE;
+    // the spray lands as a splat a few steps away, a moment later (big hits always, light ones every other time)
+    if (count >= 10 || Math.random() < 0.5) {
+      const w = Math.min(84, 22 + count * 2.6);
+      this.bloodFx.splat(x + dir * (18 + count * 2.2), z + (Math.random() - 0.5) * 10, w, { delay: 0.26, grow: 0.35, life: 16 });
+    }
     count = Math.max(1, Math.round(count * this.particleBudget));
     if (this.blood.length > 220) return; // hard ceiling on live blood droplets
     for (let i = 0; i < count; i++) {
@@ -14225,22 +14244,8 @@ export class BeatEmUpEngine {
 
     this.drawCaveBossPools();
 
-    // Resident Evil-style expanding blood pools on the street
-    for (const pool of this.bloodPools) {
-      const px = pool.x - this.cameraX;
-      if (px + pool.rx < -20 || px - pool.rx > this.viewW + 20) continue;
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, Math.min(0.88, pool.life / 1.5));
-      const grad = ctx.createRadialGradient(px, pool.z, 2, px, pool.z, pool.rx);
-      grad.addColorStop(0, '#450a0a');
-      grad.addColorStop(0.65, '#7f1d1d');
-      grad.addColorStop(1, 'rgba(153, 27, 27, 0.25)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.ellipse(px, pool.z, pool.rx, pool.ry, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
+    // ground blood: splats spill, creep and wash away in the rain (one drawImage each)
+    this.bloodFx.draw(ctx, this.cameraX, this.viewW);
 
     this.drawSpecialGibs(true); // road layer: splat decals + settled gibs
 
@@ -14433,19 +14438,22 @@ export class BeatEmUpEngine {
     }
 
     // Mortal Kombat-style Blood droplets & splatter
-    for (const b of this.blood) {
-      const bx = b.x - this.cameraX;
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, Math.min(1, b.life / 0.35));
-      ctx.fillStyle = b.color;
-      ctx.beginPath();
-      if (b.settled) {
-        ctx.ellipse(bx, b.y, b.size * 1.6, b.size * 0.65, 0, 0, Math.PI * 2);
-      } else {
-        ctx.arc(bx, b.y, b.size, 0, Math.PI * 2);
+    if (this.blood.length) {
+      const a0 = ctx.globalAlpha;
+      for (const b of this.blood) {
+        if (b.settled) continue; // landed drops become part of the splat decal
+        const bx = b.x - this.cameraX;
+        if (bx < -20 || bx > this.viewW + 20) continue;
+        ctx.globalAlpha = a0 * Math.max(0, Math.min(1, b.life / 0.35));
+        ctx.fillStyle = b.color;
+        ctx.beginPath();
+        // stretched along the direction of flight, like the pack's droplets
+        const sp = Math.hypot(b.vx, b.vy);
+        const k = Math.min(2.4, 1 + sp / 380);
+        ctx.ellipse(bx, b.y, b.size * k, b.size * 0.72, Math.atan2(b.vy, b.vx), 0, Math.PI * 2);
+        ctx.fill();
       }
-      ctx.fill();
-      ctx.restore();
+      ctx.globalAlpha = a0;
     }
 
     this.drawSpecialGibs(false); // airborne bazooka / airstrike debris
