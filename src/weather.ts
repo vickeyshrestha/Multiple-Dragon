@@ -83,6 +83,8 @@ export class WeatherSystem {
   private flakes: FlakeObj[] = [];
   private motes: MoteObj[] = [];
   private rays: RayObj[] = [];
+  /** fired the moment a lightning bolt strikes (the host plays the thunder clap) */
+  public onLightning: (() => void) | null = null;
   private lightningTimer = 120;
   private lightningAlpha = 0;
   private lightningBolt: Array<{ x: number; y: number }> = [];
@@ -367,6 +369,7 @@ export class WeatherSystem {
       if (this.lightningTimer <= 0) {
         this.lightningTimer = 140 + Math.random() * 220;
         this.lightningAlpha = 0.85 + Math.random() * 0.15;
+        this.onLightning?.();
         let bx = 90 + Math.random() * Math.max(180, this.width - 180);
         let by = 0;
         const targetY = Math.max(160, this.floorTopY - 24);

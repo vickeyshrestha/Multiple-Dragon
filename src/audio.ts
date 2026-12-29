@@ -21,6 +21,19 @@ type MusicKey =
   | 'ending';
 /** Global background-music loudness multiplier (+20%). */
 const BGM_GAIN = 1.2;
+/** recorded combat / voice / weather one-shots */
+const SFX = {
+  punch: '/audio/sfx/punch.mp3',
+  kick: '/audio/sfx/kick.mp3',
+  football: '/audio/sfx/football_impact.mp3',
+  jumpKick: '/audio/sfx/jump_kick.mp3',
+  jumpPunch: '/audio/sfx/jump_punch.mp3',
+  menDead: '/audio/sfx/men_dead.mp3',
+  girlDead: '/audio/sfx/girl_dead.mp3',
+  thunder: '/audio/sfx/thunder.mp3',
+  thunder2: '/audio/sfx/thunder2.mp3',
+  rain: '/audio/sfx/rain.mp3',
+} as const;
 const MUSIC: Record<MusicKey, { src: string; volume: number }> = {
   intro: { src: '/audio/intro.mp3', volume: 0.55 },
   stage1: { src: '/audio/bgm.mp3', volume: 0.42 },
@@ -604,6 +617,15 @@ export class SoundEngine {
     this.sfxPreloaded = true;
     const urls = [
       '/audio/hit_effect.mp3',
+      SFX.punch,
+      SFX.kick,
+      SFX.football,
+      SFX.jumpKick,
+      SFX.jumpPunch,
+      SFX.menDead,
+      SFX.girlDead,
+      SFX.thunder,
+      SFX.thunder2,
       '/audio/police2.mp3',
       '/audio/khukri.wav',
       '/audio/khukriblood.wav',
@@ -660,12 +682,72 @@ export class SoundEngine {
     return false;
   }
 
+  /** the default hit: every punch (and any generic impact) */
   playPunch(heavy = false): void {
-    this.playSfxBuffer('/audio/hit_effect.mp3', heavy ? 1.15 : 0.92);
+    this.playSfxBuffer(SFX.punch, heavy ? 1.1 : 0.95);
   }
 
+  /** the default kick impact */
+  playKick(heavy = false): void {
+    this.playSfxBuffer(SFX.kick, heavy ? 1.1 : 0.95);
+  }
+
+  playJumpKick(): void {
+    this.playSfxBuffer(SFX.jumpKick, 1.05);
+  }
+
+  playJumpPunch(): void {
+    this.playSfxBuffer(SFX.jumpPunch, 1.05);
+  }
+
+  /** Manoj's football smacking into someone / something */
   playSoccerHit(): void {
-    this.playSfxBuffer('/audio/khukri.wav', 1.05);
+    this.playSfxBuffer(SFX.football, 1.05);
+  }
+
+  /** a human dies: the last breath as the body settles on the ground */
+  playDeathVoice(female: boolean): void {
+    this.playSfxBuffer(female ? SFX.girlDead : SFX.menDead, 1.0);
+  }
+
+  /** the music's current volume (0..1), so weather sounds can sit at the same level */
+  private bgmLevel(): number {
+    const t = this.getActiveTrack();
+    return t ? t.volume : MUSIC.stage1.volume * BGM_GAIN * this.musicDuck;
+  }
+
+  private thunderFlip = false;
+  /** lightning strike: a thunder clap as loud as the music (the two recordings take turns) */
+  playThunder(): void {
+    this.thunderFlip = !this.thunderFlip;
+    this.playSfxBuffer(this.thunderFlip ? SFX.thunder : SFX.thunder2, Math.max(0.05, this.bgmLevel()));
+  }
+
+  private rainEl: HTMLAudioElement | null = null;
+  private rainOn = false;
+  private rainRetryAt = 0;
+  /** rain ambience loop at 75% of the music level; call every frame with whether it is raining on screen */
+  setRainAmbience(on: boolean): void {
+    const want = on && !this.muted;
+    if (!want) {
+      if (this.rainOn && this.rainEl) this.rainEl.pause();
+      this.rainRetryAt = 0;
+      this.rainOn = false;
+      return;
+    }
+    if (!this.rainEl) {
+      this.rainEl = new Audio(SFX.rain);
+      this.rainEl.loop = true;
+      this.rainEl.preload = 'auto';
+    }
+    const el = this.rainEl;
+    const vol = Math.max(0, Math.min(1, this.bgmLevel() * 0.75));
+    if (Math.abs(el.volume - vol) > 0.01) el.volume = vol;
+    if (el.paused && performance.now() >= this.rainRetryAt) {
+      this.rainOn = true;
+      this.rainRetryAt = performance.now() + 1000; // blocked until a tap: retry once a second
+      void el.play().catch(() => {});
+    }
   }
 
   playKhukuriSlash(): void {

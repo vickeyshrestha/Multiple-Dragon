@@ -661,7 +661,7 @@ export class BeatEmUpEngine {
       snarl: (sp) => (sp === 'leopard' ? this.sound.playLeopardSnarl() : this.sound.playBeastAttack(sp)),
       bark: () => this.sound.playDeerBark(),
       bellow: () => this.sound.playDeerBellow(),
-      hit: () => this.sound.playPunch(false),
+      hit: () => this.playCallbackHit(),
     },
   });
   /** Stage 1-1 / 2-1 caged street animals: freed by the heroes, they help fight the goons of that area */
@@ -679,7 +679,7 @@ export class BeatEmUpEngine {
     sound: {
       voice: (k) => this.sound.playPetVoice(k),
       cage: (broken) => this.sound.playCageHit(broken),
-      hit: () => this.sound.playPunch(false),
+      hit: () => this.playCallbackHit(),
     },
   });
   /** Stage 4: bears in circus wagons; let out, they attack anyone */
@@ -885,6 +885,9 @@ export class BeatEmUpEngine {
       floorTopY: this.laneTop,
       groundY: this.laneBottom,
     });
+    this.weather.onLightning = () => {
+      if (this.weatherAudible()) this.sound.playThunder();
+    };
     window.addEventListener('resize', () => this.updateViewportMode());
 
     this.sarojPortrait = new Image();
@@ -2927,6 +2930,7 @@ export class BeatEmUpEngine {
   public stop(): void {
     guardRunClosed();
     this.running = false;
+    this.sound.setRainAmbience(false);
     this.quesVoiceKey = null;
     this.sound.stopVoiceClip(QUESADILLA_VOICE);
     if (this.shmup) {
@@ -3333,7 +3337,10 @@ export class BeatEmUpEngine {
     }
     try {
       this.pollControllers();
-      if (this.paused || !this.running) this.sound.stopSpecialImpactLoop(0.15); // restarts on resume while bombarding
+      if (this.paused || !this.running) {
+        this.sound.stopSpecialImpactLoop(0.15);
+        this.sound.setRainAmbience(false);
+      } // restarts on resume while bombarding
       if (!this.paused) {
         for (const [, cont] of this.slotContinues.entries()) {
           if (cont.phase === 'countdown') {
@@ -4623,6 +4630,7 @@ export class BeatEmUpEngine {
     } else if (en.hp > 0) {
       this.sound.playBodyThud();
     }
+    if (en.hp <= 0) this.playDeathVoiceFor(en.type);
     // knocked backwards away from the hit: remember which way, so the body lies head-first in that direction
     en.koDir = en.vx > 1 ? 1 : en.vx < -1 ? -1 : ((-en.facing) as 1 | -1);
     if (en.hp <= 0 && (en.type === 'thug1' || en.type === 'thug3')) {
@@ -4840,7 +4848,13 @@ export class BeatEmUpEngine {
     p.score += 100;
   }
 
+  /** the shared weather is on screen and running (brawler stages and the Stage 2-2 run & gun; not the jets) */
+  private weatherAudible(): boolean {
+    return this.running && !this.paused && this.weather.preset === 'rain' && (!this.shmup || this.shmup instanceof ContraStage);
+  }
+
   private update(dt: number): void {
+    this.sound.setRainAmbience(this.weatherAudible());
     if (this.shmup) {
       this.elapsed += dt;
       if (this.shmup instanceof ContraStage) this.weather.update(dt * 60); // Stage 2-2 shares Stage 2-1's rain / wind / lightning
@@ -6222,7 +6236,7 @@ export class BeatEmUpEngine {
           ball.hitIds.add(brk.id);
           brk.hp = Math.max(0, brk.hp - (ball.isBicycle ? 3 : 2));
           brk.hitFlash = 0.16;
-          this.sound.playPunch(brk.hp <= 0);
+          this.sound.playSoccerHit();
           this.screenShake = Math.max(this.screenShake, brk.hp <= 0 ? 10 : 5);
           this.spawnSpark(ball.x, ball.z - 40, brk.hp <= 0 ? 'SMASH!' : 'THUD!', '#fb923c');
           if (brk.hp <= 0) {
@@ -6471,6 +6485,7 @@ export class BeatEmUpEngine {
       p.stateTimer -= dt;
       if (p.stateTimer <= 0) {
         if (p.state === 'falling') {
+          if (p.hp <= 0) this.playDeathVoiceFor('hero');
           p.state = 'down';
           p.stateTimer = p.downHold ?? 0.45;
           p.downHold = undefined;
@@ -6720,7 +6735,41 @@ export class BeatEmUpEngine {
     }
   }
 
+  /** who is striking right now (wildlife / pet / croc hit callbacks pick the matching impact sound) */
+  private strikeCtx: { p: Player; fighter: FighterId; t: number } | null = null;
+  /** an enemy's kick is the hit being applied (damagePlayer plays the kick impact instead of the punch) */
+  private incomingKick = false;
+  private lastDeathVoice = -9;
+
+  /** impact sound for a hero's move: punch, kick, jump kick, jump punch (Manoj's kicks thump like his football) */
+  private playStrikeSfx(p: Player, fighter: FighterId, heavy: boolean): void {
+    if (p.state === 'airAttack') this.sound.playJumpKick();
+    else if (p.state === 'airPunch') this.sound.playJumpPunch();
+    else if (p.state === 'kick') {
+      if (fighter === 'striker') this.sound.playSoccerHit();
+      else this.sound.playKick(heavy);
+    } else this.sound.playPunch(heavy);
+  }
+
+  /** generic "something got hit" callback: the current hero's move if one is landing this frame, else a punch */
+  private playCallbackHit(): void {
+    const c = this.strikeCtx;
+    if (c && this.elapsed - c.t < 0.05) this.playStrikeSfx(c.p, c.fighter, false);
+    else this.sound.playPunch(false);
+  }
+
+  /** a human enemy / hero has died and their body has just settled: their last breath (one at a time) */
+  private playDeathVoiceFor(type: EnemyType | 'hero'): void {
+    const female = type === 'kala' || type === 'rekha' || type === 'kalyani' || type === 'champa';
+    const male = type === 'hero' || type === 'thug1' || type === 'thug2' || type === 'thug3' || type === 'punk' || type === 'gunner' || type === 'vickey' || type === 'bhim';
+    if (!female && !male) return;
+    if (this.elapsed - this.lastDeathVoice < 0.35) return;
+    this.lastDeathVoice = this.elapsed;
+    this.sound.playDeathVoice(female);
+  }
+
   private checkPlayerHits(p: Player = this.player, fighter: FighterId = this.selectedFighter): void {
+    this.strikeCtx = { p, fighter, t: this.elapsed };
     const isP2 = p.id === 'player2';
     const isSpecial = p.state === 'special';
     const isKhukuriSlash =
@@ -6790,10 +6839,10 @@ export class BeatEmUpEngine {
       brk.hp = Math.max(0, brk.hp - hitPower);
       brk.hitFlash = 0.14;
       if (brk.type === 'car') {
-        this.sound.playPunch(brk.hp <= 0 || isFinisher);
+        this.playStrikeSfx(p, fighter, brk.hp <= 0 || isFinisher);
         if (brk.hp <= 0) this.sound.playSlam();
       } else {
-        this.sound.playPunch(brk.hp <= 0);
+        this.playStrikeSfx(p, fighter, brk.hp <= 0);
       }
       this.screenShake = brk.hp <= 0 ? (brk.type === 'car' ? 12 : 6) : 4;
       this.vibratePlayerPad(p, brk.hp <= 0 ? 0.72 : 0.3, brk.hp <= 0 ? 0.9 : 0.45, brk.hp <= 0 ? 170 : 75);
@@ -6885,7 +6934,7 @@ export class BeatEmUpEngine {
       if (isKhukuriSlash) {
         this.sound.playKhukuriSlash();
       } else {
-        this.sound.playPunch(heavy);
+        this.playStrikeSfx(p, fighter, heavy);
       }
       this.screenShake = heavy ? 8 : 4;
       this.vibratePlayerPad(p, heavy ? 0.62 : 0.24, heavy ? 0.85 : 0.42, heavy ? 145 : 70);
@@ -7013,7 +7062,8 @@ export class BeatEmUpEngine {
     en.hitFlash = 0.2;
     p.score += 300;
     p.specialCharge = Math.min(100, p.specialCharge + 12);
-    this.sound.playPunch(true);
+    if (this.strikeCtx && this.strikeCtx.p === p) this.playStrikeSfx(p, this.strikeCtx.fighter, true);
+    else this.sound.playPunch(true);
     this.screenShake = 10;
     this.hitStop = 0.09;
     this.vibratePlayerPad(p, 0.7, 0.9, 160);
@@ -8408,6 +8458,7 @@ export class BeatEmUpEngine {
           (en.state === 'slam' || dx * en.facing >= -15)
         ) {
           en.attackHitPlayer = true;
+          this.incomingKick = en.state === 'kick' || en.state === 'sweep';
           this.damagePlayer(
             en.damage,
             en.facing,
@@ -8851,6 +8902,8 @@ export class BeatEmUpEngine {
   }
 
   private damagePlayer(amount: number, dir: 1 | -1, knockdown: boolean, p: Player = this.player): void {
+    const byKick = this.incomingKick;
+    this.incomingKick = false;
     if (this.oneHitKillMode || this.oneHitMinionsMode) return;
     if (p.state === 'block') {
       const chip = Math.max(2, Math.floor(amount * 0.25));
@@ -8862,7 +8915,8 @@ export class BeatEmUpEngine {
     }
     p.hp = Math.max(0, p.hp - amount);
     p.hitFlash = 0.2;
-    this.sound.playPunch(knockdown);
+    if (byKick) this.sound.playKick(knockdown);
+    else this.sound.playPunch(knockdown);
     this.screenShake = knockdown ? 9 : 4;
     this.vibratePlayerPad(p, knockdown ? 0.85 : 0.48, knockdown ? 1.0 : 0.68, knockdown ? 210 : 120);
     this.spawnSpark(p.x, p.z - 105, `-${amount}`, '#ef4444');
@@ -12774,7 +12828,7 @@ export class BeatEmUpEngine {
       splash: (x, z, n) => this.spawnRiverSplash(x, z, n),
       sound: {
         playSlam: () => this.sound.playSlam(),
-        hit: () => this.sound.playPunch(false),
+        hit: () => this.playCallbackHit(),
         growl: () => this.sound.playBeastGrowl('boar'),
       },
       waterCover: (sx, waterY, ds, halfW, depth, moving) => this.drawWading(sx, waterY + depth, ds, halfW, depth, moving, false),

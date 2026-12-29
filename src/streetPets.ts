@@ -170,9 +170,12 @@ export class StreetPets {
   }
 
   /** New stage: 2 (sometimes 3) of the street waves still ahead get a crate, each with a different animal. */
+  private stage = 0;
+
   reset(stage: number, waves: PetWave[]): void {
     this.pets = [];
     this.bits = [];
+    this.stage = stage;
     if (stage !== 1 && stage !== 2) return;
     // street waves only: not the first one (tutorial-ish), nor the mini-boss / boss arenas at the end
     const pool = waves.slice(1, 9).filter((w) => !w.cleared && !(w as { machine?: unknown }).machine && !(w as { isBoss?: boolean }).isBoss);
@@ -510,7 +513,8 @@ export class StreetPets {
 
   private ppm(p: Pet): number {
     const d = PETS[p.sp];
-    return d.heightPx / d.modelH;
+    const k = p.sp === 'golden' && this.stage === 1 ? 0.85 : 1; // Kathmandu's golden retriever (and its cage) 15% smaller
+    return (d.heightPx * k) / d.modelH;
   }
 
   /** the cage's width, height and depth (m, on the animal's own scale): room for its head and its whole length */
