@@ -1857,6 +1857,62 @@ export class BeatEmUpEngine {
   }
 
   /** dev: one-hit kills for this enemy (full mode: everyone; minions mode: everyone but bosses and mini-bosses) */
+  /** Seconds at the end of a live knockdown spent getting back up (lying -> stagger -> fighting). */
+  private static readonly GETUP_TIME = 0.42;
+
+  /** Knockdown resistance (Streets of Rage poise): 0 = keeps its own scripted reactions (never knocked down by this). */
+  private knockdownResist(en: Enemy): number {
+    switch (en.type) {
+      case 'thug2':
+      case 'kala':
+        return 9;
+      case 'vickey':
+      case 'mahanayak':
+        return 14;
+      case 'quesadilla1':
+      case 'quesadilla2':
+      case 'broccoli':
+      case 'wakanda':
+      case 'bearbahadur':
+      case 'bhim':
+      case 'stalker':
+      case 'machine':
+        return 0;
+      default:
+        return en.hpPlayers !== undefined ? 14 : 5; // standard goons: a full combo, a jump attack or a special puts them down
+    }
+  }
+
+  /** Adds a hit's poise damage; true when it knocks the (still alive) enemy off their feet. */
+  private addKnockdownHit(en: Enemy, power: number): boolean {
+    const resist = this.knockdownResist(en);
+    if (resist <= 0 || en.machine) return false;
+    if (this.elapsed - (en.kdLastHit ?? -99) > 1.1) en.kdMeter = 0; // combo dropped: poise recovers
+    en.kdLastHit = this.elapsed;
+    en.kdMeter = (en.kdMeter ?? 0) + power;
+    if (en.kdMeter < resist) return false;
+    en.kdMeter = 0;
+    return true;
+  }
+
+  /** Sends a live enemy flying onto the road; they land, lie there, then get back up (see enemyLanded / 'down'). */
+  private knockDownEnemy(en: Enemy, dir: 1 | -1, heavy: boolean): void {
+    en.state = 'falling';
+    en.stateTimer = 0.36;
+    en.animTime = 0;
+    en.vx = dir * (heavy ? 250 : 200);
+    en.vz = 0;
+    en.attackHitPlayer = false;
+    en.armor = 0;
+    this.hitStop = Math.max(this.hitStop, 0.06);
+  }
+
+  /** 0 = not getting up; otherwise 0..1 progress through the get-up at the end of a live knockdown. */
+  private enemyGetUpK(en: Enemy): number {
+    if (en.state !== 'down' || en.hp <= 0 || en.stateTimer >= BeatEmUpEngine.GETUP_TIME) return 0;
+    return Math.min(1, Math.max(0.001, 1 - en.stateTimer / BeatEmUpEngine.GETUP_TIME));
+  }
+
   private oneHitFor(en: Enemy): boolean {
     if (this.oneHitKillMode) return true;
     return this.oneHitMinionsMode && en.hpPlayers === undefined && !this.isBossType(en.type) && !en.machine && en.type !== 'stalker';
@@ -4556,7 +4612,16 @@ export class BeatEmUpEngine {
   /** A falling enemy hits the road. Dead Black Leather / Olive Jacket thugs swap to their flat K.O. body this frame. */
   private enemyLanded(en: Enemy): void {
     en.state = 'down';
-    en.stateTimer = 1.6;
+    en.stateTimer = en.hp > 0 ? 1.2 : 1.6; // the living lie still ~0.8 s, then take GETUP_TIME to rise
+    if (en.hp > 0 && !this.isBossType(en.type) && en.type !== 'monkey') {
+      this.sound.playBodyThud();
+      const ds = this.getDepthScale(en.z);
+      for (let k = 0; k < 3; k++) {
+        this.pushBlast({ k: BFX.DUST, x: en.x + (k - 1) * 24 * ds, y: en.z + 1, vx: (k - 1) * 26, life: 0.4 + Math.random() * 0.15, size: (22 + Math.random() * 10) * ds, c: 0 });
+      }
+    } else if (en.hp > 0) {
+      this.sound.playBodyThud();
+    }
     // knocked backwards away from the hit: remember which way, so the body lies head-first in that direction
     en.koDir = en.vx > 1 ? 1 : en.vx < -1 ? -1 : ((-en.facing) as 1 | -1);
     if (en.hp <= 0 && (en.type === 'thug1' || en.type === 'thug3')) {
@@ -6891,11 +6956,29 @@ export class BeatEmUpEngine {
             ttl: 20,
           });
         }
+      } else if (en.state === 'falling') {
+        en.vx += (dx >= 0 ? 1 : -1) * 60; // juggled mid-fall: keeps falling, knocked a little further
       } else if (en.armor <= 0 || isSpecial) {
-        en.state = 'hurt';
-        en.stateTimer = 0.28;
-        en.animTime = 0;
-        en.x += (dx >= 0 ? 1 : -1) * (heavy ? 36 : 16);
+        // Streets of Rage poise: jabs 1, 3rd punch 2 (3 when it ends the combo), kick finisher 3, jump attacks 5, special 8
+        const lastStep = fighter === 'striker' || fighter === 'khukuri';
+        const power = isSpecial
+          ? 8
+          : p.state === 'airAttack' || p.state === 'airPunch'
+            ? 5
+            : p.state === 'kick'
+              ? 3
+              : p.state === 'punch3'
+                ? lastStep ? 3 : 2
+                : 1;
+        const dir: 1 | -1 = dx >= 0 ? 1 : -1;
+        if (this.addKnockdownHit(en, power)) {
+          this.knockDownEnemy(en, dir, heavy);
+        } else {
+          en.state = 'hurt';
+          en.stateTimer = heavy ? 0.34 : 0.28; // heavier blows stagger a little longer
+          en.animTime = 0;
+          en.x += dir * (heavy ? 36 : 16);
+        }
       }
     }
   }
@@ -9604,6 +9687,7 @@ export class BeatEmUpEngine {
 
   /** The frame he is showing right now (drives drawing, the laser origin and the cigarette smoke). */
   private gunnerFrame(en: Enemy): GunnerFrame | null {
+    if (this.enemyGetUpK(en) > 0.45) return getGunnerCombatFrame(GUNNER_POSE.hurt); // getting back up
     if (en.state === 'falling' || en.state === 'down' || en.hp <= 0) return getGunnerCombatFrame(GUNNER_POSE.dead);
     if (en.state === 'hurt') return getGunnerCombatFrame(GUNNER_POSE.hurt);
     if (en.state === 'windup') {
@@ -10047,7 +10131,8 @@ export class BeatEmUpEngine {
     const s = CIYA_SCALE * ds;
     const lying = en.state === 'falling' || en.state === 'down';
     if (lying) {
-      const k = en.state === 'falling' ? Math.min(1, Math.max(0, 1 - en.stateTimer / 0.36)) : 1;
+      const gu = this.enemyGetUpK(en);
+      const k = en.state === 'falling' ? Math.min(1, Math.max(0, 1 - en.stateTimer / 0.36)) : gu > 0 ? 1 - gu : 1;
       ctx.save();
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
       ctx.beginPath();
@@ -16546,7 +16631,12 @@ export class BeatEmUpEngine {
       return;
     }
 
-    const fname = this.sprites.getEnemyFrame(en.type, en.state, en.animTime, en.hp <= 0, en.stateTimer);
+    // getting up from a knockdown: the lying frame first, then the stagger frame as they come up
+    const getUpK = this.enemyGetUpK(en);
+    const fname =
+      getUpK > 0.45
+        ? this.sprites.getEnemyFrame(en.type, 'hurt', 0.05, false, 0)
+        : this.sprites.getEnemyFrame(en.type, en.state, en.animTime, en.hp <= 0, en.stateTimer);
     const img = this.sprites.getClean(fname);
     if (!img) return;
     const isBoss = en.type === 'vickey' || en.type === 'mahanayak';
@@ -16596,7 +16686,7 @@ export class BeatEmUpEngine {
     const walkBob = en.state === 'walk' ? Math.abs(Math.sin(en.animTime * 11)) * -4 : 0;
     const attackOffset =
       en.state === 'punch' ? en.facing * 14 * ds : en.state === 'windup' ? -en.facing * 6 * ds : 0;
-    const koRot = en.type === 'mahanayak' && (en.state === 'down' || en.state === 'falling') ? -Math.PI / 2 : 0;
+    const koRot = en.type === 'mahanayak' && ((en.state === 'down' && getUpK <= 0.45) || en.state === 'falling') ? -Math.PI / 2 : 0;
     const footPad = koRot === 0 ? this.sprites.getBottomPad(img) * scale : 0;
     const sx = en.x - this.cameraX + attackOffset;
     const sy = en.z + en.yOffset * ds + walkBob + footPad;

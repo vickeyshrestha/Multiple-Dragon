@@ -205,6 +205,9 @@ export interface Enemy extends Fighter {
   machine?: MachineBrain;
   /** bosses / mini-bosses: the player count their HP pool was scaled for (re-scaled when someone drops in) */
   hpPlayers?: number;
+  /** Streets of Rage poise: knockdown meter filled by hits (resets after a pause in the combo) and when it was last hit */
+  kdMeter?: number;
+  kdLastHit?: number;
   attackHitPlayer: boolean;
   scoreValue: number;
   damage: number;
