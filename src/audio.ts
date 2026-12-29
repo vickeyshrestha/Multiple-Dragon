@@ -21,6 +21,7 @@ type MusicKey =
   | 'ending';
 /** Global background-music loudness multiplier (+20%). */
 const BGM_GAIN = 1.2;
+
 /** recorded combat / voice / weather one-shots */
 const SFX = {
   punch: '/audio/sfx/punch.mp3',
@@ -34,6 +35,8 @@ const SFX = {
   thunder2: '/audio/sfx/thunder2.mp3',
   rain: '/audio/sfx/rain.mp3',
 } as const;
+/** recorded one-shots that start with dead air (or a soft whoosh) before the hit: played from the attack */
+const AudioEngineTrim = new Set<string>(Object.values(SFX).filter((u) => u !== SFX.rain));
 const MUSIC: Record<MusicKey, { src: string; volume: number }> = {
   intro: { src: '/audio/intro.mp3', volume: 0.55 },
   stage1: { src: '/audio/bgm.mp3', volume: 0.42 },
@@ -645,6 +648,32 @@ export class SoundEngine {
     }
   }
 
+  /** recorded one-shots with dead air (or a soft whoosh) before the hit: playback starts right at the attack */
+  private leadIns = new WeakMap<AudioBuffer, number>();
+  /** seconds to skip at the start of a clip: 10 ms before it first reaches 10% of its peak (measured once per clip) */
+  private sfxLeadIn(url: string, buf: AudioBuffer): number {
+    if (!AudioEngineTrim.has(url)) return 0;
+    const known = this.leadIns.get(buf);
+    if (known !== undefined) return known;
+    const d = buf.getChannelData(0);
+    let peak = 0;
+    for (let i = 0; i < d.length; i++) {
+      const v = Math.abs(d[i]);
+      if (v > peak) peak = v;
+    }
+    let at = 0;
+    const th = peak * 0.1;
+    for (let i = 0; i < d.length; i++) {
+      if (Math.abs(d[i]) >= th) {
+        at = i;
+        break;
+      }
+    }
+    const lead = Math.max(0, at / buf.sampleRate - 0.01);
+    this.leadIns.set(buf, lead);
+    return lead;
+  }
+
   private playSfxBuffer(url: string, volume = 1.0, maxDurationSec?: number): boolean {
     if (this.muted) return false;
     const ctx = this.ensureCtx();
@@ -659,7 +688,7 @@ export class SoundEngine {
       gain.gain.value = volume;
       src.connect(gain);
       gain.connect(ctx.destination);
-      src.start();
+      src.start(0, this.sfxLeadIn(url, cached));
       if (maxDurationSec !== undefined) {
         src.stop(ctx.currentTime + maxDurationSec);
       }
@@ -674,7 +703,7 @@ export class SoundEngine {
       gain.gain.value = volume;
       src.connect(gain);
       gain.connect(ctx.destination);
-      src.start();
+      src.start(0, this.sfxLeadIn(url, buf));
       if (maxDurationSec !== undefined) {
         src.stop(ctx.currentTime + maxDurationSec);
       }
