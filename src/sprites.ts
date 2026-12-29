@@ -5,6 +5,23 @@ import { SKY_SPRITE_FILES } from './skyTraffic';
 
 export const STANDARD_HUMAN_HEIGHT = 184;
 
+/** HD goon sheets (2048 px, 12 poses each, hip-anchored webp): 1 guard, 2-4 guard walk, 5 wind-up, 6 punch, 7 kick,
+ * 8 hit, 9 knocked into the air, 10 lying flat, 11 rising on an elbow, 12 kneeling about to stand */
+export const HD_GOON: Partial<Record<EnemyType, string>> = {
+  thug1: 'olive',
+  thug2: 'hoodie',
+  thug3: 'leather',
+  punk: 'punk',
+  kala: 'kala',
+  rekha: 'rekha',
+  kalyani: 'kalyani',
+};
+/** seconds at the end of a live knockdown spent getting up (matches the engine's GETUP_TIME) */
+const HD_GETUP = 0.42;
+export function hdGoonFrame(id: string, n: number): string {
+  return `goons/${id}/${id}_${String(n).padStart(2, '0')}.webp`;
+}
+
 export type GlowColorKey = 'fire' | 'amber' | 'cyan' | 'magenta' | 'red' | 'green';
 
 const silhouetteCache = new Map<string, Shade>();
@@ -479,6 +496,7 @@ export class SpriteBank {
     for (let i = 1; i <= 9; i++) files.push(`enemy_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 39; i++) files.push(`exp_${String(i).padStart(2, '0')}.png`);
     files.push('enemy_91_dead.png', 'enemy_91_dead_sm.png'); // flat K.O. bodies (image_93 sheet; _sm = sized for the Olive Jacket thug)
+    for (const id of Object.values(HD_GOON)) for (let i = 1; i <= 12; i++) files.push(hdGoonFrame(id!, i));
 
     const propFiles = [
       'props/prop_momo.png',
@@ -1025,6 +1043,34 @@ export class SpriteBank {
   }
 
   getEnemyFrame(type: EnemyType, state: EnemyState, animTime: number, dead = false, stateTimer = 0): string {
+    const hd = HD_GOON[type];
+    if (hd) {
+      const f = (n: number) => hdGoonFrame(hd, n);
+      switch (state) {
+        case 'walk':
+          return f([2, 3, 4, 3][Math.floor(animTime * 8) % 4]);
+        case 'windup':
+          return f(5);
+        case 'punch':
+        case 'baton':
+          return animTime < 0.07 ? f(5) : f(6);
+        case 'kick':
+        case 'sweep':
+        case 'flying':
+        case 'charge':
+        case 'special':
+          return f(7);
+        case 'hurt':
+          return f(8);
+        case 'falling':
+          return animTime < 0.1 ? f(8) : f(9);
+        case 'down':
+          if (dead || stateTimer >= HD_GETUP) return f(10);
+          return stateTimer > HD_GETUP * 0.5 ? f(11) : f(12); // rise on an elbow, then kneel, then stand
+        default:
+          return f(1);
+      }
+    }
     if (type === 'broccoli') {
       switch (state) {
         case 'idle':

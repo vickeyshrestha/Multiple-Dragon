@@ -16,7 +16,7 @@ import { chickenModelReady, drawChicken3D, ensureChickenModel, type ChickenKind 
 import { dragonModelReady, ensureDragonModel, renderDragon, unprojectDragonPoint, type DragonAnim, type DragonFrame } from './crystalDragon3d';
 import { ensureWindTree } from './windTree';
 import { brandLabel, ControllerBrand, detectControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
-import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank } from './sprites';
+import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank, HD_GOON, hdGoonFrame } from './sprites';
 import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
 import { getPalaceLayer, PALACE_X } from './palace';
 import { pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, renderPokharaBackdrop, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
@@ -75,6 +75,7 @@ const KO_HEAD_SIDE: Record<string, 1 | -1> = {
   'rekha/rekha_26.png': 1,
   'rekha/rekha_27.png': 1,
   'champa/champa_combat_07.png': 1,
+  ...Object.fromEntries(Object.values(HD_GOON).map((id) => [hdGoonFrame(id!, 10), -1 as const])), // HD sheets: head on the left
 };
 /** pump 0.20 s + raise + locked aim: the whole fair telegraph before the blast */
 const GUNNER_WINDUP = 0.65;
@@ -1820,7 +1821,9 @@ export class BeatEmUpEngine {
       const scale = isBoss
         ? 1.42
         : this.sprites.getStandardHumanScale(
-            type === 'kala'
+            HD_GOON[type]
+              ? hdGoonFrame(HD_GOON[type]!, 1)
+              : type === 'kala'
               ? 'kala/kala_01.png'
               : type === 'kalyani'
                 ? 'kalyani/kalyani_01.png'
@@ -16617,7 +16620,7 @@ export class BeatEmUpEngine {
     }
 
     // getting up from a knockdown: the lying frame first, then the stagger frame as they come up
-    const getUpK = this.enemyGetUpK(en);
+    const getUpK = HD_GOON[en.type] ? 0 : this.enemyGetUpK(en); // HD sheets carry their own get-up poses
     const fname =
       getUpK > 0.45
         ? this.sprites.getEnemyFrame(en.type, 'hurt', 0.05, false, 0)
@@ -16631,8 +16634,10 @@ export class BeatEmUpEngine {
     } else if (isBoss) {
       baseScale = 1.42;
     } else {
-      const refFrame =
-        en.type === 'kala'
+      const hdRef = HD_GOON[en.type];
+      const refFrame = hdRef
+        ? hdGoonFrame(hdRef, 1)
+        : en.type === 'kala'
           ? 'kala/kala_01.png'
           : en.type === 'kalyani'
             ? 'kalyani/kalyani_01.png'
@@ -16649,8 +16654,9 @@ export class BeatEmUpEngine {
                       : en.type === 'thug3'
                         ? 'enemy_07.png' // Black Leather Jacket
                         : 'enemy_01.png';
-      const fallbackScale =
-        en.type === 'kala'
+      const fallbackScale = hdRef
+        ? 0.51
+        : en.type === 'kala'
           ? 1.7
           : en.type === 'kalyani'
             ? 1.35
@@ -16665,7 +16671,7 @@ export class BeatEmUpEngine {
                     : en.type === 'thug2'
                       ? 1.36
                       : 1.26;
-      baseScale = this.sprites.getStandardHumanScale(refFrame, fallbackScale);
+      baseScale = this.sprites.getStandardHumanScale(refFrame, fallbackScale) * (en.type === 'thug2' ? 1.06 : 1); // the Heavyweight stands a head taller
     }
     const scale = baseScale * ds;
     const walkBob = en.state === 'walk' ? Math.abs(Math.sin(en.animTime * 11)) * -4 : 0;
