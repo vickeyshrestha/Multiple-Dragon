@@ -45,14 +45,23 @@ export const SAROJ_ATTACK_DUR = { punch1: 0.24, punch2: 0.24, punch3: 0.36, kick
  */
 export interface SarojMove { sheet: number; first: number; dur: number; w: number[]; impact: number[] }
 export const SAROJ_MOVES: Record<'punch1' | 'punch2' | 'punch3' | 'kick' | 'whirl' | 'airAttack' | 'airPunch', SarojMove> = {
-  punch1: { sheet: 3, first: 1, dur: 0.24, w: [0.8, 0.9, 1.3, 2.2, 1, 0.8], impact: [4] },
-  punch2: { sheet: 3, first: 7, dur: 0.24, w: [0.8, 0.9, 1.3, 2.2, 1, 0.8], impact: [4] },
-  punch3: { sheet: 4, first: 1, dur: 0.36, w: [0.7, 0.8, 0.9, 0.9, 1.3, 2.4, 1.6, 0.8, 0.6, 0.5, 0.5, 0.5], impact: [6] },
-  kick: { sheet: 5, first: 1, dur: 0.34, w: [0.5, 0.6, 0.8, 1, 1.5, 2.6, 1.7, 0.8, 0.6, 0.5, 0.5, 0.4], impact: [6] },
-  whirl: { sheet: 8, first: 1, dur: 0.5, w: [0.7, 0.8, 0.8, 0.8, 1.1, 1.8, 0.8, 1.8, 0.8, 1.8, 1.1, 0.6], impact: [6, 8, 10] },
-  airAttack: { sheet: 7, first: 1, dur: 0.36, w: [0.7, 0.8, 1.2, 2.4, 1.7, 0.8], impact: [4] },
-  airPunch: { sheet: 7, first: 7, dur: 0.36, w: [0.7, 0.8, 1.2, 2.4, 1.7, 0.8], impact: [4] },
+  punch1: { sheet: 3, first: 1, dur: 0.24, w: [0, 0.05, 0.05, 0.075, 0.045, 0.02], impact: [4] },
+  punch2: { sheet: 3, first: 7, dur: 0.24, w: [0, 0.05, 0.05, 0.075, 0.045, 0.02], impact: [4] },
+  punch3: { sheet: 4, first: 1, dur: 0.36, w: [0, 0.05, 0, 0.045, 0.045, 0.085, 0.045, 0.05, 0.04, 0, 0, 0], impact: [6] },
+  kick: { sheet: 5, first: 1, dur: 0.34, w: [0, 0.045, 0.05, 0, 0.05, 0.06, 0.045, 0.045, 0, 0.045, 0, 0], impact: [6] },
+  whirl: { sheet: 8, first: 1, dur: 0.5, w: [0, 0.05, 0.05, 0, 0.06, 0.07, 0.045, 0.065, 0.045, 0.065, 0.05, 0], impact: [6, 8, 10] },
+  airAttack: { sheet: 7, first: 1, dur: 0.36, w: [0, 0.055, 0.075, 0.12, 0.07, 0.04], impact: [4] },
+  airPunch: { sheet: 7, first: 7, dur: 0.36, w: [0, 0.055, 0.075, 0.12, 0.07, 0.04], impact: [4] },
 };
+/**
+ * No shown frame lasts under ~0.04 s of game time (about two screen refreshes): a 0 weight skips a frame that would
+ * only flash by (a duplicate guard pose or an in-between), since 12 frames in a 0.24-0.36 s move read as flicker.
+ */
+/** frames of a sheet played evenly over `dur` seconds (holds the last) */
+const seqRun = (img: (s: number, f: number) => string, sheet: number, frames: number[], t: number, dur: number) =>
+  img(sheet, frames[Math.min(frames.length - 1, Math.floor((Math.max(0, t) / dur) * frames.length))]);
+/** knockdown: hit, launched, airborne, slam, bounce, slide (in-betweens dropped so each pose holds ~0.054 s) */
+const FALL_SEQ = [1, 2, 3, 5, 6, 8, 9];
 /** seconds into the move at which frame `f` (1-based) starts */
 export function sarojFrameStart(m: SarojMove, f: number): number {
   const tot = m.w.reduce((a, b) => a + b, 0);
@@ -87,9 +96,9 @@ function sarojHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c
   if (state === 'airPunch') return sjMove(M.airPunch, t); // diving air punch
   if (air && state !== 'falling' && state !== 'hurt' && state !== 'down') {
     // the jump arc by vertical speed: burst off the ground, tuck to the apex, legs reaching for the landing
-    if (vy < -600) return sj(6, 2);
-    if (vy < -560) return sj(6, 3);
-    if (vy < -400) return sj(6, 4);
+    if (vy < -570) return sj(6, 2);
+    if (vy < -480) return sj(6, 3);
+    if (vy < -340) return sj(6, 4);
     if (vy < -220) return sj(6, 5);
     if (vy < 120) return sj(6, 6);
     if (vy < 300) return sj(6, 7);
@@ -123,11 +132,11 @@ function sarojHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c
     case 'hurt':
       return c.hurtVar === 2 ? sjRun(9, 7, 6, t, 0.26) : c.hurtVar === 1 ? sjRun(9, 4, 3, t, 0.26) : sjRun(9, 1, 3, t, 0.26);
     case 'falling':
-      return sjRun(10, 1, 9, t, 0.38); // launched, airborne, slams down, bounces, slides
+      return seqRun(sj, 10, FALL_SEQ, t, 0.38); // launched, airborne, slams down, bounces, slides
     case 'down':
       return c.dead ? sj(10, 12) : sj(10, 10 + (Math.floor(t * 2.5) % 2)); // groaning on his back / knocked out
     case 'recovery':
-      return sjRun(11, 1, 12, t, 0.5);
+      return seqRun(sj, 11, [1, 2, 3, 5, 7, 8, 9, 10], t, 0.5); // sits up, kneels, stands
     case 'victory': {
       // fist pump, a smile, dusts the jacket, straightens the collar, then arms crossed
       const seq = [0.14, 0.3, 0.46, 0.6, 0.8, 1.15, 1.5, 1.7, 2.0, 2.35, 2.7];
@@ -148,16 +157,20 @@ export const MANOJ_BICYCLE_DUR = 0.72;
  * Manoj's timed moves (same shape as Saroj's): `impact` = the fist / shoulder contact frames, or the frame the boot /
  * head meets the ball (the ball is launched then, not on the button press).
  */
+/** Manoj's ground shots: wind-up, the boot on the ball at 0.095 s, follow-through, step back to the guard */
+const KICK_W = [0, 0.045, 0, 0.05, 0.075, 0, 0.06, 0, 0.055, 0.055, 0, 0];
 export const MANOJ_MOVES: Record<'punch1' | 'punch2' | 'punch3' | 'kick0' | 'kick1' | 'kick2' | 'bicycle' | 'airAttack' | 'airPunch', SarojMove> = {
-  punch1: { sheet: 3, first: 1, dur: 0.24, w: [0.8, 0.9, 1.3, 2.2, 1, 0.8], impact: [4] }, // jab
-  punch2: { sheet: 3, first: 7, dur: 0.24, w: [0.8, 0.9, 1.3, 2.2, 1, 0.8], impact: [4] }, // hook
-  punch3: { sheet: 4, first: 1, dur: 0.36, w: [0.6, 0.7, 0.8, 1.2, 2.4, 1.6, 0.9, 0.7, 0.6, 0.5, 0.5, 0.5], impact: [4, 5, 6] }, // shoulder charge
-  kick0: { sheet: 5, first: 1, dur: 0.34, w: [0.5, 0.6, 0.8, 1, 2.2, 1.5, 1, 0.8, 0.6, 0.5, 0.5, 0.4], impact: [5] }, // instep shot
-  kick1: { sheet: 6, first: 1, dur: 0.34, w: [0.5, 0.6, 0.8, 1, 2.2, 1.5, 1, 0.8, 0.6, 0.5, 0.5, 0.4], impact: [5] }, // side-foot drive
-  kick2: { sheet: 7, first: 1, dur: 0.34, w: [0.5, 0.6, 0.8, 1, 2.2, 1.5, 1, 0.8, 0.6, 0.5, 0.5, 0.4], impact: [5] }, // volley
-  bicycle: { sheet: 8, first: 1, dur: MANOJ_BICYCLE_DUR, w: [0.5, 0.5, 0.6, 0.7, 0.8, 1.6, 1, 1, 0.8, 0.8, 0.7, 0.5], impact: [6] },
-  airAttack: { sheet: 10, first: 1, dur: 0.36, w: [0.6, 0.7, 1, 2.4, 1.7, 1], impact: [4] }, // air volley smash
-  airPunch: { sheet: 10, first: 7, dur: 0.36, w: [0.6, 0.7, 1, 2.4, 1.7, 1], impact: [4] }, // flying header
+  punch1: { sheet: 3, first: 1, dur: 0.24, w: [0, 0.05, 0.05, 0.075, 0.045, 0.02], impact: [4] }, // jab
+  punch2: { sheet: 3, first: 7, dur: 0.24, w: [0, 0.05, 0.05, 0.075, 0.045, 0.02], impact: [4] }, // hook
+  punch3: { sheet: 4, first: 1, dur: 0.36, w: [0, 0, 0.07, 0.055, 0.09, 0.055, 0, 0.05, 0.04, 0, 0, 0], impact: [4, 5, 6] }, // shoulder charge
+  kick0: { sheet: 5, first: 1, dur: 0.34, w: KICK_W, impact: [5] }, // instep shot
+  kick1: { sheet: 6, first: 1, dur: 0.34, w: KICK_W, impact: [5] }, // side-foot drive
+  kick2: { sheet: 7, first: 1, dur: 0.34, w: KICK_W, impact: [5] }, // volley
+  // takeoff, scissor, the ball at frame 6 (same 0.235 s as before), falling back, then the landing on his back, the
+  // crouch and the guard each held long enough to read (they used to flash by in 0.2 s)
+  bicycle: { sheet: 8, first: 1, dur: MANOJ_BICYCLE_DUR, w: [0.05, 0.06, 0, 0.06, 0.065, 0.1, 0, 0.125, 0.085, 0.07, 0.065, 0.04], impact: [6] },
+  airAttack: { sheet: 10, first: 1, dur: 0.36, w: [0, 0.05, 0.06, 0.12, 0.08, 0.05], impact: [4] }, // air volley smash
+  airPunch: { sheet: 10, first: 7, dur: 0.36, w: [0, 0.05, 0.06, 0.12, 0.08, 0.05], impact: [4] }, // flying header
 };
 /** Manoj's move for an attack state (the kick state is one of three shots, or the bicycle kick on step 3) */
 export function manojMoveFor(state: PlayerState, kickStep: number): SarojMove | null {
@@ -230,8 +243,8 @@ function manojHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c
   if (mv && (state === 'airAttack' || state === 'airPunch' || mv === MANOJ_MOVES.bicycle)) return mjMove(mv, t);
   if (air && state !== 'falling' && state !== 'hurt' && state !== 'down') {
     // jump arc by vertical speed: takeoff, rising tuck, apex, legs reaching for the ground
-    if (vy < -600) return mj(9, 2);
-    if (vy < -480) return mj(9, 3);
+    if (vy < -570) return mj(9, 2);
+    if (vy < -440) return mj(9, 3);
     if (vy < -300) return mj(9, 4);
     if (vy < -120) return mj(9, 5);
     if (vy < 120) return mj(9, 6);
@@ -264,11 +277,11 @@ function manojHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c
     case 'hurt':
       return c.hurtVar === 2 ? mjRun(11, 7, 6, t, 0.26) : c.hurtVar === 1 ? mjRun(11, 4, 3, t, 0.26) : mjRun(11, 1, 3, t, 0.26);
     case 'falling':
-      return mjRun(12, 1, 9, t, 0.38);
+      return seqRun(mj, 12, FALL_SEQ, t, 0.38);
     case 'down':
       return c.dead ? mj(12, 12) : mj(12, 10 + (Math.floor(t * 2.5) % 2));
     case 'recovery':
-      return mjRun(13, 1, 12, t, 0.5); // kip-up
+      return seqRun(mj, 13, [1, 2, 3, 4, 5, 6, 7, 8, 9], t, 0.5); // kip-up (the guard frames 10-12 dropped)
     case 'victory': {
       // goal celebration: the run, the knee slide, arms up, points to the sky, kisses the crest, then fists up
       const seq = [0.14, 0.3, 0.46, 0.66, 0.9, 1.2, 1.6, 1.85, 2.2, 2.55];
