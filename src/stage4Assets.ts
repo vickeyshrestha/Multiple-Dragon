@@ -3,6 +3,8 @@ import { drawSilhouetteShadow } from './sprites';
 import { getPreloadedImage } from './texturePreload';
 import { getGraphicsSettings } from './graphicsSettings';
 import { getDistantWaterRenderer } from './stageRenderer';
+import { drawChitwanHouse } from './chitwanHouses';
+import { drawKtmCrowd } from './ktmCrowd';
 
 export interface ChitwanRhino {
   id: string;
@@ -39,6 +41,13 @@ export const CHITWAN_SLOPE_END = 13200;
 export const CHITWAN_WORLD_MAX = 24600;
 const CHITWAN_SLOPE_TAN = Math.tan((20 * Math.PI) / 180);
 export const CHITWAN_SLOPE_DROP = Math.round((CHITWAN_SLOPE_END - CHITWAN_SLOPE_START) * CHITWAN_SLOPE_TAN);
+
+/** the village: houses only along the flat street, none from the slope down to the river */
+const HOUSE_ZONE_END = CHITWAN_SLOPE_START - 500;
+/** each house once (eighteen to choose from), in an order that keeps neighbours different in kind */
+const HOUSE_ORDER = [0, 9, 1, 13, 4, 10, 2, 15, 5, 14, 3, 11, 6, 16, 7, 12, 8, 17];
+/** the crowd that has come to watch the boss fight (Mahanayak's arena locks at 22300): full from here, fading in before */
+const CROWD_X = 21600;
 
 export function getChitwanWalkableBounds(
   x: number,
@@ -349,7 +358,7 @@ export function renderChitwanStage(
     if (tiltK > 0.0005) ctx.transform(1, tiltK, 0, 1, 0, -tiltK * viewW * 0.5);
   };
   /** the far river must stay clear of wildlife where the bend shows it */
-  const riverAnimalsOk = (wx: number) => wx < CHITWAN_SLOPE_START - 1500 || wx > CHITWAN_SLOPE_END + 1500;
+  const riverAnimalsOk = (wx: number) => (wx < CHITWAN_SLOPE_START - 1500 || wx > CHITWAN_SLOPE_END + 1500) && wx < CROWD_X - 900;
   ctx.save();
   tilt();
   if (chitwan3dCanvas && chitwan3dCanvas.width > 0 && chitwan3dCanvas.height > 0) {
@@ -413,6 +422,11 @@ export function renderChitwanStage(
   ctx.fill();
   drawPaddyGround(ctx, cameraX, viewW, viewH, hillBase + 18 + Math.max(0, tiltY(viewW)), topAt, elapsed, gfx.weatherAndShaders !== 'LOW');
 
+  // the Kathmandu-style silhouette crowd lining the riverfront where Mahanayak waits (behind the trees and villagers)
+  if (CROWD_X - 400 - cameraX < viewW) {
+    drawKtmCrowd(ctx, cameraX, viewW, topAt(cameraX + viewW * 0.5), elapsed, { day: true, start: { x: CROWD_X - cameraX } });
+  }
+
   // 3. Chitwan Safari Lodges, Tharu Huts, Jungle Palms, Wildlife & Cheering NPCs
   const segW = 460;
   const startSeg = Math.floor(cameraX / segW) - 1;
@@ -420,8 +434,14 @@ export function renderChitwanStage(
 
   for (let s = startSeg; s <= endSeg; s++) {
     const sx = s * segW - cameraX;
+    // the village houses stand in the even segments of the flat street (one of each, then round again)
+    const houseSeg = s % 2 === 0 && s * segW + 460 < HOUSE_ZONE_END && s >= -4;
+    const inCrowd = s * segW > CROWD_X - 900;
+    if (houseSeg) {
+      const id = HOUSE_ORDER[(((s + 4) / 2) % HOUSE_ORDER.length + HOUSE_ORDER.length) % HOUSE_ORDER.length];
+      drawChitwanHouse(ctx, id, sx + 235, topAt(s * segW + 235) - 8, viewW);
+    }
     const treeTop = topAt(s * segW + 60);
-    const hutTop = topAt(s * segW + 235);
     const tigerTop = topAt(s * segW + 55);
     const npcTop = topAt(s * segW + 380);
 
@@ -429,7 +449,9 @@ export function renderChitwanStage(
     const treeX = sx + 60;
     const isBanyan = Math.abs(s) % 2 === 0;
     const treeImg = isBanyan ? animals?.banyanTree : animals?.palmTree;
-    if (isBanyan && animals?.windTree?.(treeX, treeTop + 4, 235, Math.abs(s))) {
+    if (houseSeg) {
+      // (the house stands where the tree was)
+    } else if (isBanyan && animals?.windTree?.(treeX, treeTop + 4, 235, Math.abs(s))) {
       // (drawn, falling leaves come from the roadside trees)
     } else if (treeImg) {
       const targetH = isBanyan ? 195 : 210;
@@ -471,38 +493,9 @@ export function renderChitwanStage(
       }
     }
 
-    // Tharu Safari Hut / Chitwan Lodge (alternating)
-    if (s % 2 === 0) {
-      const hx = sx + 145;
-      const hw = 180;
-      const hy = hutTop - 92;
-      // Mud-plaster wall
-      ctx.fillStyle = '#fde68a';
-      ctx.fillRect(hx, hy + 28, hw, 64);
-      ctx.strokeStyle = '#92400e';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(hx, hy + 28, hw, 64);
-      // Thatched roof
-      ctx.fillStyle = '#a16207';
-      ctx.beginPath();
-      ctx.moveTo(hx - 16, hy + 32);
-      ctx.lineTo(hx + hw / 2, hy - 8);
-      ctx.lineTo(hx + hw + 16, hy + 32);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#713f12';
-      ctx.stroke();
-
-      // Chitwan National Park / Sauraha Sign
-      ctx.fillStyle = '#14532d';
-      ctx.fillRect(hx + 22, hy + 38, hw - 44, 22);
-      ctx.strokeStyle = '#facc15';
-      ctx.strokeRect(hx + 22, hy + 38, hw - 44, 22);
-      ctx.font = 'bold 8px "Press Start 2P", monospace';
-      ctx.fillStyle = '#fef08a';
-      ctx.textAlign = 'center';
-      ctx.fillText(s === 0 ? 'CHITWAN PARK' : 'SAURAHA SAFARI', hx + hw / 2, hy + 53);
-    } else {
+    // the odd segments: a yellow RHINO crossing sign, and elephants and crocodiles in the far river
+    // (the even ones held the old flat Tharu hut / safari lodge boxes: the painted village houses took their place)
+    if (s % 2 !== 0) {
       // Yellow Diamond "RHINO CROSSING" Sign + Background Elephant
       const signX = sx + 170;
       ctx.fillStyle = '#475569';
@@ -596,7 +589,10 @@ export function renderChitwanStage(
 
     // Animated Royal Bengal Tigers patrolling along the riverbank strip behind the wooden fence (background only)
     const tFrames = animals?.tigerFrames;
-    if (tFrames && tFrames.length >= 6 && Math.abs(s) % 2 === 0) {
+    const tigerOk = !houseSeg && !inCrowd;
+    if (!tigerOk) {
+      // (no tiger strolling through the village yards or in front of the crowd)
+    } else if (tFrames && tFrames.length >= 6 && Math.abs(s) % 2 === 0) {
       const patrolSpan = 135;
       const rawT = (elapsed * 0.35 + Math.abs(s) * 0.43) % 2;
       const goingRight = rawT < 1;

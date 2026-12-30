@@ -29,6 +29,12 @@ const ROWS: RowSpec[] = [
   { seed: 202, rate: 0.64, ground: -22, person: 48, body: '#2b1d31', rim: 'rgba(255, 160, 105, 0.7)' },
   { seed: 303, rate: 0.72, ground: -14, person: 57, body: '#1b1220', rim: 'rgba(255, 150, 90, 0.85)' },
 ];
+/** Chitwan in the midday sun (the boss's riverfront): the same silhouettes, earthier, a sunlit rim instead of the dusk */
+const DAY_ROWS: RowSpec[] = [
+  { seed: 404, rate: 0.56, ground: -30, person: 40, body: '#4a4234', rim: 'rgba(255, 228, 160, 0.55)' },
+  { seed: 505, rate: 0.64, ground: -22, person: 48, body: '#342d22', rim: 'rgba(255, 222, 150, 0.7)' },
+  { seed: 606, rate: 0.72, ground: -14, person: 57, body: '#211c15', rim: 'rgba(255, 215, 140, 0.85)' },
+];
 const FRAMES = 4;
 const STRIP_W = 1200;
 const CARD_W = 300; // screen px per independently-timed section
@@ -199,17 +205,42 @@ function bakeRow(row: RowSpec): HTMLCanvasElement {
 }
 
 const strips: Array<HTMLCanvasElement | null> = ROWS.map(() => null);
-onCanvasCacheReset(() => strips.fill(null));
+const dayStrips: Array<HTMLCanvasElement | null> = DAY_ROWS.map(() => null);
+onCanvasCacheReset(() => {
+  strips.fill(null);
+  dayStrips.fill(null);
+});
 
-/** The three crowd rows, back to front, for a camera at `cameraX`. */
-export function drawKtmCrowd(ctx: CanvasRenderingContext2D, cameraX: number, viewW: number, laneTop: number, time: number): void {
-  for (let ri = 0; ri < ROWS.length; ri++) {
-    const row = ROWS[ri];
-    let s = strips[ri];
+/** the crowd's left end, for a crowd that starts somewhere along the street (it goes on past the right of the screen) */
+export interface CrowdStart {
+  /** screen x where the nearest row reaches full strength; the rows further back begin a little before it */
+  x: number;
+}
+/** how far (px) each row fades in, and how far before the front row the rows behind it begin */
+const FADE = 170;
+const STAGGER = [150, 80, 0];
+
+/** The three crowd rows, back to front, for a camera at `cameraX` (Chitwan: the daylight rows from `start` on). */
+export function drawKtmCrowd(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  viewW: number,
+  laneTop: number,
+  time: number,
+  opts?: { day?: boolean; start?: CrowdStart }
+): void {
+  const rows = opts?.day ? DAY_ROWS : ROWS;
+  const cache = opts?.day ? dayStrips : strips;
+  for (let ri = 0; ri < rows.length; ri++) {
+    const row = rows[ri];
+    let s = cache[ri];
     if (!s) {
       s = bakeRow(row);
-      strips[ri] = s;
+      cache[ri] = s;
     }
+    // a crowd that starts along the street: nothing left of the row's start, then it fades in, a person-width at a time
+    const begin = opts?.start ? opts.start.x - STAGGER[ri] - FADE : -Infinity;
+    if (begin >= viewW) continue;
     const H = s.height / FRAMES;
     const sway = Math.sin(time * 0.7 + ri * 2.1) * 2.5;
     const scroll = cameraX * row.rate - sway;
@@ -222,7 +253,22 @@ export function drawKtmCrowd(ctx: CanvasRenderingContext2D, cameraX: number, vie
       const w = Math.min(CARD_W, STRIP_W - srcX);
       const clock = time * FPS * (0.85 + ((card * 37 + ri * 11) % 7) * 0.05) + card * 1.7 + ri;
       const f = ((Math.floor(clock) % FRAMES) + FRAMES) % FRAMES;
-      ctx.drawImage(s, srcX, f * H, w, H, Math.round(sx), top, w, H);
+      const dx = Math.round(sx);
+      if (dx + w <= begin) continue;
+      if (dx >= begin + FADE) {
+        ctx.drawImage(s, srcX, f * H, w, H, dx, top, w, H);
+        continue;
+      }
+      // the fade-in: slices that grow more solid towards the right
+      const SL = 10;
+      for (let x = Math.max(dx, Math.floor(begin)); x < dx + w; x += SL) {
+        const a = Math.min(1, (x + SL / 2 - begin) / FADE);
+        if (a <= 0) continue;
+        const ww = Math.min(SL, dx + w - x);
+        ctx.globalAlpha = a * a;
+        ctx.drawImage(s, srcX + (x - dx), f * H, ww, H, x, top, ww, H);
+      }
+      ctx.globalAlpha = 1;
     }
   }
 }
