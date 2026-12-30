@@ -243,67 +243,85 @@ h1{color:#facc15;font-size:26px;letter-spacing:3px;margin:0;text-shadow:0 0 12px
 }
 
 /**
- * Windows: the old game has to exit so the silent installer can replace its files, which used to leave a few
- * seconds with nothing on screen. This standalone splash (PowerShell + WinForms, not part of the app, so the
- * installer never closes it) shows the PRESS START dragon art until the freshly installed game opens its window
- * (or 90 s pass).
+ * Windows: the old game has to exit so the silent installer can replace its files, and the silent install takes a
+ * while with nothing of its own on screen. This standalone splash (PowerShell + WinForms, not part of the app, so
+ * the installer never closes it) shows the PRESS START dragon art, a moving bar and the time so far for as long as
+ * the installer runs, and closes once the freshly installed game opens its window.
+ * A PowerShell spawned 'detached' straight from here gets no console and quits at once (that is why this splash
+ * never showed): it is started through wscript instead (hidden, outlives this copy), or failing that cmd's 'start'.
+ * Resolves once the splash is actually on screen (or after 9 s), so the old copy only quits after it is up.
  */
-function showWindowsInstallSplash(version) {
-  try {
-    const tmp = os.tmpdir();
-    const img = path.join(tmp, 'cik-update-splash.jpg');
-    fs.copyFileSync(path.join(__dirname, '..', 'dist', 'title-bg.jpg'), img);
-    const exeName = path.basename(process.execPath, '.exe').replace(/'/g, "''");
-    const ps1 = path.join(tmp, 'cik-update-splash.ps1');
-    const script = [
-      'Add-Type -AssemblyName System.Windows.Forms',
-      'Add-Type -AssemblyName System.Drawing',
-      `$img = [System.Drawing.Image]::FromFile('${img.replace(/'/g, "''")}')`,
-      '$f = New-Object System.Windows.Forms.Form',
-      "$f.FormBorderStyle = 'None'",
-      "$f.WindowState = 'Maximized'",
-      '$f.BackColor = [System.Drawing.Color]::Black',
-      '$f.TopMost = $true',
-      "$f.Text = 'Injured Dragons - Updating'",
-      '$pb = New-Object System.Windows.Forms.PictureBox',
-      "$pb.Dock = 'Fill'",
-      "$pb.SizeMode = 'Zoom'",
-      '$pb.Image = $img',
-      '$lbl = New-Object System.Windows.Forms.Label',
-      "$lbl.Dock = 'Bottom'",
-      '$lbl.Height = 70',
-      "$lbl.TextAlign = 'MiddleCenter'",
-      "$lbl.Font = New-Object System.Drawing.Font('Consolas', 18, [System.Drawing.FontStyle]::Bold)",
-      '$lbl.ForeColor = [System.Drawing.Color]::FromArgb(250, 204, 21)',
-      '$lbl.BackColor = [System.Drawing.Color]::Black',
-      `$base = 'INSTALLING v${String(version).replace(/'/g, '')} - THE GAME WILL START IN A MOMENT'`,
-      '$lbl.Text = $base',
-      '$f.Controls.Add($pb)',
-      '$f.Controls.Add($lbl)',
-      '$start = Get-Date',
-      '$n = 0',
-      '$t = New-Object System.Windows.Forms.Timer',
-      '$t.Interval = 400',
-      '$t.Add_Tick({',
-      '  $script:n = ($script:n + 1) % 4',
-      "  $lbl.Text = $base + ('.' * $script:n)",
-      '  $up = $false',
-      `  try { $up = [bool](Get-Process -Name '${exeName}','Injured Dragons' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.StartTime -gt $start }) } catch {}`,
-      '  if ($up -or ((Get-Date) - $start).TotalSeconds -gt 90) { $t.Stop(); $f.Close() }',
-      '})',
-      '$t.Start()',
-      '[System.Windows.Forms.Application]::Run($f)',
-      '$img.Dispose()',
-    ].join('\r\n');
-    fs.writeFileSync(ps1, script, 'utf8');
-    spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    }).unref();
-  } catch {
-    // purely cosmetic: the update itself carries on
-  }
+function showWindowsInstallSplash(version, installerFile) {
+  return new Promise((resolve) => {
+    try {
+      const tmp = os.tmpdir();
+      const img = path.join(tmp, 'cik-update-splash.jpg');
+      const ready = path.join(tmp, 'cik-update-splash.ready');
+      try { fs.rmSync(ready, { force: true }); } catch { /* none */ }
+      try { fs.copyFileSync(path.join(__dirname, '..', 'dist', 'title-bg.jpg'), img); } catch { /* plain background */ }
+      const q = (x) => String(x).replace(/'/g, "''");
+      const exe = q(path.basename(process.execPath, '.exe'));
+      const inst = q(path.basename(installerFile || '', '.exe'));
+      const ver = String(version).replace(/[^0-9A-Za-z.\-]/g, '');
+      const ps1 = path.join(tmp, 'cik-update-splash.ps1');
+      fs.writeFileSync(ps1, [
+        'Add-Type -AssemblyName System.Windows.Forms',
+        'Add-Type -AssemblyName System.Drawing',
+        '[System.Windows.Forms.Application]::EnableVisualStyles()',
+        '$f = New-Object System.Windows.Forms.Form',
+        "$f.FormBorderStyle = 'None'; $f.WindowState = 'Maximized'; $f.TopMost = $true; $f.ShowInTaskbar = $true",
+        "$f.Text = 'Injured Dragons - Updating'",
+        '$f.BackColor = [System.Drawing.Color]::FromArgb(5, 4, 8)',
+        `if (Test-Path '${q(img)}') { $pb = New-Object System.Windows.Forms.PictureBox; $pb.Dock = 'Fill'; $pb.SizeMode = 'Zoom'; $pb.Image = [System.Drawing.Image]::FromFile('${q(img)}'); $f.Controls.Add($pb) }`,
+        '$bar = New-Object System.Windows.Forms.ProgressBar',
+        "$bar.Dock = 'Bottom'; $bar.Height = 14; $bar.Style = 'Marquee'; $bar.MarqueeAnimationSpeed = 25",
+        '$l = New-Object System.Windows.Forms.Label',
+        "$l.Dock = 'Bottom'; $l.Height = 96; $l.TextAlign = 'MiddleCenter'",
+        "$l.Font = New-Object System.Drawing.Font('Consolas', 18, [System.Drawing.FontStyle]::Bold)",
+        '$l.ForeColor = [System.Drawing.Color]::FromArgb(250, 204, 21); $l.BackColor = [System.Drawing.Color]::FromArgb(5, 4, 8)',
+        `$base = 'UPDATING TO v${ver} - INSTALLING, PLEASE WAIT'`,
+        "$l.Text = $base + [Environment]::NewLine + 'The game will start by itself when the update is done'",
+        '$f.Controls.Add($l); $f.Controls.Add($bar)',
+        `$f.Add_Shown({ Set-Content -Path '${q(ready)}' -Value 1 })`,
+        "$f.Add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $f.Close() } }); $f.KeyPreview = $true",
+        '$start = Get-Date; $n = 0; $gone = $null',
+        '$t = New-Object System.Windows.Forms.Timer; $t.Interval = 500',
+        '$t.Add_Tick({',
+        '  $s = [int]((Get-Date) - $start).TotalSeconds',
+        '  $script:n = ($script:n + 1) % 4',
+        "  $l.Text = $base + ('.' * $script:n) + [Environment]::NewLine + ('{0}:{1:00} - the game will start by itself when the update is done' -f [int][math]::Floor($s / 60), ($s % 60))",
+        `  $up = $false; try { $up = [bool](Get-Process -Name '${exe}','Injured Dragons' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.StartTime -gt $start }) } catch {}`,
+        // the installer finished (or never started) and no game window came up: give it 40 s, then go
+        `  $busy = $true; if ('${inst}' -ne '') { $busy = [bool](Get-Process -Name '${inst}' -ErrorAction SilentlyContinue) }`,
+        '  if ($busy) { $script:gone = $null } elseif (-not $script:gone) { $script:gone = Get-Date }',
+        '  $idle = $script:gone -and ((Get-Date) - $script:gone).TotalSeconds -gt 40',
+        '  if ($up -or $idle -or $s -gt 900) { $t.Stop(); $f.Close() }',
+        '})',
+        '$t.Start(); [System.Windows.Forms.Application]::Run($f)',
+      ].join('\r\n'), 'utf8');
+      const vbs = path.join(tmp, 'cik-update-splash.vbs');
+      fs.writeFileSync(vbs, 'CreateObject("WScript.Shell").Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""' + ps1 + '""", 0, False\r\n', 'utf8');
+      const launch = (cmd, args) => {
+        try {
+          const c = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
+          c.on('error', () => {});
+          c.unref();
+        } catch { /* next way */ }
+      };
+      launch('wscript.exe', ['//B', '//Nologo', vbs]);
+      const t0 = Date.now();
+      let fallback = false;
+      const poll = setInterval(() => {
+        if (fs.existsSync(ready) || Date.now() - t0 > 9000) { clearInterval(poll); resolve(); return; }
+        if (!fallback && Date.now() - t0 > 4000) {
+          fallback = true;
+          launch('cmd.exe', ['/c', 'start', '""', '/min', 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1]);
+        }
+      }, 100);
+    } catch {
+      resolve(); // purely cosmetic: the update itself carries on
+    }
+  });
 }
 
 function setSplash(text, percent) {
@@ -500,7 +518,7 @@ async function performInPlaceUpdate() {
     await downloadFileWithProgress(asset.browser_download_url, destPath, version);
     sendUpdateStatus({ status: 'installing', version, percent: 100 });
     installVersion = version;
-    installDownloadedPackage(destPath);
+    await installDownloadedPackage(destPath);
   } catch (err) {
     updateInProgress = false;
     sendUpdateStatus({ status: 'error', message: err ? String(err.message || err) : 'Update installation failed' });
@@ -509,13 +527,13 @@ async function performInPlaceUpdate() {
 
 /** Run the downloaded installer silently, exit, and relaunch the freshly installed game. */
 let installVersion = '';
-function installDownloadedPackage(destPath) {
+async function installDownloadedPackage(destPath) {
   if (process.platform === 'win32') {
     // Launch the NSIS installer itself (a GUI exe: no console window) with the same switches electron-updater
     // uses: --updated (in-place update, reuses the existing install folder), /S (silent), --force-run (start the
     // game again when done). We exit right away so the installer never waits on a running copy.
     const args = ['--updated', '/S', '--force-run'];
-    showWindowsInstallSplash(installVersion);
+    await showWindowsInstallSplash(installVersion, destPath); // on screen before this copy hands over
     const launchElevated = () => {
       // install folder needs admin rights (e.g. Program Files): ShellExecute shows the UAC prompt
       const ps = `Start-Process -FilePath '${destPath.replace(/'/g, "''")}' -ArgumentList '${args.join("','")}' -Verb RunAs`;
@@ -607,7 +625,7 @@ async function runLaunchUpdate() {
     await downloadFileWithProgress(asset.browser_download_url, destPath, latestVer);
     setSplash(`INSTALLING v${latestVer}... THE GAME WILL RESTART`, 100);
     installVersion = latestVer;
-    installDownloadedPackage(destPath);
+    await installDownloadedPackage(destPath);
     return true;
   } catch {
     updateInProgress = false;
