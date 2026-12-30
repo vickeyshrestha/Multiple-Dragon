@@ -1076,6 +1076,7 @@ function renderDevModeScreen(): void {
   });
 
   const launchStage = async (stage: 1 | 2 | 3 | 4 | 5, startInIcyCave = false, shmup: false | '1-2' | '3-1' | '2-2' = false) => {
+    clearPressEnterListener();
     await stageStory(stage, startInIcyCave ? null : shmup);
     overlay.innerHTML = '';
     sound.unlockAllAudio();
@@ -1773,6 +1774,8 @@ function renderFighterSelectScreen(resume?: StageNo): void {
   document.getElementById('btn-start')?.addEventListener('click', async () => {
     if (starting) return;
     starting = true;
+    // the select screen's keys go now: its Esc (back to the main menu) must not reach into the game (Esc = pause)
+    clearPressEnterListener();
     document.getElementById('btn-start')?.classList.add('go'); // instant feedback: the fight is on its way
     // the online profile is nice to have, never worth a wait: a slow / paused / blocked server used to leave this
     // screen frozen for seconds after A / ENTER / tap, so it looked like the fighter could not be picked
@@ -1802,6 +1805,7 @@ function renderFighterSelectScreen(resume?: StageNo): void {
   document.getElementById('btn-continue')?.addEventListener('click', async () => {
     if (!activeSession || starting) return;
     starting = true;
+    clearPressEnterListener();
     sound.startMusic();
     await Promise.race([persistence.initPlayer(scoreName()).catch(() => null), new Promise((r) => setTimeout(r, 1200))]);
     overlay.innerHTML = '';
