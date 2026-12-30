@@ -406,7 +406,7 @@ function kiranHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c
     case 'down':
       return c.dead ? kj(12, 12) : kj(12, 10 + (Math.floor(t * 2.5) % 2));
     case 'recovery':
-      return seqRun(kj, 13, [1, 2, 3, 4, 6, 7, 8, 9, 12], t, 0.5); // rolls up, sits, kneels, stands into the guard
+      return seqRun(kj, 13, [1, 2, 3, 4, 5, 6, 7, 8, 11], t, 0.5); // rolls up, sits, kneels, rises straight into the guard (9-10 face the camera: read as a freeze)
     case 'victory': {
       // fist raised, both fists up, the wai bow, the Ram Muay pose, then a raised fist held
       const seq = [0.14, 0.3, 0.5, 0.75, 0.95, 1.3, 1.6, 1.9, 2.25, 2.5];
