@@ -3524,14 +3524,21 @@ export class BeatEmUpEngine {
 
   /** a combo's closing move steps in (up to 50 px) so the nearest enemy in front ends up `gap` px away: the hits
    *  before it pushed him back (Kiran's clinch knees, Abhas's rising slash and arc swing) */
-  private comboStepIn(p: Player, gap: number, lunge = 0): void {
+  private comboStepIn(p: Player, gap: number, lunge = 0, maxStep = 50, speed = 340): void {
     let best = Infinity;
     for (const en of this.enemies) {
       if (en.hp <= 0 || en.state === 'down' || en.state === 'falling' || Math.abs(en.z - p.z) > Z_HIT_TOLERANCE) continue;
       const ahead = (en.x - p.x) * p.facing;
-      if (ahead > 0 && ahead < 150) best = Math.min(best, ahead);
+      if (ahead > 0 && ahead < 100 + maxStep) best = Math.min(best, ahead);
     }
-    p.stepIn = best < Infinity ? Math.min(50, Math.max(0, best - gap)) : lunge; // `lunge`: the dash with no one in front
+    p.stepIn = best < Infinity ? Math.min(maxStep, Math.max(0, best - gap)) : lunge; // `lunge`: the dash with no one in front
+    p.stepInSpeed = speed;
+  }
+
+  /** the previous punch / kick landed on something (an enemy, a crate or car, or Manoj's ball hit it): only then
+   *  does the next press carry the combo on; swinging at the air just repeats the plain first move */
+  private lastMoveConnected(p: Player): boolean {
+    return p.attackHitIds.size > 0 || !!p.comboHit;
   }
 
   /** the hero swings during his wake-up grace: the protection ends there (it is for getting up, not for free hits) */
@@ -3571,10 +3578,11 @@ export class BeatEmUpEngine {
     const chainLen = fighter === 'saroj' || fighter === 'khukuri' ? 3 : fighter === 'striker' || fighter === 'kiran' ? 4 : 0;
     if (chainLen > 0) {
       const prev = p.kickChain ?? -1;
-      const next = p.comboWindow > 0 && prev >= 0 && prev < chainLen - 1 ? prev + 1 : 0;
+      const next = p.comboWindow > 0 && prev >= 0 && prev < chainLen - 1 && this.lastMoveConnected(p) ? prev + 1 : 0;
       p.kickChain = next;
       p.kickChainKO = next === chainLen - 1;
     }
+    p.comboHit = false;
 
     if (fighter === 'saroj' && chainLen > 0) {
       const step = p.kickChain ?? 0;
@@ -3583,6 +3591,7 @@ export class BeatEmUpEngine {
       p.whirl = step === 2;
       p.whirlReset = false;
       p.stateTimer = step === 2 ? SAROJ_ATTACK_DUR.whirl : step === 1 ? 0.36 : 0.34;
+      if (step === 1) this.comboStepIn(p, 60);
       p.animTime = 0;
       p.comboStep = 3;
       p.comboWindow = p.stateTimer + 0.2;
@@ -3692,11 +3701,12 @@ export class BeatEmUpEngine {
     p.kickChainKO = false;
 
     const maxCombo = fighter === 'striker' ? 3 : 4;
-    if (p.comboWindow > 0) {
+    if (p.comboWindow > 0 && this.lastMoveConnected(p)) {
       p.comboStep = (p.comboStep + 1) % maxCombo;
     } else {
       p.comboStep = 0;
     }
+    p.comboHit = false;
 
     const states = ['punch1', 'punch2', 'punch3', 'kick'] as const;
     p.state = states[p.comboStep];
@@ -3711,8 +3721,16 @@ export class BeatEmUpEngine {
     // Abhas's 4th chain hit is the great arc swing
     if (fighter === 'khukuri' && p.state === 'kick') p.soccerKickStep = 3;
     if (fighter === 'khukuri' && (p.state === 'punch3' || p.state === 'kick')) this.comboStepIn(p, p.state === 'kick' ? 80 : 70);
-    // Manoj's 3rd hit is a shoulder charge: he dashes in behind the shoulder (a short lunge even with no one in front)
-    if (fighter === 'striker' && p.state === 'punch3') this.comboStepIn(p, 55, 30);
+    // Manoj's 3rd hit is a shoulder charge: a fast dash in behind the shoulder (a lunge even with no one in front),
+    // untouchable while he charges
+    if (fighter === 'striker' && p.state === 'punch3') {
+      this.comboStepIn(p, 55, 60, 100, 800);
+      p.dashInvuln = 0.26;
+      p.invulnTimer = Math.max(p.invulnTimer, 0.26);
+    }
+    // Saroj's uppercut, Kiran's rising elbow and Manoj's hook are short: they step in after the jabs pushed the goon back
+    if ((fighter === 'saroj' || fighter === 'kiran') && p.state === 'punch3') this.comboStepIn(p, 60);
+    if (fighter === 'striker' && p.state === 'punch2') this.comboStepIn(p, 65);
     p.stateTimer =
       p.whirl
         ? SAROJ_ATTACK_DUR.whirl
@@ -6482,6 +6500,7 @@ export class BeatEmUpEngine {
           const xTol = brk.type === 'car' ? this.getCarRenderMetrics().edgeOffset + 22 : 38;
           if (Math.abs(brk.z - ball.z) > zTol || Math.abs(brk.x - ball.x) > xTol) continue;
           ball.hitIds.add(brk.id);
+          p.comboHit = true;
           brk.hp = Math.max(0, brk.hp - (ball.isBicycle ? 3 : 2));
           brk.hitFlash = 0.16;
           this.sound.playSoccerHit();
@@ -6553,6 +6572,7 @@ export class BeatEmUpEngine {
   }
 
   private applyBallHitEnemy(ball: SoccerBall, p: Player, en: Enemy): void {
+    p.comboHit = true; // Manoj's kick chain carries on when the ball lands
     ball.hitIds.add(en.id);
     const isBoss = en.type === 'vickey' || en.type === 'mahanayak';
     const isKnockdown = ball.isBicycle || ball.mode === 'spike' || ball.power >= 40;
@@ -6682,11 +6702,12 @@ export class BeatEmUpEngine {
     }
     if (p.invulnTimer > 0) p.invulnTimer -= dt;
     if (p.wakeGrace && p.wakeGrace > 0) p.wakeGrace = Math.max(0, p.wakeGrace - dt);
+    if (p.dashInvuln && p.dashInvuln > 0) p.dashInvuln = Math.max(0, p.dashInvuln - dt);
     if (p.stepIn && p.stepIn > 0) {
       // combo step-in: a quick glide forward at the start of the move
-      if (p.state !== 'kick' && p.state !== 'punch3') p.stepIn = 0;
+      if (p.state !== 'kick' && p.state !== 'punch3' && p.state !== 'punch2') p.stepIn = 0;
       else {
-        const d = Math.min(p.stepIn, 340 * dt);
+        const d = Math.min(p.stepIn, (p.stepInSpeed ?? 340) * dt);
         p.x += p.facing * d;
         p.stepIn -= d;
       }
@@ -7381,8 +7402,8 @@ export class BeatEmUpEngine {
           en.state = 'hurt';
           en.stateTimer = heavy ? 0.34 : 0.28; // heavier blows stagger a little longer
           en.animTime = 0;
-          // the kick chain's lead-in kicks barely shove, so the whole chain stays in reach up to its finisher
-          en.x += dir * (inKickChain && !p.kickChainKO ? 10 : heavy ? 36 : 16);
+          // the kick chain's lead-in kicks and the first two punches barely shove: the combo stays in reach
+          en.x += dir * (inKickChain && !p.kickChainKO ? 10 : !inKickChain && (p.state === 'punch1' || p.state === 'punch2') ? 6 : heavy ? 36 : 16);
         }
       }
     }
@@ -9271,6 +9292,7 @@ export class BeatEmUpEngine {
     this.incomingAnimal = false;
     if (this.oneHitKillMode || this.oneHitMinionsMode) return;
     if (p.wakeGrace && p.wakeGrace > 0 && p.invulnTimer > 0) return; // just got up: no juggling him straight back down
+    if (p.dashInvuln && p.dashInvuln > 0) return; // Manoj's shoulder-charge dash
     if (p.state === 'block') {
       const chip = Math.max(2, Math.floor(amount * 0.25));
       p.hp = Math.max(1, p.hp - chip);
@@ -16899,6 +16921,7 @@ export class BeatEmUpEngine {
       p.state !== 'down' &&
       p.state !== 'recovery' &&
       !(p.state === 'kick' && p.soccerKickStep === 3) && // the bicycle kick's dodge frames
+      !(p.dashInvuln && p.dashInvuln > 0) && // the shoulder-charge dash
       Math.floor(p.invulnTimer * 16) % 2 === 0
     ) {
       // blinks only for the respawn / join grace, never through a knockdown or get-up

@@ -170,6 +170,12 @@ export interface Player extends Fighter {
   /** kick-button chain step (-1 / undefined: none) and whether this move is the chain's knockdown finisher */
   kickChain?: number;
   kickChainKO?: boolean;
+  /** glide speed (px/s) of the current step-in */
+  stepInSpeed?: number;
+  /** seconds left of Manoj's shoulder-charge dash: nothing can hurt him */
+  dashInvuln?: number;
+  /** the current move's soccer ball hit something (melee hits are in attackHitIds) */
+  comboHit?: boolean;
   /** px left of a quick forward step-in glide (a combo's closing move) */
   stepIn?: number;
   /** Kiran's taunt clock (seconds left): the stage-start / pre-boss "come on" beckon */
