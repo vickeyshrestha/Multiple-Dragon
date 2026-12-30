@@ -340,10 +340,10 @@ const KIRAN_TAUNT_END = [0.2, 0.45, 0.7, 0.95, 1.3, 1.5, 1.75, 1.9, 2.1, 2.45, 2
 /** the short stage-start / pre-boss version: thumb across the nose, palm up, beckon, beckon, guard */
 export const KIRAN_TAUNT_SHORT = 1.3;
 const KIRAN_TAUNT_SHORT_SEQ: Array<[number, number]> = [[0.3, 5], [0.55, 9], [0.85, 10], [1.15, 11], [1.3, 12]];
-/** Kiran taunts after 3 s of standing still, then every 8 s (every other time he looks around instead) */
+/** Kiran taunts after 2 s of standing still, then every 8 s (every other time he looks around instead) */
 function kiranIdleExtra(idleFor: number): string | null {
-  if (idleFor <= 3) return null;
-  const k = idleFor - 3;
+  if (idleFor <= 2) return null;
+  const k = idleFor - 2;
   const cyc = k % 8;
   if (cyc >= 3) return null;
   if (Math.floor(k / 8) % 2 === 0) {

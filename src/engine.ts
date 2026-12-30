@@ -6940,8 +6940,11 @@ export class BeatEmUpEngine {
     const male = type === 'hero' || type === 'thug1' || type === 'thug2' || type === 'thug3' || type === 'punk' || type === 'gunner' || type === 'vickey' || type === 'bhim';
     if (!female && !male) return;
     const k = female ? 'f' : 'm';
-    if (this.elapsed - this.lastDeathVoice[k] < 0.2) return;
-    this.lastDeathVoice[k] = this.elapsed;
+    // a real clock: the stage clock (elapsed) restarts at 0 every stage, which used to mute every death voice of a new
+    // stage until it caught up with the last death of the stage before
+    const now = performance.now() / 1000;
+    if (now - this.lastDeathVoice[k] < 0.12) return;
+    this.lastDeathVoice[k] = now;
     this.sound.playDeathVoice(female);
   }
 
