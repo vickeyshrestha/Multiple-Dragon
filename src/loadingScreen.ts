@@ -33,7 +33,7 @@ export const LOADING_HEROES: ReadonlyArray<{ id: FighterId; name: string; color:
 const pad = (n: number) => String(n).padStart(2, '0');
 const RUN: Record<FighterId, { files: string[]; fps: number; h: number }> = {
   saroj: { files: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => `saroj_hd/s02_${pad(n)}.webp`), fps: 16, h: 104 },
-  kiran: { files: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `kiran_walk/kiran_walk_${pad(n)}.png`), fps: 13, h: 104 },
+  kiran: { files: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => `kiran_hd/s02_${pad(n)}.webp`), fps: 14, h: 104 },
   striker: { files: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => `manoj_hd/s02_${pad(n)}.webp`), fps: 16, h: 104 },
   khukuri: { files: [31, 32, 33, 34, 35, 36, 37, 38].map((n) => `khukuri/khukuri_${pad(n)}.png`), fps: 14, h: 106 },
 };

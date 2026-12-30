@@ -167,6 +167,8 @@ export interface Player extends Fighter {
   specialTier?: number; // 1..3: level of the NEXT special (police truck -> police bazooka sedan -> army F-16)
   soccerHitCombo: number; // 0..3 successful ball hits -> 4th is bicycle kick
   soccerKickStep: number; // 0..3 visual kick variant currently playing
+  /** Kiran's taunt clock (seconds left): the stage-start / pre-boss "come on" beckon */
+  tauntT?: number;
   /** Manoj: the ball leaves his boot / head on the move's contact frame, not on the button press */
   pendingBall?: { kind: 'shot' | 'spike' | 'header'; step: number; state: PlayerState; at: number } | null;
   bufferedInput?: 'atk' | 'kick' | 'jmp' | 'spc' | null;

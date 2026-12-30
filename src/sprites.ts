@@ -27,6 +27,8 @@ export interface HeroAnimCtx {
   hurtVar: 0 | 1 | 2;
   whirl: boolean;
   dead: boolean;
+  /** Kiran's taunt clock (seconds left), 0 = none */
+  tauntT?: number;
 }
 
 /** Saroj HD sheets (public/sprites/saroj_hd): sNN_FF = sheet NN frame FF, mNN = master turnaround views */
@@ -290,6 +292,125 @@ function manojHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c
     }
   }
   return mj(1, 1);
+}
+
+/** Kiran HD sheets (public/sprites/kiran_hd): sNN_FF = sheet NN frame FF, mNN = master turnaround views */
+const kj = (sheet: number, f: number) => `kiran_hd/s${String(sheet).padStart(2, '0')}_${String(f).padStart(2, '0')}.webp`;
+/** Kiran's kick-button chain (teep -> roundhouse -> head kick on quick repeats) and his clinch-knee combo finisher */
+export const KIRAN_KICK_DUR = [0.34, 0.34, 0.4, 0.5];
+/**
+ * Kiran's timed Muay Thai moves (w in seconds; 0 skips a frame that would only flash by). `impact` = the frames the
+ * fist / elbow / shin / knee is on target. The kick state is one of four moves by `soccerKickStep`: 0 teep,
+ * 1 roundhouse, 2 switch head kick, 3 clinch with two knees (the punch combo's finisher).
+ */
+export const KIRAN_MOVES: Record<'punch1' | 'punch2' | 'punch3' | 'teep' | 'round' | 'head' | 'knees' | 'airAttack' | 'airPunch', SarojMove> = {
+  punch1: { sheet: 3, first: 1, dur: 0.24, w: [0, 0.05, 0.05, 0.075, 0.045, 0.02], impact: [4] }, // jab
+  punch2: { sheet: 3, first: 7, dur: 0.24, w: [0, 0.05, 0.05, 0.075, 0.045, 0.02], impact: [4] }, // cross
+  punch3: { sheet: 4, first: 1, dur: 0.36, w: [0, 0.05, 0.045, 0, 0.05, 0.08, 0.055, 0.045, 0.035, 0, 0, 0], impact: [6] }, // rising elbow
+  teep: { sheet: 7, first: 1, dur: 0.34, w: [0, 0, 0.045, 0.05, 0.07, 0.05, 0.045, 0.04, 0.04, 0, 0, 0], impact: [5] },
+  round: { sheet: 5, first: 1, dur: 0.34, w: [0, 0, 0.045, 0.045, 0.045, 0.06, 0.045, 0.05, 0.05, 0, 0, 0], impact: [6] },
+  head: { sheet: 8, first: 1, dur: 0.4, w: [0, 0, 0.045, 0.05, 0.05, 0.07, 0.055, 0.05, 0.045, 0.035, 0, 0], impact: [6] },
+  // grabs the neck, first knee (6), drops the foot, second knee (9), shoves away
+  knees: { sheet: 6, first: 1, dur: 0.5, w: [0, 0.06, 0.045, 0.05, 0.05, 0.07, 0.045, 0.05, 0.065, 0.065, 0, 0], impact: [6, 9] },
+  // flying knee: the knee stays up after contact until he lands (the last frame holds)
+  airAttack: { sheet: 10, first: 1, dur: 0.36, w: [0.04, 0.045, 0.045, 0.14, 0.09], impact: [4] },
+  // superman punch: leap, cocking, the full punch held to the landing (landing frames 11-12 are left to the jump)
+  airPunch: { sheet: 10, first: 7, dur: 0.36, w: [0.06, 0.07, 0, 0.23], impact: [4] },
+};
+export function kiranMoveFor(state: PlayerState, kickStep: number): SarojMove | null {
+  const M = KIRAN_MOVES;
+  switch (state) {
+    case 'punch1':
+    case 'punch2':
+    case 'punch3':
+    case 'airAttack':
+    case 'airPunch':
+      return M[state];
+    case 'kick':
+      return kickStep >= 3 ? M.knees : kickStep === 2 ? M.head : kickStep === 1 ? M.round : M.teep;
+    case 'special':
+      return M.head;
+    default:
+      return null;
+  }
+}
+const kjMove = (m: SarojMove, t: number) => kj(m.sheet, m.first + sarojFrameAt(m, t) - 1);
+/** the taunt (sheet 15): neck roll, shoulders, thumb across the nose, a bounce, knee check, palm up, "come on", guard */
+const KIRAN_TAUNT_END = [0.2, 0.45, 0.7, 0.95, 1.3, 1.5, 1.75, 1.9, 2.1, 2.45, 2.85, 3.0];
+/** the short stage-start / pre-boss version: thumb across the nose, palm up, beckon, beckon, guard */
+export const KIRAN_TAUNT_SHORT = 1.3;
+const KIRAN_TAUNT_SHORT_SEQ: Array<[number, number]> = [[0.3, 5], [0.55, 9], [0.85, 10], [1.15, 11], [1.3, 12]];
+/** Kiran taunts after 3 s of standing still, then every 8 s (every other time he looks around instead) */
+function kiranIdleExtra(idleFor: number): string | null {
+  if (idleFor <= 3) return null;
+  const k = idleFor - 3;
+  const cyc = k % 8;
+  if (cyc >= 3) return null;
+  if (Math.floor(k / 8) % 2 === 0) {
+    const i = KIRAN_TAUNT_END.findIndex((e) => cyc < e);
+    return kj(15, i < 0 ? 12 : i + 1);
+  }
+  return `kiran_hd/${SAROJ_LOOK[Math.min(11, Math.floor((cyc / 3) * 12))]}.webp`;
+}
+
+export const KIRAN_HD_FILES: string[] = [
+  ...Array.from({ length: 15 * 12 }, (_, i) => kj(Math.floor(i / 12) + 1, (i % 12) + 1)),
+  ...[1, 2, 3, 4, 5, 6].map((n) => `kiran_hd/m0${n}.webp`),
+];
+
+function kiranHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c: HeroAnimCtx, kickStep: number): string {
+  const mv = kiranMoveFor(state, kickStep);
+  if (mv && (state === 'airAttack' || state === 'airPunch')) return kjMove(mv, t);
+  if (air && state !== 'falling' && state !== 'hurt' && state !== 'down') {
+    // jump arc by vertical speed: takeoff, tuck, apex, legs reaching for the ground
+    if (vy < -570) return kj(9, 2);
+    if (vy < -440) return kj(9, 3);
+    if (vy < -300) return kj(9, 4);
+    if (vy < -120) return kj(9, 5);
+    if (vy < 120) return kj(9, 6);
+    if (vy < 300) return kj(9, 7);
+    return kj(9, 8);
+  }
+  switch (state) {
+    case 'idle': {
+      if ((c.tauntT ?? 0) > 0) {
+        const tt = KIRAN_TAUNT_SHORT - (c.tauntT ?? 0);
+        return kj(15, (KIRAN_TAUNT_SHORT_SEQ.find(([e]) => tt < e) ?? [0, 12])[1]);
+      }
+      if (c.blockOutT > 0) return kj(1, 12);
+      if (c.landT > 0) return kj(9, [10, 11, 12, 1][Math.min(3, Math.floor((SAROJ_LAND_T - c.landT) / 0.055))]);
+      const extra = kiranIdleExtra(c.idleFor);
+      if (extra) return extra;
+      return kj(1, (Math.floor(t * 8) % 8) + 1); // Muay Thai guard, bouncing on the balls of his feet
+    }
+    case 'walk':
+      if (c.landT > 0) return kj(9, 12);
+      return kj(2, (Math.floor(t * 14) % 12) + 1); // stalking guarded walk
+    case 'block':
+      if (c.blockHitT > 0) return kj(1, 11);
+      return t < 0.06 ? kj(1, 9) : kj(1, 10); // shin check
+    case 'punch1':
+    case 'punch2':
+    case 'punch3':
+    case 'kick':
+    case 'special':
+      return kjMove(mv!, t);
+    case 'hurt':
+      return c.hurtVar === 2 ? seqRun(kj, 11, [7, 8, 9, 10, 12], t, 0.26) : c.hurtVar === 1 ? seqRun(kj, 11, [4, 5, 6], t, 0.26) : seqRun(kj, 11, [1, 2, 3], t, 0.26);
+    case 'falling':
+      return seqRun(kj, 12, FALL_SEQ, t, 0.38);
+    case 'down':
+      return c.dead ? kj(12, 12) : kj(12, 10 + (Math.floor(t * 2.5) % 2));
+    case 'recovery':
+      return seqRun(kj, 13, [1, 2, 3, 4, 6, 7, 8, 9, 12], t, 0.5); // rolls up, sits, kneels, stands into the guard
+    case 'victory': {
+      // fist raised, both fists up, the wai bow, the Ram Muay pose, then a raised fist held
+      const seq = [0.14, 0.3, 0.5, 0.75, 0.95, 1.3, 1.6, 1.9, 2.25, 2.5];
+      const i = seq.findIndex((s) => t < s);
+      return i >= 0 ? kj(14, i + 1) : kj(14, 11 + (Math.floor((t - 2.5) / 0.7) % 2));
+    }
+  }
+  return kj(1, 1);
 }
 
 export function hdGoonFrame(id: string, n: number): string {
@@ -766,7 +887,7 @@ export class SpriteBank {
   async loadAll(): Promise<void> {
     const files: string[] = ['enemy_01_punch.png', 'saroj_air_punch.png', 'boss_alien_dead.png', 'bg_pokhara_night.png'];
     for (let i = 1; i <= 19; i++) files.push(`saroj_${String(i).padStart(2, '0')}.png`);
-    files.push(...SAROJ_HD_FILES, ...MANOJ_HD_FILES);
+    files.push(...SAROJ_HD_FILES, ...MANOJ_HD_FILES, ...KIRAN_HD_FILES);
     for (let i = 1; i <= 30; i++) files.push(`kiran/kiran_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 72; i++) files.push(`striker/striker_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 38; i++) files.push(`khukuri/khukuri_${String(i).padStart(2, '0')}.png`);
@@ -1086,6 +1207,7 @@ export class SpriteBank {
   ): string {
     if (fighter === 'saroj' && hd) return sarojHdFrame(state, animTime, isAirborne, vy, hd);
     if (fighter === 'striker' && hd) return manojHdFrame(state, animTime, isAirborne, vy, hd, soccerKickStep);
+    if (fighter === 'kiran' && hd) return kiranHdFrame(state, animTime, isAirborne, vy, hd, soccerKickStep);
     if (fighter === 'kiran') {
       return this.getKiranFrame(state, animTime, isAirborne, vy);
     }

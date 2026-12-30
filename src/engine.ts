@@ -16,7 +16,7 @@ import { chickenModelReady, drawChicken3D, ensureChickenModel, type ChickenKind 
 import { dragonModelReady, ensureDragonModel, renderDragon, unprojectDragonPoint, type DragonAnim, type DragonFrame } from './crystalDragon3d';
 import { ensureWindTree } from './windTree';
 import { brandLabel, ControllerBrand, detectControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
-import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank, HD_GOON, hdGoonFrame, hdGoonPoseScale, SAROJ_ATTACK_DUR, SAROJ_LAND_T, SAROJ_MOVES, sarojFrameAt, sarojFrameStart, type SarojMove, MANOJ_BICYCLE_DUR, manojMoveFor, manojJuggleBall } from './sprites';
+import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank, HD_GOON, hdGoonFrame, hdGoonPoseScale, SAROJ_ATTACK_DUR, SAROJ_LAND_T, SAROJ_MOVES, sarojFrameAt, sarojFrameStart, type SarojMove, MANOJ_BICYCLE_DUR, manojMoveFor, manojJuggleBall, KIRAN_KICK_DUR, KIRAN_TAUNT_SHORT, kiranMoveFor } from './sprites';
 import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
 import { getPalaceLayer, PALACE_X } from './palace';
 import { pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, renderPokharaBackdrop, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
@@ -2011,6 +2011,27 @@ export class BeatEmUpEngine {
     if (key) this.sound.playRawClip(QUESADILLA_VOICE, 1);
   }
 
+  /** seconds left of the pre-boss freeze while Kiran taunts (the world holds still, only his taunt plays) */
+  private tauntFreeze = 0;
+  private hadStageIntro = false;
+  /** Kiran (any player) beckons "come on": at the start of a stage, and right before a boss fight (with a freeze) */
+  private startKiranTaunt(freeze: boolean): void {
+    let any = false;
+    for (const e of this.getAllPlayerEntries()) {
+      if (e.fighter !== 'kiran' || e.p.lives <= 0 || e.p.yOffset < 0 || (e.p.state !== 'idle' && e.p.state !== 'walk')) continue;
+      e.p.state = 'idle';
+      e.p.tauntT = KIRAN_TAUNT_SHORT;
+      any = true;
+    }
+    if (any && freeze) this.tauntFreeze = 0.8;
+  }
+  /** a stage intro just ended (skipped or played out): Kiran taunts */
+  private syncKiranTaunt(): void {
+    const intro = !!this.stageIntroCutscene;
+    if (this.hadStageIntro && !intro && !this.shmup) this.startKiranTaunt(false);
+    this.hadStageIntro = intro;
+  }
+
   /** which cutscene line (mode:step) the speaker's gibberish voice is playing for, or null */
   private cutVoiceKey: string | null = null;
   private voiceHushed = false;
@@ -2053,6 +2074,7 @@ export class BeatEmUpEngine {
         this.bossIntroPending = false;
         this.bossOutroDelayTimer = 0;
         this.bossOutroPendingPos = null;
+        this.startKiranTaunt(true);
         this.bossBannerTimer = 3.0;
         this.fightBannerTimer = 1.4;
         this.sound.playFightVoice();
@@ -3436,7 +3458,14 @@ export class BeatEmUpEngine {
           this.hitStop = Math.max(0, this.hitStop - dt);
           simDt *= 0.08; // brief impact freeze
         }
-        this.update(simDt);
+        this.syncKiranTaunt();
+        if (this.tauntFreeze > 0) {
+          // Kiran's pre-boss beckon: everyone else on screen holds still for a beat while he taunts
+          this.tauntFreeze = Math.max(0, this.tauntFreeze - dt);
+          for (const { p } of this.getAllPlayerEntries()) if (p.tauntT) p.tauntT = Math.max(0, p.tauntT - simDt);
+        } else {
+          this.update(simDt);
+        }
         if (!this.running) return; // the run is over, or a story is being told
       }
       this.syncQuesadillaVoice();
@@ -3534,6 +3563,21 @@ export class BeatEmUpEngine {
       return;
     }
 
+    if (fighter === 'kiran') {
+      // quick repeats chain teep -> roundhouse -> switch head kick
+      const step = p.comboWindow > 0 && p.comboStep === 3 && p.soccerKickStep < 3 ? (p.soccerKickStep + 1) % 3 : 0;
+      p.soccerKickStep = step;
+      p.whirl = false;
+      p.whirlReset = false;
+      p.state = 'kick';
+      p.stateTimer = KIRAN_KICK_DUR[step];
+      p.animTime = 0;
+      p.comboStep = 3;
+      p.comboWindow = 0.45;
+      p.attackHitIds.clear();
+      this.sound.playWhoosh();
+      return;
+    }
     p.whirl = false; // the kick button is the plain high side kick (sheet 5)
     p.state = 'kick';
     p.stateTimer = 0.34;
@@ -3583,12 +3627,16 @@ export class BeatEmUpEngine {
     // Saroj's 4th chain hit is his spinning Dragon Whirlwind (sheet 8), his 3rd a full rising uppercut
     p.whirl = fighter === 'saroj' && p.state === 'kick';
     p.whirlReset = false;
+    // Kiran's 4th chain hit is the clinch with two knees
+    if (fighter === 'kiran' && p.state === 'kick') p.soccerKickStep = 3;
     p.stateTimer =
       p.whirl
         ? SAROJ_ATTACK_DUR.whirl
-        : p.state === 'kick'
+        : fighter === 'kiran' && p.state === 'kick'
+          ? KIRAN_KICK_DUR[3]
+          : p.state === 'kick'
           ? 0.34
-          : p.state === 'punch3' && (fighter === 'striker' || fighter === 'khukuri' || fighter === 'saroj')
+          : p.state === 'punch3' && (fighter === 'striker' || fighter === 'khukuri' || fighter === 'saroj' || fighter === 'kiran')
             ? 0.36
             : fighter === 'khukuri'
               ? 0.26
@@ -6556,6 +6604,7 @@ export class BeatEmUpEngine {
     if (p.blockHitT) p.blockHitT = Math.max(0, p.blockHitT - dt);
     if (p.blockOutT) p.blockOutT = Math.max(0, p.blockOutT - dt);
     p.idleFor = p.state === 'idle' && p.yOffset === 0 ? (p.idleFor ?? 0) + dt : 0;
+    if (p.tauntT) p.tauntT = p.state === 'idle' && p.yOffset === 0 ? Math.max(0, p.tauntT - dt) : 0;
     if (p.pendingBall) this.updatePendingBall(p);
 
     // Airborne physics
@@ -6732,11 +6781,11 @@ export class BeatEmUpEngine {
 
     const bossVictoryWave = this.waves.find((w) => w.spawned && !w.cleared);
     if (bossVictoryWave?.isBoss && bossVictoryWave.bossKind !== 'mini' && (this.enemies.find((e) => this.isBossType(e.type))?.hp ?? 1) <= 0) {
-      if ((this.selectedFighter === 'striker' || this.selectedFighter === 'saroj') && this.player.yOffset === 0 && ['idle', 'walk'].includes(this.player.state)) {
+      if ((this.selectedFighter === 'striker' || this.selectedFighter === 'saroj' || this.selectedFighter === 'kiran') && this.player.yOffset === 0 && ['idle', 'walk'].includes(this.player.state)) {
         this.player.state = 'victory';
         this.player.animTime = 0;
       }
-      if (this.player2 && (this.p2Fighter === 'striker' || this.p2Fighter === 'saroj') && this.player2.yOffset === 0 && ['idle', 'walk'].includes(this.player2.state)) {
+      if (this.player2 && (this.p2Fighter === 'striker' || this.p2Fighter === 'saroj' || this.p2Fighter === 'kiran') && this.player2.yOffset === 0 && ['idle', 'walk'].includes(this.player2.state)) {
         this.player2.state = 'victory';
         this.player2.animTime = 0;
       }
@@ -6744,7 +6793,7 @@ export class BeatEmUpEngine {
     const checkFighter = slot ? slot.fighter : isP2 ? this.p2Fighter : this.selectedFighter;
     // Khukuri fighter also supports Shift block & boss victory pose
     if (
-      (checkFighter === 'striker' || checkFighter === 'khukuri' || checkFighter === 'saroj') &&
+      (checkFighter === 'striker' || checkFighter === 'khukuri' || checkFighter === 'saroj' || checkFighter === 'kiran') &&
       !isP2 &&
       p.yOffset === 0 &&
       ['idle', 'walk', 'block'].includes(p.state) &&
@@ -6959,6 +7008,29 @@ export class BeatEmUpEngine {
    * body centre, plus ~20 px for the target's body): live from the contact frame until the frame after the last one.
    * His kicks, the bicycle kick, the air volley and the flying header hit through the ball (updateSoccerBalls).
    */
+  /**
+   * Kiran's measured strike boxes on the HD frames (game px from his body centre to the fist / elbow / foot / knee, plus
+   * ~20 px for the target's body): live from the first impact frame to the frame after the last (air attacks: until
+   * landing). The clinch's second knee can hit a target again.
+   */
+  private kiranHitbox(p: Player): number | null {
+    const m = kiranMoveFor(p.state, p.soccerKickStep);
+    if (!m) return 92;
+    const knees = p.state === 'kick' && p.soccerKickStep === 3;
+    if (knees && !p.whirlReset && p.animTime >= sarojFrameStart(m, 8)) {
+      p.whirlReset = true;
+      p.attackHitIds.clear(); // the second knee lands as its own hit
+    }
+    const last = m.impact[m.impact.length - 1];
+    const from = sarojFrameStart(m, m.impact[0]);
+    const to = p.state === 'airAttack' || p.state === 'airPunch' ? 99 : sarojFrameStart(m, Math.min(m.w.length, last + 1) + 1);
+    if (p.animTime < from || p.animTime > to) return null;
+    if (knees && p.animTime > sarojFrameStart(m, 8) && p.animTime < sarojFrameStart(m, 9)) return null; // between the knees
+    if (p.state === 'kick') return [113, 121, 120, 78][p.soccerKickStep] ?? 115;
+    const reach: Record<string, number> = { punch1: 102, punch2: 99, punch3: 78, airAttack: 92, airPunch: 100, special: 120 };
+    return reach[p.state] ?? 92;
+  }
+
   private manojHitbox(p: Player): number | null {
     const m = manojMoveFor(p.state, p.soccerKickStep);
     if (!m || (p.state !== 'punch1' && p.state !== 'punch2' && p.state !== 'punch3')) return 92;
@@ -6997,6 +7069,10 @@ export class BeatEmUpEngine {
       reach = hb;
     } else if (fighter === 'striker' && !isSpecial) {
       const hb = this.manojHitbox(p);
+      if (!hb) return;
+      reach = hb;
+    } else if (fighter === 'kiran' && !isSpecial) {
+      const hb = this.kiranHitbox(p);
       if (!hb) return;
       reach = hb;
     }
@@ -7140,6 +7216,7 @@ export class BeatEmUpEngine {
       en.hitFlash = 0.14;
       if (fighter === 'saroj') this.sarojSnapToImpact(p); // the hit-stop holds the full strike, not a wind-up frame
       else if (fighter === 'striker' && (p.state === 'punch1' || p.state === 'punch2' || p.state === 'punch3')) this.sarojSnapToImpact(p, manojMoveFor(p.state, 0));
+      else if (fighter === 'kiran') this.sarojSnapToImpact(p, kiranMoveFor(p.state, p.soccerKickStep));
       p.score += en.type === 'vickey' ? 60 : 40;
       p.specialCharge = Math.min(100, p.specialCharge + 8);
 
@@ -16706,6 +16783,7 @@ export class BeatEmUpEngine {
       hurtVar: p.hurtVar ?? 0,
       whirl: !!p.whirl,
       dead: p.hp <= 0,
+      tauntT: p.tauntT ?? 0,
     });
     const img = this.sprites.getClean(fname);
     if (!img) return;
@@ -16713,7 +16791,7 @@ export class BeatEmUpEngine {
     const ds = this.getDepthScale(p.z);
     const refFrame =
       fighter === 'kiran'
-        ? 'kiran/kiran_01.png'
+        ? 'kiran_hd/s01_01.webp'
         : fighter === 'striker'
           ? 'manoj_hd/s01_01.webp'
           : fighter === 'khukuri'
@@ -16725,7 +16803,7 @@ export class BeatEmUpEngine {
       p.state === 'walk' && p.yOffset === 0 && fighter !== 'saroj' && fighter !== 'kiran' && fighter !== 'striker'
         ? Math.abs(Math.sin(p.animTime * 12)) * -3
         : 0;
-    const koRot = fighter === 'kiran' && (p.state === 'down' || p.state === 'falling') ? -Math.PI / 2 : 0;
+    const koRot = 0; // every hero has drawn knockdown frames now
     const footPad = koRot === 0 ? this.sprites.getBottomPad(img) * scale : 0;
     const sx = p.x - this.cameraX;
     const sy = p.z + p.yOffset * ds + walkBob + footPad;
