@@ -151,7 +151,7 @@ export interface WildHost {
   isBoss(e: Enemy): boolean;
   damagePlayer(amount: number, dir: 1 | -1, p: Player): void;
   spark(x: number, y: number, text: string, color: string): void;
-  sound: { growl(sp: PredSpecies): void; snarl(sp: PredSpecies): void; bark(): void; bellow(): void; hit(): void };
+  sound: { growl(sp: PredSpecies): void; snarl(sp: PredSpecies): void; bark(): void; bellow(): void; hit(): void; /** an animal's bite / claw landing: the legacy hit effect */ bite(): void };
 }
 
 export interface WildZone {
@@ -897,7 +897,7 @@ export class Wildlife {
           e.x += dir * 18;
         }
         this.host.spark(e.x, e.z - 115, def.word, '#facc15');
-        this.host.sound.hit();
+        this.host.sound.bite();
         hit = true;
       }
     }
@@ -945,7 +945,7 @@ export class Wildlife {
     const dir: 1 | -1 = Math.cos(l.yaw) >= 0 ? 1 : -1;
     const def = this.def(l);
     this.slashes.push({ x: l.x + dir * def.body * 1.25, z: l.z + 2, h: def.body * 0.72, dir, t: 0, flip });
-    this.host.sound.hit();
+    this.host.sound.bite();
   }
 
   /** the screen side (-1 left / +1 right) nearer to x: where a frightened / beaten animal runs off */

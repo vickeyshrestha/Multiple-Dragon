@@ -670,6 +670,7 @@ export class BeatEmUpEngine {
       bark: () => this.sound.playDeerBark(),
       bellow: () => this.sound.playDeerBellow(),
       hit: () => this.playCallbackHit(),
+      bite: () => this.sound.playAnimalHit(false),
     },
   });
   /** Stage 1-1 / 2-1 caged street animals: freed by the heroes, they help fight the goons of that area */
@@ -694,6 +695,7 @@ export class BeatEmUpEngine {
       },
       cage: (broken) => this.sound.playCageHit(broken),
       hit: () => this.playCallbackHit(),
+      bite: () => this.sound.playAnimalHit(false),
     },
   });
   /** Stage 4: bears in circus wagons; let out, they attack anyone */

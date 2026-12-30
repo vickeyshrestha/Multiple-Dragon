@@ -57,7 +57,7 @@ export interface PetHost {
   enemies(): Enemy[];
   isBoss(e: Enemy): boolean;
   spark(x: number, y: number, text: string, color: string): void;
-  sound: { voice(kind: 'bark' | 'yip' | 'meow' | 'growl' | 'yelp', x?: number): void; cage(broken: boolean): void; hit(): void };
+  sound: { voice(kind: 'bark' | 'yip' | 'meow' | 'growl' | 'yelp', x?: number): void; cage(broken: boolean): void; hit(): void; /** a pet's bite landing: the legacy hit effect */ bite(): void };
 }
 
 type PetState = 'caged' | 'free' | 'help' | 'bite' | 'flinch' | 'leave';
@@ -348,7 +348,7 @@ export class StreetPets {
               t.stateTimer = 0.28;
               t.animTime = 0;
             }
-            this.host.sound.hit();
+            this.host.sound.bite();
             if (p.voiceCd <= 0) {
               this.host.sound.voice(def.voice, p.x);
               p.voiceCd = 1.2;

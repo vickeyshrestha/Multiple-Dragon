@@ -389,7 +389,7 @@ function kiranHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c
     }
     case 'walk':
       if (c.landT > 0) return kj(9, 12);
-      return kj(2, (Math.floor(t * 14) % 12) + 1); // guarded walk: two full steps per cycle
+      return kj(2, (Math.floor(t * 22) % 12) + 1); // long-stride walk: 6 frames a step, ~80 px a step -> 22 fps keeps the feet planted at walk speed
     case 'block':
       if (c.blockHitT > 0) return kj(1, 11);
       return t < 0.06 ? kj(1, 9) : kj(1, 10); // shin check

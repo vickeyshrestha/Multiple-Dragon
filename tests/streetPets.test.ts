@@ -7,7 +7,7 @@ import { StreetPets, type PetWave } from '../src/streetPets';
 function street() {
   const pets = new StreetPets({
     cameraX: () => 0, viewW: () => 9000, laneTop: () => 400, laneBottom: () => 680, depthScale: () => 1, slope: () => 0,
-    players: () => [], enemies: () => [], isBoss: () => false, spark: () => {}, sound: { voice: () => {}, cage: () => {}, hit: () => {} },
+    players: () => [], enemies: () => [], isBoss: () => false, spark: () => {}, sound: { voice: () => {}, cage: () => {}, hit: () => {}, bite: () => {} },
   });
   const waves: PetWave[] = Array.from({ length: 9 }, (_, i) => ({ lockX: i * 900, triggerX: i * 900, cleared: false, spawned: false }));
   pets.reset(1, waves);

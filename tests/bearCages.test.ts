@@ -11,7 +11,7 @@ it('caged bears: broken out by the heroes, then as dangerous as ever, with twice
   const hero: any = { x: 0, z: 0, facing: 1, lives: 3, hp: 100, invulnTimer: 0, yOffset: 0, state: 'idle', attackHitIds: new Set() };
   const base = { cameraX: () => hero.x - 500, viewW: () => 1280, laneTop: () => 435, laneBottom: () => 685, depthScale: () => 1, players: () => [hero], spark: () => {} };
   const damagePlayer = vi.fn();
-  const quiet = { growl: () => {}, snarl: () => {}, bark: () => {}, bellow: () => {}, hit: () => {} };
+  const quiet = { growl: () => {}, snarl: () => {}, bark: () => {}, bellow: () => {}, hit: () => {}, bite: () => {} };
   const wild = new Wildlife({ ...base, viewH: () => 720, walkable: () => ({ minY: 435, maxY: 685 }), slope: () => 0, enemies: () => [], isBoss: () => false, damagePlayer, sound: quiet });
   wild.reset(0, 4);
   const cages = new BearCages({ ...base, release: (x, z, yaw, f) => wild.release('bear', x, z, yaw, f), sound: { cage: () => {}, growl: () => {} } });
