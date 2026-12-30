@@ -6585,7 +6585,8 @@ export class BeatEmUpEngine {
           }
           p.state = 'recovery';
           p.stateTimer = 0.5;
-          p.invulnTimer = 1.1;
+          // safe only while still getting up (no blink): hittable again the moment he is back on his feet
+          p.invulnTimer = Math.max(p.invulnTimer, 0.5);
         } else {
           p.state = 'idle';
         }
@@ -7317,7 +7318,7 @@ export class BeatEmUpEngine {
             p.vy = -300;
             p.stateTimer = 0.7;
           }
-          p.invulnTimer = 2.2;
+          p.invulnTimer = 2.1; // tumble + get-up
           this.sound.playCarCrash();
           this.screenShake = 13;
           this.spawnSpark(p.x, p.z - 150, 'HARLEY HIT!', '#ef4444');
@@ -9485,7 +9486,7 @@ export class BeatEmUpEngine {
           p.vy = -360;
           p.stateTimer = 0.75;
         }
-        p.invulnTimer = 2.6; // i-frames through tumble + get-up
+        p.invulnTimer = 2.2; // i-frames through tumble + get-up (ends as he stands)
         this.spawnSpark(p.x, p.z - 150, 'HIT & RUN!', '#ef4444');
         crashed = true;
       }
@@ -16703,7 +16704,15 @@ export class BeatEmUpEngine {
       this.ctx.rect(0, 0, this.viewW, this.laneTop + 132);
       this.ctx.clip();
       this.ctx.globalAlpha = Math.max(0, 1 - (p.yOffset - 15) / 145);
-    } else if (p.invulnTimer > 0 && Math.floor(p.invulnTimer * 16) % 2 === 0) {
+    } else if (
+      p.invulnTimer > 0 &&
+      p.state !== 'falling' &&
+      p.state !== 'down' &&
+      p.state !== 'recovery' &&
+      !(p.state === 'kick' && p.soccerKickStep === 3) && // the bicycle kick's dodge frames
+      Math.floor(p.invulnTimer * 16) % 2 === 0
+    ) {
+      // blinks only for the respawn / join grace, never through a knockdown or get-up
       this.ctx.globalAlpha = 0.45;
     }
 
