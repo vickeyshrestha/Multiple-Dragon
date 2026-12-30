@@ -298,6 +298,17 @@ function manojHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c
   return mj(1, 1);
 }
 
+/**
+ * Sprites replaced under the SAME file name: browsers (Chrome) keep the web copy of /sprites/* for a day and serve it
+ * stale for up to a week, so a redrawn sheet would keep showing the old frames. Bump the number here whenever files
+ * with these name prefixes are replaced; the new ?v= gives them a fresh URL.
+ */
+const SPRITE_REV: Array<[prefix: string, rev: number]> = [['kiran_hd/s02_', 4]];
+export function spriteUrl(fname: string): string {
+  const hit = SPRITE_REV.find(([prefix]) => fname.startsWith(prefix));
+  return hit ? `/sprites/${fname}?v=${hit[1]}` : `/sprites/${fname}`;
+}
+
 /** Kiran HD sheets (public/sprites/kiran_hd): sNN_FF = sheet NN frame FF, mNN = master turnaround views */
 const kj = (sheet: number, f: number) => `kiran_hd/s${String(sheet).padStart(2, '0')}_${String(f).padStart(2, '0')}.webp`;
 /** Kiran's kick-button chain (teep -> roundhouse -> head kick on quick repeats) and his clinch-knee combo finisher */
@@ -1174,7 +1185,7 @@ export class SpriteBank {
           window.clearTimeout(timer);
           fail();
         };
-        img.src = attempt === 1 ? `/sprites/${fname}` : `/sprites/${fname}?retry=${attempt}-${Date.now()}`;
+        img.src = attempt === 1 ? spriteUrl(fname) : `/sprites/${fname}?retry=${attempt}-${Date.now()}`;
       });
     await Promise.all(files.map((fname) => loadOne(fname, 1)));
     this.loaded = true;

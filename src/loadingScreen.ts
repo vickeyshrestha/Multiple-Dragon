@@ -8,6 +8,7 @@
 import { clamp01, COMIC, comicBar, comicLetters, comicTitle, halftone, INK, loadComicFont, pop, TEXT, wrapText, YELLOW } from './comicArt';
 import type { FighterId } from './types';
 import { isIPhone } from './graphicsSettings';
+import { spriteUrl } from './sprites';
 
 interface StagePage { name: string; line: string; art: string; color: string; tips: string[] }
 const ALWAYS = ['Hurt? Eat. Momos give you your health back.', 'Smash the crates. There is food in them.'];
@@ -89,7 +90,7 @@ export class LoadingView {
     picture('/select/loading_heroes.webp');
     picture('/sprites/props/prop_momo.png');
     picture('/sprites/props/prop_momo_plate.png');
-    for (const f of RUN[hero].files) picture(`/sprites/${f}`);
+    for (const f of RUN[hero].files) picture(spriteUrl(f));
   }
 
   /** `shown` = 0..1 along the bar, `leave` = 0..1 while the page is wiped away at the end. */
@@ -406,7 +407,7 @@ export class LoadingView {
     }
     // the hero
     const run = RUN[hero];
-    const img = picture(`/sprites/${run.files[Math.floor(t * run.fps) % run.files.length]}`);
+    const img = picture(spriteUrl(run.files[Math.floor(t * run.fps) % run.files.length]));
     if (img) {
       const iw = (img.naturalWidth / img.naturalHeight) * run.h;
       // a glow in his colour, so that he stands out from the dark
