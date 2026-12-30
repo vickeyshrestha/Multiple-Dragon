@@ -167,6 +167,11 @@ export interface Player extends Fighter {
   specialTier?: number; // 1..3: level of the NEXT special (police truck -> police bazooka sedan -> army F-16)
   soccerHitCombo: number; // 0..3 successful ball hits -> 4th is bicycle kick
   soccerKickStep: number; // 0..3 visual kick variant currently playing
+  /** kick-button chain step (-1 / undefined: none) and whether this move is the chain's knockdown finisher */
+  kickChain?: number;
+  kickChainKO?: boolean;
+  /** px left of a quick forward step-in glide (a combo's closing move) */
+  stepIn?: number;
   /** Kiran's taunt clock (seconds left): the stage-start / pre-boss "come on" beckon */
   tauntT?: number;
   /** wake-up grace after a knockdown (seconds left): protected without the respawn blink */

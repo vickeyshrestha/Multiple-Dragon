@@ -428,6 +428,121 @@ function kiranHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c
   return kj(1, 1);
 }
 
+/** Abhas HD sheets (public/sprites/abhas_hd): sNN_FF = sheet NN frame FF, mNN = master turnaround views */
+const aj = (sheet: number, f: number) => `abhas_hd/s${String(sheet).padStart(2, '0')}_${String(f).padStart(2, '0')}.webp`;
+/** Abhas's kick-button chain: front kick -> side kick -> roundhouse (the knockdown) */
+export const ABHAS_KICK_DUR = [0.34, 0.34, 0.42];
+/** the great arc swing: the punch combo's 4th hit (and his special), knocks down */
+export const ABHAS_ARC_DUR = 0.5;
+/**
+ * Abhas's timed khukuri moves (w in seconds, normalised to dur; 0 skips a frame). `impact` = the frames the blade /
+ * boot is on target. The kick state is one of four moves by `soccerKickStep`: 0 front kick, 1 side kick, 2 roundhouse,
+ * 3 the great arc swing.
+ */
+export const ABHAS_MOVES: Record<'punch1' | 'punch2' | 'punch3' | 'front' | 'side' | 'round' | 'arc' | 'airAttack' | 'airPunch', SarojMove> = {
+  punch1: { sheet: 3, first: 1, dur: 0.26, w: [0, 0.05, 0.05, 0.08, 0.05, 0.03], impact: [4] }, // forehand slash
+  punch2: { sheet: 3, first: 7, dur: 0.26, w: [0.04, 0.05, 0.04, 0.08, 0.05, 0], impact: [4] }, // backhand slash
+  punch3: { sheet: 4, first: 1, dur: 0.36, w: [0, 0.045, 0.045, 0.04, 0.04, 0.05, 0.06, 0.045, 0.035, 0, 0, 0], impact: [6, 7] }, // rising slash
+  front: { sheet: 5, first: 1, dur: 0.34, w: [0, 0, 0.045, 0.045, 0.06, 0.05, 0.045, 0.05, 0.045, 0, 0, 0], impact: [5, 6] },
+  side: { sheet: 7, first: 1, dur: 0.34, w: [0, 0, 0.045, 0.045, 0.06, 0.05, 0.045, 0.05, 0.045, 0, 0, 0], impact: [5, 6] },
+  round: { sheet: 8, first: 1, dur: 0.42, w: [0, 0, 0.05, 0.05, 0.06, 0.06, 0.06, 0.05, 0.05, 0.04, 0, 0], impact: [5, 6, 7] },
+  // winds the blade back, overhead, then one great sweep down to the road
+  arc: { sheet: 6, first: 1, dur: ABHAS_ARC_DUR, w: [0, 0, 0.06, 0.06, 0.06, 0.05, 0.05, 0.05, 0.05, 0.07, 0.02, 0], impact: [6, 7, 8] },
+  // flying side kick: the leg stays out until he lands (the last frame holds)
+  airAttack: { sheet: 10, first: 1, dur: 0.36, w: [0.04, 0.05, 0.05, 0.22], impact: [3] },
+  // aerial slash: blade up, the cut, the follow-through held to the landing
+  airPunch: { sheet: 10, first: 7, dur: 0.36, w: [0.05, 0.06, 0.05, 0.08, 0.12], impact: [4] },
+};
+export function abhasMoveFor(state: PlayerState, kickStep: number): SarojMove | null {
+  const M = ABHAS_MOVES;
+  switch (state) {
+    case 'punch1':
+    case 'punch2':
+    case 'punch3':
+    case 'airAttack':
+    case 'airPunch':
+      return M[state];
+    case 'kick':
+      return kickStep >= 3 ? M.arc : kickStep === 2 ? M.round : kickStep === 1 ? M.side : M.front;
+    case 'special':
+      return M.arc;
+    default:
+      return null;
+  }
+}
+const ajMove = (m: SarojMove, t: number) => aj(m.sheet, m.first + sarojFrameAt(m, t) - 1);
+/** the taunt (sheet 15): relaxes, flips the khukuri and catches it, rests it on his shoulder, scratches his head,
+ *  laughs, points the blade, palm up, "come on" twice, back to the guard */
+const ABHAS_TAUNT_END = [0.25, 0.5, 0.75, 1.0, 1.3, 1.6, 1.9, 2.15, 2.4, 2.65, 2.85, 3.0];
+/** Abhas taunts after 2 s of standing still, then every 8 s (every other time he looks around instead) */
+function abhasIdleExtra(idleFor: number): string | null {
+  if (idleFor <= IDLE_EXTRA_START) return null;
+  const k = idleFor - IDLE_EXTRA_START;
+  const cyc = k % 8;
+  if (cyc >= 3) return null;
+  if (Math.floor(k / 8) % 2 === 0) {
+    const i = ABHAS_TAUNT_END.findIndex((e) => cyc < e);
+    return aj(15, i < 0 ? 12 : i + 1);
+  }
+  return `abhas_hd/${SAROJ_LOOK[Math.min(11, Math.floor((cyc / 3) * 12))]}.webp`;
+}
+
+export const ABHAS_HD_FILES: string[] = [
+  ...Array.from({ length: 15 * 12 }, (_, i) => aj(Math.floor(i / 12) + 1, (i % 12) + 1)),
+  ...[1, 2, 3, 4, 5, 6].map((n) => `abhas_hd/m0${n}.webp`),
+];
+
+function abhasHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c: HeroAnimCtx, kickStep: number): string {
+  const mv = abhasMoveFor(state, kickStep);
+  if (mv && (state === 'airAttack' || state === 'airPunch')) return ajMove(mv, t);
+  if (air && state !== 'falling' && state !== 'hurt' && state !== 'down') {
+    // jump arc by vertical speed: takeoff, tuck, apex, legs reaching for the ground
+    if (vy < -570) return aj(9, 3);
+    if (vy < -440) return aj(9, 4);
+    if (vy < -300) return aj(9, 5);
+    if (vy < -120) return aj(9, 6);
+    if (vy < 120) return aj(9, 7);
+    if (vy < 300) return aj(9, 8);
+    return aj(9, 9);
+  }
+  switch (state) {
+    case 'idle': {
+      if (c.blockOutT > 0) return aj(1, 12);
+      if (c.landT > 0) return aj(9, [10, 11, 12, 1][Math.min(3, Math.floor((SAROJ_LAND_T - c.landT) / 0.055))]);
+      const extra = abhasIdleExtra(c.idleFor);
+      if (extra) return extra;
+      return aj(1, (Math.floor(t * 8) % 8) + 1); // khukuri guard, breathing
+    }
+    case 'walk':
+      if (c.landT > 0) return aj(9, 12);
+      return aj(2, (Math.floor(t * 24) % 12) + 1); // 6 frames a step, ~72 px a step -> 24 fps keeps the feet planted
+    case 'block':
+      if (c.blockHitT > 0) return aj(1, 11);
+      return t < 0.06 ? aj(1, 9) : aj(1, 10); // blade raised across
+    case 'punch1':
+    case 'punch2':
+    case 'punch3':
+    case 'kick':
+    case 'special':
+      return ajMove(mv!, t);
+    case 'hurt':
+      return c.hurtVar === 2 ? seqRun(aj, 11, [7, 8, 9, 10, 12], t, 0.26) : c.hurtVar === 1 ? seqRun(aj, 11, [4, 5, 6], t, 0.26) : seqRun(aj, 11, [1, 2, 3], t, 0.26);
+    case 'falling':
+      return seqRun(aj, 12, FALL_SEQ, t, 0.38);
+    case 'down':
+      return c.dead ? aj(12, 12) : aj(12, 10 + (Math.floor(t * 2.5) % 2));
+    case 'recovery':
+      return seqRun(aj, 13, [1, 2, 3, 4, 5, 6, 7, 8, 9], t, 0.5); // rolls, sits, kneels, rises into the guard (10-12 repeat 9)
+    case 'victory': {
+      // relaxes, flips the khukuri, catches it, raises it high, lowers it, then a grin held
+      const seq = [0.14, 0.3, 0.55, 0.8, 1.1, 1.4, 1.65, 1.9, 2.2, 2.5];
+      const i = seq.findIndex((s) => t < s);
+      return i >= 0 ? aj(14, i + 1) : aj(14, 11 + (Math.floor((t - 2.5) / 0.7) % 2));
+    }
+  }
+  return aj(1, 1);
+}
+
 export function hdGoonFrame(id: string, n: number): string {
   return `goons/${id}/${id}_${String(n).padStart(2, '0')}.webp`;
 }
@@ -902,7 +1017,7 @@ export class SpriteBank {
   async loadAll(): Promise<void> {
     const files: string[] = ['enemy_01_punch.png', 'saroj_air_punch.png', 'boss_alien_dead.png', 'bg_pokhara_night.png'];
     for (let i = 1; i <= 19; i++) files.push(`saroj_${String(i).padStart(2, '0')}.png`);
-    files.push(...SAROJ_HD_FILES, ...MANOJ_HD_FILES, ...KIRAN_HD_FILES);
+    files.push(...SAROJ_HD_FILES, ...MANOJ_HD_FILES, ...KIRAN_HD_FILES, ...ABHAS_HD_FILES);
     for (let i = 1; i <= 30; i++) files.push(`kiran/kiran_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 72; i++) files.push(`striker/striker_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 38; i++) files.push(`khukuri/khukuri_${String(i).padStart(2, '0')}.png`);
@@ -1223,6 +1338,7 @@ export class SpriteBank {
     if (fighter === 'saroj' && hd) return sarojHdFrame(state, animTime, isAirborne, vy, hd);
     if (fighter === 'striker' && hd) return manojHdFrame(state, animTime, isAirborne, vy, hd, soccerKickStep);
     if (fighter === 'kiran' && hd) return kiranHdFrame(state, animTime, isAirborne, vy, hd, soccerKickStep);
+    if (fighter === 'khukuri' && hd) return abhasHdFrame(state, animTime, isAirborne, vy, hd, soccerKickStep);
     if (fighter === 'kiran') {
       return this.getKiranFrame(state, animTime, isAirborne, vy);
     }
