@@ -13,8 +13,8 @@ android {
     defaultConfig {
         applicationId "com.vickeyentertainment.clashinkathmandu"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 197
-        versionName "1.2.80"
+        versionCode 198
+        versionName "1.2.81"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
