@@ -2,7 +2,7 @@ import './style.css';
 // glTF textures as <img> (survive iPhone GPU resets; see gltfImages.ts). Lazy: GLTFLoader stays out of the startup chunk.
 void import('./gltfImages');
 import { preloadStageTextures } from './texturePreload';
-import { prepareTitleFilm, runTitleFilm, type TitleFilm } from './titleFilm';
+import { prepareTitleFilm, runTitleFilm, TITLE_FILM_URL, type TitleFilm } from './titleFilm';
 import { setLoadingHero } from './loadingScreen';
 import { playVideoCutscene } from './videoCutscene';
 import { SoundEngine } from './audio';
@@ -1642,13 +1642,18 @@ function renderFighterSelectScreen(resume?: StageNo): void {
   clearPressEnterListener();
   const pc = isPcDevice();
   const continueBtn = activeSession && !resume
-    ? `<button id="btn-continue" class="fs-btn">CONTINUE (${activeSession.score} PTS)</button>`
+    ? `<button type="button" id="btn-continue" class="fs-prompt"><i class="fs-glyph fs-glyph-y">Y</i>CONTINUE <small>${activeSession.score} PTS</small></button>`
     : '';
   if (!SELECT_ROSTER.some((r) => r.id === selectedFighter)) selectedFighter = 'saroj';
 
   overlay.innerHTML = `
     <div class="fs-screen">
       <div class="fs-stage">
+        <video class="fs-film" src="${TITLE_FILM_URL}" muted loop autoplay playsinline preload="auto" aria-hidden="true"></video>
+        <div class="fs-embers" aria-hidden="true">${Array.from({ length: 22 }, (_, i) => {
+          const x = (i * 37 + 11) % 100;
+          return `<i style="--x:${x}%;--s:${(0.35 + ((i * 7) % 5) * 0.12).toFixed(2)};--d:${(5 + ((i * 13) % 7) * 0.8).toFixed(1)}s;--dl:${(-((i * 29) % 90) / 10).toFixed(1)}s;--dx:${((i * 17) % 9) - 4}"></i>`;
+        }).join('')}</div>
         <div class="fs-title">CHOOSE YOUR FIGHTER</div>
         <div class="fs-ring"><img id="fs-ring-img" src="" alt="" /><div class="fs-ring-shade"></div></div>
         <div class="fs-name">
@@ -1661,14 +1666,10 @@ function renderFighterSelectScreen(resume?: StageNo): void {
           <div id="fs-stats" class="fs-stats"></div>
           <div class="fs-keys">${pc ? 'Z PUNCH &middot; X KICK &middot; C JUMP &middot; A SPECIAL' : 'TAP A FIGHTER &middot; TAP AGAIN TO FIGHT'}</div>
         </div>
-        <div class="fs-actions">
-          <div class="fs-btns">
-            <button id="btn-start" class="fs-btn fs-btn-go"></button>
-            ${continueBtn}
-            <button id="btn-back-menu" class="fs-btn">BACK</button>
-            ${pc && !window.desktopApp?.isDesktop ? `<button id="btn-fullscreen" class="fs-btn fs-btn-sm">${isFullscreenActive() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}</button>` : ''}
-            ${sound.isMobile || !pc ? '' : `<button id="btn-mute" class="fs-btn fs-btn-sm">${sound.muted ? 'MUSIC: OFF' : 'MUSIC: ON'}</button>`}
-          </div>
+        <div class="fs-prompts">
+          ${continueBtn}
+          <button type="button" id="btn-start" class="fs-prompt"><i class="fs-glyph fs-glyph-a">A</i>ACCEPT</button>
+          <button type="button" id="btn-back-menu" class="fs-prompt"><i class="fs-glyph fs-glyph-b">B</i>BACK</button>
         </div>
         <div class="fs-slots fighter-grid">
           ${SELECT_ROSTER.map(
@@ -1708,8 +1709,6 @@ function renderFighterSelectScreen(resume?: StageNo): void {
       stats.innerHTML = r.stats
         .map(([k, v]) => `<div class="fs-stat"><span>${k}</span><div class="fs-bar"><i style="width:${v}%"></i></div><b>${v}</b></div>`)
         .join('');
-    const go = document.getElementById('btn-start');
-    if (go) go.textContent = `FIGHT AS ${(story?.displayName ?? r.name).toUpperCase()}!`;
     overlay.querySelectorAll<HTMLElement>('.fs-slot').forEach((el) => el.classList.toggle('sel', el.id === `card-${r.id}`));
     if (changed && !quiet) sound.playTypeBlip();
   };
@@ -1797,14 +1796,6 @@ function renderFighterSelectScreen(resume?: StageNo): void {
 
   document.getElementById('btn-back-menu')?.addEventListener('click', () => {
     goBack();
-  });
-  document.getElementById('btn-fullscreen')?.addEventListener('click', () => {
-    void toggleFullscreen();
-  });
-
-  document.getElementById('btn-mute')?.addEventListener('click', (e) => {
-    const muted = sound.toggleMute();
-    (e.target as HTMLButtonElement).textContent = muted ? 'MUSIC: OFF' : 'MUSIC: ON';
   });
 }
 
@@ -2441,6 +2432,8 @@ async function boot(): Promise<void> {
           } else if (g.backPressed) {
             // B / Circle goes back
             document.getElementById('btn-back-menu')?.click();
+          } else if (g.kickPressed) {
+            document.getElementById('btn-continue')?.click(); // Y / Triangle: continue the saved run
           }
           requestAnimationFrame(pollMenuGamepad);
           return;

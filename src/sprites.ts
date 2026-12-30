@@ -357,7 +357,6 @@ function kiranIdleExtra(idleFor: number): string | null {
   return `kiran_hd/${SAROJ_LOOK[Math.min(11, Math.floor((cyc / 3) * 12))]}.webp`;
 }
 
-const KIRAN_WALK_SEQ = [6, 9, 3, 10, 5, 4, 11, 2, 8, 12, 1, 7];
 export const KIRAN_HD_FILES: string[] = [
   ...Array.from({ length: 15 * 12 }, (_, i) => kj(Math.floor(i / 12) + 1, (i % 12) + 1)),
   ...[1, 2, 3, 4, 5, 6].map((n) => `kiran_hd/m0${n}.webp`),
@@ -390,9 +389,7 @@ function kiranHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c
     }
     case 'walk':
       if (c.landT > 0) return kj(9, 12);
-      // stalking guarded shuffle: the sheet's feet barely move, so play its widest -> narrowest -> widest stances as
-      // a step rhythm (with a bob in drawPlayer) until a walk sheet with real steps arrives
-      return kj(2, KIRAN_WALK_SEQ[Math.floor(t * 10) % KIRAN_WALK_SEQ.length]);
+      return kj(2, (Math.floor(t * 14) % 12) + 1); // guarded walk: two full steps per cycle
     case 'block':
       if (c.blockHitT > 0) return kj(1, 11);
       return t < 0.06 ? kj(1, 9) : kj(1, 10); // shin check

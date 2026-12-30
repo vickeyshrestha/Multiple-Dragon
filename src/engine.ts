@@ -202,6 +202,8 @@ const HAZARD_INTERVAL = 15;
 const HAZARD_WARN = 2.5;
 /** Enemy AI tempo multiplier (~13% faster reactions, attack cadence and evasion than the original tuning). */
 const AI_TEMPO = 1.13;
+/** Street goons (not bosses): a touch calmer than AI_TEMPO, so their attack cadence and recovery give a little more room. */
+const GOON_TEMPO = 1.02;
 /** Rekha / Kalyani: mid-range leap window (px) and the chance per ~0.5 s decision while inside it. */
 const LADY_LEAP_MIN = 140;
 const LADY_LEAP_MAX = 260;
@@ -8551,7 +8553,7 @@ export class BeatEmUpEngine {
             this.leaveCorpse(en);
           } else {
             en.state = 'idle';
-            en.aiCooldown = 0.45 / AI_TEMPO;
+            en.aiCooldown = 0.45 / (this.isBossType(en.type) ? AI_TEMPO : GOON_TEMPO);
           }
         }
         continue;
@@ -8765,7 +8767,7 @@ export class BeatEmUpEngine {
           en.armor = 0;
           en.yOffset = 0;
           en.vy = 0;
-          en.aiCooldown = (isQuesadilla ? 0.35 : en.type === 'mahanayak' ? 0.24 : en.type === 'vickey' ? 0.35 : isAgileLady ? 0.85 + Math.random() * 0.35 : 0.55) / AI_TEMPO;
+          en.aiCooldown = (isQuesadilla ? 0.35 : en.type === 'mahanayak' ? 0.24 : en.type === 'vickey' ? 0.35 : isAgileLady ? 0.85 + Math.random() * 0.35 : 0.55) / (this.isBossType(en.type) ? AI_TEMPO : GOON_TEMPO);
           en.leapSpeed = undefined;
         }
         continue;
@@ -8834,7 +8836,7 @@ export class BeatEmUpEngine {
         en.armor = en.type === 'mahanayak' ? 1 : 0;
         en.animTime = 0;
         en.attackHitPlayer = false;
-      } else if (!isBossApproach && !hasAttackSlot && playerSwinging && Math.abs(dx) < 88 && Math.abs(dz) < 28 && en.aiCooldown <= 0 && Math.random() < (isAgileLady ? 0.08 : 0.035) * AI_TEMPO) {
+      } else if (!isBossApproach && !hasAttackSlot && playerSwinging && Math.abs(dx) < 88 && Math.abs(dz) < 28 && en.aiCooldown <= 0 && Math.random() < (isAgileLady ? 0.08 : 0.035) * GOON_TEMPO) {
         // Smart defensive backstep / sidestep for non-slot enemies when player swings nearby
         en.aiCooldown = 0.48;
         en.strafeDir = en.z >= p.z ? 1 : -1;
@@ -9852,7 +9854,7 @@ export class BeatEmUpEngine {
         en.vx = 0;
         en.yOffset = 0;
         en.vy = 0;
-        en.aiCooldown = (0.75 + Math.random() * 0.75) / AI_TEMPO;
+        en.aiCooldown = (0.75 + Math.random() * 0.75) / GOON_TEMPO;
       }
       return;
     }
@@ -16803,8 +16805,8 @@ export class BeatEmUpEngine {
     const fallbackScale = fighter === 'khukuri' ? 0.48 : 0.458;
     const scale = this.sprites.getStandardHumanScale(refFrame, fallbackScale) * ds;
     const walkBob =
-      p.state === 'walk' && p.yOffset === 0 && fighter !== 'saroj' && fighter !== 'striker'
-        ? Math.abs(Math.sin(p.animTime * (fighter === 'kiran' ? 15.7 : 12))) * (fighter === 'kiran' ? -4 : -3) // kiran: one bob per step
+      p.state === 'walk' && p.yOffset === 0 && fighter !== 'saroj' && fighter !== 'kiran' && fighter !== 'striker'
+        ? Math.abs(Math.sin(p.animTime * 12)) * -3
         : 0;
     const koRot = 0; // every hero has drawn knockdown frames now
     const footPad = koRot === 0 ? this.sprites.getBottomPad(img) * scale : 0;

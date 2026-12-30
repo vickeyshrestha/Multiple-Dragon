@@ -34,6 +34,7 @@ const SFX = {
   dog: '/audio/sfx/dog.mp3',
   cat: '/audio/sfx/cat.mp3',
   metal: '/audio/sfx/metal_hit.mp3',
+  shotgun: '/audio/sfx/shotgun_blast.mp3',
 } as const;
 /** recorded one-shots that start with dead air (or a soft whoosh) before the hit: played from the attack */
 const AudioEngineTrim = new Set<string>([...Object.values(SFX).filter((u) => u !== SFX.rain), '/audio/go_speech.mp3']);
@@ -628,6 +629,7 @@ export class SoundEngine {
       SFX.thunder2,
       SFX.dog,
       SFX.cat,
+      SFX.shotgun,
       SFX.metal,
       '/audio/police2.mp3',
       '/audio/khukri.wav',
@@ -1575,22 +1577,7 @@ export class SoundEngine {
 
   /** Heavy shotgun blast: sharp crack + low boom tail. */
   playShotgunBlast(): void {
-    const ctx = this.ensureCtx();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    this.sfxNoise(now, 0.12, 'highpass', 1800, 0.7, 0.55, 0.001);
-    this.sfxNoise(now, 0.55, 'lowpass', 520, 0.8, 0.7, 0.003);
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.type = 'sine';
-    o.frequency.setValueAtTime(120, now);
-    o.frequency.exponentialRampToValueAtTime(38, now + 0.35);
-    g.gain.setValueAtTime(0.5, now);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
-    o.connect(g);
-    g.connect(ctx.destination);
-    o.start(now);
-    o.stop(now + 0.42);
+    this.playSfxBuffer(SFX.shotgun, 1.0); // recorded blast, preloaded with the other one-shots
   }
 
   /** One pulse of a diesel tank engine (call every ~0.2 s while it drives): low chug + track clatter. */
@@ -1951,7 +1938,7 @@ export class SoundEngine {
   }
 
   /** A clip played as-is (no voice EQ: creature roars keep their low end); stopped with stopVoiceClip(url). */
-  public playRawClip(url: string, gain = 1): void {
+  public playRawClip(url: string, gain = 1, onEnded?: () => void): void {
     if (this.muted) return;
     const ctx = this.ensureCtx();
     if (!ctx) return;
@@ -1973,6 +1960,7 @@ export class SoundEngine {
       src.onended = () => {
         this.activeVoices.get(url)?.delete(src);
         g.disconnect();
+        onEnded?.();
       };
       src.start();
     });

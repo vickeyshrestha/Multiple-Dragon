@@ -1876,50 +1876,110 @@ body.native-landscape .pause-mini-btn {
   text-align: center;
 }
 
-/* tag + buttons (landscape: centre, under the name) */
-.fs-actions {
-  left: 31%;
-  width: 42%;
-  top: 47%;
+/* console-style button prompts (A accept / B back / Y continue), tucked under the stats panel */
+.fs-prompts {
+  left: 74.2%;
+  top: 72.9%;
+  width: 24.6%;
+  height: 3.6%;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: calc(var(--u) * 1.1);
-}
-.fs-btns {
-  display: flex;
-  flex-wrap: wrap;
   justify-content: center;
-  gap: calc(var(--u) * 0.7);
+  gap: calc(var(--u) * 1.6);
+  z-index: 3;
+  animation: fsIn 0.5s 0.15s both;
 }
-.fs-btn {
-  padding: calc(var(--u) * 0.8) calc(var(--u) * 1.4);
-  font-family: 'Press Start 2P', monospace;
-  font-size: calc(var(--u) * 0.95);
-  color: #f1f5f9;
-  background: linear-gradient(180deg, #3b2a55 0%, #1e1330 100%);
-  border: calc(var(--u) * 0.15) solid #cbd5e1;
-  border-radius: calc(var(--u) * 0.5);
-  box-shadow: 0 calc(var(--u) * 0.3) 0 #0b0614;
+.fs-prompt {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u) * 0.5);
+  padding: 0;
+  background: none;
+  border: 0;
   cursor: pointer;
-}
-.fs-btn-go {
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 700;
   font-size: calc(var(--u) * 1.15);
+  letter-spacing: 0.14em;
+  color: #f1f5f9;
+  text-shadow: 0 0 calc(var(--u) * 0.5) rgba(249, 115, 22, 0.55), 0 calc(var(--u) * 0.1) 0 #000;
+  white-space: nowrap;
+  transition: transform 0.12s, color 0.12s;
+}
+.fs-prompt small { font-size: 0.75em; color: #fcd34d; letter-spacing: 0.08em; }
+.fs-prompt:hover, .fs-prompt:focus-visible { color: #fde68a; transform: translateY(calc(var(--u) * -0.1)); outline: none; }
+.fs-prompt:active { transform: scale(0.95); }
+.fs-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--u) * 1.75);
+  height: calc(var(--u) * 1.75);
+  border-radius: 50%;
+  font-style: normal;
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 700;
+  font-size: calc(var(--u) * 1.1);
+  letter-spacing: 0;
   color: #fff;
-  background: linear-gradient(180deg, #a855f7 0%, #6d28d9 55%, #4c1d95 100%);
-  border-color: #f1f5f9;
-  box-shadow: 0 calc(var(--u) * 0.3) 0 #2e1065, 0 0 calc(var(--u) * 1.6) rgba(168, 85, 247, 0.6);
-  animation: fsGlow 1.6s ease-in-out infinite;
+  border: calc(var(--u) * 0.12) solid rgba(255, 255, 255, 0.75);
+  box-shadow: inset 0 calc(var(--u) * -0.18) 0 rgba(0, 0, 0, 0.35), 0 0 calc(var(--u) * 0.7) var(--gc);
 }
-@keyframes fsGlow {
-  50% { box-shadow: 0 calc(var(--u) * 0.3) 0 #2e1065, 0 0 calc(var(--u) * 2.6) rgba(192, 132, 252, 0.9); }
+.fs-glyph-a { --gc: rgba(34, 197, 94, 0.8); background: radial-gradient(circle at 35% 30%, #4ade80, #15803d 70%); }
+.fs-glyph-b { --gc: rgba(239, 68, 68, 0.8); background: radial-gradient(circle at 35% 30%, #f87171, #b91c1c 70%); }
+.fs-glyph-y { --gc: rgba(250, 204, 21, 0.8); background: radial-gradient(circle at 35% 30%, #fde047, #a16207 70%); }
+#btn-start .fs-glyph { animation: fsGlyphPulse 1.4s ease-in-out infinite; }
+@keyframes fsGlyphPulse {
+  50% { box-shadow: inset 0 calc(var(--u) * -0.18) 0 rgba(0, 0, 0, 0.35), 0 0 calc(var(--u) * 1.4) rgba(74, 222, 128, 1); }
 }
-.fs-btn-sm {
-  font-size: calc(var(--u) * 0.7);
-  padding: calc(var(--u) * 0.6) calc(var(--u) * 1);
+
+/* dragon theme: the title film's dragons circling faintly behind the board, rising embers, a fire aura on the ring */
+.fs-film {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.3;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 46%, #000 30%, transparent 78%);
+  mask-image: radial-gradient(ellipse 62% 58% at 50% 46%, #000 30%, transparent 78%);
+  filter: saturate(1.25) contrast(1.1) sepia(0.25) hue-rotate(-12deg);
 }
-.fs-btn:active {
-  transform: translateY(calc(var(--u) * 0.2));
+.fs-embers {
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+}
+.fs-embers i {
+  position: absolute;
+  bottom: -2%;
+  left: var(--x);
+  width: calc(var(--u) * var(--s));
+  height: calc(var(--u) * var(--s));
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff7d6 0%, #fdba74 35%, rgba(234, 88, 12, 0.85) 60%, transparent 72%);
+  box-shadow: 0 0 calc(var(--u) * 0.6) rgba(251, 146, 60, 0.9);
+  opacity: 0;
+  animation: fsEmber var(--d) linear var(--dl) infinite;
+}
+@keyframes fsEmber {
+  0% { transform: translate(0, 0) scale(1); opacity: 0; }
+  10% { opacity: 0.95; }
+  60% { opacity: 0.7; }
+  100% { transform: translate(calc(var(--u) * var(--dx)), calc(var(--u) * -48)) scale(0.3); opacity: 0; }
+}
+.fs-ring {
+  animation: fsDragonFire 2.6s ease-in-out infinite;
+}
+@keyframes fsDragonFire {
+  0%, 100% { filter: drop-shadow(0 0 calc(var(--u) * 0.8) rgba(234, 88, 12, 0.45)) drop-shadow(0 0 calc(var(--u) * 2) rgba(168, 85, 247, 0.35)); }
+  50% { filter: drop-shadow(0 0 calc(var(--u) * 1.6) rgba(249, 115, 22, 0.75)) drop-shadow(0 0 calc(var(--u) * 3.2) rgba(220, 38, 38, 0.4)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fs-embers, .fs-film { display: none; }
+  .fs-ring { animation: none; }
 }
 
 /* roster slots (painted frames: T77.12 H18.58 W7.85) */
@@ -2052,10 +2112,10 @@ body.native-landscape .pause-mini-btn {
   .fs-stat { grid-template-columns: calc(var(--u) * 13) 1fr calc(var(--u) * 6); align-items: center; gap: calc(var(--u) * 2); font-size: calc(var(--u) * 2.3); }
   .fs-stat b { display: block; text-align: right; color: #f1f5f9; font-weight: normal; }
   .fs-bar { height: calc(var(--u) * 1.9); border-width: calc(var(--u) * 0.3); border-radius: calc(var(--u) * 0.8); }
-  .fs-actions { left: 6%; width: 88%; top: 83.4%; gap: calc(var(--u) * 1.8); }
-  .fs-btns { gap: calc(var(--u) * 2); }
-  .fs-btn { font-size: calc(var(--u) * 2.6); padding: calc(var(--u) * 2.1) calc(var(--u) * 3.4); border-width: calc(var(--u) * 0.35); border-radius: calc(var(--u) * 1.2); }
-  .fs-btn-go { font-size: calc(var(--u) * 2.9); }
+  .fs-prompts { left: 6%; width: 88%; top: 84.6%; height: 4%; gap: calc(var(--u) * 5); }
+  .fs-prompt { font-size: calc(var(--u) * 3.4); gap: calc(var(--u) * 1.4); }
+  .fs-glyph { width: calc(var(--u) * 5); height: calc(var(--u) * 5); font-size: calc(var(--u) * 3.2); border-width: calc(var(--u) * 0.35); }
+  .fs-film { -webkit-mask-image: radial-gradient(ellipse 70% 40% at 50% 38%, #000 30%, transparent 80%); mask-image: radial-gradient(ellipse 70% 40% at 50% 38%, #000 30%, transparent 80%); }
   .fs-slot { top: 55.68%; width: 10.37%; height: 7.19%; }
   .fs-slot:nth-child(1) { left: 15%; }
   .fs-slot:nth-child(2) { left: 30%; }

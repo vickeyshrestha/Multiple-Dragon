@@ -30,7 +30,7 @@ interface CaveSpec {
   signDx: number;
 }
 const CAVES: readonly CaveSpec[] = [
-  { rect: R.caveA, w: 600, mouthX: 0.44, mouthTop: 0.37, mouthW: 0.22, signDx: 130 },
+  { rect: R.caveA, w: 480, mouthX: 0.44, mouthTop: 0.37, mouthW: 0.22, signDx: 104 }, // sides taper into the hillside
   { rect: R.caveB, w: 440, mouthX: 0.49, mouthTop: 0.49, mouthW: 0.24, signDx: 95 },
 ];
 

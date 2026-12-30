@@ -25,7 +25,7 @@ import { ensureSquadModel, releaseSquad, squadSettled, type SquadKind } from './
 import { EmberFight, type EmberCue } from './emberFight';
 import { emberPortrait, emberSettled, ensureEmberModel, releaseEmber } from './emberDragon3d';
 import { drawPanorama, ensurePanorama, panoramaSettled, wispLayer } from './photoPanorama';
-import { BOSS_VOICE, ShmupBossVoice } from './shmupBossVoice';
+import { MONSTER_GROWLS, ShmupBossVoice, creatureVoice } from './shmupBossVoice';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { CineCam, JetOutro, JetShowcase, MOOD_STRATO, type CineTarget } from './shmupCinematic';
 import type { ShmupHost, ShmupPilotInfo } from './shmupStage';
@@ -358,7 +358,7 @@ export class SideShmupStage {
   private dragonVoice: ShmupBossVoice | null = null;
 
   constructor(private hostApi: SideShmupHost) {
-    this.dragonVoice = new ShmupBossVoice(hostApi.sound, BOSS_VOICE.intro, BOSS_VOICE.taunts);
+    this.dragonVoice = creatureVoice(hostApi.sound, MONSTER_GROWLS); // the final dragon growls (no spoken lines)
     ensureSideShmupAssets();
     this.radio = new ShmupRadio(hostApi.host, hostApi.sound);
     const c = hostApi.canvas.getContext('2d');
@@ -1332,9 +1332,9 @@ export class SideShmupStage {
     const url = sanctumPortrait();
     if (url) this.dragonPortraitUrl = url;
     this.radio.play(this.lines(S_DRAGON_IN));
-    this.dragonVoice?.start(); // "No Mercy!" first, loud, the moment he shows up
+    this.dragonVoice?.start(); // a growl the moment he shows up
     this.hostApi.sound.playShmupMusic(true);
-    this.hostApi.sound.playBossRoar();
+    this.dragonVoice?.cry();
     this.hostApi.sound.playDragonWings(4, 0.5);
   }
 
@@ -1348,7 +1348,7 @@ export class SideShmupStage {
     if (!d.halfSaid && d.hp < d.max * 0.5) {
       d.halfSaid = true;
       this.radio.play(this.lines(S_DRAGON_HALF));
-      this.hostApi.sound.playBossRoar();
+      this.dragonVoice?.cry();
     }
     if (d.hp <= 0) this.killDragon();
   }
@@ -1361,7 +1361,7 @@ export class SideShmupStage {
     d.hp = 0;
     this.bulletsToStars();
     for (const e of this.enemies) if (e.on) this.damageEnemy(e, 9999, 0);
-    this.hostApi.sound.playBossRoar();
+    this.dragonVoice?.cry();
     this.hostApi.sound.playBigExplosion(1);
     this.shake = 16;
     for (const p of this.pilots) p.info.p.score += 50000;
@@ -1441,7 +1441,7 @@ export class SideShmupStage {
             d.laserA0 = aim - dir * (Math.PI / 8);
             d.laserA1 = aim + dir * (Math.PI / 8);
             d.laserAng = d.laserA0;
-            this.hostApi.sound.playBossRoar();
+            this.dragonVoice?.cry();
           }
           if (next === 'barrage') {
             d.fireT = 0.2;
@@ -1544,7 +1544,7 @@ export class SideShmupStage {
           d.x = W + (d.frame ? d.frame.spanPx * 0.7 : 400 * u);
           d.pitch = 0;
           d.glow = 0.6;
-          this.hostApi.sound.playBossRoar();
+          this.dragonVoice?.cry();
           this.hostApi.sound.playJetRoar(1.4);
         }
         break;

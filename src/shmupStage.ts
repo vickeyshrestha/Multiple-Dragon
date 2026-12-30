@@ -23,7 +23,7 @@ import { ClipMix, clipLength, ensureVultureModel, planeDepth, renderVulture, vul
 import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { CineCam, JetOutro, JetShowcase, MOOD_JUNGLE, type CineTarget } from './shmupCinematic';
 import { Silhouette } from './shadowCaster';
-import { BOSS_VOICE, ShmupBossVoice } from './shmupBossVoice';
+import { EAGLE_CRIES, ShmupBossVoice, creatureVoice } from './shmupBossVoice';
 import type { SoundEngine } from './audio';
 import { EAGLE_DURATION, EagleAlly } from './eagleAlly';
 import type { FighterId, Player } from './types';
@@ -375,7 +375,7 @@ export class ShmupStage {
   private alienVoiceBusy = false;
 
   constructor(private hostApi: ShmupHost) {
-    this.midVoice = new ShmupBossVoice(hostApi.sound, BOSS_VOICE.intro, BOSS_VOICE.taunts);
+    this.midVoice = creatureVoice(hostApi.sound, EAGLE_CRIES); // the vulture's cries (eagle / hawk calls)
     hostApi.sound.warmVoices([ALIEN_SHIP_VOICE]);
     ensureShmupAssets();
     this.radio = new ShmupRadio(hostApi.host, hostApi.sound);
@@ -1284,7 +1284,7 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
     const url = vulturePortrait();
     if (url) this.vulturePortraitUrl = url;
     this.radio.play(this.lines(S_MID_IN));
-    this.midVoice?.start(); // "No Mercy!" first, loud, the moment he shows up
+    this.midVoice?.start(); // a cry the moment he shows up
     this.hostApi.sound.playDragonWings(5, 0.5);
   }
 
@@ -1313,7 +1313,7 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
     this.shed(bx, by, 45, 260);
     this.dropCapsule(bx - 50 * this.u, by, 'M');
     this.dropCapsule(bx + 50 * this.u, by, 'P');
-    this.hostApi.sound.playVultureScreech(true);
+    this.midVoice?.cry();
     this.hostApi.sound.playBigExplosion(1);
     this.hostApi.sound.playShmupBoom(true);
     this.radio.play(this.lines(S_MID_DOWN));
@@ -1344,7 +1344,7 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
   /** he screeches: a ripple through the air */
   private screech(): void {
     const f = this.mid.frame;
-    this.hostApi.sound.playVultureScreech();
+    this.midVoice?.cry();
     if (f) {
       this.boom(f.mouthX, f.mouthY, 210 * this.u, 2, 0.55);
       this.later(0.16, () => this.boom(f.mouthX, f.mouthY, 300 * this.u, 2, 0.6));
@@ -1553,7 +1553,7 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
           go('dive');
           mix.play('Fly_Diving', { fade: 0.18 });
           this.hostApi.sound.playDragonFlyby();
-          this.hostApi.sound.playVultureScreech();
+          this.midVoice?.cry();
         }
         break;
       }

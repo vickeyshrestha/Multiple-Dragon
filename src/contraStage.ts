@@ -13,6 +13,7 @@
  * - Star Fox-style radio banter (ShmupRadio HTML overlay)
  * Everything is pooled; creatures, bosses, scenery tiles and patterns are pre-rendered once.
  */
+import { MONSTER_GROWLS, ShmupBossVoice, creatureVoice } from './shmupBossVoice';
 import { alienSprites, blit, bossPortrait, creatureArt, HERO_H, heroRunDiag, heroSheet, heroUp, heroWalk, terrainArt, warmAlien, warmHeroSheets, warmTerrain, type CreatureArt, type HeroFrame, type HeroSheet, type Spr, type TerrainArt } from './contraArt';
 import { buildLevel, GY, VH, WF, WS, ZONE_NAMES, type CapKind, type Cue, type EType, type Level, type ObstKind, type Plat, type RadioId, type SpawnSpec } from './contraLevel';
 import { RetroWaterShader } from './waterShader';
@@ -475,9 +476,13 @@ export class ContraStage {
     if (e.pointerType !== 'mouse') this.radio.skip();
   };
 
+  /** the mid-boss's and the final boss's growls */
+  private bossVoice: ShmupBossVoice;
+
   constructor(private hostApi: ContraHost) {
     ensureContraAssets();
     this.radio = new ShmupRadio(hostApi.host, hostApi.sound);
+    this.bossVoice = creatureVoice(hostApi.sound, MONSTER_GROWLS);
     const c = hostApi.canvas.getContext('2d');
     if (c) this.ctx = c;
     this.level = buildLevel();
@@ -2682,6 +2687,7 @@ export class ContraStage {
     this.midSet('enter');
     this.trickle = null;
     this.hostApi.sound.playContraMusic('mid'); // same track as the first Quesadilla encounter
+    this.bossVoice.cry();
   }
 
   private midSet(mode: MidMode): void {
@@ -2832,7 +2838,7 @@ export class ContraStage {
         m.face = toward;
         if (m.n === 0 && m.clipT > 0.75) {
           m.n = 1;
-          this.hostApi.sound.playBossRoar();
+          this.bossVoice.cry();
           this.shake = 18;
           this.flash = 0.25;
           for (let i = 0; i < 16; i++) this.spark(m.x + (R() - 0.5) * 300, m.y - 4, (R() - 0.5) * 600, -R() * 300, 0.7, 'rgba(180,150,110,0.9)', 900, 4);
@@ -2867,7 +2873,7 @@ export class ContraStage {
         m.squash = ease(m.squash, 0.12, 10);
         if (m.t > (m.p2 ? 0.3 : 0.42)) {
           this.midSet('swipe');
-          this.hostApi.sound.playBossRoar();
+          this.bossVoice.cry();
         }
         break;
       case 'swipe': {
@@ -2937,7 +2943,7 @@ export class ContraStage {
         if (R() < 0.6) this.spark(m.x - m.face * 40, m.y - 4, -m.face * (80 + R() * 160), -R() * 180, 0.5, 'rgba(170,150,120,0.85)', 600, 4);
         if (m.t > (m.p2 ? 0.45 : 0.65)) {
           this.midSet('charge');
-          this.hostApi.sound.playBossRoar();
+          this.bossVoice.cry();
         }
         break;
       case 'charge': {
@@ -3015,7 +3021,7 @@ export class ContraStage {
         if (m.t === dt || m.clip !== 'km_battle_cry') this.midClip('km_battle_cry', 0, true);
         if (m.n === 0 && m.clipT > 0.75) {
           m.n = 1;
-          this.hostApi.sound.playBossRoar();
+          this.bossVoice.cry();
           this.shake = 14;
           this.flash = 0.3;
           for (const h of this.heroes) if (h.state === 'play') this.bolts.push({ x: h.x, t: -0.95 });
@@ -3083,7 +3089,7 @@ export class ContraStage {
       m.p2 = true;
       this.say('midHalf');
       this.flash = 0.5;
-      this.hostApi.sound.playBossRoar();
+      this.bossVoice.cry();
       for (let i = 0; i < 28; i++) this.spark(m.x + (R() - 0.5) * 300, m.y - R() * 360, (R() - 0.5) * 500, -R() * 500, 0.8, '#f87171', 300, 3);
     }
   }
@@ -3149,7 +3155,7 @@ export class ContraStage {
       m.slashes.length = 0;
       this.bolts.length = 0;
       for (const b of this.ebul) b.on = false;
-      this.hostApi.sound.playBossRoar();
+      this.bossVoice.cry();
     }
   }
 
@@ -3208,6 +3214,7 @@ export class ContraStage {
     this.trickle = null;
     this.hostApi.sound.playContraMusic(true);
     this.hostApi.sound.playDragonFlyby();
+    this.bossVoice.cry();
   }
 
   private golemSet(mode: GolemMode): void {
@@ -3370,7 +3377,7 @@ export class ContraStage {
         }
         if (s.n === 1 && s.clipT > 0.75) {
           s.n = 2;
-          this.hostApi.sound.playBossRoar();
+          this.bossVoice.cry();
           this.shake = 16;
           for (let i = 0; i < 16; i++) this.spark(s.x + (R() - 0.5) * 300, s.y - 4, (R() - 0.5) * 600, -R() * 300, 0.7, 'rgba(180,150,110,0.9)', 900, 4);
         }
@@ -3503,7 +3510,7 @@ export class ContraStage {
           this.golemShock(fist.x, this.golemFloor(fist.x), 1.3);
           this.golemStrike(fist.x - 140, s.y - 260, fist.x + 140, s.y + 10, 2);
           s.hit = true;
-          if (s.n === 0) this.hostApi.sound.playBossRoar();
+          if (s.n === 0) this.bossVoice.cry();
         }
         if (s.clipT >= 3.15) {
           if (s.p2 && s.n === 0) {
@@ -3573,7 +3580,7 @@ export class ContraStage {
         }
         if (s.clipT > 0.75 && s.n === 0) {
           s.n = 1;
-          this.hostApi.sound.playBossRoar();
+          this.bossVoice.cry();
           const n = s.p2 ? 6 : 4;
           const live = this.heroes.filter((h) => h.state === 'play');
           for (let i = 0; i < n; i++) {
@@ -3664,7 +3671,7 @@ export class ContraStage {
       s.p2 = true;
       this.say('bossHalf');
       this.flash = 0.6;
-      this.hostApi.sound.playBossRoar();
+      this.bossVoice.cry();
       for (let i = 0; i < 30; i++) this.spark(s.x + (R() - 0.5) * 300, s.y - R() * 400, (R() - 0.5) * 500, -R() * 500, 0.9, '#fdba74', 300, 4);
     }
   }
@@ -3734,7 +3741,7 @@ export class ContraStage {
       this.bolts.length = 0;
       for (const b of this.ebul) b.on = false;
       for (const e of this.enemies) if (e.on) this.hurtEnemy(e, 99, owner);
-      this.hostApi.sound.playBossRoar();
+      this.bossVoice.cry();
     }
   }
 
