@@ -1,168 +1,171 @@
 # Chitwan village houses: Nano Banana prompts
 
-Twelve distinct houses for the Chitwan stage, replacing the flat code-drawn huts. Generate **one house per image**.
-Save them as `chitwan_house_01.png` … `chitwan_house_12.png` in `Downloads\Chitwan`.
+Same method as the Kathmandu and Pokhara shops (`art/buildings/kathmandu_fronts.jpeg` + `kathmandu_walls.jpeg`): two
+square green-screen sheets per set of nine houses, a 3 x 3 grid each.
+- **Sheet A, fronts:** the front of each house.
+- **Sheet B, side walls:** the side wall of the same nine houses, in the same grid order.
+
+The game joins each front with its side wall into a little box that turns as the street scrolls (pseudo-3D).
 
 How to use:
-1. Paste the **STYLE BLOCK** first, in the same chat.
-2. Then paste one **HOUSE** prompt at a time.
-3. When house 01 comes out right, attach it to each later prompt with "match the style, camera and lighting of this
-   image" so all twelve look like one set.
-4. Regenerate any image that breaks a rule in the checklist at the bottom.
+1. Paste the **Sheet A** prompt in a new chat and generate until all nine fronts follow the rules (checklist at the
+   bottom).
+2. In the **same chat**, attach the good Sheet A image and paste the **Sheet B** prompt.
+3. Save them as `chitwan_fronts.png` and `chitwan_walls.png` in `Downloads\Chitwan`.
+4. Optional, later: **Set 2** (nine more houses, so fewer repeats along the stage), same two steps.
+
+Attaching `art/buildings/kathmandu_fronts.jpeg` to the Sheet A prompt as a layout and scale reference helps ("follow
+the grid, framing and scale of this image, not its style or buildings").
 
 ---
 
-## STYLE BLOCK (paste first)
+## Sheet A: fronts (set 1)
 
 ```
-I am making background buildings for a 2D side-scrolling beat-'em-up game set in Chitwan, in the Terai lowlands of
-southern Nepal (a Tharu farming village next to the national park). I will ask for one house per image. Every image
-must follow these rules exactly:
+Create one square image, 2048 x 2048, for a 2D side-scrolling beat-'em-up game set in Chitwan in the Terai lowlands
+of southern Nepal (a Tharu farming village beside the national park). The image is a sprite sheet: a 3 x 3 grid of
+nine DIFFERENT village houses, each centred in its own equal cell, on one flat pure green (#00FF00) background.
 
 STYLE: high-detail painted game art that looks pseudo-3D: real depth and volume, deep roof overhangs with shaded
-undersides, recessed doors and windows, porch posts that stand out from the wall, ambient occlusion in corners,
-visible material texture (mud plaster, straw thatch, bamboo, weathered wood, rusty tin, brick). Not flat, not cartoon
-outlines, not pixel art, not a photo. Grounded, realistic proportions, slightly stylised like a modern console
-brawler's backgrounds.
+undersides, recessed doors and windows, porch posts standing out from the wall, ambient occlusion in corners, visible
+material texture (mud plaster, straw thatch, bamboo, weathered wood, rusty tin, brick, clay tiles). Not flat, not
+pixel art, not a photo. Realistic proportions, like a modern console brawler's background art.
 
-CAMERA: straight front view of the house's main facade, the camera at standing eye height and tilted down only a
-little (about 10 degrees), so you see a sliver of the roof's top surface and the floor of any porch. No perspective
-from the side, no corner view, no wide-angle distortion. Vertical lines stay vertical.
+CAMERA: every house seen straight from the front, camera at standing eye height tilted down only a little (about 10
+degrees), so a sliver of the roof's top surface shows. No corner view, no side wall visible, no wide-angle distortion,
+vertical lines stay vertical.
 
-SCALE: a real house for real people. The front door is about 1.9 m tall and 0.9 m wide; a single-storey house is
-about 4 to 4.5 m to the roof ridge, a two-storey one about 7 m. Windows are small (village houses), sills about 1 m
-off the ground. Keep these proportions: the door must look like an adult walks through it standing up.
+GRID RULES (important, the game cuts this sheet by measurement):
+- Every house is the SAME WIDTH at the wall, filling about 80% of its cell's width, centred in the cell.
+- In each row the three houses stand on the same horizontal line: each sits on its own low raised mud or stone
+  plinth whose bottom edge is a straight horizontal line, and that line is at the same height for all three.
+- Heights may differ (one or two storeys, different roofs), but nothing touches the cell's edges or crosses into a
+  neighbouring cell. Wide green gaps between the houses.
 
-LIGHT: soft warm late-morning sun from the upper left. Gentle shadows inside the house's own forms only (under eaves,
-in door and window recesses, under the porch roof). Same light in every image.
+SCALE: real houses for real people. Every front door is about 1.9 m tall and 0.9 m wide; a single-storey house is
+about 4 to 4.5 m to the roof ridge, a two-storey one about 7 m. Windows are small, sills about 1 m off the ground. An
+adult must look like they could walk through each door standing up.
 
-BACKGROUND: the whole background is one flat pure green (#00FF00) with nothing in it. The house sits on its own
-low raised mud plinth/foundation step, and the bottom edge of that plinth is a straight horizontal line. Do NOT paint
-any ground, grass, road, dirt patch, cast shadow on the ground, sky, trees, fences, hills or horizon. Keep a clear
-margin of green around the house on all sides; no part of the house may touch the image edge.
+LIGHT: soft warm late-morning sun from the upper left; shadows only within each house's own forms (under eaves, in
+door and window recesses, under porch roofs). Same light on all nine.
 
-NOTHING ELSE: no people, no animals, no vehicles, no text, no letters, no signs with writing, no logos, no watermark,
-no border. Small objects that belong to the house are fine (clay pots on the porch, a broom against the wall, hanging
-maize cobs, firewood stacked under the eaves, a rope cot leaning on the wall), but they must stay on the plinth and
-inside the house's outline.
+NOTHING ELSE: no ground, grass, road, cast shadows on the ground, sky, trees or fences; no people, animals or vehicles;
+no text, letters, signs with writing, logos or watermark; no grid lines or borders. Small objects that belong to a
+house are fine (clay pots on the plinth, a broom, maize cobs under the eaves, stacked firewood) if they stay on its
+plinth and inside its outline.
 
-FORMAT: landscape image, the house centred and filling about 80% of the width.
+THE NINE HOUSES, left to right, top row first:
+
+1. Classic Tharu longhouse: long and low, single storey, bamboo-and-reed lattice walls plastered smooth with
+   ochre-brown mud and cow dung, the lower third washed darker red-brown. A thick steep golden-brown khar-grass thatch
+   roof, neatly trimmed eaves hanging low. Shallow veranda on four rough sal-wood posts. Central wooden door, two tiny
+   barred windows. White-clay Tharu relief art either side of the door: elephants, peacocks, a tree of life.
+
+2. Tharu house with a painted veranda and granary: pale beige mud walls with a broad brick-red clay band along the
+   bottom, grass thatch sweeping down over a deep veranda on carved posts. A tall cylindrical mud grain store
+   (dehari) on the veranda with white handprints and relief patterns. Strings of yellow maize and red chillies under
+   the eaves. Low wooden door, a small window with a half-open shutter.
+
+3. Two-storey house with a half balcony: ground floor of thick hand-smoothed light-brown mud walls with darker
+   patched repairs, upper floor of wooden planks and woven bamboo panels. A small wooden half balcony juts out from
+   the upper floor on the right side only, thin wooden railing, a woven mat drying over it. Rusty corrugated tin roof
+   with rust streaks, a few stones holding its edge.
+
+4. Pure mud house, very simple: a small poor family's house made entirely of mud, thick hand-shaped earthen walls
+   with rounded corners and finger-smoothing marks, one earth colour with a darker damp band near the base. A low thin
+   patchy thatch. One low plank door, one tiny square window hole, a clay water pot beside the door.
+
+5. Old house ready to fall down: an abandoned Tharu mud house close to collapse. Big cracks through the walls, plaster
+   fallen away in patches showing the bamboo lattice underneath, one wall corner crumbling into a heap of dry mud on
+   the plinth. The thatch sags in the middle, blackened and rotten, holes showing bamboo rafters, grass sprouting. The
+   door hangs from one hinge, the window frame is twisted, a leaning wooden prop pole wedged against the front wall.
+   Faded traces of old white wall art.
+
+6. Brick house with a flat roof terrace: exposed red brick with grey mortar, two storeys, flat concrete roof used as
+   a rooftop terrace with a low brick parapet, a black plastic water tank and laundry on a line. Rusty steel rebar
+   sticks straight up from the corner columns, waiting for the next storey. A blue-painted wooden front door beside a
+   small shop's rolled-down metal shutter, a concrete half balcony with a short iron railing upstairs.
+
+7. Painted house with a clay-tile roof: single storey, walls painted pastel sky blue over mud brick, faded and peeling
+   to brown plaster, a maroon stripe along the base. A sloping roof of handmade red clay tiles (khapada), a few tiles
+   slipped or broken, moss on the lower edge. A small porch with a slanting tin awning on two wooden posts and a bench
+   under it. Green door, two windows with green shutters.
+
+8. Roadside tea-shop house: single storey, whitewashed mud-brick walls stained yellow-brown near the ground. A wide
+   front opening with a wooden counter and folding wooden shutters propped open, a low bench in front, an aluminium
+   kettle and glasses on the counter, a blank board above the opening (no writing). Corrugated tin roof, part silver,
+   part rusty orange, overhanging the front as a shade. A narrow wooden door at one end.
+
+9. House on stilts: a flood-country house whose living floor of bamboo and plank walls stands about 1.5 m off the
+   ground on thick sal-wood posts; the open space underneath holds a firewood stack, a cart wheel and clay pots. A
+   wooden ladder-stair at the front up to a small open platform and the door (the door itself is still about 1.9 m
+   tall). Steep thatched roof, woven bamboo mat panels in the walls, some newer and paler than others.
+```
+
+## Sheet B: side walls (set 1)
+
+Attach the finished Sheet A image, then paste:
+
+```
+This attached image is a 3 x 3 sheet of nine Chitwan village house fronts. Now create the matching sheet of their
+SIDE WALLS: one square image, 2048 x 2048, the same 3 x 3 grid, on the same flat pure green (#00FF00) background.
+
+Each cell shows the RIGHT-HAND SIDE WALL of the house in the same cell of the attached sheet, seen straight on (as
+if you walked round the corner and faced it), as a narrow upright wall:
+- Same house, same materials, colours, weathering and light (sun from the upper left) as its front.
+- Same height as its front: the plinth, the wall top and the eaves at the same heights as in the attached sheet,
+  and the bottom of every plinth in a row on one horizontal line.
+- Wall width about half of the front's width (the house is about half as deep as it is wide), centred in the cell.
+- The roof seen from the end: the gable or hipped end of the thatch, tin or tile roof with its overhang and thickness
+  showing; the flat roof of house 6 shows its parapet, the water tank and the rebar from the side.
+- Side details that belong to each house: a small window or a ventilation hole, a side door only where it makes sense,
+  firewood or a ladder leaning on the wall, the stilts of house 9 with the space under the floor, the crumbling
+  corner, cracks and fallen plaster of house 5, the balcony of house 3 seen from its end.
+- Straight-on view, no perspective, vertical lines vertical, nothing touching the cell edges.
+
+Nothing else: no ground, grass, cast shadows on the ground, sky, trees, people, animals, vehicles, text, watermark or
+grid lines.
 ```
 
 ---
 
-## HOUSE prompts (one per image)
+## Set 2 (optional, later): nine more houses
 
-**House 01: classic Tharu longhouse**
-```
-House 01. A traditional Tharu longhouse: long and low, single storey, walls of bamboo-and-reed lattice plastered
-smooth with ochre-brown mud and cow dung, the lower third washed in darker red-brown clay. A thick steep thatched
-roof of golden-brown khar grass with neatly trimmed eaves hanging low over the walls. A shallow front veranda under
-the eaves on four rough sal-wood posts. One central wooden door, two tiny square windows with wooden bars.
-White-clay Tharu relief art on the wall either side of the door: simple elephants, peacocks and a tree of life,
-raised and slightly cracked.
-```
+Use the Sheet A prompt again with this list in place of THE NINE HOUSES, then Sheet B as before.
 
-**House 02: Tharu house with a painted veranda and granary**
 ```
-House 02. A Tharu family house, single storey, mud-plastered walls in pale beige with a broad band of brick-red
-clay along the bottom. Grass-thatched roof that sweeps down over a deep front veranda on carved wooden posts. On the
-veranda, against the wall, a tall cylindrical mud grain store (dehari) with a small lid and decorated with white
-handprints and relief patterns. Strings of yellow maize cobs and red chillies hang under the eaves. A low wooden door,
-one small window with a wooden shutter half open.
-```
+THE NINE HOUSES, left to right, top row first:
 
-**House 03: two-storey mud house with a half balcony**
-```
-House 03. A two-storey village house: ground floor of thick mud-plastered walls (light brown, hand-smoothed, a few
-patches repaired with fresher darker mud), upper floor of wooden planks and woven bamboo panels. A small wooden half
-balcony juts out from the upper floor on the right side only, with a simple railing of thin wooden bars and a woven
-mat drying over it. Roof of rusty corrugated tin with darker rust streaks running down, held at the edges by a few
-stones. A ground-floor wooden door, one small upper window.
-```
-
-**House 04: pure mud house, very simple**
-```
-House 04. A small, very simple poor family's house built entirely of mud: thick hand-shaped earthen walls with
-rounded corners and visible finger-smoothing marks, uneven surface, the same earth colour from top to bottom with a
-darker damp band near the base. A low thatched roof that is thin and patchy in places. One low narrow door with a
-plain wooden plank door, one tiny square hole of a window, a clay water pot beside the door. Humble and handmade.
-```
-
-**House 05: old house ready to fall down**
-```
-House 05. A very old abandoned Tharu mud house close to collapse: big cracks running through the mud walls, whole
-patches of plaster fallen away showing the bamboo-and-reed lattice underneath, one corner of the wall crumbling into a
-heap of dry mud on the plinth. The thatched roof sags in the middle, blackened and rotten, with holes where you see
-the bamboo rafters, and grass sprouting from it. The door hangs from one hinge, the window frame is twisted. A
-leaning wooden prop pole is wedged against the front wall to keep it standing. Faded traces of old white wall art.
-```
-
-**House 06: brick and concrete house, unfinished upper floor**
-```
-House 06. A modern rural Nepali house of exposed red brick with grey cement mortar, two storeys, flat concrete roof.
-The ground floor has a rolling metal shutter of a small shop next to a blue-painted wooden front door. The roof is
-unfinished in the typical Nepali way: concrete columns at the corners with rusty steel rebar sticking straight up
-out of them, waiting for the next storey. A plain concrete half balcony with a short iron railing on the upper floor,
-a black plastic water tank on the roof.
-```
-
-**House 07: painted plaster house with a clay-tile roof**
-```
-House 07. A single-storey house with walls plastered and painted pastel sky blue over mud brick, the paint faded and
-peeling to show brown plaster beneath, a maroon painted stripe along the base. A sloping roof of overlapping
-handmade red clay tiles (khapada), some tiles slipped and broken, moss along the lower edge. A small front porch with
-a slanting tin awning on two wooden posts, a wooden bench under it. Wooden door painted green, two windows with
-green shutters.
-```
-
-**House 08: tin-roofed tea shop house**
-```
-House 08. A small roadside tea-shop house, single storey: walls of mud brick plastered and whitewashed, stained
-yellow-brown near the ground from rain splash. A big front opening with a wooden counter and folding wooden shutters
-propped open, a low wooden bench in front, an aluminium kettle and glasses on the counter, a faded blank board above
-the opening (no writing). Roof of corrugated tin, part silver, part rusty orange, overhanging the front as a shade.
-```
-
-**House 09: house on wooden stilts**
-```
-House 09. A flood-country house raised on stilts: a living floor of bamboo and wooden plank walls about 1.5 m off
-the ground on thick sal-wood posts, the open space underneath used for storage (firewood stack, a wooden cart wheel,
-clay pots). A wooden ladder-stair at the front leads up to a small open platform and the door. Thatched roof with a
-steep pitch. Woven bamboo mat panels form part of the walls, some newer and paler than others.
-```
-
-**House 10: cowshed and house in one**
-```
-House 10. A farm house with an attached cattle shed: on the left a mud-walled living room with a small door and
-window; on the right, under the same long thatched roof extended down low, an open-fronted cowshed with rough wooden
-posts, a straw-filled feeding trough and a pile of hay, dung cakes drying in a neat pattern on the outside wall.
-Walls in earthy brown with a whitewashed band around the door.
-```
-
-**House 11: L-shaped family courtyard house (front wing)**
-```
-House 11. The front wing of a larger well-kept Tharu family house, single storey but tall and wide: smooth
-mud-plastered walls painted cream with a broad terracotta-red base band and white geometric borders around the door
-and windows. A thick, freshly trimmed golden thatch roof with a decorative ridge cap. A wide double wooden door with
-carved panels, two small windows with carved wooden frames, a raised mud platform (pidi) along the front to sit on.
-Prosperous and tidy.
-```
-
-**House 12: half-rebuilt house, old and new mixed**
-```
-House 12. A house in the middle of being rebuilt: the left half is the old mud-and-thatch house with weathered,
-cracked walls; the right half is new raw red brick and grey concrete with an empty window opening and scaffolding of
-lashed bamboo poles in front of it. A sheet of new shiny corrugated tin is laid over the new half, the old thatch
-still covers the old half. A pile of bricks and a cement sack sit on the plinth beside the door.
+1. Farm house with an attached cowshed under one long thatched roof: a mud-walled living room on the left, an
+   open-fronted cowshed on the right with rough posts, a straw-filled trough and hay, dung cakes drying in a neat
+   pattern on the wall.
+2. Prosperous Tharu family house: tall smooth cream mud walls with a terracotta-red base band and white geometric
+   borders round the carved double door and windows, a freshly trimmed thick thatch with a decorative ridge, a raised
+   mud sitting platform along the front.
+3. Half-rebuilt house: the left half old cracked mud and thatch, the right half new raw brick and grey concrete with
+   an empty window opening and lashed bamboo scaffolding in front, new shiny tin over the new half, bricks and a cement
+   sack on the plinth.
+4. Two-storey mud house with a full-width wooden upper veranda under a deep thatch, a carved railing, maize and
+   pumpkins drying along it.
+5. Small yellow-painted house with a red corrugated tin roof, a tiny front porch with potted marigolds on the plinth,
+   a satellite dish on the roof edge.
+6. Leaning old bamboo-and-mud storehouse: walls bowed outward, tin patches nailed over holes, a thatch slipping to one
+   side, a door tied shut with rope.
+7. Brick-and-mud two-storey house with a small rooftop room (a little shed of tin on the flat roof) and a ladder up
+   to it, a half balcony on the left upper floor.
+8. Tharu house with a carved wooden pillared veranda across the front and a smoke-blackened kitchen end, a clay
+   chulo stove visible through the open door's side.
+9. Tiny one-room hut of woven bamboo mats on a mud base, a low grass roof, a small wooden door, fishing nets drying
+   along the front (a river family's home).
 ```
 
 ---
 
 ## Checklist: regenerate if any is true
-- Ground, grass, road, a cast shadow on the ground, sky or trees are painted around the house.
-- The background isn't flat pure green, or the house touches the image edge.
-- The view is from the corner or the side, or vertical lines lean.
-- The door looks too small or too big for an adult (about 1.9 m against a 4 m single-storey house).
-- People, animals, vehicles, text or a watermark appear.
-- The light comes from a different side than house 01.
+- Ground, grass, road, cast shadows on the ground, sky or trees are painted.
+- The background isn't flat pure green, a house touches its cell edge, or two houses overlap.
+- The fronts aren't all the same wall width, or the plinth bottoms in a row aren't on one line.
+- A front shows its side or corner (Sheet A), or a side wall isn't the same height as its front (Sheet B).
+- A door looks too small or too big for an adult (about 1.9 m on a 4 m single-storey house).
+- People, animals, vehicles, text, grid lines or a watermark appear.
+- The light comes from a different side on some houses.
