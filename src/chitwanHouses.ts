@@ -17,8 +17,8 @@ export const CHITWAN_HOUSE_SCALE = 0.92;
 const DEPTH = 0.24;
 const SIDE_MAX = 0.32;
 /** towards the far end the eaves come down and the ground comes up a little (seen from a bit above) */
-const SLANT_TOP = 0.3;
-const SLANT_FOOT = 0.06;
+const SLANT_TOP = 0.12;
+const SLANT_FOOT = 0.05;
 const SLICE = 4;
 
 /** 0..17: set 1 then set 2, in sheet order (left to right, top row first) */
@@ -80,8 +80,16 @@ export function drawChitwanHouse(ctx: CanvasRenderingContext2D, id: ChitwanHouse
     }
     ctx.restore();
   }
-  // the front over it
-  ctx.drawImage(img, fx, fy, fw, fh, cx - mid * k, ground - fh * k, fw * k, fh * k);
+  // the front over it: the walls as they are, and the roof leaning back so its ridge runs to the peak of the side
+  // wall's gable (it stands half way back), as the Kathmandu shops' roofs do
+  const left = cx - mid * k;
+  const topY = ground - fh * k;
+  const eH = r.eaves * k;
+  ctx.drawImage(img, fx, fy + r.eaves, fw, fh - r.eaves, left, topY + eH, fw * k, (fh - r.eaves) * k);
+  const lean = s > 0.5 && r.apex !== null ? dir * s * r.apex : 0;
+  ctx.translate(left, topY);
+  if (lean) ctx.transform(1, 0, -lean / eH, 1, lean, 0);
+  ctx.drawImage(img, fx, fy, fw, r.eaves + 1, 0, 0, fw * k, eH + k);
   ctx.restore();
   return true;
 }
