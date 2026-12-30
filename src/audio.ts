@@ -716,6 +716,11 @@ export class SoundEngine {
     this.playSfxBuffer(SFX.punch, heavy ? 1.1 : 0.95);
   }
 
+  /** an animal's bite / claw / gore landing on a hero: the original (legacy) hit effect */
+  playAnimalHit(heavy = false): void {
+    this.playSfxBuffer('/audio/hit_effect.mp3', heavy ? 1.15 : 0.92);
+  }
+
   /** kicks, jump kicks and jump punches all land with the punch impact */
   playKick(heavy = false): void {
     this.playPunch(heavy);

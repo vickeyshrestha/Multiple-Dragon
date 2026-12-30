@@ -660,7 +660,7 @@ export class BeatEmUpEngine {
     // (the robot / machines are never prey: predators keep clear of them)
     enemies: () => this.enemies.filter((e) => e.type !== 'stalker' && !e.machine),
     isBoss: (e) => this.isBossType(e.type),
-    damagePlayer: (amount, dir, p) => this.damagePlayer(amount, dir, true, p),
+    damagePlayer: (amount, dir, p) => this.animalHitPlayer(amount, dir, true, p),
     spark: (x, y, text, color) => this.spawnSpark(x, y, text, color),
     sound: {
       growl: (sp) => (sp === 'leopard' ? this.sound.playLeopardGrowl() : this.sound.playBeastGrowl(sp)),
@@ -9114,9 +9114,19 @@ export class BeatEmUpEngine {
     }
   }
 
+  /** set just before damagePlayer: the blow is an animal's (bite / claw / gore), heard as the legacy hit effect */
+  private incomingAnimal = false;
+  private animalHitPlayer(amount: number, dir: 1 | -1, knockdown: boolean, p: Player): void {
+    this.incomingAnimal = true;
+    this.damagePlayer(amount, dir, knockdown, p);
+    this.incomingAnimal = false;
+  }
+
   private damagePlayer(amount: number, dir: 1 | -1, knockdown: boolean, p: Player = this.player): void {
     const byKick = this.incomingKick;
     this.incomingKick = false;
+    const byAnimal = this.incomingAnimal;
+    this.incomingAnimal = false;
     if (this.oneHitKillMode || this.oneHitMinionsMode) return;
     if (p.state === 'block') {
       const chip = Math.max(2, Math.floor(amount * 0.25));
@@ -9139,7 +9149,8 @@ export class BeatEmUpEngine {
     // hit reaction (HD heroes): reeling stagger once the knockdown meter is close to full, else face or stomach
     p.hurtVar = (p.kdMeter ?? 0) >= 2.5 ? 2 : byKick ? 1 : Math.random() < 0.5 ? 0 : 1;
     if (knockdown) p.kdMeter = 0;
-    if (byKick) this.sound.playKick(knockdown);
+    if (byAnimal) this.sound.playAnimalHit(knockdown);
+    else if (byKick) this.sound.playKick(knockdown);
     else this.sound.playPunch(knockdown);
     this.screenShake = knockdown ? 9 : 4;
     this.vibratePlayerPad(p, knockdown ? 0.85 : 0.48, knockdown ? 1.0 : 0.68, knockdown ? 210 : 120);
@@ -9369,7 +9380,7 @@ export class BeatEmUpEngine {
         for (const p of players) {
           if (p.lives > 0 && p.invulnTimer <= 0 && !['down', 'falling'].includes(p.state)) {
             if (Math.abs(p.x - r.x) <= 96 && Math.abs(p.z - r.z) <= 54) {
-              this.damagePlayer(22, r.facing, true, p);
+              this.animalHitPlayer(22, r.facing, true, p);
               this.spawnSpark(r.x, r.z - 110, 'RHINO GORE!', '#ef4444');
               hitAny = true;
             }
@@ -9751,7 +9762,7 @@ export class BeatEmUpEngine {
         en.yOffset > -120
       ) {
         en.attackHitPlayer = true;
-        this.damagePlayer(en.damage, en.facing, false, p);
+        this.animalHitPlayer(en.damage, en.facing, false, p);
         this.spawnSpark(en.x, en.z - 70, Math.random() < 0.5 ? 'BITE!' : 'SCRATCH!', '#f97316');
         en.vx *= -0.35; // bounce off the victim
       }
@@ -13046,7 +13057,7 @@ export class BeatEmUpEngine {
       depthScale: (z) => this.getDepthScale(z),
       bounds: (x) => this.getWalkableBounds(x),
       players: () => this.getAllPlayerEntries().map((e) => e.p).filter((p) => p.lives > 0),
-      damagePlayer: (amount, dir, p) => this.damagePlayer(amount, dir, true, p),
+      damagePlayer: (amount, dir, p) => this.animalHitPlayer(amount, dir, true, p),
       spark: (x, y, text, color) => this.spawnSpark(x, y, text, color),
       splash: (x, z, n) => this.spawnRiverSplash(x, z, n),
       sound: {
@@ -13091,7 +13102,7 @@ export class BeatEmUpEngine {
           for (const p of players) {
             if (p.lives > 0 && p.invulnTimer <= 0 && p.yOffset > -28 && !['down', 'falling'].includes(p.state)) {
               if (Math.abs(p.x - c.x) <= 145 && Math.abs(p.z - c.z) <= 52) {
-                this.damagePlayer(18, c.facing, true, p);
+                this.animalHitPlayer(18, c.facing, true, p);
                 this.spawnSpark(c.x, c.z - 75, 'CROC BITE!', '#ef4444');
                 c.didHit = true;
                 break;
