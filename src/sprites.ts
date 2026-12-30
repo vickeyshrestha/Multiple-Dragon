@@ -84,6 +84,9 @@ export function sarojFrameAt(m: SarojMove, t: number): number {
 }
 const sjMove = (m: SarojMove, t: number) => sj(m.sheet, m.first + sarojFrameAt(m, t) - 1);
 
+/** seconds standing still before a hero's idle extra (look-around / juggle / taunt) starts; it repeats every 10 s
+ *  (Kiran: every 8 s). Abhas gets the same once his HD sprites are in. */
+export const IDLE_EXTRA_START = 2;
 /** guard -> relaxed -> looks at you -> scans the street -> turns away -> back into the guard (after 6 s idle, every 10 s) */
 const SAROJ_LOOK = ['m06', 'm05', 'm02', 'm01', 'm01', 'm02', 'm03', 'm04', 'm04', 'm03', 'm02', 'm05'];
 
@@ -111,8 +114,8 @@ function sarojHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c
     case 'idle': {
       if (c.blockOutT > 0) return sj(1, 12); // arms coming down out of the block
       if (c.landT > 0) return sj(6, [10, 11, 12, 1][Math.min(3, Math.floor((SAROJ_LAND_T - c.landT) / 0.055))]); // landing squash
-      const cyc = c.idleFor % 10;
-      if (c.idleFor > 6 && cyc >= 6) return `saroj_hd/${SAROJ_LOOK[Math.min(11, Math.floor(((cyc - 6) / 4) * 12))]}.webp`;
+      const cyc = (c.idleFor - IDLE_EXTRA_START) % 10;
+      if (c.idleFor > IDLE_EXTRA_START && cyc < 4) return `saroj_hd/${SAROJ_LOOK[Math.min(11, Math.floor((cyc / 4) * 12))]}.webp`;
       return sj(1, (Math.floor(t * 8) % 8) + 1); // breathing / bouncing guard
     }
     case 'walk':
@@ -196,14 +199,15 @@ const mjMove = (m: SarojMove, t: number) => mj(m.sheet, m.first + sarojFrameAt(m
 const MANOJ_LOOK = SAROJ_LOOK.map((v) => v);
 
 /**
- * Standing idle long enough (6 s, then every 10 s): even cycles are the keepy-uppy juggle, odd ones the look-around.
+ * Standing idle long enough (2 s, then every 10 s): even cycles are the keepy-uppy juggle, odd ones the look-around.
  * Returns the juggle clock (0..4 s) while juggling.
  */
 function manojJuggleT(idleFor: number): number | null {
-  if (idleFor <= 6) return null;
-  const cyc = idleFor % 10;
-  if (cyc < 6 || Math.floor(idleFor / 10) % 2 !== 0) return null;
-  return cyc - 6;
+  if (idleFor <= IDLE_EXTRA_START) return null;
+  const k = idleFor - IDLE_EXTRA_START;
+  const cyc = k % 10;
+  if (cyc >= 4 || Math.floor(k / 10) % 2 !== 0) return null;
+  return cyc;
 }
 /** juggle clip over 4 s: two runs of touches 1-10 (0.14 s each), the neck catch (11, 12 held), then the drop to the feet */
 function manojJuggleFrame(jt: number): number {
@@ -260,8 +264,8 @@ function manojHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c
       if (c.landT > 0) return mj(9, [10, 11, 12, 1][Math.min(3, Math.floor((SAROJ_LAND_T - c.landT) / 0.055))]);
       const jt = manojJuggleT(c.idleFor);
       if (jt !== null) return mj(15, manojJuggleFrame(jt)); // keepy-uppy
-      const cyc = c.idleFor % 10;
-      if (c.idleFor > 6 && cyc >= 6) return `manoj_hd/${MANOJ_LOOK[Math.min(11, Math.floor(((cyc - 6) / 4) * 12))]}.webp`;
+      const cyc = (c.idleFor - IDLE_EXTRA_START) % 10;
+      if (c.idleFor > IDLE_EXTRA_START && cyc < 4) return `manoj_hd/${MANOJ_LOOK[Math.min(11, Math.floor((cyc / 4) * 12))]}.webp`;
       return mj(1, (Math.floor(t * 8) % 8) + 1); // bouncing ready stance
     }
     case 'walk':
@@ -342,8 +346,8 @@ export const KIRAN_TAUNT_SHORT = 1.3;
 const KIRAN_TAUNT_SHORT_SEQ: Array<[number, number]> = [[0.3, 5], [0.55, 9], [0.85, 10], [1.15, 11], [1.3, 12]];
 /** Kiran taunts after 2 s of standing still, then every 8 s (every other time he looks around instead) */
 function kiranIdleExtra(idleFor: number): string | null {
-  if (idleFor <= 2) return null;
-  const k = idleFor - 2;
+  if (idleFor <= IDLE_EXTRA_START) return null;
+  const k = idleFor - IDLE_EXTRA_START;
   const cyc = k % 8;
   if (cyc >= 3) return null;
   if (Math.floor(k / 8) % 2 === 0) {
@@ -353,6 +357,7 @@ function kiranIdleExtra(idleFor: number): string | null {
   return `kiran_hd/${SAROJ_LOOK[Math.min(11, Math.floor((cyc / 3) * 12))]}.webp`;
 }
 
+const KIRAN_WALK_SEQ = [6, 9, 3, 10, 5, 4, 11, 2, 8, 12, 1, 7];
 export const KIRAN_HD_FILES: string[] = [
   ...Array.from({ length: 15 * 12 }, (_, i) => kj(Math.floor(i / 12) + 1, (i % 12) + 1)),
   ...[1, 2, 3, 4, 5, 6].map((n) => `kiran_hd/m0${n}.webp`),
@@ -385,7 +390,9 @@ function kiranHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c
     }
     case 'walk':
       if (c.landT > 0) return kj(9, 12);
-      return kj(2, (Math.floor(t * 14) % 12) + 1); // stalking guarded walk
+      // stalking guarded shuffle: the sheet's feet barely move, so play its widest -> narrowest -> widest stances as
+      // a step rhythm (with a bob in drawPlayer) until a walk sheet with real steps arrives
+      return kj(2, KIRAN_WALK_SEQ[Math.floor(t * 10) % KIRAN_WALK_SEQ.length]);
     case 'block':
       if (c.blockHitT > 0) return kj(1, 11);
       return t < 0.06 ? kj(1, 9) : kj(1, 10); // shin check

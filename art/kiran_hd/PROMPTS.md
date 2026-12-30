@@ -160,6 +160,46 @@ bouncing. Both legs always look correct and solid (no extra limb or blurred leg)
 
 ---
 
+## Prompt 2b: walk REDO (the first walk sheet kept both feet planted: use this one instead)
+
+```
+Using the attached KIRAN master reference and face photo, keep his face, hair, beard, build and outfit exactly
+identical (charcoal-grey sleeveless tank top, navy track pants with a white side stripe, navy-blue running shoes,
+bare hands).
+
+Create ONE animation sprite sheet: one 4:3 landscape image at the highest resolution, exactly 12 frames in a
+4-column x 3-row grid, read left to right, top to bottom. Each frame sits centred in its own equal invisible cell
+with clear empty margin; no part of him crosses into another cell. Full body head to shoes in every frame, never cropped.
+Side view at eye level, he faces RIGHT in the classic beat 'em up three-quarter side view (chest turned slightly
+toward the viewer). Same camera distance and same size in every frame: when standing he is 80% of the cell height,
+feet on the same baseline. His proportions never change.
+No gloves, no hand wraps, no weapons, no props, no other people.
+Background flat pure chroma-key green (#00FF00) everywhere: no gradient, no floor, no cast shadow, no motion blur, no
+dust, sweat spray or impact effects, no text, numbers, borders or grid lines. Photorealistic, sharp focus, soft key
+light from the upper left. Crisp clean edges around the body and hair with NO white outline, halo or glow.
+
+FRAMES: a real WALK CYCLE, two full steps, walking forward to the right with his fists up in a loose guard.
+THIS IS NOT A STANCE: THE LEGS MUST VISIBLY WALK. Every frame shows a different leg position; a foot is lifted off the
+ground in half of the frames; the feet swap front and back halfway through. The upper body stays in the guard, only
+bobbing slightly. Both legs always look correct and solid (exactly two legs, no blur, no doubled limb).
+1. LONG STRIDE: left foot far in front, heel just touching down, toes up; right foot far behind on its toes.
+2. Left foot flat; right heel lifting high off the ground behind him.
+3. Right foot LIFTED off the ground, knee bent, swinging forward; body lowest.
+4. Right knee forward next to the left knee, right foot in the air under his hips (passing pose).
+5. Right foot in the air, swinging out in front of him; body highest, standing tall on the left leg.
+6. Right foot reaching forward, just above the ground.
+7. LONG STRIDE, mirror of frame 1: right foot far in front, heel just touching down; left foot far behind on its toes.
+8. Right foot flat; left heel lifting high off the ground behind him.
+9. Left foot LIFTED off the ground, knee bent, swinging forward; body lowest.
+10. Left knee forward next to the right knee, left foot in the air under his hips (passing pose).
+11. Left foot in the air, swinging out in front; body highest.
+12. Left foot reaching forward, just above the ground, flowing back into frame 1.
+```
+
+Save it as `kiran_02.png` again (replacing the old one) and tell me.
+
+---
+
 ## Prompt 3: jab and cross
 
 ```

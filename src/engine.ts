@@ -16803,8 +16803,8 @@ export class BeatEmUpEngine {
     const fallbackScale = fighter === 'khukuri' ? 0.48 : 0.458;
     const scale = this.sprites.getStandardHumanScale(refFrame, fallbackScale) * ds;
     const walkBob =
-      p.state === 'walk' && p.yOffset === 0 && fighter !== 'saroj' && fighter !== 'kiran' && fighter !== 'striker'
-        ? Math.abs(Math.sin(p.animTime * 12)) * -3
+      p.state === 'walk' && p.yOffset === 0 && fighter !== 'saroj' && fighter !== 'striker'
+        ? Math.abs(Math.sin(p.animTime * (fighter === 'kiran' ? 15.7 : 12))) * (fighter === 'kiran' ? -4 : -3) // kiran: one bob per step
         : 0;
     const koRot = 0; // every hero has drawn knockdown frames now
     const footPad = koRot === 0 ? this.sprites.getBottomPad(img) * scale : 0;
