@@ -7,6 +7,7 @@
 
 import { drawTalkingPortrait, mouthFor, talkOpen, type MouthLine } from './talkingPortrait';
 import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
+import { speakerVoice } from './speakerVoices';
 
 export interface RadioLine {
   /** tag in the signal box: P1..P4, or e.g. "ALIEN" */
@@ -23,7 +24,10 @@ export interface RadioLine {
 export interface RadioSound {
   playRadioChirp(alien?: boolean): void;
   playTypeBlip(): void;
+  playRadioVoice?(url: string): void;
+  stopRadioVoice?(): void;
 }
+
 
 const STYLE_ID = 'shmup-radio-style';
 const CSS = `
@@ -91,6 +95,8 @@ export class ShmupRadio {
   private gap = 0;
   private blipAcc = 0;
   private docked = false;
+  /** a hero's gibberish voice is playing for the line being typed */
+  private voiced = false;
   /** end-of-stage talk: no reading time to spare for a fight, so the lines follow one another quicker */
   brisk = false;
 
@@ -160,6 +166,7 @@ export class ShmupRadio {
     if (this.shown < this.cur.text.length) {
       this.shown = this.cur.text.length;
       this.body.textContent = this.cur.text;
+      this.endVoice();
       this.box.classList.remove('sr-talk');
       this.drawFace(0);
     } else {
@@ -185,7 +192,15 @@ export class ShmupRadio {
     this.queue.length = 0;
   }
 
+  /** the hero stops talking (line fully typed, skipped or cleared) */
+  private endVoice(): void {
+    if (!this.voiced) return;
+    this.voiced = false;
+    this.sound.stopRadioVoice?.();
+  }
+
   clear(): void {
+    this.endVoice();
     this.queue.length = 0;
     this.cur = null;
     this.box.classList.remove('on', 'sr-talk');
@@ -212,6 +227,9 @@ export class ShmupRadio {
       this.box.classList.toggle('sr-hostile', !!next.hostile);
       this.box.classList.add('on', 'sr-talk');
       this.sound.playRadioChirp(!!next.hostile);
+      const voice = this.sound.playRadioVoice ? speakerVoice(next.name, next.portrait) : null;
+      this.voiced = !!voice;
+      if (voice) this.sound.playRadioVoice!(voice);
       return;
     }
     const line = this.cur;
@@ -224,12 +242,13 @@ export class ShmupRadio {
         this.shown = n;
         this.body.textContent = line.text.slice(0, n);
         this.blipAcc += 1;
-        if (this.blipAcc >= 3) {
+        if (this.blipAcc >= 3 && !this.voiced) {
           this.blipAcc = 0;
           this.sound.playTypeBlip();
         }
       }
       if (this.shown >= line.text.length) {
+        this.endVoice();
         this.box.classList.remove('sr-talk');
         this.drawFace(0);
       }
@@ -280,6 +299,7 @@ export class ShmupRadio {
   }
 
   destroy(): void {
+    this.endVoice();
     offCanvasCacheReset(this.onGpuReset);
     this.box.remove();
   }

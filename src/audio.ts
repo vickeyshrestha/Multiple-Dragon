@@ -1973,6 +1973,52 @@ export class SoundEngine {
     });
   }
 
+  private radioVoice: { src: AudioBufferSourceNode; g: GainNode } | null = null;
+  private radioVoiceToken = 0;
+
+  /**
+   * Star Fox-style squad chatter: a hero's gibberish voice while their radio line types out (stopRadioVoice ends it).
+   * Starts at a random point of the clip so back-to-back lines never open on the same syllables.
+   */
+  public playRadioVoice(url: string, gain = 0.9): void {
+    this.stopRadioVoice();
+    if (this.muted) return;
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const token = ++this.radioVoiceToken;
+    void this.getVoiceBuffer(url).then((buf) => {
+      if (!buf || this.muted || token !== this.radioVoiceToken) return;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true; // a long line outlasts the shorter clips
+      const g = ctx.createGain();
+      const now = ctx.currentTime;
+      g.gain.setValueAtTime(0, now);
+      g.gain.linearRampToValueAtTime(gain, now + 0.03);
+      src.connect(g);
+      g.connect(ctx.destination);
+      src.onended = () => g.disconnect();
+      src.start(now, Math.random() * Math.max(0, buf.duration - 1.2));
+      this.radioVoice = { src, g };
+    });
+  }
+
+  public stopRadioVoice(): void {
+    this.radioVoiceToken++;
+    const v = this.radioVoice;
+    this.radioVoice = null;
+    if (!v || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    try {
+      v.g.gain.cancelScheduledValues(now);
+      v.g.gain.setValueAtTime(v.g.gain.value, now);
+      v.g.gain.linearRampToValueAtTime(0, now + 0.06);
+      v.src.stop(now + 0.07);
+    } catch {
+      /* already stopped */
+    }
+  }
+
   /** Fetch + decode voice lines ahead of time so the first play has no delay. */
   public warmVoices(urls: string[]): void {
     for (const u of urls) void this.getVoiceBuffer(u);

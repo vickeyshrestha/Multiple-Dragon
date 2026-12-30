@@ -55,6 +55,7 @@ import { BossCrocs } from './bossCrocs';
 import { drawFarCroc, RiverCrocs } from './riverCrocs';
 import type { CrocPackHost } from './crocPack';
 import { ShmupRadio, type RadioLine } from './shmupRadio';
+import { speakerVoice } from './speakerVoices';
 import { ensureGunnerSprites, getGunnerCombatFrame, getGunnerWalkFrame, GUNNER_POSE, GUNNER_SCALE, GUNNER_STRIDE_PX, gunnerSpritesReady, type GunnerFrame } from './mercenaryGunner';
 /** Which side the head is on in each lying K.O. frame as drawn unflipped: 1 = right, -1 = left. */
 /** Final Stage: plays (from the top) for each Quesadilla dialogue line, cut the moment another line shows */
@@ -2010,6 +2011,35 @@ export class BeatEmUpEngine {
     if (key) this.sound.playRawClip(QUESADILLA_VOICE, 1);
   }
 
+  /** which cutscene line (mode:step) the speaker's gibberish voice is playing for, or null */
+  private cutVoiceKey: string | null = null;
+  private voiceHushed = false;
+  /** Every frame: the speaking character's voice plays while their photo talks; a new line restarts it, silence stops it. */
+  private syncCutsceneVoice(): void {
+    if (this.paused) {
+      // paused: nobody talks (the radio's line voice too); a cutscene line still talking picks its voice up again
+      if (!this.voiceHushed) this.sound.stopRadioVoice();
+      this.voiceHushed = true;
+      this.cutVoiceKey = null;
+      return;
+    }
+    this.voiceHushed = false;
+    const cs = this.bossCutscene;
+    let key: string | null = null;
+    let voice: string | null = null;
+    if (cs && this.running) {
+      const ln = this.getBossDialogueLines(cs.mode)[cs.step];
+      if (ln && !/QUESADILLA/i.test(ln.name) && cs.popTime < Math.min(4.2, 0.7 + ln.text.length * 0.045)) {
+        voice = speakerVoice(ln.name);
+        if (voice) key = `${cs.mode}:${cs.step}`;
+      }
+    }
+    if (key === this.cutVoiceKey) return;
+    if (this.cutVoiceKey) this.sound.stopRadioVoice();
+    this.cutVoiceKey = key;
+    if (key && voice) this.sound.playRadioVoice(voice);
+  }
+
   private advanceBossCutscene(): void {
     const cs = this.bossCutscene;
     if (!cs) return;
@@ -2954,6 +2984,8 @@ export class BeatEmUpEngine {
     this.sound.setRainAmbience(false);
     this.quesVoiceKey = null;
     this.sound.stopVoiceClip(QUESADILLA_VOICE);
+    this.cutVoiceKey = null;
+    this.sound.stopRadioVoice();
     if (this.shmup) {
       this.shmup.destroy();
       this.shmup = null;
@@ -3408,6 +3440,7 @@ export class BeatEmUpEngine {
         if (!this.running) return; // the run is over, or a story is being told
       }
       this.syncQuesadillaVoice();
+      this.syncCutsceneVoice();
       this.render();
       if (DIAG) this.drawDiag();
     } catch (err) {
