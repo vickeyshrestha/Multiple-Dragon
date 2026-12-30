@@ -200,6 +200,67 @@ Save it as `kiran_02.png` again (replacing the old one) and tell me.
 
 ---
 
+## Prompt 2c: walk, STRICT version (2b came back as a short shuffle: frames 7-12 were copies of 1-6 and the same leg always led)
+
+Before you use it, check the result against the list under the prompt. If any check fails, generate it again.
+
+```
+Using the attached KIRAN master reference and face photo, keep his face, hair, beard, build and outfit exactly
+identical (charcoal-grey sleeveless tank top, navy track pants with a white side stripe, navy-blue running shoes,
+bare hands).
+
+Create ONE animation sprite sheet: one wide landscape image at the highest resolution, exactly 12 frames in a
+6-column x 2-row grid, read left to right, top row first. Each frame sits centred in its own equal invisible cell
+with clear empty margin; no part of him crosses into another cell (leave room for the long stride). Full body head
+to shoes in every frame, never cropped. Side view at eye level, he faces RIGHT in the classic beat 'em up
+three-quarter side view (chest turned slightly toward the viewer), so the viewer sees his LEFT side.
+Same camera distance and same size in every frame: standing tall he is 80% of the cell height, shoes on the same
+baseline. His proportions never change.
+No gloves, no hand wraps, no weapons, no props, no other people.
+Background flat pure chroma-key green (#00FF00) everywhere: no gradient, no floor, no cast shadow, no motion blur, no
+dust, sweat spray or impact effects, no text, numbers, borders or grid lines. Photorealistic, sharp focus, soft key
+light from the upper left. Crisp clean edges around the body and hair with NO white outline, halo or glow.
+
+THE TWO LEGS (keep them distinct in every frame):
+- NEAR LEG = his LEFT leg, closer to the camera, fully visible, the white side stripe clearly showing.
+- FAR LEG = his RIGHT leg, farther from the camera, partly hidden behind the near leg, slightly darker, stripe hidden.
+
+MOVEMENT: a brisk, purposeful FORWARD WALK with LONG STRIDES, like walking fast toward an opponent, fists up in a
+loose guard at his chin. THIS IS NOT A FIGHTING STANCE AND NOT A SHUFFLE OR STEP-DRAG: the legs swing past each other
+like a normal fast walk. At the widest stride (frames 1 and 7) the distance from the front heel to the back toes
+is about 70% of his height. The upper body stays in the guard, leaning slightly forward and bobbing a little.
+Both legs always look correct and solid (exactly two legs, no blur, no doubled limb).
+
+TOP ROW, frames 1-6: the FAR (right) leg swings forward.
+1. WIDEST STRIDE: NEAR leg far in FRONT, heel touching down, toes up; FAR leg far BEHIND on its toes.
+2. Near foot flat under the front of his body; far heel lifting high behind him.
+3. FAR foot LIFTED off the ground, knee bent, swinging forward; near leg straight under his hips; body lowest.
+4. PASSING POSE: far knee level with the near knee, far foot in the air beside the near ankle.
+5. Far foot in the air AHEAD of the near leg, far knee rising; near leg pushing off, its heel lifting.
+6. Far foot reaching forward just above the ground; near leg far behind on its toes.
+
+BOTTOM ROW, frames 7-12: the NEAR (left) leg swings forward. The legs have SWAPPED: these frames are NOT copies of
+the top row.
+7. WIDEST STRIDE: FAR leg far in FRONT, heel touching down; NEAR leg (with the white stripe) far BEHIND on its toes.
+8. Far foot flat; near heel lifting high behind him.
+9. NEAR foot LIFTED off the ground, knee bent, swinging forward; far leg straight under his hips; body lowest.
+10. PASSING POSE: near knee level with the far knee, near foot in the air beside the far ankle.
+11. Near foot in the air AHEAD of the far leg; far leg pushing off, its heel lifting.
+12. Near foot reaching forward just above the ground, flowing back into frame 1.
+
+In frames 1-2 the white-striped near leg is IN FRONT; in frames 7-8 the white-striped near leg is BEHIND.
+```
+
+Checks before you send it to me:
+1. **The legs swap.** Frame 1: the leg with the white stripe is in front. Frame 7: the striped leg is behind. If the striped leg is behind in both, it's the old mistake, so generate again.
+2. **No repeats.** None of frames 7-12 looks the same as the frame six places before it.
+3. **Long strides.** In frames 1 and 7 the feet are far apart: front heel to back toes is about two-thirds of his height.
+4. **Feet off the ground.** In frames 3-5 and 9-11 one foot is clearly in the air.
+
+Save it as `kiran_02.png` again (replacing the old one) and tell me. A 4x3 grid also works if that's what comes out.
+
+---
+
 ## Prompt 3: jab and cross
 
 ```
