@@ -97,6 +97,22 @@ const CURRENT_APP_VERSION = pkg.version;
 
 let userInitiatedUpdateCheck = false;
 
+/** Character select prompts follow the input in use: controller glyphs (A / B / Y), keyboard keys (ENTER / ESC),
+ * or big tappable FIGHT / BACK buttons on touch. */
+type PromptInput = 'pad' | 'key' | 'touch';
+function initialPromptInput(pc: boolean): PromptInput {
+  try {
+    if (Array.from(navigator.getGamepads?.() ?? []).some(Boolean)) return 'pad';
+  } catch {
+    // no gamepad API
+  }
+  return pc ? 'key' : 'touch';
+}
+function setPromptInput(mode: PromptInput): void {
+  const el = document.getElementById('fs-prompts');
+  if (el && el.dataset.input !== mode) el.dataset.input = mode;
+}
+
 function showArcadeUpdateOverlay(title: string, bodyHtml: string, percent: number | null = null, allowClose = false): void {
   let modal = document.getElementById('arcade-update-modal');
   if (!modal) {
@@ -1642,7 +1658,7 @@ function renderFighterSelectScreen(resume?: StageNo): void {
   clearPressEnterListener();
   const pc = isPcDevice();
   const continueBtn = activeSession && !resume
-    ? `<button type="button" id="btn-continue" class="fs-prompt"><i class="fs-glyph fs-glyph-y">Y</i>CONTINUE <small>${activeSession.score} PTS</small></button>`
+    ? `<button type="button" id="btn-continue" class="fs-prompt"><i class="fs-glyph fs-glyph-y">Y</i><i class="fs-key fs-key-click">CLICK</i>CONTINUE <small>${activeSession.score} PTS</small></button>`
     : '';
   if (!SELECT_ROSTER.some((r) => r.id === selectedFighter)) selectedFighter = 'saroj';
 
@@ -1666,10 +1682,10 @@ function renderFighterSelectScreen(resume?: StageNo): void {
           <div id="fs-stats" class="fs-stats"></div>
           <div class="fs-keys">${pc ? 'Z PUNCH &middot; X KICK &middot; C JUMP &middot; A SPECIAL' : 'TAP A FIGHTER &middot; TAP AGAIN TO FIGHT'}</div>
         </div>
-        <div class="fs-prompts">
+        <div class="fs-prompts" id="fs-prompts" data-input="${initialPromptInput(pc)}">
           ${continueBtn}
-          <button type="button" id="btn-start" class="fs-prompt"><i class="fs-glyph fs-glyph-a">A</i>ACCEPT</button>
-          <button type="button" id="btn-back-menu" class="fs-prompt"><i class="fs-glyph fs-glyph-b">B</i>BACK</button>
+          <button type="button" id="btn-start" class="fs-prompt"><i class="fs-glyph fs-glyph-a">A</i><i class="fs-key">ENTER</i><i class="fs-tap">&#9654;</i>FIGHT</button>
+          <button type="button" id="btn-back-menu" class="fs-prompt"><i class="fs-glyph fs-glyph-b">B</i><i class="fs-key">ESC</i><i class="fs-tap">&#9664;</i>BACK</button>
         </div>
         <div class="fs-slots fighter-grid">
           ${SELECT_ROSTER.map(
@@ -1732,6 +1748,7 @@ function renderFighterSelectScreen(resume?: StageNo): void {
   });
   // keyboard: arrows move along the roster, Enter fights, Esc goes back
   pressEnterListener = (e: KeyboardEvent) => {
+    setPromptInput('key');
     const idx = SELECT_ROSTER.findIndex((r) => r.id === selectedFighter);
     if (e.code === 'ArrowRight' || e.code === 'ArrowDown') {
       e.preventDefault();
@@ -1748,9 +1765,18 @@ function renderFighterSelectScreen(resume?: StageNo): void {
     }
   };
   window.addEventListener('keydown', pressEnterListener);
+  overlay.querySelector('.fs-screen')?.addEventListener('pointerdown', (e) => {
+    setPromptInput((e as PointerEvent).pointerType === 'touch' ? 'touch' : 'key');
+  });
 
+  let starting = false;
   document.getElementById('btn-start')?.addEventListener('click', async () => {
-    await persistence.initPlayer(scoreName());
+    if (starting) return;
+    starting = true;
+    document.getElementById('btn-start')?.classList.add('go'); // instant feedback: the fight is on its way
+    // the online profile is nice to have, never worth a wait: a slow / paused / blocked server used to leave this
+    // screen frozen for seconds after A / ENTER / tap, so it looked like the fighter could not be picked
+    await Promise.race([persistence.initPlayer(scoreName()).catch(() => null), new Promise((r) => setTimeout(r, 1200))]);
     if (resume) {
       await launchContinuedStage(resume);
       return;
@@ -1774,9 +1800,10 @@ function renderFighterSelectScreen(resume?: StageNo): void {
   });
 
   document.getElementById('btn-continue')?.addEventListener('click', async () => {
-    if (!activeSession) return;
+    if (!activeSession || starting) return;
+    starting = true;
     sound.startMusic();
-    await persistence.initPlayer(scoreName());
+    await Promise.race([persistence.initPlayer(scoreName()).catch(() => null), new Promise((r) => setTimeout(r, 1200))]);
     overlay.innerHTML = '';
     await preloadStageTextures(1);
     engine.startNewGame(
@@ -2425,6 +2452,7 @@ async function boot(): Promise<void> {
             nextNavTimeX = 0;
           }
 
+          if (g.mx !== 0 || g.startPressed || g.confirmPressed || g.backPressed || g.kickPressed) setPromptInput('pad');
           // A / Cross or Start launches fight as selected character
           if (g.startPressed || g.confirmPressed) {
             sound.resumeIfNeeded();

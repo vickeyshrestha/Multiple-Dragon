@@ -6739,7 +6739,10 @@ export class BeatEmUpEngine {
         if (isMoving && (activeFighter === 'saroj' || activeFighter === 'kiran')) {
           const moveSpeed = Math.hypot(moveVx, moveVz);
           const speedScale = Math.max(0.45, Math.min(1.4, moveSpeed / 290));
-          p.animTime += dt * speedScale;
+          // Kiran's long-stride walk: further up the road he is drawn smaller, so his steps cover less ground and
+          // have to come quicker for his feet to stay planted (the step rate follows the depth scale)
+          const depthStep = activeFighter === 'kiran' ? 1 / Math.max(0.6, this.getDepthScale(p.z)) : 1;
+          p.animTime += dt * speedScale * depthStep;
         }
         if (isMoving && this.isInChitwanRiver(p.x, p.z) && Math.random() < 0.22) {
           this.spawnRiverSplash(p.x, p.z, 3);
