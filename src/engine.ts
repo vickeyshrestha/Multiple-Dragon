@@ -3524,14 +3524,14 @@ export class BeatEmUpEngine {
 
   /** a combo's closing move steps in (up to 50 px) so the nearest enemy in front ends up `gap` px away: the hits
    *  before it pushed him back (Kiran's clinch knees, Abhas's rising slash and arc swing) */
-  private comboStepIn(p: Player, gap: number): void {
+  private comboStepIn(p: Player, gap: number, lunge = 0): void {
     let best = Infinity;
     for (const en of this.enemies) {
       if (en.hp <= 0 || en.state === 'down' || en.state === 'falling' || Math.abs(en.z - p.z) > Z_HIT_TOLERANCE) continue;
       const ahead = (en.x - p.x) * p.facing;
       if (ahead > 0 && ahead < 150) best = Math.min(best, ahead);
     }
-    p.stepIn = best < Infinity ? Math.min(50, Math.max(0, best - gap)) : 0;
+    p.stepIn = best < Infinity ? Math.min(50, Math.max(0, best - gap)) : lunge; // `lunge`: the dash with no one in front
   }
 
   /** the hero swings during his wake-up grace: the protection ends there (it is for getting up, not for free hits) */
@@ -3711,6 +3711,8 @@ export class BeatEmUpEngine {
     // Abhas's 4th chain hit is the great arc swing
     if (fighter === 'khukuri' && p.state === 'kick') p.soccerKickStep = 3;
     if (fighter === 'khukuri' && (p.state === 'punch3' || p.state === 'kick')) this.comboStepIn(p, p.state === 'kick' ? 80 : 70);
+    // Manoj's 3rd hit is a shoulder charge: he dashes in behind the shoulder (a short lunge even with no one in front)
+    if (fighter === 'striker' && p.state === 'punch3') this.comboStepIn(p, 55, 30);
     p.stateTimer =
       p.whirl
         ? SAROJ_ATTACK_DUR.whirl
