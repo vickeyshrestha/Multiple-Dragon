@@ -204,6 +204,8 @@ const HAZARD_WARN = 2.5;
 const AI_TEMPO = 1.13;
 /** Street goons (not bosses): a touch calmer than AI_TEMPO, so their attack cadence and recovery give a little more room. */
 const GOON_TEMPO = 1.02;
+/** after a knockdown: seconds of protection once back on his feet (no blink); ends early when he attacks */
+const WAKE_GRACE = 0.7;
 /** Rekha / Kalyani: mid-range leap window (px) and the chance per ~0.5 s decision while inside it. */
 const LADY_LEAP_MIN = 140;
 const LADY_LEAP_MAX = 260;
@@ -3514,8 +3516,17 @@ export class BeatEmUpEngine {
     return false;
   }
 
+  /** the hero swings during his wake-up grace: the protection ends there (it is for getting up, not for free hits) */
+  private endWakeGrace(p: Player): void {
+    if (p.wakeGrace && p.wakeGrace > 0) {
+      p.wakeGrace = 0;
+      p.invulnTimer = Math.min(p.invulnTimer, 0);
+    }
+  }
+
   private handleKickPress(p: Player = this.player): void {
     if (['hurt', 'falling', 'down', 'recovery', 'special'].includes(p.state)) return;
+    this.endWakeGrace(p);
     const fighter = this.getAllPlayerEntries().find((e) => e.p === p)?.fighter ?? this.selectedFighter;
 
     if (this.isAirborneForAirAttack(p)) {
@@ -3594,6 +3605,7 @@ export class BeatEmUpEngine {
 
   private handleAttackPress(p: Player = this.player): void {
     if (['hurt', 'falling', 'down', 'recovery', 'special'].includes(p.state)) return;
+    this.endWakeGrace(p);
 
     if (this.handlePickupPress(p)) return;
     const fighter = this.getAllPlayerEntries().find((e) => e.p === p)?.fighter ?? this.selectedFighter;
@@ -6599,6 +6611,7 @@ export class BeatEmUpEngine {
       p.animTime += dt;
     }
     if (p.invulnTimer > 0) p.invulnTimer -= dt;
+    if (p.wakeGrace && p.wakeGrace > 0) p.wakeGrace = Math.max(0, p.wakeGrace - dt);
     if (p.chillTimer && p.chillTimer > 0) p.chillTimer = Math.max(0, p.chillTimer - dt / 1.3);
     if (p.hitFlash > 0) p.hitFlash -= dt;
     if (p.comboWindow > 0) p.comboWindow -= dt;
@@ -6662,7 +6675,7 @@ export class BeatEmUpEngine {
         if (p.state === 'falling') {
           if (p.hp <= 0) this.playDeathVoiceFor('hero');
           p.state = 'down';
-          p.stateTimer = p.downHold ?? (p.hp > 0 ? 0.95 : 0.45); // stays down a beat before getting up (SoR2 / SoR4)
+          p.stateTimer = p.downHold ?? (p.hp > 0 ? 0.65 : 0.45); // stays down a beat before getting up (SoR2 / SoR4)
           p.downHold = undefined;
         } else if (p.state === 'down') {
           if (p.hp <= 0) {
@@ -6671,8 +6684,10 @@ export class BeatEmUpEngine {
           }
           p.state = 'recovery';
           p.stateTimer = 0.5;
-          // safe only while still getting up (no blink): hittable again the moment he is back on his feet
-          p.invulnTimer = Math.max(p.invulnTimer, 0.5);
+          // safe while getting up and for a short wake-up grace once standing (no blink: that is only the respawn),
+          // so goons waiting over him can't juggle him straight back down; his own attack ends the grace
+          p.invulnTimer = Math.max(p.invulnTimer, 0.5 + WAKE_GRACE);
+          p.wakeGrace = 0.5 + WAKE_GRACE;
         } else {
           p.state = 'idle';
         }
@@ -9215,6 +9230,7 @@ export class BeatEmUpEngine {
     const byAnimal = this.incomingAnimal;
     this.incomingAnimal = false;
     if (this.oneHitKillMode || this.oneHitMinionsMode) return;
+    if (p.wakeGrace && p.wakeGrace > 0 && p.invulnTimer > 0) return; // just got up: no juggling him straight back down
     if (p.state === 'block') {
       const chip = Math.max(2, Math.floor(amount * 0.25));
       p.hp = Math.max(1, p.hp - chip);
@@ -16838,6 +16854,7 @@ export class BeatEmUpEngine {
       this.ctx.globalAlpha = Math.max(0, 1 - (p.yOffset - 15) / 145);
     } else if (
       p.invulnTimer > 0 &&
+      !(p.wakeGrace && p.wakeGrace > 0) &&
       p.state !== 'falling' &&
       p.state !== 'down' &&
       p.state !== 'recovery' &&

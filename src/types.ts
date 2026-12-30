@@ -169,6 +169,8 @@ export interface Player extends Fighter {
   soccerKickStep: number; // 0..3 visual kick variant currently playing
   /** Kiran's taunt clock (seconds left): the stage-start / pre-boss "come on" beckon */
   tauntT?: number;
+  /** wake-up grace after a knockdown (seconds left): protected without the respawn blink */
+  wakeGrace?: number;
   /** Manoj: the ball leaves his boot / head on the move's contact frame, not on the button press */
   pendingBall?: { kind: 'shot' | 'spike' | 'header'; step: number; state: PlayerState; at: number } | null;
   bufferedInput?: 'atk' | 'kick' | 'jmp' | 'spc' | null;
