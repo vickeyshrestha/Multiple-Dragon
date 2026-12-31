@@ -50,6 +50,8 @@ export const STAGE_TEXTURES: Record<number, string[]> = {
     T('himalayan_mountain_albedo.png'),
     T('himalayan_mountain_normal.png'),
     T('himalayan_mountain_roughness_ao.png'),
+    T('himalaya_houses_1.webp'), // the village: himalayaHouses.ts
+    T('himalaya_houses_2.webp'),
     T('ice_chasm_opening.png'),
     T('ice_cave_floor_albedo.png'),
     T('ice_cave_wall_albedo.png'),

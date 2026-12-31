@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HimalayaVillage, VILLAGER_X, YAK_X } from './himalayaHouses';
 import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START } from './stage5Assets';
 import { getGraphicsSettings, webglPixelRatio, isAppleMobile } from './graphicsSettings';
 
@@ -133,8 +134,7 @@ export class Stage5World3D {
   private prayerFlags: PrayerFlag[] = [];
   private villagers: VillagerBillboard[] = [];
   private yaks: YakBillboard[] = [];
-  /** World AABBs of the village houses & stupas (depth occluders for the Crystalwing overlay). */
-  private occluderBoxes: THREE.Box3[] = [];
+  private village: HimalayaVillage | null = null;
   private mistRibbons: MistRibbon[] = [];
   private snowInstanced: THREE.InstancedMesh | null = null;
   private snowParticles: SnowFlake3D[] = [];
@@ -577,7 +577,7 @@ export class Stage5World3D {
       const rx = WORLD_LEFT_EXTENT + 300 + i * 168 + Math.sin(i * 3.1) * 35;
       this.dummy.position.set(rx, this.propGroundY + 8, backEdge.z - 25 - (i % 3) * 28);
       this.dummy.rotation.set(i * 0.4, i * 0.9, i * 0.2);
-      const s = 0.7 + (i % 4) * 0.35;
+      const s = rx > STAGE5_ZONE2_START + 60 ? 0 : 0.7 + (i % 4) * 0.35; // none in the village: they would stick out of its houses
       this.dummy.scale.set(s * 1.2, s * 0.8, s);
       this.dummy.updateMatrix();
       rockInst.setMatrixAt(i, this.dummy.matrix);
@@ -623,307 +623,11 @@ export class Stage5World3D {
   }
 
   private buildZone2MustangVillage(): void {
-    this.occluderBoxes = [];
-    // 1. Procedural 512x512 Himalayan Dry-Stone & Mud-Mortar Wall + Paired Bump & Roughness Maps
-    const stoneSize = 512;
-    const sColor = document.createElement('canvas');
-    sColor.width = stoneSize;
-    sColor.height = stoneSize;
-    const scCtx = sColor.getContext('2d')!;
-
-    const sBump = document.createElement('canvas');
-    sBump.width = stoneSize;
-    sBump.height = stoneSize;
-    const sbCtx = sBump.getContext('2d')!;
-
-    const sRough = document.createElement('canvas');
-    sRough.width = stoneSize;
-    sRough.height = stoneSize;
-    const srCtx = sRough.getContext('2d')!;
-
-    // Dark recessed mortar base
-    scCtx.fillStyle = '#3c352e';
-    scCtx.fillRect(0, 0, stoneSize, stoneSize);
-    sbCtx.fillStyle = '#242424';
-    sbCtx.fillRect(0, 0, stoneSize, stoneSize);
-    srCtx.fillStyle = '#f0f0f0';
-    srCtx.fillRect(0, 0, stoneSize, stoneSize);
-
-    const stonePalette = ['#7d776f', '#8f7d65', '#6e6a64', '#a18c6f', '#8c8376', '#b09e82', '#645f59'];
-    let seed = 1337;
-    const rand = () => {
-      seed = (seed * 16807) % 2147483647;
-      return (seed - 1) / 2147483646;
-    };
-
-    // Irregular stacked flat slate/granite courses
-    let cy = 0;
-    while (cy < stoneSize) {
-      const rowH = 16 + Math.floor(rand() * 14);
-      let cx = -Math.floor(rand() * 24);
-      while (cx < stoneSize) {
-        const sw = 28 + Math.floor(rand() * 42);
-        const sh = Math.max(10, rowH - 3 - Math.floor(rand() * 3));
-        const col = stonePalette[Math.floor(rand() * stonePalette.length)];
-        const bVal = 175 + Math.floor(rand() * 72);
-        const rVal = 170 + Math.floor(rand() * 60);
-
-        const drawStone = (ox: number) => {
-          scCtx.fillStyle = col;
-          scCtx.fillRect(cx + 2 + ox, cy + 2, sw - 4, sh);
-          // Subtle top highlight & bottom shadow for chiseled stone edge
-          scCtx.fillStyle = 'rgba(255,248,235,0.16)';
-          scCtx.fillRect(cx + 2 + ox, cy + 2, sw - 4, 2);
-          scCtx.fillStyle = 'rgba(20,16,12,0.25)';
-          scCtx.fillRect(cx + 2 + ox, cy + sh, sw - 4, 2);
-
-          sbCtx.fillStyle = `rgb(${bVal},${bVal},${bVal})`;
-          sbCtx.fillRect(cx + 2 + ox, cy + 2, sw - 4, sh);
-          srCtx.fillStyle = `rgb(${rVal},${rVal},${rVal})`;
-          srCtx.fillRect(cx + 2 + ox, cy + 2, sw - 4, sh);
-        };
-        drawStone(0);
-        if (cx < 0) drawStone(stoneSize);
-        if (cx + sw > stoneSize) drawStone(-stoneSize);
-        cx += sw;
-      }
-      cy += rowH;
-    }
-
-    // Subtle surface grit & mud-plaster patches
-    for (let i = 0; i < 3200; i++) {
-      const gx = Math.floor(rand() * stoneSize);
-      const gy = Math.floor(rand() * stoneSize);
-      scCtx.fillStyle = i % 2 === 0 ? 'rgba(255,250,240,0.09)' : 'rgba(30,25,20,0.11)';
-      scCtx.fillRect(gx, gy, 2, 2);
-    }
-
-    const stoneColorTex = new THREE.CanvasTexture(sColor);
-    stoneColorTex.colorSpace = THREE.SRGBColorSpace;
-    stoneColorTex.wrapS = THREE.RepeatWrapping;
-    stoneColorTex.wrapT = THREE.RepeatWrapping;
-
-    const stoneBumpTex = new THREE.CanvasTexture(sBump);
-    stoneBumpTex.wrapS = THREE.RepeatWrapping;
-    stoneBumpTex.wrapT = THREE.RepeatWrapping;
-
-    const stoneRoughTex = new THREE.CanvasTexture(sRough);
-    stoneRoughTex.wrapS = THREE.RepeatWrapping;
-    stoneRoughTex.wrapT = THREE.RepeatWrapping;
-
-    // Whitewash mud-plaster variant (pale chalky plaster over stone relief)
-    const wColor = document.createElement('canvas');
-    wColor.width = stoneSize;
-    wColor.height = stoneSize;
-    const wcCtx = wColor.getContext('2d')!;
-    wcCtx.drawImage(sColor, 0, 0);
-    wcCtx.fillStyle = 'rgba(236, 230, 218, 0.72)';
-    wcCtx.fillRect(0, 0, stoneSize, stoneSize);
-    for (let i = 0; i < 24; i++) {
-      const px = rand() * stoneSize;
-      const py = rand() * stoneSize;
-      wcCtx.fillStyle = 'rgba(130, 114, 94, 0.22)';
-      wcCtx.beginPath();
-      wcCtx.arc(px, py, 24 + rand() * 36, 0, Math.PI * 2);
-      wcCtx.fill();
-    }
-    const whitewashTex = new THREE.CanvasTexture(wColor);
-    whitewashTex.colorSpace = THREE.SRGBColorSpace;
-    whitewashTex.wrapS = THREE.RepeatWrapping;
-    whitewashTex.wrapT = THREE.RepeatWrapping;
-
-    // 2. Weathered Dark-Cedar Wood Grain Texture
-    const wCanvas = document.createElement('canvas');
-    wCanvas.width = 256;
-    wCanvas.height = 256;
-    const wCtx = wCanvas.getContext('2d')!;
-    wCtx.fillStyle = '#4a2e1b';
-    wCtx.fillRect(0, 0, 256, 256);
-    for (let y = 0; y < 256; y += 3) {
-      wCtx.fillStyle = y % 32 === 0 ? 'rgba(20, 10, 4, 0.55)' : y % 2 === 0 ? 'rgba(92, 58, 33, 0.4)' : 'rgba(34, 18, 8, 0.32)';
-      wCtx.fillRect(0, y, 256, 2);
-    }
-    const woodTex = new THREE.CanvasTexture(wCanvas);
-    woodTex.colorSpace = THREE.SRGBColorSpace;
-    woodTex.wrapS = THREE.RepeatWrapping;
-    woodTex.wrapT = THREE.RepeatWrapping;
-
-    // 3. Compacted Earth/Stone Flat Rooftop Texture
-    const rCanvas = document.createElement('canvas');
-    rCanvas.width = 256;
-    rCanvas.height = 256;
-    const rCtx = rCanvas.getContext('2d')!;
-    rCtx.fillStyle = '#7c7062';
-    rCtx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 1400; i++) {
-      rCtx.fillStyle = i % 2 === 0 ? 'rgba(220,210,195,0.14)' : 'rgba(45,38,30,0.16)';
-      rCtx.fillRect(Math.floor(rand() * 256), Math.floor(rand() * 256), 4, 3);
-    }
-    const roofTex = new THREE.CanvasTexture(rCanvas);
-    roofTex.colorSpace = THREE.SRGBColorSpace;
-    roofTex.wrapS = THREE.RepeatWrapping;
-    roofTex.wrapT = THREE.RepeatWrapping;
-
-    const stoneMat = new THREE.MeshStandardMaterial({
-      map: stoneColorTex,
-      bumpMap: stoneBumpTex,
-      bumpScale: 4.0,
-      roughnessMap: stoneRoughTex,
-      roughness: 0.92,
-      metalness: 0.02,
-    });
-    stoneMat.needsUpdate = true;
-
-    const whitewashStoneMat = new THREE.MeshStandardMaterial({
-      map: whitewashTex,
-      bumpMap: stoneBumpTex,
-      bumpScale: 2.6,
-      roughness: 0.88,
-      metalness: 0.02,
-    });
-    whitewashStoneMat.needsUpdate = true;
-
-    const whitewashMat = new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.85 });
-    const timberMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.82, metalness: 0.04 });
-    timberMat.needsUpdate = true;
-    const roofEarthMat = new THREE.MeshStandardMaterial({ map: roofTex, roughness: 0.95 });
-    roofEarthMat.needsUpdate = true;
-    const darkDoorMat = new THREE.MeshStandardMaterial({ color: 0x1c1510, roughness: 0.92 });
-    const warmWindowMat = new THREE.MeshStandardMaterial({
-      color: 0xfbbf24,
-      emissive: 0xd97706,
-      emissiveIntensity: 0.6,
-      roughness: 0.4,
-    });
-    const firewoodMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0x855e42, roughness: 0.9 });
-    const snowPatchMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.78 });
-    const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.6 });
-
-    // Scale BoxGeometry UVs proportionally to world dimensions so stones never stretch/squash
-    const scaleBoxUVs = (geo: THREE.BoxGeometry, bw: number, bh: number, bd: number, tile = 130) => {
-      const uv = geo.attributes.uv;
-      const norm = geo.attributes.normal;
-      for (let i = 0; i < uv.count; i++) {
-        const nx = Math.abs(norm.getX(i));
-        const ny = Math.abs(norm.getY(i));
-        if (nx > 0.5) {
-          uv.setXY(i, (uv.getX(i) * bd) / tile, (uv.getY(i) * bh) / tile);
-        } else if (ny > 0.5) {
-          uv.setXY(i, (uv.getX(i) * bw) / tile, (uv.getY(i) * bd) / tile);
-        } else {
-          uv.setXY(i, (uv.getX(i) * bw) / tile, (uv.getY(i) * bh) / tile);
-        }
-      }
-      uv.needsUpdate = true;
-      return geo;
-    };
-
     const backEdge = this.laneZToWorldYZ(this.laneTop - 18);
 
-    // Traditional Mustang flat-roofed stone & mud-brick houses
-    for (let hx = STAGE5_ZONE2_START + 220; hx < STAGE5_WORLD_MAX - 1000; hx += 620) {
-      const house = new THREE.Group();
-      const hw = 250 + ((hx / 620) % 2) * 45;
-      const hh = 170 + ((hx / 620) % 3) * 22;
-      const hd = 140;
-
-      const bodyGeo = scaleBoxUVs(new THREE.BoxGeometry(hw, hh, hd), hw, hh, hd, 145);
-      const body = new THREE.Mesh(bodyGeo, hx % 1240 === 0 ? whitewashStoneMat : stoneMat);
-      body.position.y = hh * 0.5;
-      body.castShadow = true;
-      body.receiveShadow = true;
-      house.add(body);
-
-      // Compacted earth/stone flat rooftop + dark-cedar parapet & exposed roof beam ends
-      const roofGeo = scaleBoxUVs(new THREE.BoxGeometry(hw + 14, 10, hd + 14), hw + 14, 10, hd + 14, 120);
-      const roof = new THREE.Mesh(roofGeo, roofEarthMat);
-      roof.position.y = hh + 5;
-      roof.castShadow = true;
-      house.add(roof);
-
-      const trimGeo = scaleBoxUVs(new THREE.BoxGeometry(hw + 20, 9, hd + 20), hw + 20, 9, hd + 20, 90);
-      const roofTrim = new THREE.Mesh(trimGeo, timberMat);
-      roofTrim.position.y = hh - 2;
-      roofTrim.castShadow = true;
-      house.add(roofTrim);
-
-      for (let bx = -hw * 0.42; bx <= hw * 0.42; bx += 38) {
-        const beam = new THREE.Mesh(new THREE.BoxGeometry(8, 8, 16), timberMat);
-        beam.position.set(bx, hh - 7, hd * 0.5 + 6);
-        house.add(beam);
-      }
-
-      // Snow drift ledge & stacked firewood pile on rooftop parapet
-      const roofSnow = new THREE.Mesh(new THREE.BoxGeometry(hw * 0.72, 7, hd * 0.65), snowPatchMat);
-      roofSnow.position.set(-14, hh + 12, 8);
-      house.add(roofSnow);
-
-      for (let lx = 0; lx < 4; lx++) {
-        const log = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 34, 6), firewoodMat);
-        log.rotation.z = Math.PI / 2;
-        log.position.set(hw * 0.3, hh + 13 + (lx % 2) * 5, hd * 0.36 - Math.floor(lx / 2) * 7);
-        house.add(log);
-      }
-
-      // Carved wooden balcony + railing posts
-      const balcony = new THREE.Mesh(scaleBoxUVs(new THREE.BoxGeometry(hw * 0.55, 10, 26), hw * 0.55, 10, 26, 80), timberMat);
-      balcony.position.set(0, hh * 0.56, hd * 0.5 + 12);
-      balcony.castShadow = true;
-      house.add(balcony);
-
-      // Traditional Tibetan/Mustang framed windows with warm amber interior glow
-      for (const wx of [hw * 0.14, hw * 0.34]) {
-        const wFrame = new THREE.Mesh(new THREE.BoxGeometry(28, 34, 6), timberMat);
-        wFrame.position.set(wx, hh * 0.72, hd * 0.5 + 1);
-        house.add(wFrame);
-        const wPane = new THREE.Mesh(new THREE.BoxGeometry(18, 24, 7), warmWindowMat);
-        wPane.position.set(wx, hh * 0.72, hd * 0.5 + 1.5);
-        house.add(wPane);
-      }
-
-      // Carved timber doorframe & dark interior doorway
-      const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(52, 74, 6), timberMat);
-      doorFrame.position.set(-hw * 0.2, 37, hd * 0.5 + 1);
-      house.add(doorFrame);
-
-      const door = new THREE.Mesh(new THREE.BoxGeometry(40, 66, 7), darkDoorMat);
-      door.position.set(-hw * 0.2, 33, hd * 0.5 + 1.5);
-      house.add(door);
-
-      // Compound dry-stone wall beside house with proportional UVs
-      const wallGeo = scaleBoxUVs(new THREE.BoxGeometry(140, 44, 18), 140, 44, 18, 120);
-      const wall = new THREE.Mesh(wallGeo, stoneMat);
-      wall.position.set(hw * 0.5 + 75, 22, hd * 0.35);
-      wall.castShadow = true;
-      wall.receiveShadow = true;
-      house.add(wall);
-
-      house.position.set(hx, this.propGroundY, backEdge.z - 85);
-      this.scene.add(house);
-      this.occluderBoxes.push(new THREE.Box3().setFromObject(house));
-    }
-
-    // Mustang Chortens / Stupas
-    for (let sx = STAGE5_ZONE2_START + 520; sx < STAGE5_WORLD_MAX - 1200; sx += 1240) {
-      const stupa = new THREE.Group();
-      const base = new THREE.Mesh(new THREE.BoxGeometry(84, 34, 84), whitewashMat);
-      base.position.y = 17;
-      base.castShadow = true;
-      stupa.add(base);
-
-      const dome = new THREE.Mesh(new THREE.SphereGeometry(32, 12, 10), whitewashMat);
-      dome.position.y = 52;
-      dome.castShadow = true;
-      stupa.add(dome);
-
-      const spire = new THREE.Mesh(new THREE.ConeGeometry(12, 42, 8), goldMat);
-      spire.position.y = 95;
-      stupa.add(spire);
-
-      stupa.position.set(sx, this.propGroundY, backEdge.z - 34);
-      this.scene.add(stupa);
-      this.occluderBoxes.push(new THREE.Box3().setFromObject(stupa));
-    }
+    // the painted houses, behind the villagers and yaks
+    this.village = new HimalayaVillage(this.propGroundY, backEdge.z - 30, this.renderer?.capabilities.getMaxAnisotropy() ?? 1);
+    this.scene.add(this.village.group);
 
     // --- 2.5D Billboard Mustang Villagers & Yaks (Textured PlaneGeometry + Soft Grounded Shadows) ---
     const shCanvas = document.createElement('canvas');
@@ -963,21 +667,23 @@ export class Stage5World3D {
       return mat;
     };
 
+    // px on screen beside a hero of 149 px (back of the street): grown-ups about his size, children 2/3 of it,
+    // a grown yak as tall as a man at the hump
     const villagerConfigs = [
-      { file: '/sprites/mustang/villager_elder_man.png', w: 56, h: 130 },
-      { file: '/sprites/mustang/villager_young_woman.png', w: 48, h: 132 },
-      { file: '/sprites/mustang/villager_young_man.png', w: 52, h: 132 },
-      { file: '/sprites/mustang/villager_elder_woman.png', w: 50, h: 130 },
-      { file: '/sprites/mustang/villager_child_hat.png', w: 40, h: 94 },
-      { file: '/sprites/mustang/villager_girl.png', w: 44, h: 86 },
-      { file: '/sprites/mustang/villager_boy.png', w: 36, h: 82 },
-      { file: '/sprites/mustang/villager_elder_man.png', w: 56, h: 130 },
+      { file: '/sprites/mustang/villager_elder_man.png', w: 62, h: 144 },
+      { file: '/sprites/mustang/villager_young_woman.png', w: 51, h: 140 },
+      { file: '/sprites/mustang/villager_young_man.png', w: 58, h: 148 },
+      { file: '/sprites/mustang/villager_elder_woman.png', w: 51, h: 134 },
+      { file: '/sprites/mustang/villager_child_hat.png', w: 45, h: 106 },
+      { file: '/sprites/mustang/villager_girl.png', w: 50, h: 98 },
+      { file: '/sprites/mustang/villager_boy.png', w: 38, h: 94 },
+      { file: '/sprites/mustang/villager_elder_man.png', w: 62, h: 144 },
     ];
     const villagerMats = villagerConfigs.map((cfg) => loadBillboardMat(cfg.file));
 
     for (let i = 0; i < villagerConfigs.length; i++) {
       const cfg = villagerConfigs[i];
-      const vx = STAGE5_ZONE2_START + 340 + i * 640;
+      const vx = VILLAGER_X[i];
       const root = new THREE.Group();
 
       const planeGeo = new THREE.PlaneGeometry(cfg.w, cfg.h);
@@ -1003,15 +709,14 @@ export class Stage5World3D {
     const yakAdultMat = loadBillboardMat('/sprites/mustang/yak_adult.png');
     const yakYoungMat = loadBillboardMat('/sprites/mustang/yak_young.png');
     const yakConfigs = [
-      { mat: yakAdultMat, w: 184, h: 120 },
-      { mat: yakYoungMat, w: 96, h: 90 },
-      { mat: yakAdultMat, w: 184, h: 120 },
+      { mat: yakAdultMat, w: 231, h: 150 },
+      { mat: yakYoungMat, w: 112, h: 106 },
+      { mat: yakAdultMat, w: 231, h: 150 },
     ];
 
     for (let i = 0; i < yakConfigs.length; i++) {
       const cfg = yakConfigs[i];
-      // in the open gaps between houses (odd gaps; the stupas stand in the even ones), clear of every wall & door
-      const yx = STAGE5_ZONE2_START + 220 + (1 + i * 2) * 620 + 382;
+      const yx = YAK_X[i];
       const root = new THREE.Group();
 
       const planeGeo = new THREE.PlaneGeometry(cfg.w, cfg.h);
@@ -1482,7 +1187,7 @@ export class Stage5World3D {
   }
 
   /**
-   * Village houses/stupas on screen, as camera-space boxes divided by camDist (so x/-z and y/-z are the
+   * Village houses on screen, as camera-space boxes divided by camDist (so x/-z and y/-z are the
    * screen-projection ratios used by the 34-degree camera). Flat list: minX,minY,minZ,maxX,maxY,maxZ per box.
    * Empty in the cave.
    */
@@ -1492,8 +1197,7 @@ export class Stage5World3D {
     const cx = cameraX + this.viewW * 0.5;
     const cy = -cameraY;
     const inv = 1 / this.camDist;
-    for (const b of this.occluderBoxes) {
-      if (b.max.x < cameraX - this.viewW * 0.6 || b.min.x > cameraX + this.viewW * 1.6) continue;
+    for (const b of this.village?.boxes(cx, this.camDist, this.viewW) ?? []) {
       out.push(
         (b.min.x - cx) * inv, (b.min.y - cy) * inv, (b.min.z - this.camDist) * inv,
         (b.max.x - cx) * inv, (b.max.y - cy) * inv, (b.max.z - this.camDist) * inv,
@@ -1564,6 +1268,14 @@ export class Stage5World3D {
       }
     }
 
+    this.village?.update(camCenterX, this.camDist, this.viewW);
+    // the villagers and yaks keep to the street like the houses do (and to their size on screen)
+    for (const o of [...this.villagers, ...this.yaks]) {
+      const k = (this.camDist - o.root.position.z) / this.camDist;
+      o.root.position.x = camCenterX + (o.worldX - camCenterX) * k;
+      o.root.scale.setScalar(k);
+    }
+
     // Animate 2.5D Mustang villager billboards (gentle vertical breathing & subtle sway)
     for (const v of this.villagers) {
       if (Math.abs(v.worldX - camCenterX) > this.viewW) continue;
@@ -1616,6 +1328,7 @@ export class Stage5World3D {
     this.mountainNormalTex?.dispose();
     this.mountainRoughAoTex?.dispose();
     this.chasmTex?.dispose();
+    this.village?.dispose();
     for (const t of this.billboardTextures) t.dispose();
     this.billboardTextures = [];
     this.renderer?.dispose();
