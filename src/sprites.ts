@@ -1070,7 +1070,7 @@ export class SpriteBank {
   }
 
   async loadAll(): Promise<void> {
-    const files: string[] = ['enemy_01_punch.png', 'saroj_air_punch.png', 'boss_alien_dead.png', 'bg_pokhara_night.png'];
+    const files: string[] = ['enemy_01_punch.png', 'saroj_air_punch.png', 'boss_alien_dead.png', 'bg_pokhara_night.png', 'bg_pokhara_elevator_tall.jpg'];
     for (let i = 1; i <= 19; i++) files.push(`saroj_${String(i).padStart(2, '0')}.png`);
     files.push(...SAROJ_HD_FILES, ...MANOJ_HD_FILES, ...KIRAN_HD_FILES, ...ABHAS_HD_FILES, ...VICKEY_HD_FILES);
     for (let i = 1; i <= 30; i++) files.push(`kiran/kiran_${String(i).padStart(2, '0')}.png`);
@@ -1084,7 +1084,6 @@ export class SpriteBank {
     for (let i = 1; i <= 8; i++) files.push(`champa/champa_combat_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 31; i++) files.push(`mahanayak/mahanayak_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 9; i++) files.push(`vickey_${String(i).padStart(2, '0')}.png`);
-    for (let i = 0; i < 8; i++) files.push(`vickey_ciya/walk_${i}.png`, `vickey_ciya/combat_${i}.png`); // Stage 3 tuxedo + sledgehammer
     for (let i = 1; i <= 9; i++) files.push(`enemy_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 39; i++) files.push(`exp_${String(i).padStart(2, '0')}.png`);
     files.push('enemy_91_dead.png', 'enemy_91_dead_sm.png'); // flat K.O. bodies (image_93 sheet; _sm = sized for the Olive Jacket thug)

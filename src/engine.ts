@@ -83,7 +83,6 @@ const KO_HEAD_SIDE: Record<string, 1 | -1> = {
 };
 /** pump 0.20 s + raise + locked aim: the whole fair telegraph before the blast */
 const GUNNER_WINDUP = 0.65;
-import { CIYA_COMBAT, CIYA_POSE, CIYA_SCALE, CIYA_WALK, CIYA_WALK_CYCLE } from './vickeyCiya';
 import { BloodFx } from './bloodFx';
 import { getMonkeyFrame, MONKEY_DRAW_SCALE, type MonkeyAnim } from './monkeyEnemy';
 import { setWallStage } from './wallTextures';
@@ -164,8 +163,8 @@ export interface GameCallbacks {
 }
 
 const MAX_ACTIVE_ENEMIES = 6;
-/** the boss conversation being shown (elevIntro / elevOutro: the Stage 3-2 elevator mid-boss Vickey) */
-type BossCutsceneMode = 'intro' | 'outro' | 'apology' | 'miniOutro' | 'policeThanks' | 'elevIntro' | 'elevOutro';
+/** the boss conversation being shown */
+type BossCutsceneMode = 'intro' | 'outro' | 'apology' | 'miniOutro' | 'policeThanks';
 // Streets-of-Rage style goon AI tuning
 const PLAYER_WALK_SPEED = 290;
 const GOON_REPOSITION_SPEED_CAP = PLAYER_WALK_SPEED * 0.82; // reposition / circling never outruns the player
@@ -311,7 +310,7 @@ export class BeatEmUpEngine {
   public selectedFighter: FighterId = 'saroj';
   private stage3Phase: 'street' | 'elevator' | 'rooftop' = 'street';
   private stage3Elevator = {
-    mode: 'none' as 'none' | 'entering' | 'riding' | 'midboss' | 'arrived',
+    mode: 'none' as 'none' | 'entering' | 'riding' | 'arrived',
     timer: 0,
     doorOpen: 0,
     floor: 1,
@@ -321,13 +320,6 @@ export class BeatEmUpEngine {
     rooftopReveal: 0,
     elevatorAscentProgress: 0,
   };
-  /**
-   * Stage 3-2: the Kathmandu clone Vickey waits at the top of the elevator ride. arrive: drops in through the roof
-   * hatch; talk: the surprise reunion; fight; then he melts into an alien (morph), the doors slide open (doors), a light
-   * from outside pulls the body out through them (suck) and the heroes wonder what that was (outro).
-   */
-  private elevBoss: { phase: 'arrive' | 'talk' | 'fight' | 'morph' | 'doors' | 'suck' | 'outro'; t: number; x: number; z: number; facing: 1 | -1 } | null = null;
-  private elevBossDone = false;
   /** the elevator window's city pan, 0 (street) .. 1 (rooftop view), eased toward the ride's progress */
   private elevViewAscent = 0;
   public extraPlayers: ExtraPlayerSlot[] = [];
@@ -1991,8 +1983,6 @@ export class BeatEmUpEngine {
   private getBossDialogueLines(mode: BossCutsceneMode) {
     if (mode === 'miniOutro') return QUESADILLA_MINI_DEFEAT_DIALOGUE;
     const story = CHARACTER_STORIES[this.selectedFighter] ?? CHARACTER_STORIES.saroj;
-    if (mode === 'elevIntro') return story.elevatorBossIntroDialogue;
-    if (mode === 'elevOutro') return story.elevatorBossOutroDialogue;
     const heroName = story.displayName;
     if (mode === 'policeThanks') return getPoliceThanksDialogue(heroName);
     if (mode === 'apology') {
@@ -2094,9 +2084,7 @@ export class BeatEmUpEngine {
     cs.popTime = 0;
     const lines = this.getBossDialogueLines(cs.mode);
     if (cs.step >= lines.length) {
-      if (cs.mode === 'elevIntro' || cs.mode === 'elevOutro') {
-        this.endElevBossTalk(cs.mode);
-      } else if (cs.mode === 'intro') {
+      if (cs.mode === 'intro') {
         this.bossCutscene = null;
         this.bossIntroPending = false;
         this.bossOutroDelayTimer = 0;
@@ -2346,9 +2334,6 @@ export class BeatEmUpEngine {
     this.gunnerCaveTimer = -1;
     this.buckshot = [];
     this.resetNewsHeli();
-    this.ciyaRings = [];
-    this.ciyaDebris = [];
-    this.ciyaKoAt = -1;
     this.buckshotHits.clear();
     this.gunFlashes = [];
     this.gunnerSmoke = [];
@@ -2491,8 +2476,6 @@ export class BeatEmUpEngine {
     ensureUfoModel(); // live 3D UFO (boss abductions, epilogues, cave extraction, true ending)
     if (stage === 1 || stage === 2 || stage === 3 || stage === 5) void ensureGunnerSprites(); // 3D mercenary shotgunner // bake the temple monkey frames (~1 s, once per session)
     this.stage3Phase = 'street';
-    this.elevBoss = null;
-    this.elevBossDone = false;
     this.elevViewAscent = 0;
     this.stage3Elevator = {
       mode: 'none',
@@ -5744,7 +5727,6 @@ export class BeatEmUpEngine {
       this.animalReact.update(dt, this.enemies, (e) => this.isBossType(e.type), [...this.pets.targets(), ...(this.wildlife.active ? this.wildlife.targets() : [])]);
     }
     this.updateGunnerSystem(dt);
-    this.updateCiyaSystem(dt);
     if (this.currentStage === 4) this.updateStalker(dt);
     if (this.currentStage === 1 || this.currentStage === 2) this.updateMachineSystem(dt);
     if (this.currentStage === 5) this.updatePoliceAlly(dt);
@@ -7830,9 +7812,7 @@ export class BeatEmUpEngine {
             Math.min(0.98, batchFrac * 0.65 + distFrac * 0.35)
           );
         }
-        if (doneBatches >= 8 && !this.elevBossDone) {
-          this.startElevBoss();
-        } else if (doneBatches >= 8) {
+        if (doneBatches >= 8) {
           el.mode = 'arrived';
           el.timer = 0;
           el.floor = 11;
@@ -7840,8 +7820,6 @@ export class BeatEmUpEngine {
           this.sound.playGoChime();
           this.spawnSpark(2550, this.laneTop + 20, 'ROOFTOP ARRIVED!', '#facc15');
         }
-      } else if (el.mode === 'midboss') {
-        this.updateElevBoss(dt);
       } else if (el.mode === 'arrived') {
         if (!this.policeSpecial) {
           el.elevatorAscentProgress = 1;
@@ -7876,238 +7854,6 @@ export class BeatEmUpEngine {
         }
       }
     }
-  }
-
-  /** the last elevator batch is down: the lift reaches the top floor and Vickey drops in through the roof hatch */
-  private startElevBoss(): void {
-    const el = this.stage3Elevator;
-    el.mode = 'midboss';
-    el.timer = 0;
-    el.floor = 11;
-    el.elevatorAscentProgress = 1;
-    this.sound.playGoChime();
-    const z = (this.laneTop + this.laneBottom) * 0.5;
-    const b = this.elevatorXBounds(z, 90);
-    const x = Math.max(b.min, b.max - 70);
-    const en = this.createEnemy('vickey', x, z);
-    en.elevBoss = true;
-    en.facing = -1;
-    en.yOffset = -560;
-    en.vy = 160;
-    en.whistleCd = 8;
-    en.tauntCd = 5;
-    this.enemies.push(en);
-    this.elevBoss = { phase: 'arrive', t: 0, x, z, facing: -1 };
-  }
-
-  private updateElevBoss(dt: number): void {
-    const eb = this.elevBoss;
-    const el = this.stage3Elevator;
-    if (!eb) return;
-    eb.t += dt;
-    // the rooftop slides into view behind the glass while the lift stops
-    el.rooftopReveal = Math.min(1, el.rooftopReveal + dt / 1.3);
-    if (el.rooftopReveal < 1) el.rideDist += dt * 110 * (1 - el.rooftopReveal);
-    const v = this.enemies.find((e) => e.elevBoss);
-    if (v) {
-      eb.x = v.x;
-      eb.z = v.z;
-      eb.facing = v.facing;
-    }
-    if (eb.phase === 'arrive') {
-      if (v && v.yOffset >= 0 && eb.t > 0.3) {
-        this.screenShake = Math.max(this.screenShake, 8);
-        this.sound.playSlam();
-        v.state = 'idle';
-        v.facing = this.player.x >= v.x ? 1 : -1;
-        for (const { p } of this.getAllPlayerEntries()) if (p.lives > 0 && p.yOffset >= 0) p.state = 'idle';
-        eb.phase = 'talk';
-        this.bossCutscene = { mode: 'elevIntro', step: 0, animTime: 0, popTime: 0 };
-      }
-      return;
-    }
-    if (eb.phase === 'fight') {
-      if (v && (v.hp > 0 || v.state !== 'down' || v.yOffset < 0)) return; // (beaten: wait till he lands)
-      // KO: his minions go down with him, and he starts to melt where he lies
-      for (const o of this.enemies) {
-        if (o === v || o.hp <= 0) continue;
-        o.hp = 0;
-        o.state = 'falling';
-        o.stateTimer = 0.36;
-        o.animTime = 0;
-        o.vx = o.x >= eb.x ? 180 : -180;
-        this.spawnSpark(o.x, o.z - 110, 'KO!', '#facc15');
-      }
-      this.enemies = this.enemies.filter((e) => e !== v);
-      eb.x = this.clampCutsceneX(eb.x);
-      eb.phase = 'morph';
-      eb.t = 0;
-      this.sound.playSiren();
-      return;
-    }
-    if (eb.phase === 'morph') {
-      if (Math.random() < dt * 7) {
-        this.spawnSpark(eb.x + (Math.random() - 0.5) * 90, eb.z - 18 - Math.random() * 28, eb.t < 1.5 ? '*MORPH*' : '*GLORP*', Math.random() < 0.5 ? '#4ade80' : '#c084fc');
-      }
-      if (eb.t >= 3) {
-        eb.phase = 'doors';
-        eb.t = 0;
-        this.sound.playGoChime();
-      }
-      return;
-    }
-    if (eb.phase === 'doors') {
-      el.doorOpen = Math.min(1, eb.t / 0.9);
-      if (eb.t >= 1.3) {
-        eb.phase = 'suck';
-        eb.t = 0;
-        this.sound.playWhoosh();
-        this.sound.playVoiceClip(ALIEN_EXTRACT_VOICE, 2.2);
-      }
-      return;
-    }
-    if (eb.phase === 'suck' && eb.t >= BeatEmUpEngine.ELEV_SUCK_DUR + 0.5) {
-      eb.phase = 'outro';
-      for (const { p } of this.getAllPlayerEntries()) if (p.lives > 0 && p.yOffset >= 0) p.state = 'idle';
-      this.bossCutscene = { mode: 'elevOutro', step: 0, animTime: 0, popTime: 0 };
-    }
-  }
-
-  private static readonly ELEV_SUCK_DUR = 2.4;
-
-  /** the elevator talks are over: the fight starts, or (after the light took him) the heroes may step out on the roof */
-  private endElevBossTalk(mode: 'elevIntro' | 'elevOutro'): void {
-    this.bossCutscene = null;
-    if (mode === 'elevIntro') {
-      if (this.elevBoss) this.elevBoss.phase = 'fight';
-      this.fightBannerTimer = 1.4;
-      this.sound.playFightVoice();
-      this.sound.playGoChime();
-      return;
-    }
-    this.elevBoss = null;
-    this.elevBossDone = true;
-    const el = this.stage3Elevator;
-    el.mode = 'arrived';
-    el.timer = 2.2; // the rooftop already shows and the doors are open
-    el.rooftopReveal = 1;
-    el.doorOpen = 1;
-    this.spawnSpark(2000 + this.viewW / 2, this.laneTop + 20, 'GO OUTSIDE!', '#facc15');
-  }
-
-  /** the beaten elevator Vickey: melting into an alien, then pulled out through the open doors by a light */
-  private drawElevBoss(): void {
-    const eb = this.elevBoss;
-    if (!eb || eb.phase === 'arrive' || eb.phase === 'talk' || eb.phase === 'fight') return;
-    if (eb.phase === 'outro') return; // (gone)
-    const ctx = this.ctx;
-    const ds = this.getDepthScale(eb.z);
-    const sx = eb.x - this.cameraX;
-    const sy = eb.z;
-    const humanImg = this.sprites.get(vickeyHdFrame('down', 0, true));
-    const alienImg = this.sprites.get('boss_alien_dead.png');
-    const morph = eb.phase === 'morph' ? Math.min(1, eb.t / 3) : 1;
-    // the light from outside: the door in the back wall of the cabin, then the beam down to the body
-    const winX = this.viewW * 0.22;
-    const winW = this.viewW * 0.56;
-    const winY = 26;
-    const winH = this.laneTop - winY + 14;
-    const doorX = this.viewW / 2;
-    const doorY = winY + winH * 0.55;
-    const glow = eb.phase === 'doors' ? Math.min(1, eb.t / 1.1) : eb.phase === 'suck' ? 1 : 0;
-    // where the body is: lying (morph / doors), then lifted and drawn to the door, shrinking into the light
-    let bx = sx;
-    let by = sy;
-    let k = 1;
-    let alpha = 1;
-    let tilt = 0;
-    if (eb.phase === 'suck') {
-      const t = eb.t;
-      const lift = Math.min(1, t / 0.6);
-      const pull = Math.max(0, Math.min(1, (t - 0.6) / (BeatEmUpEngine.ELEV_SUCK_DUR - 0.6)));
-      const e = pull * pull * (3 - 2 * pull);
-      bx = sx + (doorX - sx) * e;
-      by = sy - 46 * lift + (doorY + 40 - (sy - 46)) * e;
-      k = 1 - 0.65 * e;
-      tilt = Math.sin(t * 9) * 0.08 * (1 - e);
-      alpha = t > BeatEmUpEngine.ELEV_SUCK_DUR - 0.35 ? Math.max(0, (BeatEmUpEngine.ELEV_SUCK_DUR - t) / 0.35) : 1;
-    }
-    ctx.save();
-    if (glow > 0) {
-      ctx.globalCompositeOperation = 'lighter';
-      const flick = 0.85 + Math.sin(this.elapsed * 23) * 0.08 + Math.random() * 0.07;
-      const g = ctx.createRadialGradient(doorX, doorY, 10, doorX, doorY, winW * 0.55);
-      g.addColorStop(0, `rgba(240, 253, 255, ${0.75 * glow * flick})`);
-      g.addColorStop(0.4, `rgba(103, 232, 249, ${0.35 * glow * flick})`);
-      g.addColorStop(1, 'rgba(103, 232, 249, 0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(winX - 40, winY - 20, winW + 80, winH + 60);
-      if (eb.phase === 'suck' && alpha > 0) {
-        const beam = ctx.createLinearGradient(0, doorY, 0, sy + 10);
-        beam.addColorStop(0, `rgba(236, 254, 255, ${0.55 * flick})`);
-        beam.addColorStop(1, `rgba(103, 232, 249, ${0.18 * flick})`);
-        ctx.fillStyle = beam;
-        ctx.beginPath();
-        ctx.moveTo(doorX - winW * 0.16, doorY - winH * 0.25);
-        ctx.lineTo(doorX + winW * 0.16, doorY - winH * 0.25);
-        ctx.lineTo(sx + 110 * ds, sy + 14);
-        ctx.lineTo(sx - 110 * ds, sy + 14);
-        ctx.closePath();
-        ctx.fill();
-        // specks streaming up the beam
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-        for (let i = 0; i < 14; i++) {
-          const u = (this.elapsed * 0.9 + i / 14) % 1;
-          const px = sx + (doorX - sx) * u + Math.sin(i * 7.1 + this.elapsed * 3) * 50 * (1 - u) * ds;
-          const py = sy + (doorY - sy) * u;
-          ctx.fillRect(px, py, 3, 3);
-        }
-      }
-      ctx.globalCompositeOperation = 'source-over';
-    }
-    if (eb.phase !== 'suck') {
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      ctx.beginPath();
-      ctx.ellipse(sx, sy + 4, 62 * ds, 12 * ds, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    if (eb.phase === 'morph') {
-      const aura = Math.sin(morph * Math.PI) * 0.65;
-      if (aura > 0.02) {
-        const grad = ctx.createRadialGradient(sx, sy - 22 * ds, 10, sx, sy - 22 * ds, 95 * ds);
-        grad.addColorStop(0, `rgba(74, 222, 128, ${aura})`);
-        grad.addColorStop(0.55, `rgba(168, 85, 247, ${aura * 0.6})`);
-        grad.addColorStop(1, 'rgba(74, 222, 128, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.ellipse(sx, sy - 22 * ds, 95 * ds, 46 * ds, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      const jitter = Math.sin(eb.t * 48) * (1 - morph) * 5;
-      const humanA = Math.max(0, 1 - morph / 0.6);
-      if (humanImg && humanA > 0.01) {
-        ctx.save();
-        ctx.globalAlpha = humanA;
-        ctx.translate(sx + jitter, sy);
-        ctx.scale(eb.facing * (1 + morph * 0.2), 1 - morph * 0.25);
-        const sc = VICKEY_HD_SCALE * ds;
-        ctx.drawImage(humanImg, (-humanImg.width * sc) / 2, -humanImg.height * sc, humanImg.width * sc, humanImg.height * sc);
-        ctx.restore();
-      }
-    }
-    const alienA = eb.phase === 'morph' ? Math.max(0, Math.min(1, (morph - 0.3) / 0.55)) : alpha;
-    if (alienImg && alienA > 0.01) {
-      ctx.save();
-      ctx.globalAlpha = alienA;
-      const settle = eb.phase === 'morph' ? 0.85 + 0.15 * Math.min(1, (morph - 0.3) / 0.7) : 1;
-      const sc = 1.18 * ds * settle * k;
-      ctx.translate(bx, by + 4);
-      ctx.rotate(tilt);
-      ctx.scale(eb.facing, 1);
-      ctx.drawImage(alienImg, (-alienImg.width * sc) / 2, -alienImg.height * sc, alienImg.width * sc, alienImg.height * sc);
-      ctx.restore();
-    }
-    ctx.restore();
   }
 
   /** Bhatbhate Bhim appears only in Stage 2 (Batches 1, 4, 7 on bike) and Stage 3 (street Batch 2 bike; elevator + rooftop on foot). */
@@ -8205,8 +7951,8 @@ export class BeatEmUpEngine {
       const bossHalfW = this.getEnemyHalfWidth(bossType);
       const bossSpawnX = spawnRight + bossHalfW + 40;
       const boss = this.createEnemy(bossType, bossSpawnX, this.getWalkableBounds(bossSpawnX).minY + 125);
-      if (bossType === 'vickey' && this.currentStage === 1) {
-        // Stage 1-1 Vickey: 30% more HP than the shared pool (the machine mini-bosses keep theirs)
+      if (bossType === 'vickey' && (this.currentStage === 1 || this.currentStage === 3)) {
+        // the kurta Vickey (stage 1-1, stage 3 rooftop): 30% more HP than the shared pool (the machine mini-bosses keep theirs)
         boss.hp = boss.maxHp = Math.round(boss.maxHp * BeatEmUpEngine.KTM_VICKEY_HP);
         boss.whistleCd = 7;
       }
@@ -8823,8 +8569,6 @@ export class BeatEmUpEngine {
           en.state = 'walk';
           en.x += Math.sign(dxIntro) * 155 * dt;
           if (Math.abs(dzIntro) > 8) en.z += Math.sign(dzIntro) * 75 * dt;
-          // Stage 3 sledgehammer Vickey: walk frames advance with the distance covered (no sliding walk-in)
-          if (this.isCiyaVickey(en)) en.ciyaStride = (en.ciyaStride ?? 0) + (Math.hypot(155, Math.abs(dzIntro) > 8 ? 75 : 0) * dt) / (150 / 12);
           const introB = this.getWalkableBounds(en.x);
           en.z = Math.max(introB.minY + 12, Math.min(introB.maxY - 10, en.z));
           const onScreen = en.x <= this.cameraX + this.viewW - 130;
@@ -8921,10 +8665,6 @@ export class BeatEmUpEngine {
       }
       if (en.type === 'gunner') {
         this.updateGunnerAI(en, p, dt);
-        continue;
-      }
-      if (this.isCiyaVickey(en)) {
-        this.updateCiyaVickeyAI(en, p, dt, aliveList);
         continue;
       }
 
@@ -10286,7 +10026,7 @@ export class BeatEmUpEngine {
     }
     // Stage 3 rooftop boss: one reinforcement once the boss is below ~75% HP
     if (this.currentStage === 3 && !this.gunnerBossReinforced && !this.bossIntroPending && !this.bossCutscene) {
-      const boss = this.enemies.find((e) => e.type === 'vickey' && e.hp > 0 && !e.elevBoss);
+      const boss = this.enemies.find((e) => e.type === 'vickey' && e.hp > 0);
       if (boss && boss.hp <= boss.maxHp * 0.75) {
         this.gunnerBossReinforced = true;
         this.spawnGunner();
@@ -10581,18 +10321,15 @@ export class BeatEmUpEngine {
   // ===================== Stage 3 Ciya Cafe boss: tuxedo Vickey with a sledgehammer =====================
 
   /** Live slam shockwaves (world x/z of the hammer impact) + stone debris thrown by each impact. */
-  private ciyaRings: Array<{ x: number; z: number; t: number; hit: Set<string> }> = [];
-  private ciyaDebris: Array<{ x: number; z: number; h: number; vx: number; vh: number; vz: number; life: number; c: string }> = [];
-  private ciyaKoAt = -1;
 
   /** Stage 1-1 Vickey's HP pool vs the shared Vickey pool */
   private static readonly KTM_VICKEY_HP = 1.3;
   /** hits in a row (no pause over 1.2 s) he takes before the combo breaker */
   private static readonly KTM_VICKEY_BREAK_HITS = 5;
 
-  /** Boss Vickey in Kathmandu (stage 1-1): combo breaker, whistle for minions */
+  /** Boss Vickey in the kurta (stage 1-1 Kathmandu, stage 3 rooftop): combo breaker, whistle for minions, taunt, laugh */
   private isKtmVickey(en: Enemy): boolean {
-    return en.type === 'vickey' && (this.currentStage === 1 || !!en.elevBoss);
+    return en.type === 'vickey' && (this.currentStage === 1 || this.currentStage === 3);
   }
 
   /** taunting / whistling Vickey can't be hurt */
@@ -10694,353 +10431,14 @@ export class BeatEmUpEngine {
     const types: EnemyType[] = (['thug1', 'thug2', 'thug3', 'punk', 'kala', 'rekha', 'kalyani', 'champa'] as EnemyType[]).sort(() => Math.random() - 0.5);
     const { viewLeft, viewRight } = this.getViewportWorldBounds();
     const room = Math.max(0, MAX_ACTIVE_ENEMIES - this.enemies.filter((e) => e.hp > 0).length);
-    const inElevator = this.currentStage === 3 && this.stage3Phase === 'elevator';
     for (let i = 0; i < Math.min(n, room); i++) {
       const t = types[i];
-      if (inElevator) {
-        // in the elevator they drop in through the roof hatch, like every elevator wave
-        const z = this.laneTop + 40 + ((i * 97) % Math.max(60, this.laneBottom - this.laneTop - 70));
-        const eb = this.elevatorXBounds(z, 70);
-        const en = this.createEnemy(t, eb.min + ((i + 0.5) / n) * Math.max(0, eb.max - eb.min), z);
-        en.yOffset = -540 - i * 85;
-        en.vy = 160;
-        this.enemies.push(en);
-        continue;
-      }
       const halfW = this.getEnemyHalfWidth(t);
       const fromRight = i % 2 === 0;
       const x = fromRight ? viewRight + halfW + 40 + i * 30 : viewLeft - halfW - 40 - i * 30;
       const b = this.getWalkableBounds(x);
       this.enemies.push(this.createEnemy(t, x, b.minY + 40 + ((i * 97) % Math.max(60, b.maxY - b.minY - 70))));
     }
-  }
-
-  private isCiyaVickey(en: Enemy): boolean {
-    return en.type === 'vickey' && this.currentStage === 3 && !en.elevBoss;
-  }
-
-  private ciyaIdle(en: Enemy, cooldown: number): void {
-    en.state = 'idle';
-    en.stateTimer = 0;
-    en.armor = 0;
-    en.ciyaMove = undefined;
-    en.aiCooldown = cooldown;
-  }
-
-  private updateCiyaVickeyAI(en: Enemy, p: Player, dt: number, players: Player[]): void {
-    en.ciyaSlamCd = (en.ciyaSlamCd ?? 3.5) - dt;
-    const st = en.state;
-    if (en.ciyaMove && (st === 'windup' || st === 'punch' || st === 'slam' || st === 'special')) {
-      en.stateTimer -= dt;
-      if (en.ciyaMove === 'swing') {
-        if (st === 'windup' && en.stateTimer <= 0) {
-          en.state = 'punch'; // active: lunge forward behind the hammer head
-          en.stateTimer = 0.22;
-          en.ciyaHit = false;
-          en.x += en.facing * 18;
-        } else if (st === 'punch') {
-          this.ciyaSwingHit(en, players);
-          if (en.stateTimer <= 0) {
-            en.state = 'special'; // recovery: hammer drags back to low ready
-            en.stateTimer = 0.55;
-          }
-        } else if (st === 'special' && en.stateTimer <= 0) {
-          this.ciyaIdle(en, 0.3);
-        }
-      } else if (st === 'windup' && en.stateTimer <= 0) {
-        en.state = 'slam';
-        en.stateTimer = 0.24;
-        en.armor = 0;
-        this.ciyaSlamImpact(en);
-      } else if (st === 'slam' && en.stateTimer <= 0) {
-        en.state = 'special';
-        en.stateTimer = 0.62;
-      } else if (st === 'special' && en.stateTimer <= 0) {
-        this.ciyaIdle(en, 0.35);
-      }
-      return;
-    }
-
-    en.armor = 0;
-    en.ciyaMove = undefined;
-    if (en.state !== 'idle' && en.state !== 'walk') en.state = 'idle';
-    const dx = p.x - en.x;
-    const dz = p.z - en.z;
-    const adx = Math.abs(dx);
-    if (adx > 20) en.facing = dx > 0 ? 1 : -1;
-    en.aiCooldown -= dt;
-
-    if (en.aiCooldown <= 0) {
-      const close = players.filter((pl) => Math.hypot(pl.x - en.x, (pl.z - en.z) / 0.42) < 230 && pl.yOffset > -40);
-      const surrounded = close.some((pl) => pl.x < en.x - 25) && close.some((pl) => pl.x > en.x + 25);
-      const midRange = adx >= 140 && adx <= 300 && Math.abs(dz) <= 100;
-      if (en.ciyaSlamCd <= 0 && (midRange || surrounded)) {
-        // ground slam: overhead telegraph with a glint on the hammer head
-        en.ciyaMove = 'slam';
-        en.state = 'windup';
-        en.stateTimer = 0.55;
-        en.armor = 1;
-        en.ciyaSlamCd = 5.5 + Math.random() * 1.0;
-        this.sound.playWhoosh();
-        return;
-      }
-      if (adx <= 125 && Math.abs(dz) <= 22) {
-        en.ciyaMove = 'swing';
-        en.state = 'windup';
-        en.stateTimer = 0.38;
-        this.sound.playWhoosh();
-        return;
-      }
-    }
-
-    // approach to swing range on his current side, lining up the lane first
-    const side = dx >= 0 ? -1 : 1;
-    const tx = p.x + side * 100;
-    const ex = tx - en.x;
-    const baseSpeed = Math.min(en.speed, 150);
-    let mvx = 0;
-    let mvz = 0;
-    if (Math.abs(ex) > 10) mvx = Math.sign(ex) * baseSpeed;
-    if (Math.abs(dz) > 6) mvz = Math.sign(dz) * Math.min(Math.abs(dz) / dt, baseSpeed * 0.6);
-    en.x += mvx * dt;
-    en.z += mvz * dt;
-    const b = this.getWalkableBounds(en.x);
-    en.z = Math.max(b.minY + 12, Math.min(b.maxY - 10, en.z));
-    const moved = Math.hypot(mvx, mvz) * dt;
-    if (moved > 0.01) {
-      en.state = 'walk';
-      // walk frames advance by distance covered: 12 FPS at his cruise speed, slower/faster with movement
-      en.ciyaStride = (en.ciyaStride ?? 0) + moved / (baseSpeed / 12);
-    } else {
-      en.state = 'idle';
-    }
-  }
-
-  private ciyaSwingHit(en: Enemy, players: Player[]): void {
-    if (en.ciyaHit) return;
-    for (const pl of players) {
-      const rel = (pl.x - en.x) * en.facing;
-      if (rel < 5 || rel > 135) continue; // 130 px wide arc in front of him
-      if (Math.abs(pl.z - en.z) > 22) continue;
-      if (pl.yOffset < -60) continue;
-      if (pl.invulnTimer > 0 || pl.state === 'down' || pl.state === 'falling') continue;
-      en.ciyaHit = true;
-      this.damagePlayer(en.damage, en.facing, true, pl);
-      pl.vx = en.facing * 340;
-      this.screenShake = Math.max(this.screenShake, 5);
-      this.spawnSpark(pl.x, pl.z - 120, 'BONK!', '#facc15');
-    }
-  }
-
-  private ciyaSlamImpact(en: Enemy): void {
-    const ix = en.x + en.facing * 112;
-    this.sound.playSlam();
-    this.sound.playMetalClang(0, 0.08);
-    this.screenShake = Math.max(this.screenShake, 6.2); // decays 28/s -> ~0.22 s
-    this.ciyaRings.push({ x: ix, z: en.z, t: 0, hit: new Set() });
-    const cols = ['#78716c', '#a8a29e', '#57534e', '#fde68a', '#d6d3d1'];
-    for (let i = 0; i < 16; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const sp = 90 + Math.random() * 220;
-      this.ciyaDebris.push({
-        x: ix, z: en.z, h: 4,
-        vx: Math.cos(a) * sp, vz: Math.sin(a) * sp * 0.4, vh: 220 + Math.random() * 300,
-        life: 0.7 + Math.random() * 0.4, c: cols[i % cols.length],
-      });
-    }
-  }
-
-  private updateCiyaSystem(dt: number): void {
-    if (this.ciyaRings.length === 0 && this.ciyaDebris.length === 0) return;
-    const players = this.getAllPlayerEntries()
-      .map((e) => e.p)
-      .filter((pl) => pl.lives > 0);
-    const boss = this.enemies.find((e) => this.isCiyaVickey(e));
-    for (let i = this.ciyaRings.length - 1; i >= 0; i--) {
-      const r = this.ciyaRings[i];
-      r.t += dt;
-      if (r.t >= 0.65) { this.ciyaRings.splice(i, 1); continue; }
-      const rad = 20 + (240 - 20) * (r.t / 0.65);
-      for (const pl of players) {
-        if (r.hit.has(pl.id)) continue;
-        const d = Math.hypot(pl.x - r.x, (pl.z - r.z) / 0.42);
-        if (Math.abs(d - rad) > 22) continue;
-        if (pl.yOffset < -10) continue; // jumped the wave
-        if (pl.invulnTimer > 0 || pl.state === 'down' || pl.state === 'falling') continue;
-        r.hit.add(pl.id);
-        const dir: 1 | -1 = pl.x >= r.x ? 1 : -1;
-        this.damagePlayer(Math.round((boss?.damage ?? 44) * 0.75), dir, true, pl);
-        pl.vx = dir * 300;
-      }
-    }
-    for (let i = this.ciyaDebris.length - 1; i >= 0; i--) {
-      const d = this.ciyaDebris[i];
-      d.life -= dt;
-      d.x += d.vx * dt;
-      d.z += d.vz * dt;
-      d.vh -= 1100 * dt;
-      d.h = Math.max(0, d.h + d.vh * dt);
-      if (d.h === 0) { d.vx *= 0.8; d.vz *= 0.8; d.vh = Math.abs(d.vh) * 0.25; }
-      if (d.life <= 0) this.ciyaDebris.splice(i, 1);
-    }
-  }
-
-  /** Ground layer: golden-cyan shockwave rings flattened onto the floor, then the debris chips. */
-  private drawCiyaGroundFx(): void {
-    if (this.ciyaRings.length === 0 && this.ciyaDebris.length === 0) return;
-    const ctx = this.ctx;
-    ctx.save();
-    for (const r of this.ciyaRings) {
-      const k = r.t / 0.65;
-      const sx = r.x - this.cameraX;
-      const fade = 1 - k;
-      ctx.globalCompositeOperation = 'lighter';
-      for (let j = 0; j < 3; j++) {
-        const rad = 20 + 220 * k - j * 16;
-        if (rad <= 4) continue;
-        const a = fade * (j === 0 ? 0.95 : j === 1 ? 0.55 : 0.3);
-        ctx.strokeStyle = j === 1 ? `rgba(103, 232, 249, ${a.toFixed(3)})` : `rgba(253, 224, 71, ${a.toFixed(3)})`;
-        ctx.lineWidth = (j === 0 ? 6 : 3.5) * (1 - k * 0.5);
-        ctx.beginPath();
-        ctx.ellipse(sx, r.z, rad, rad * 0.42, 0, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      if (k < 0.3) {
-        ctx.fillStyle = `rgba(255, 244, 200, ${(0.5 * (1 - k / 0.3)).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.ellipse(sx, r.z, 46, 46 * 0.42, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    ctx.globalCompositeOperation = 'source-over';
-    for (const d of this.ciyaDebris) {
-      const sx = d.x - this.cameraX;
-      ctx.globalAlpha = Math.min(1, d.life / 0.25);
-      ctx.fillStyle = 'rgba(0,0,0,0.25)';
-      ctx.fillRect(sx - 2, d.z - 1, 4, 2);
-      ctx.fillStyle = d.c;
-      ctx.fillRect(sx - 2.5, d.z - d.h - 2.5, 5, 5);
-    }
-    ctx.restore();
-  }
-
-  /** Persistent dark blood pool under the KO'd boss: grows once, then stays perfectly still. */
-  private drawCiyaBloodPool(sx: number, groundY: number, ds: number, facing: number): void {
-    if (this.ciyaKoAt < 0) this.ciyaKoAt = this.elapsed;
-    const g = Math.min(1, (this.elapsed - this.ciyaKoAt) / 1.8);
-    const k = 1 - (1 - g) * (1 - g);
-    const ctx = this.ctx;
-    const cx = sx - facing * 150 * ds;
-    ctx.save();
-    ctx.fillStyle = 'rgba(58, 6, 10, 0.88)';
-    ctx.beginPath();
-    ctx.ellipse(cx, groundY + 3, (24 + 70 * k) * ds, (6 + 15 * k) * ds, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(92, 12, 18, 0.7)';
-    ctx.beginPath();
-    ctx.ellipse(cx + facing * 22 * ds, groundY + 2, (12 + 38 * k) * ds, (3 + 7 * k) * ds, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  /** Lying KO pose (flat on his back, head away from the hit). */
-  private drawCiyaLying(sx: number, groundY: number, ds: number, facing: number, k = 1, alpha = 1, flash = false): void {
-    const f = CIYA_COMBAT[CIYA_POSE.guard];
-    const img = this.sprites.get(f.name);
-    if (!img) return;
-    const s = CIYA_SCALE * ds;
-    const ctx = this.ctx;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.translate(sx, groundY);
-    ctx.scale(facing, 1);
-    ctx.translate(0, -f.w * s * 0.22 * k);
-    ctx.rotate((-Math.PI / 2) * k);
-    if (flash) ctx.filter = 'brightness(2.0)';
-    ctx.drawImage(img, -f.cx * s, -(f.h - f.pad) * s, f.w * s, f.h * s);
-    ctx.restore();
-  }
-
-  /** Draws the Stage 3 boss body + shadow; returns his visible height in screen px (for the BOSS badge). */
-  private drawCiyaVickey(en: Enemy, ds: number): number {
-    const ctx = this.ctx;
-    const sx = en.x - this.cameraX;
-    const s = CIYA_SCALE * ds;
-    const lying = en.state === 'falling' || en.state === 'down';
-    if (lying) {
-      const gu = this.enemyGetUpK(en);
-      const k = en.state === 'falling' ? Math.min(1, Math.max(0, 1 - en.stateTimer / 0.36)) : gu > 0 ? 1 - gu : 1;
-      ctx.save();
-      ctx.fillStyle = 'rgba(0,0,0,0.3)';
-      ctx.beginPath();
-      ctx.ellipse(sx - en.facing * 120 * ds * k, en.z + 2, (40 + 100 * k) * ds, 10 * ds, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-      if (en.hp <= 0 && k >= 1) this.drawCiyaBloodPool(sx, en.z, ds, en.facing);
-      this.drawCiyaLying(sx, en.z + en.yOffset * ds, ds, en.facing, k, 1, en.hitFlash > 0);
-      return 0;
-    }
-    let f = CIYA_COMBAT[CIYA_POSE.guard];
-    let tilt = 0;
-    let breathe = 1;
-    if (en.state === 'walk') {
-      const cyc = CIYA_WALK_CYCLE;
-      f = CIYA_WALK[cyc[Math.floor(en.ciyaStride ?? 0) % cyc.length]];
-    } else if (en.state === 'hurt') {
-      f = CIYA_WALK[1];
-      tilt = -0.17;
-    } else if (en.ciyaMove === 'swing') {
-      f = CIYA_COMBAT[en.state === 'windup' ? CIYA_POSE.swingWindup : en.state === 'punch' ? CIYA_POSE.swingActive : CIYA_POSE.recover];
-    } else if (en.ciyaMove === 'slam') {
-      f = CIYA_COMBAT[en.state === 'windup' ? CIYA_POSE.slamWindup : en.state === 'slam' ? CIYA_POSE.slamImpact : CIYA_POSE.recover];
-    } else {
-      breathe = 1 + Math.sin(this.elapsed * 2.6) * 0.008;
-    }
-    const img = this.sprites.get(f.name);
-    if (!img) return 0;
-    const w = f.w * s;
-    const h = f.h * s;
-    const footPad = f.pad * s;
-    const anchorShift = (f.cx - f.w / 2) * s * en.facing; // shadow helper centres the image: offset by torso cx
-    drawSilhouetteShadow(ctx, img, sx - anchorShift, en.z, w, h, {
-      facing: en.facing,
-      yOffset: en.yOffset,
-      slopeRad: this.getGroundSlopeRad(en.x),
-      baseAlpha: 0.4,
-      scaleY: -0.28,
-      skewX: -0.36,
-      footPadPx: footPad,
-    });
-    ctx.save();
-    ctx.translate(sx, en.z + en.yOffset * ds);
-    ctx.scale(en.facing, breathe);
-    if (tilt) ctx.rotate(tilt);
-    if (en.hitFlash > 0) ctx.filter = 'brightness(2.0)';
-    ctx.drawImage(img, -f.cx * s, -(f.h - f.pad) * s, w, h);
-    ctx.restore();
-
-    // overhead slam telegraph: a glint sweeping over the raised hammer head
-    if (en.ciyaMove === 'slam' && en.state === 'windup') {
-      const prog = 1 - en.stateTimer / 0.55;
-      const gx = sx - en.facing * 71 * ds; // hammer head held behind his head (combat frame 5)
-      const gy = en.z - 238 * ds;
-      const r = (10 + 16 * Math.sin(Math.min(1, prog) * Math.PI)) * ds;
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.translate(gx, gy);
-      ctx.rotate(prog * 2.4);
-      ctx.fillStyle = 'rgba(255, 250, 220, 0.95)';
-      ctx.beginPath();
-      for (let i = 0; i < 8; i++) {
-        const rr = i % 2 === 0 ? r : r * 0.18;
-        const a = (i / 8) * Math.PI * 2;
-        ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-    return (f.h - f.pad) * s;
   }
 
   // ===================== Live 3D tank (Stage 2 ally) =====================
@@ -14946,7 +14344,7 @@ export class BeatEmUpEngine {
             this.stage3Elevator.mode === 'arrived' && this.stage3Elevator.doorOpen >= 0.85,
             { mahanayak: this.sprites.get('mahanayak/mahanayak_01.png'), vickey: this.sprites.get('vickey_01.png') },
             this.elevViewAscent,
-            this.sprites.get('bg_pokhara_elevator_tall.png')
+            this.sprites.get('bg_pokhara_elevator_tall.jpg')
           );
         } else {
           renderStage3Rooftop(
@@ -15039,7 +14437,6 @@ export class BeatEmUpEngine {
       this.fish.drawGround(ctx);
       this.creatures.drawGround(ctx);
     }
-    this.drawCiyaGroundFx();
     this.drawNewsHeliGroundShadow();
     if (this.currentStage === 1 || this.currentStage === 2 || (this.currentStage === 3 && this.stage3Phase === 'street')) this.foliage3d.drawTreeContactShadows(ctx, this.cameraX);
 
@@ -15223,7 +14620,6 @@ export class BeatEmUpEngine {
     if (this.bossOutroPos || this.bossTransform || this.bossDeadAlienPos) {
       this.drawBossAlienTransform();
     }
-    if (this.elevBoss) this.drawElevBoss();
 
     if (this.policeSpecial) {
       this.drawPoliceSpecial(this.policeSpecial.isStage4Final);
@@ -17514,7 +16910,7 @@ export class BeatEmUpEngine {
 
     // getting up from a knockdown: the lying frame first, then the stagger frame as they come up
     const getUpK = HD_GOON[en.type] ? 0 : this.enemyGetUpK(en); // HD sheets carry their own get-up poses
-    const vkHd = en.type === 'vickey' && !this.isCiyaVickey(en);
+    const vkHd = en.type === 'vickey';
     if (vkHd && en.vkLastState !== en.state) {
       en.vkLastState = en.state;
       en.vkAlt = !en.vkAlt; // jab / cross, face / body hit take turns
@@ -17582,9 +16978,8 @@ export class BeatEmUpEngine {
     const sx = en.x - this.cameraX + attackOffset;
     const sy = en.z + en.yOffset * ds + walkBob + footPad;
 
-    const ciyaH = this.isCiyaVickey(en) ? this.drawCiyaVickey(en, ds) : -1; // Stage 3: tuxedo + sledgehammer sheets
     const flatKO = en.hp <= 0 && en.state === 'down' && (en.type === 'thug1' || en.type === 'thug3');
-    if (ciyaH < 0) {
+    {
       // Real-time projected silhouette shadow pinned to groundY (en.z), shrinking/fading on jump & aligned on slope
       // (skipped for the flat K.O. bodies: they lie on the road, nothing to project)
       if (!flatKO) drawSilhouetteShadow(this.ctx, img, sx, en.z, img.width * scale, img.height * scale, {
@@ -17610,7 +17005,7 @@ export class BeatEmUpEngine {
 
     // Stylish "BOSS" crown badge above Boss head
     if (isBoss && en.hp > 0) {
-      const badgeY = (ciyaH >= 0 ? en.z + en.yOffset * ds - ciyaH : sy - img.height * scale) - 22 + Math.sin(this.elapsed * 4.5) * 3;
+      const badgeY = (sy - img.height * scale) - 22 + Math.sin(this.elapsed * 4.5) * 3;
       const bw = 76;
       const bh = 22;
       const ctx = this.ctx;
@@ -18362,9 +17757,7 @@ export class BeatEmUpEngine {
           : this.currentStage === 4
             ? 'MAHANAYAK - CHITWAN'
             : this.currentStage === 3
-              ? boss.elevBoss
-                ? 'VICKEY CLONE - ELEVATOR'
-                : 'VICKEY CLONE #3 - ROOFTOP'
+              ? 'VICKEY CLONE #3 - ROOFTOP'
               : this.currentStage === 2
                 ? 'VICKEY TWIN - POKHARA'
                 : 'VICKEY - PALACE WARDEN';
@@ -18700,7 +18093,7 @@ export class BeatEmUpEngine {
     const sx = pos.x - this.cameraX;
     const sy = pos.z;
 
-    const humanFname = this.sprites.getEnemyFrame('vickey', 'down', 0);
+    const humanFname = vickeyHdFrame('down', 0, true);
     const humanImg = this.sprites.get(humanFname);
     const alienImg = this.sprites.get('boss_alien_dead.png');
 
@@ -18711,8 +18104,6 @@ export class BeatEmUpEngine {
     ctx.ellipse(sx, sy + 4, 62 * ds, 12 * ds, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    const ciya3 = this.currentStage === 3;
-    if (ciya3) this.drawCiyaBloodPool(sx, sy, ds, pos.facing); // persistent pool stays through the whole outro
     if (deadAlien) {
       if (alienImg) {
         ctx.save();
@@ -18747,8 +18138,7 @@ export class BeatEmUpEngine {
 
     if (!bt) {
       // During outro dialogue before transformation: Vickey lies defeated
-      if (ciya3) this.drawCiyaLying(sx, sy, ds, pos.facing);
-      else if (humanImg) {
+      if (humanImg) {
         this.drawSprite(humanImg, sx, sy, VICKEY_HD_SCALE * ds, pos.facing, false);
       }
       ctx.restore();
@@ -18775,9 +18165,7 @@ export class BeatEmUpEngine {
 
     // Cross-fade & organic stretch between human sprite (0..0.6) and alien sprite (0.35..1.0)
     const humanAlpha = Math.max(0, 1 - progress / 0.6);
-    if (ciya3 && humanAlpha > 0.01) {
-      this.drawCiyaLying(sx + jitter, sy, ds, pos.facing, 1, humanAlpha);
-    } else if (humanImg && humanAlpha > 0.01) {
+    if (humanImg && humanAlpha > 0.01) {
       ctx.save();
       ctx.globalAlpha = humanAlpha;
       ctx.translate(sx + jitter, sy);
@@ -19946,7 +19334,7 @@ export class BeatEmUpEngine {
             : this.currentStage === 4
               ? 'MAHANAYAK'
               : this.currentStage === 3
-                ? cs.mode === 'elevIntro' || cs.mode === 'elevOutro' ? 'VICKEY CLONE' : 'VICKEY CLONE #3'
+                ? 'VICKEY CLONE #3'
                 : this.currentStage === 2
                   ? 'VICKEY TWIN'
                   : 'VICKEY CLONE';

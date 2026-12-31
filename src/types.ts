@@ -231,8 +231,6 @@ export interface Enemy extends Fighter {
   tauntCd?: number;
   vkAlt?: boolean;
   vkLastState?: string;
-  /** the Stage 3-2 elevator mid-boss Vickey (the Kathmandu clone back again, not the rooftop tuxedo one) */
-  elevBoss?: boolean;
   /** Stage 3 rooftop: set once the enemy has walked inside the walls (they are clamped from then on). */
   inStage3Zone?: boolean;
   leapSpeed?: number;
@@ -245,11 +243,6 @@ export interface Enemy extends Fighter {
   gunMoving?: boolean;
   /** direction the body was knocked when it hit the road (dead bodies lie with the head pointing this way) */
   koDir?: 1 | -1;
-  /** Stage 3 sledgehammer Vickey: current heavy move, slam cooldown, swing already connected, walk stride phase */
-  ciyaMove?: 'swing' | 'slam';
-  ciyaSlamCd?: number;
-  ciyaHit?: boolean;
-  ciyaStride?: number;
   machine?: MachineBrain;
   /** bosses / mini-bosses: the player count their HP pool was scaled for (re-scaled when someone drops in) */
   hpPlayers?: number;
