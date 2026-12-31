@@ -284,3 +284,46 @@ describe('the way to Vickey in stage 1-1', () => {
     expect(g.waves.find((w) => w.isBoss)!.lockX).toBe(7820);
   });
 });
+
+describe.each(['quesadilla1', 'quesadilla2'] as EnemyType[])("%s's stomp", (type) => {
+  /** he raises his foot with the hero `ahead` px in front of him; returns the health lost and how long he rests */
+  function stomp(o: { ahead?: number; keys?: string[]; jumpAt?: number } = {}): { lost: number; rest: number } {
+    start(5);
+    (g as unknown as { stageIntroCutscene: unknown }).stageIntroCutscene = null;
+    for (const w of g.waves) w.spawned = w.cleared = true;
+    g.cameraX = 1000;
+    Object.assign(g.player, { x: 1500, z: 560, yOffset: 0, vy: 0, invulnTimer: 0, state: 'idle' });
+    const q = g.createEnemy(type, 1500 + (o.ahead ?? 134), 560);
+    Object.assign(q, { state: 'windup', armor: 1, stateTimer: 1, facing: (o.ahead ?? 134) > 0 ? -1 : 1, yOffset: 0, vy: 0, animTime: 0, targetPlayerId: g.player.id });
+    g.enemies = [q];
+    for (const k of o.keys ?? []) g.keys.add(k);
+    let hp = g.player.hp, lost = 0, slammed = false, rest = 0;
+    for (let i = 0; i < 120; i++) {
+      if (o.jumpAt !== undefined && i === Math.round(o.jumpAt * 60)) (engine as unknown as { handleJumpPress(p: Player): void }).handleJumpPress(g.player);
+      g.update(1 / 60);
+      lost += Math.max(0, hp - g.player.hp);
+      hp = g.player.hp;
+      if (q.state === 'slam') slammed = true;
+      else if (slammed) { rest = q.aiCooldown; break; }
+    }
+    expect(slammed).toBe(true);
+    return { lost, rest };
+  }
+
+  it('still hurts a hero who stays where they are, and then he rests', () => {
+    const r = stomp();
+    expect(r.lost).toBeGreaterThan(0);
+    expect(r.rest).toBeGreaterThan(0.8);
+  });
+
+  it('misses a hero who walks away or changes lane during the warning', () => {
+    expect(stomp({ keys: ['ArrowLeft'] }).lost).toBe(0);
+    expect(stomp({ keys: ['ArrowUp'] }).lost).toBe(0);
+    expect(stomp({ keys: ['ArrowDown'] }).lost).toBe(0);
+  });
+
+  it('misses a hero in the air, and one who lands after the foot is down', () => {
+    for (const jumpAt of [0.45, 0.7, 0.95]) expect(stomp({ jumpAt }).lost).toBe(0);
+    expect(stomp({ jumpAt: 0 }).lost).toBeGreaterThan(0); // (much too early)
+  });
+});

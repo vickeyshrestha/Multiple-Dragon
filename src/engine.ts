@@ -27,6 +27,7 @@ import { drawPoliceTruck3D, ensurePoliceTruckModel, getPoliceTruckPortrait, POLI
 import { drawMachine3D, ensureMachineModel, MACHINE_DEPTH_K, machineModelReady, releaseMachineRenderer, type MachineKind } from './heavyMachine3d';
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
 import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, preloadChitwanPaddy, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
+import { STOMP_LANDS, STOMP_REST, STOMP_WARNING, stompHits } from './quesadillaStomp';
 import { FIRE_AT, FIRE_BREATH_TIME, FIRE_END, FIRE_H, FIRE_W, fireBreathFrame } from './quesadillaFire';
 import { CROWD_VISIBLE_X, FinaleChants, OPEN_SNOW_X } from './finaleCrowd';
 import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START, getQuesadillaCanvas, getStage5WalkableBounds, renderStage5EndingCutscene, renderStage5HimalayasMustang } from './stage5Assets';
@@ -9036,7 +9037,7 @@ export class BeatEmUpEngine {
           }
         } else if (en.state === 'slam') {
           en.armor = 1;
-          const triggerT = isQuesadilla ? 0.05 : 0.25;
+          const triggerT = isQuesadilla ? STOMP_LANDS : 0.25;
           if (en.animTime >= triggerT && en.animTime <= triggerT + 0.12 && !en.attackHitPlayer) {
             this.screenShake = isQuesadilla ? 18 : 10;
             this.sound.playSlam();
@@ -9056,11 +9057,9 @@ export class BeatEmUpEngine {
           en.state === 'special' && isQuesadilla
             ? 300
             : en.state === 'slam'
-              ? isQuesadilla
-                ? 250
-                : en.type === 'broccoli'
-                  ? 230
-                  : 145
+              ? en.type === 'broccoli'
+                ? 230
+                : 145
               : en.state === 'kick' && isQuesadilla
                 ? 155
                 : en.state === 'baton' || en.state === 'flying'
@@ -9072,14 +9071,14 @@ export class BeatEmUpEngine {
                     : isBoss
                       ? 122
                       : 78;
-        const zTol = isQuesadilla && (en.state === 'slam' || en.state === 'special') ? 80 : en.type === 'broccoli' ? Z_HIT_TOLERANCE + 22 : Z_HIT_TOLERANCE;
+        const zTol = isQuesadilla && en.state === 'special' ? 80 : en.type === 'broccoli' ? Z_HIT_TOLERANCE + 22 : Z_HIT_TOLERANCE;
         if (
           !en.attackHitPlayer &&
           p.invulnTimer <= 0 &&
           !['down', 'falling'].includes(p.state) &&
-          Math.abs(dz) <= zTol &&
-          Math.abs(dx) <= reach &&
-          (en.state === 'slam' || dx * en.facing >= -15)
+          (isQuesadilla && en.state === 'slam'
+            ? stompHits(en.animTime, dx * en.facing, dz, p.yOffset)
+            : Math.abs(dz) <= zTol && Math.abs(dx) <= reach && (en.state === 'slam' || dx * en.facing >= -15))
         ) {
           en.attackHitPlayer = true;
           this.incomingKick = en.state === 'kick' || en.state === 'sweep';
@@ -9092,11 +9091,12 @@ export class BeatEmUpEngine {
         }
 
         if (en.stateTimer <= 0) {
+          const stomped = isQuesadilla && en.state === 'slam';
           en.state = 'idle';
           en.armor = 0;
           en.yOffset = 0;
           en.vy = 0;
-          en.aiCooldown = (isQuesadilla ? 0.35 : en.type === 'mahanayak' ? 0.24 : en.type === 'vickey' ? 0.35 : isAgileLady ? 0.85 + Math.random() * 0.35 : 0.55) / (this.isBossType(en.type) ? AI_TEMPO : GOON_TEMPO);
+          en.aiCooldown = (stomped ? STOMP_REST : isQuesadilla ? 0.35 : en.type === 'mahanayak' ? 0.24 : en.type === 'vickey' ? 0.35 : isAgileLady ? 0.85 + Math.random() * 0.35 : 0.55) / (this.isBossType(en.type) ? AI_TEMPO : GOON_TEMPO);
           en.leapSpeed = undefined;
         }
         continue;
@@ -9174,8 +9174,8 @@ export class BeatEmUpEngine {
         en.facing = dx >= 0 ? 1 : -1;
         en.state = 'windup';
         if (isQuesadillaApproach && Math.random() < 0.36) {
-          // 1.0 full second foot-raise telegraph before Ground Stomp
-          en.stateTimer = 1.0;
+          // a full second of foot-raise telegraph before the Ground Stomp
+          en.stateTimer = STOMP_WARNING;
           en.armor = 1;
           this.spawnSpark(en.x, en.z - 220, 'STOMP!', '#facc15');
         } else {
