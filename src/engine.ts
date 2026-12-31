@@ -560,6 +560,8 @@ export class BeatEmUpEngine {
   private p2TargetEnemy: { id: string; name: string; hp: number; maxHp: number; isBoss: boolean; timer: number } | null = null;
   private groundShakeTimer = 0;
   private stageTransitionTimer = 0;
+  /** how long the STAGE x-1 CLEARED! banner stays up before the next chapter */
+  private static readonly STAGE_CLEAR_BANNER_DUR = 4.0;
   private tankState: {
     fireTimer: number;
     muzzleFlash: number;
@@ -1088,6 +1090,161 @@ export class BeatEmUpEngine {
     if (this.currentStage === 3) return 'STAGE 3-1: POKHARA CIYA CAFE';
     if (this.currentStage === 2) return 'STAGE 2-1: POKHARA';
     return 'STAGE 1-1: KATHMANDU';
+  }
+
+  /**
+   * STAGE 2-1 / 3-1 CLEARED! in a chunky comic-turtle style: a slimy sewer-green plank slams in, each letter of the
+   * green "STAGE x-1" and the orange "CLEARED!" pops in one after the other, bobs and tilts, slime drips off the plank,
+   * and the whole thing fades out over the last 0.4 s.
+   */
+  private drawStageClearBanner(ctx: CanvasRenderingContext2D, w: number, h: number, compact: boolean): void {
+    const t = BeatEmUpEngine.STAGE_CLEAR_BANNER_DUR - this.stageTransitionTimer;
+    const stageNo = this.currentStage === 3 ? '3-1' : this.currentStage === 2 ? '2-1' : '1-1';
+    const next =
+      this.currentStage === 3 ? 'NEXT: STAGE 3-2  ·  TERAI PURSUIT' : this.currentStage === 2 ? "NEXT: STAGE 2-2  ·  FISHTAIL'S BLINDSPOT" : 'NEXT: STAGE 1-2';
+    const fade = Math.min(1, this.stageTransitionTimer / 0.4);
+    const u = compact ? Math.min(1, w / 520) : Math.min(1.25, w / 1100);
+    const cy = h * 0.26; // high up, so the heroes' victory poses below stay in the clear
+    ctx.save();
+    ctx.globalAlpha = fade;
+
+    // the plank: slams in from a tilt, slimy green with a dark rim and torn ends
+    const slam = Math.min(1, t / 0.28);
+    const back = slam < 1 ? 1 - Math.pow(1 - slam, 3) : 1;
+    const bandH = 190 * u;
+    const bandW = Math.min(w * 0.96, 980 * u);
+    ctx.save();
+    ctx.translate(w / 2, cy);
+    ctx.rotate((-0.035 + (1 - back) * -0.25));
+    ctx.scale(0.6 + 0.4 * back, 0.6 + 0.4 * back);
+    const torn = (dir: 1 | -1): void => {
+      const x0 = (dir * bandW) / 2;
+      for (let i = 0; i <= 8; i++) {
+        const yy = -bandH / 2 + (bandH * i) / 8;
+        ctx.lineTo(x0 + dir * (i % 2 === 0 ? 0 : 16 * u), yy);
+      }
+    };
+    ctx.beginPath();
+    ctx.moveTo(-bandW / 2, -bandH / 2);
+    ctx.lineTo(bandW / 2, -bandH / 2);
+    torn(1);
+    ctx.lineTo(-bandW / 2, bandH / 2);
+    for (let i = 8; i >= 0; i--) {
+      const yy = -bandH / 2 + (bandH * i) / 8;
+      ctx.lineTo(-bandW / 2 - (i % 2 === 0 ? 0 : 16 * u), yy);
+    }
+    ctx.closePath();
+    const g = ctx.createLinearGradient(0, -bandH / 2, 0, bandH / 2);
+    // see-through, so the heroes' victory poses show behind it (the letters stay solid)
+    g.addColorStop(0, 'rgba(31, 61, 26, 0.42)');
+    g.addColorStop(0.5, 'rgba(18, 40, 15, 0.34)');
+    g.addColorStop(1, 'rgba(10, 26, 8, 0.42)');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.lineWidth = 6 * u;
+    ctx.strokeStyle = 'rgba(5, 8, 5, 0.7)';
+    ctx.stroke();
+    ctx.lineWidth = 2.5 * u;
+    ctx.strokeStyle = 'rgba(132, 204, 22, 0.85)';
+    ctx.stroke();
+    // rivets
+    ctx.fillStyle = 'rgba(101, 163, 13, 0.7)';
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(sx * (bandW / 2 - 30 * u), sy * (bandH / 2 - 18 * u), 6 * u, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // slime drips off the bottom edge
+    ctx.fillStyle = 'rgba(132, 204, 22, 0.8)';
+    for (let i = 0; i < 9; i++) {
+      const dx = -bandW / 2 + 60 * u + ((bandW - 120 * u) * i) / 8 + Math.sin(i * 5.3) * 18 * u;
+      const len = (14 + ((i * 37) % 30)) * u * Math.min(1, Math.max(0, (t - 0.3 - i * 0.05) / 1.2));
+      if (len <= 0) continue;
+      ctx.beginPath();
+      ctx.moveTo(dx - 7 * u, bandH / 2 - 2);
+      ctx.quadraticCurveTo(dx - 6 * u, bandH / 2 + len * 0.7, dx, bandH / 2 + len);
+      ctx.quadraticCurveTo(dx + 6 * u, bandH / 2 + len * 0.7, dx + 7 * u, bandH / 2 - 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(dx, bandH / 2 + len, 6.5 * u, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // letters: each pops in, then bobs and tilts on its own
+    const word = (text: string, y: number, size: number, start: number, fillA: string, fillB: string, rim: string): void => {
+      ctx.font = `${size}px "Bangers", Impact, "Arial Black", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const gap = size * 0.09;
+      const widths = [...text].map((ch) => ctx.measureText(ch).width + gap);
+      const total = widths.reduce((a, b) => a + b, 0);
+      let x = -total / 2;
+      [...text].forEach((ch, i) => {
+        const cw = widths[i];
+        const lt = t - start - i * 0.055;
+        x += cw;
+        if (lt <= 0 || ch === ' ') return;
+        const pop = lt < 0.22 ? 1.6 - 0.6 * (lt / 0.22) : 1 + Math.sin(lt * 18) * Math.exp(-lt * 6) * 0.15;
+        const bob = Math.sin(this.elapsed * 5 + i * 0.9) * 3 * u;
+        const tilt = Math.sin(i * 2.7) * 0.11 + Math.sin(this.elapsed * 4 + i) * 0.03;
+        ctx.save();
+        ctx.translate(x - cw / 2, y + bob);
+        ctx.rotate(tilt);
+        ctx.scale(pop, pop);
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = size * 0.14;
+        ctx.strokeStyle = '#000';
+        ctx.strokeText(ch, 0, size * 0.06);
+        ctx.strokeText(ch, 0, 0);
+        ctx.lineWidth = size * 0.05;
+        ctx.strokeStyle = rim;
+        ctx.strokeText(ch, 0, 0);
+        const lg = ctx.createLinearGradient(0, -size * 0.45, 0, size * 0.45);
+        lg.addColorStop(0, fillA);
+        lg.addColorStop(1, fillB);
+        ctx.fillStyle = lg;
+        ctx.fillText(ch, 0, 0);
+        // glossy highlight on the upper half
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(-size, -size, size * 2, size * 0.85);
+        ctx.clip();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+        ctx.fillText(ch, 0, 0);
+        ctx.restore();
+        ctx.restore();
+      });
+    };
+    const big = 78 * u;
+    word(`STAGE ${stageNo}`, -bandH * 0.2, big, 0.2, '#bef264', '#3f8f1a', '#a3e635');
+    word('CLEARED!', bandH * 0.22, big * 0.92, 0.2 + 0.055 * 9, '#fde047', '#ea580c', '#7c2d12');
+    ctx.restore();
+
+    // next stop, written on a little purple tag under the plank
+    if (t > 1.3) {
+      const k = Math.min(1, (t - 1.3) / 0.35);
+      ctx.save();
+      ctx.globalAlpha = fade * k;
+      ctx.translate(w / 2, cy + bandH / 2 + 52 * u + (1 - k) * 20);
+      ctx.rotate(0.02);
+      ctx.font = `${Math.round(30 * u)}px "Bangers", Impact, "Arial Black", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const tw = ctx.measureText(next).width + 44 * u;
+      ctx.fillStyle = '#4c1d95';
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = 4 * u;
+      ctx.beginPath();
+      ctx.roundRect(-tw / 2, -22 * u, tw, 44 * u, 10 * u);
+      ctx.fill();
+      ctx.stroke();
+      ctx.lineWidth = 6 * u;
+      ctx.strokeText(next, 0, 2 * u);
+      ctx.fillStyle = '#f5f3ff';
+      ctx.fillText(next, 0, 2 * u);
+      ctx.restore();
+    }
+    ctx.restore();
   }
 
   private getActivePlayerCount(): number {
@@ -5577,7 +5734,16 @@ export class BeatEmUpEngine {
           this.heroSurprisedTimer = 0;
           this.fightBannerTimer = 0;
           if (this.currentStage < 4) {
-            this.stageTransitionTimer = 1.2;
+            this.stageTransitionTimer = BeatEmUpEngine.STAGE_CLEAR_BANNER_DUR;
+            this.sound.playStageClear();
+            void document.fonts?.load('48px "Bangers"').catch(() => undefined); // (the banner's comic lettering)
+            for (const { p } of this.getAllPlayerEntries()) {
+              if (p.lives <= 0) continue;
+              p.state = 'victory'; // the heroes celebrate under the see-through banner
+              p.animTime = 0;
+              p.vx = 0;
+              p.yOffset = 0;
+            }
           } else {
             this.winStage();
           }
@@ -5588,6 +5754,7 @@ export class BeatEmUpEngine {
 
     if (this.stageTransitionTimer > 0) {
       this.stageTransitionTimer = Math.max(0, this.stageTransitionTimer - dt);
+      for (const { p } of this.getAllPlayerEntries()) if (p.state === 'victory') p.animTime += dt;
       if (this.stageTransitionTimer === 0) {
         if (this.currentStage === 3) {
           // Stage 3 (Ciya Cafe) -> the Stage 3-1 Terai sky pursuit -> Stage 4 (Chitwan)
@@ -17949,21 +18116,7 @@ export class BeatEmUpEngine {
       ctx.restore();
     }
 
-    if (this.stageTransitionTimer > 0) {
-      ctx.fillStyle = 'rgba(8, 6, 18, 0.72)';
-      ctx.fillRect(0, h * 0.34, w, 108);
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(0, h * 0.34, w, 108);
-      ctx.textAlign = 'center';
-      ctx.font = compact ? '13px "Press Start 2P", monospace' : '22px "Press Start 2P", monospace';
-      ctx.fillStyle = '#facc15';
-      ctx.fillText('STAGE 1-1 CLEAR!', w / 2, h * 0.34 + 44);
-      ctx.font = compact ? '10px "Press Start 2P", monospace' : '14px "Press Start 2P", monospace';
-      ctx.fillStyle = '#93c5fd';
-      ctx.fillText('NEXT STOP: POKHARA LAKESIDE...', w / 2, h * 0.34 + 82);
-      ctx.textAlign = 'left';
-    }
+    if (this.stageTransitionTimer > 0) this.drawStageClearBanner(ctx, w, h, compact);
 
     if (this.stageIntroCutscene) {
       this.renderStageIntroCutscene(ctx, w, h, compact);
