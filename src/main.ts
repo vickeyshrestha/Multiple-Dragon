@@ -1652,57 +1652,126 @@ function renderCreditsScreen(onDone: () => void, skipLabel = 'SKIP ▶'): void {
 }
 
 let highScoresVisit = 0;
+/** a score row's fighter (the board stores the fighter's tag as the name) */
+function scoreHero(name: string): { portrait: string; color: string } | null {
+  const h = BRAWL_HEROES.find((x) => x.name === name.trim().toUpperCase());
+  return h ? { portrait: h.portrait, color: h.color } : null;
+}
+const fmtScore = (n: number): string => Math.max(0, Math.round(n)).toLocaleString('en-US');
+const fmtRunTime = (sec: number): string => {
+  const s = Math.max(0, Math.round(sec || 0));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+/**
+ * HIGH SCORES: the hall of fame on the menu's own backdrop. The top three stand on a podium as comic portrait panels
+ * (gold in the middle and raised, silver and bronze either side) whose scores count up; places 4-10 slide in as
+ * slanted bars like the menu's. Anyone who beat the game wears a crown.
+ */
 async function renderHighScoresScreen(): Promise<void> {
   clearPressEnterListener();
   // show the screen right away: on a slow network the fetch can take seconds (it used to look like a dead button)
   const visit = ++highScoresVisit;
-  overlay.innerHTML = `
-    <div class="panel">
-      <div class="arcade-title">HIGH SCORES</div>
-      <div class="subtitle">TOP PALACE &amp; LAKESIDE BRAWLERS</div>
-      <div class="leaderboard" style="margin-top:8px;">
-        <div class="lb-row" style="justify-content:center;"><span style="animation:pulseBlink 1.1s ease-in-out infinite;">LOADING SCORES...</span></div>
-      </div>
-      <div class="btn-row">
-        <button id="btn-scores-back" class="arcade-btn secondary">BACK TO MENU</button>
-      </div>
-    </div>
-  `;
-  document.getElementById('btn-scores-back')?.addEventListener('click', () => {
+  const back = () => {
     highScoresVisit++; // a late answer must not replace the menu
     renderMainMenuScreen();
-  });
+  };
+  const frame = (podium: string, list: string) => `
+    <div class="press-start-bg brawl-menu hs-board">
+      ${brawlBackdrop(true)}
+      <div class="brawl-menu-head hs-head">
+        <img class="brawl-menu-logo" src="/title-logo.webp" alt="Injured Dragons" />
+        <div class="hs-titles">
+          <div class="brawl-menu-title">HIGH SCORES</div>
+          <div class="hs-sub">HALL OF FAME &middot; TOP PALACE &amp; LAKESIDE BRAWLERS</div>
+        </div>
+      </div>
+      <div class="hs-body">
+        <div class="hs-podium">${podium}</div>
+        <div class="hs-list">${list}</div>
+      </div>
+      <div class="brawl-hints">
+        <button id="btn-scores-back" type="button" class="hs-back"><span>&#9664; BACK</span></button>
+        <span>${'ontouchstart' in window ? 'TAP BACK TO RETURN' : 'ESC / B BACK'}</span>
+      </div>
+    </div>`;
+  const podiumCard = (place: 1 | 2 | 3, r: HighScoreRow | null) => {
+    const hero = r ? scoreHero(r.player_name) : null;
+    const medal = ['', 'gold', 'silver', 'bronze'][place];
+    const label = ['', '1ST', '2ND', '3RD'][place];
+    return `
+      <div class="hs-card hs-${medal}" style="--d:${[0, 0.25, 0.1, 0.4][place]}s;${hero ? `--c:${hero.color};` : ''}">
+        <div class="hs-rank"><span>${label}</span></div>
+        ${r?.boss_defeated ? '<div class="hs-crown" title="Beat the game">&#9819;</div>' : ''}
+        <div class="hs-photo">${
+          hero ? `<img src="${hero.portrait}" alt="" />` : `<div class="hs-unknown">?</div>`
+        }</div>
+        <div class="hs-name">${r ? escapeHtml(r.player_name) : '???'}</div>
+        <div class="hs-score" ${r ? `data-count="${r.score}"` : ''}>${r ? '0' : '------'}</div>
+        <div class="hs-meta">${r ? `${r.ko_count} KO &middot; ${fmtRunTime(r.time_seconds)}${r.boss_defeated ? ' &middot; <b>CHAMPION</b>' : ''}` : 'BE THE FIRST LEGEND'}</div>
+      </div>`;
+  };
+  const podiumOf = (rows: HighScoreRow[]) => [2, 1, 3].map((pl) => podiumCard(pl as 1 | 2 | 3, rows[pl - 1] ?? null)).join('');
+  const listOf = (rows: HighScoreRow[]) =>
+    rows
+      .slice(3)
+      .map((r, k) => {
+        const hero = scoreHero(r.player_name);
+        return `
+        <div class="hs-row" style="--i:${k};${hero ? `--c:${hero.color};` : ''}">
+          <span class="hs-row-rank">${k + 4}</span>
+          <span class="hs-row-pic">${hero ? `<img src="${hero.portrait}" alt="" />` : ''}</span>
+          <span class="hs-row-name">${escapeHtml(r.player_name)}${r.boss_defeated ? ' <i class="hs-mini-crown">&#9819;</i>' : ''}</span>
+          <span class="hs-row-ko">${r.ko_count} KO</span>
+          <span class="hs-row-time">${fmtRunTime(r.time_seconds)}</span>
+          <span class="hs-row-score">${fmtScore(r.score)}</span>
+        </div>`;
+      })
+      .join('');
+
+  overlay.innerHTML = frame(
+    [2, 1, 3].map((pl) => `<div class="hs-card hs-${['', 'gold', 'silver', 'bronze'][pl]} hs-loading" style="--d:0s;"><div class="hs-photo"></div><div class="hs-name">&nbsp;</div><div class="hs-score">LOADING</div></div>`).join(''),
+    Array.from({ length: 4 }, (_, k) => `<div class="hs-row hs-loading" style="--i:${k};"><span></span></div>`).join('')
+  );
+  document.getElementById('btn-scores-back')?.addEventListener('click', back);
+  pressEnterListener = (e: KeyboardEvent) => {
+    if (e.code === 'Escape' || e.code === 'Backspace' || e.code === 'Enter' || e.code === 'KeyX') {
+      e.preventDefault();
+      back();
+    }
+  };
+  window.addEventListener('keydown', pressEnterListener);
+
   topScores = await persistence.fetchTopScores(10);
   if (visit !== highScoresVisit) return;
-  const rowsHtml =
-    topScores.length === 0
-      ? `<div class="lb-row"><span>-</span><span>NO SCORES YET</span><span>0</span><span>0 KO</span><span>--</span></div>`
-      : topScores
-          .map(
-            (r, idx) => `
-        <div class="lb-row">
-          <span>#${idx + 1}</span>
-          <span>${escapeHtml(r.player_name)}</span>
-          <span>${r.score}</span>
-          <span>${r.ko_count} KO</span>
-          <span>${r.boss_defeated ? 'WIN' : 'KO'}</span>
-        </div>`
-          )
-          .join('');
-
-  overlay.innerHTML = `
-    <div class="panel">
-      <div class="arcade-title">HIGH SCORES</div>
-      <div class="subtitle">TOP PALACE &amp; LAKESIDE BRAWLERS</div>
-      <div class="leaderboard" style="margin-top:8px;">
-        ${rowsHtml}
-      </div>
-      <div class="btn-row">
-        <button id="btn-scores-back" class="arcade-btn secondary">BACK TO MENU</button>
-      </div>
-    </div>
-  `;
-  document.getElementById('btn-scores-back')?.addEventListener('click', renderMainMenuScreen);
+  const board = overlay.querySelector('.hs-board');
+  if (!board) return;
+  const podiumEl = board.querySelector('.hs-podium');
+  const listEl = board.querySelector('.hs-list');
+  if (podiumEl) podiumEl.innerHTML = podiumOf(topScores);
+  if (listEl) {
+    listEl.innerHTML =
+      topScores.length > 3
+        ? listOf(topScores)
+        : `<div class="hs-empty">${topScores.length === 0 ? 'NO SCORES YET. GO MAKE HISTORY!' : 'MORE SPOTS OPEN ON THE BOARD!'}</div>`;
+  }
+  // the podium scores roll up like an arcade counter
+  const counters = Array.from(board.querySelectorAll<HTMLElement>('.hs-score[data-count]'));
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const t0 = performance.now();
+  const roll = (now: number) => {
+    if (visit !== highScoresVisit) return;
+    let busy = false;
+    for (const el of counters) {
+      const target = Number(el.dataset.count) || 0;
+      const delay = Number(el.closest<HTMLElement>('.hs-card')?.style.getPropertyValue('--d').replace('s', '')) || 0;
+      const k = still ? 1 : Math.min(1, Math.max(0, (now - t0 - (delay + 0.35) * 1000) / 1100));
+      el.textContent = fmtScore(target * (1 - Math.pow(1 - k, 3)));
+      if (k < 1) busy = true;
+    }
+    if (busy) requestAnimationFrame(roll);
+  };
+  requestAnimationFrame(roll);
 }
 
 let selectedFighter: FighterId = 'saroj';
