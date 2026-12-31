@@ -530,6 +530,13 @@ export class BeatEmUpEngine {
   private hazardOblivious = new Map<string, boolean>();
   private bhimDeferredWave: WaveZone | null = null;
   private hitStop = 0;
+  /**
+   * Final-KO cinematic: the last standing enemy of a batch goes down -> the camera pushes in on the fight (never
+   * cutting off a living hero), letterbox bars slide in and the KO plays out in slow motion. t counts real seconds.
+   */
+  private finalKo: { t: number; en: Enemy } | null = null;
+  private finalKoAlive: Enemy[] = [];
+  private static readonly FINAL_KO_DUR = 1.6;
   /** when the last full knockdown hit-stop fired (game seconds) */
   private lastKdStopAt = -9;
   private riverCrocs: ChitwanCroc[] = [];
@@ -2564,6 +2571,8 @@ export class BeatEmUpEngine {
     this.respawnDropPending = false;
     this.groundShakeTimer = 0;
     this.stageTransitionTimer = 0;
+    this.finalKo = null;
+    this.finalKoAlive = [];
     // First arrival (Stage 1) is always the Nepal Airlines A350; later arrivals are Yeti Airlines or Buddha Air
     const arrivalAirline: AirlineId = stage === 1 ? 'nepal_airlines_a350' : Math.random() < 0.5 ? 'yeti_airlines' : 'buddha_air';
     this.stageIntroCutscene =
@@ -3026,6 +3035,8 @@ export class BeatEmUpEngine {
     this.bossIntroPending = false;
     this.stageIntroCutscene = null;
     this.stageTransitionTimer = 0;
+    this.finalKo = null;
+    this.finalKoAlive = [];
     this.keys.clear();
     // The jet / run & gun stage brings its own 3D renderers: free the street stage's 3D scenery meanwhile (each one
     // is rebuilt at the next stage start). Holding both sets crashed Safari's GPU process on iPhones.
@@ -3626,10 +3637,17 @@ export class BeatEmUpEngine {
           return;
         }
         let simDt = dt * 1.3;
+        let timeK = 1;
         if (this.hitStop > 0) {
           this.hitStop = Math.max(0, this.hitStop - dt);
-          simDt *= 0.08; // brief impact freeze
+          timeK = 0.08; // brief impact freeze
         }
+        if (this.finalKo && !this.shmup) {
+          this.finalKo.t += dt;
+          if (this.finalKo.t >= BeatEmUpEngine.FINAL_KO_DUR) this.finalKo = null;
+          else timeK = Math.min(timeK, this.finalKoTimeScale(this.finalKo.t));
+        }
+        simDt *= timeK;
         this.syncKiranTaunt();
         if (this.tauntFreeze > 0) {
           // Kiran's pre-boss beckon: everyone else on screen holds still for a beat while he taunts
@@ -3637,6 +3655,7 @@ export class BeatEmUpEngine {
           for (const { p } of this.getAllPlayerEntries()) if (p.tauntT) p.tauntT = Math.max(0, p.tauntT - simDt);
         } else {
           this.update(simDt);
+          if (!this.shmup) this.watchFinalKo();
         }
         if (!this.running) return; // the run is over, or a story is being told
       }
@@ -3648,6 +3667,103 @@ export class BeatEmUpEngine {
       console.error('Game loop error:', err);
     }
     this.rafId = requestAnimationFrame((nextTs) => this.loop(nextTs));
+  }
+
+  /** game-speed factor during the final-KO cinematic: 22 % while the body flies, then back to full speed */
+  private finalKoTimeScale(t: number): number {
+    if (t < 0.95) return 0.22;
+    const k = Math.min(1, (t - 0.95) / (BeatEmUpEngine.FINAL_KO_DUR - 0.95));
+    return 0.22 + 0.78 * k * k * (3 - 2 * k);
+  }
+
+  /** after each update: did the last standing enemy of a batch just go down? */
+  private watchFinalKo(): void {
+    const alive = this.enemies.filter((e) => e.hp > 0);
+    const before = this.finalKoAlive;
+    this.finalKoAlive = alive;
+    if (alive.length > 0 || before.length === 0 || this.finalKo) return;
+    if (this.bossCutscene || this.stageIntroCutscene || this.bhimDeferredWave || this.gunnerPending > 0) return;
+    if (!this.waves.some((w) => w.spawned && !w.cleared)) return; // (not a batch fight)
+    const fallen = before.filter((e) => e.hp <= 0);
+    if (fallen.length === 0) return; // they walked off / despawned instead of being beaten
+    const focus = fallen.find((e) => this.isBossType(e.type)) ?? fallen[fallen.length - 1];
+    this.finalKo = { t: 0, en: focus }; // (the camera follows the body as it flies)
+    this.sound.playWhoosh();
+    this.sound.playSlam(); // a deep thud under the hit
+  }
+
+  /**
+   * The camera for the final-KO cinematic: how far it has pushed in (eases in over 0.22 s, holds, eases out) and the
+   * part of the screen it shows. The shot frames the fallen enemy and every living hero; the zoom never goes so far
+   * that a hero would leave the screen (so in multiplayer it pushes in less, or not at all).
+   */
+  private finalKoCamera(): { zoom: number; x0: number; y0: number; amount: number } | null {
+    const ko = this.finalKo;
+    if (!ko || this.shmup) return null;
+    const t = ko.t, T = BeatEmUpEngine.FINAL_KO_DUR;
+    const inK = Math.min(1, t / 0.22);
+    const outK = t > 1.0 ? Math.min(1, (t - 1.0) / (T - 1.0)) : 0;
+    const amount = (1 - Math.pow(1 - inK, 3)) * (1 - outK * outK * (3 - 2 * outK));
+    if (amount <= 0.001) return null;
+    const W = this.viewW, H = this.viewH;
+    const clampX = (x: number): number => Math.max(0, Math.min(W, x));
+    const clampY = (y: number): number => Math.max(0, Math.min(H, y));
+    const fx = ko.en.x - this.cameraX, fy = ko.en.z + ko.en.yOffset * 0.6 - this.cameraY;
+    let bx0 = clampX(fx - 90), bx1 = clampX(fx + 90), by0 = clampY(fy - 190), by1 = clampY(fy + 40);
+    for (const { p } of this.getAllPlayerEntries()) {
+      if (p.lives <= 0) continue;
+      const px = p.x - this.cameraX, py = p.z - this.cameraY;
+      bx0 = Math.min(bx0, clampX(px - 80));
+      bx1 = Math.max(bx1, clampX(px + 80));
+      by0 = Math.min(by0, clampY(py - 230 + p.yOffset));
+      by1 = Math.max(by1, clampY(py + 30));
+    }
+    const maxZoom = this.isMobilePortrait ? 1.3 : 1.45;
+    const fit = Math.min(W / Math.max(1, (bx1 - bx0) * 1.12), H / Math.max(1, (by1 - by0) * 1.12));
+    const target = Math.max(1, Math.min(maxZoom, fit));
+    const zoom = 1 + (target - 1) * amount;
+    if (zoom <= 1.001) return { zoom: 1, x0: 0, y0: 0, amount };
+    const ww = W / zoom, wh = H / zoom;
+    // aim between the fallen enemy and the middle of the whole shot
+    const cx = ((bx0 + bx1) / 2) * 0.6 + fx * 0.4;
+    const cy = ((by0 + by1) / 2) * 0.7 + (fy - 90) * 0.3;
+    let x0 = Math.max(0, Math.min(W - ww, cx - ww / 2));
+    let y0 = Math.max(0, Math.min(H - wh, cy - wh / 2));
+    // keep the whole shot inside the zoomed view (it always fits: the zoom was chosen for that)
+    x0 = Math.min(x0, bx0); x0 = Math.max(x0, bx1 - ww);
+    y0 = Math.min(y0, by0); y0 = Math.max(y0, by1 - wh);
+    x0 = Math.max(0, Math.min(W - ww, x0));
+    y0 = Math.max(0, Math.min(H - wh, y0));
+    return { zoom, x0, y0, amount };
+  }
+
+  /**
+   * The final KO's screen shake, timed in real seconds (the slow motion doesn't stretch it): a hard jolt on the hit,
+   * then fast jitter that dies away over 0.4 s.
+   */
+  private finalKoShake(): { x: number; y: number } | null {
+    const ko = this.finalKo;
+    if (!ko || ko.t > 0.4) return null;
+    const k = 1 - ko.t / 0.4;
+    const amp = (this.isMobilePortrait ? 9 : 14) * k * k;
+    const f = ko.t * 60;
+    return { x: Math.sin(f * 2.9) * amp * (0.6 + Math.random() * 0.4), y: Math.cos(f * 3.7) * amp * 0.7 * (0.6 + Math.random() * 0.4) };
+  }
+
+  /** letterbox bars and a dark vignette while the final-KO cinematic runs */
+  private drawFinalKoFrame(amount: number): void {
+    const ctx = this.ctx, W = this.viewW, H = this.viewH;
+    ctx.save();
+    const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.72);
+    vg.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vg.addColorStop(1, `rgba(0, 0, 0, ${0.5 * amount})`);
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, W, H);
+    const bar = Math.round(H * 0.085 * amount);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, bar);
+    ctx.fillRect(0, H - bar, W, bar);
+    ctx.restore();
   }
 
   private handlePickupPress(p: Player = this.player): boolean {
@@ -14209,6 +14325,13 @@ export class BeatEmUpEngine {
       this.endingHills3d = null;
     }
     ctx.save();
+    const koCam = this.finalKoCamera();
+    if (koCam) {
+      ctx.scale(koCam.zoom, koCam.zoom);
+      ctx.translate(-koCam.x0, -koCam.y0);
+    }
+    const koShake = this.finalKoShake();
+    if (koShake) ctx.translate(koShake.x, koShake.y);
     if (this.screenShake > 0) {
       ctx.translate((Math.random() - 0.5) * this.screenShake, (Math.random() - 0.5) * this.screenShake);
     }
@@ -14944,6 +15067,7 @@ export class BeatEmUpEngine {
     }
 
     ctx.restore();
+    if (koCam) this.drawFinalKoFrame(koCam.amount);
     this.drawArcadeHud();
     this.drawKtmHazardWarning();
     if (this.dragon || this.dragonShards.length) this.drawCrystalDragonOverlay();
