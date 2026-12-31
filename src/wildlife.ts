@@ -62,6 +62,8 @@ const PX_PER_M = 66;
 /** draw the dashed territory circles under predators (off: the territories are invisible) */
 const SHOW_TERRITORY_RINGS = false;
 const FADE = 0.22;
+/** seconds a predator may spend on screen: then, unless beaten, it gives up and runs off the left of the screen */
+export const ANIMAL_ON_SCREEN_MAX = 10;
 
 interface Anim {
   clip: WildClip;
@@ -94,6 +96,8 @@ interface Body {
   rear?: number;
   /** height above the ground (m) while it jumps down out of its wagon */
   drop?: number;
+  /** seconds it has spent on screen (see ANIMAL_ON_SCREEN_MAX) */
+  shown?: number;
   /** last frame's motion, for steering */
   mx: number;
   mz: number;
@@ -504,6 +508,18 @@ export class Wildlife {
       l.timer = 4;
       l.exitDir = l.x >= zone.shellFrom.x ? 1 : -1;
       this.host.sound.growl(l.sp);
+    }
+    // ten seconds on screen and it has had enough: it runs off the left (never in the middle of a strike)
+    if (l.state !== 'leave' && l.state !== 'dead' && this.onScreen(l.x, -40)) {
+      l.shown = (l.shown ?? 0) + dt;
+      const striking = l.state === 'pounce' || l.state === 'maul' || l.state === 'ram' || l.state === 'freed';
+      if (l.shown >= ANIMAL_ON_SCREEN_MAX && !striking) {
+        l.state = 'leave';
+        l.target = null;
+        l.timer = 4;
+        l.exitDir = -1;
+        this.host.sound.snarl(l.sp);
+      }
     }
     if (zone.cutoff && l.state !== 'leave' && l.state !== 'dead') {
       l.state = 'leave';

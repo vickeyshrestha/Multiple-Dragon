@@ -11,10 +11,12 @@ export interface ChitwanRhino {
   x: number;
   z: number;
   facing: 1 | -1;
-  state: 'docile' | 'telegraph' | 'charging' | 'strike' | 'cooldown';
+  state: 'docile' | 'telegraph' | 'charging' | 'strike' | 'cooldown' | 'leave';
   timer: number;
   patrolDir: 1 | -1;
   animTime: number;
+  /** seconds on screen (after ANIMAL_ON_SCREEN_MAX it ambles off the left of the screen) */
+  shown?: number;
 }
 
 export interface ChitwanCroc {

@@ -13,6 +13,7 @@
  */
 import type { Enemy, Player } from './types';
 import { drawWild3D, warmSpecies, wildModelReady, type PetSpecies, type WildClip } from './wildlife3d';
+import { ANIMAL_ON_SCREEN_MAX } from './wildlife';
 
 const FORE = 0.42;
 /** Saroj's standing height at depth 1 (STANDARD_HUMAN_HEIGHT) */
@@ -92,6 +93,8 @@ interface Pet {
   restT: number;
   voiceCd: number;
   exitDir: 1 | -1;
+  /** seconds on screen since it got out (see ANIMAL_ON_SCREEN_MAX) */
+  shown?: number;
 }
 
 /** a cartoon hand with its index finger pointing down, the fingertip at (0, 0), about 38 px tall */
@@ -269,6 +272,14 @@ export class StreetPets {
       p.voiceCd -= dt;
       if (p.cageBroke > 0) p.cageBroke += dt;
       const def = PETS[p.sp];
+      // out of its cage for ten seconds on screen: off it goes, out the left of the screen
+      if (p.state !== 'caged' && p.state !== 'leave' && this.onScreen(p.x, -40)) {
+        p.shown = (p.shown ?? 0) + dt;
+        if (p.shown >= ANIMAL_ON_SCREEN_MAX && p.state !== 'bite') {
+          this.leave(p);
+          p.exitDir = -1;
+        }
+      }
       const x0 = p.x;
       const z0 = p.z;
       switch (p.state) {

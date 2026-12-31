@@ -41,7 +41,7 @@ import { consumeGpuReset, gpuStats, resetCanvasCaches } from './canvasReset';
 import { guardFrame, guardGpuReset, guardOn, guardReadout, guardRunClosed, guardStageStart } from './memoryGuard';
 import { releaseSectionArt } from './sectionMemory';
 import { drawHeli3D, drawHeliGroundShadow, ensureHeliModel, heliModelFailed, heliModelReady, type HeliDrawResult } from './heli3d';
-import { Wildlife, type WildZone } from './wildlife';
+import { ANIMAL_ON_SCREEN_MAX, Wildlife, type WildZone } from './wildlife';
 import { drawWindLeaf, ensureWindLeaves, windLeafKinds, windLeavesPending, windLeavesReady } from './windLeaves';
 import { drawWild3D, speciesSettled, warmSpecies, wildModelsSettled } from './wildlife3d';
 import { warmStageVehicles } from './warm3d';
@@ -9495,11 +9495,27 @@ export class BeatEmUpEngine {
   }
 
   private updateRhinos(dt: number): void {
+    // (gone once it has trotted off the left of the screen)
+    this.rhinos = this.rhinos.filter((r) => r.state !== 'leave' || r.x > this.cameraX - 260);
     const players = this.getAllPlayerEntries()
       .map((e) => e.p)
       .filter((pl) => pl.lives > 0);
     for (const r of this.rhinos) {
       r.animTime += dt;
+      // ten seconds on screen and it trots off the left of the screen (not in the middle of a charge)
+      const inView = r.x > this.cameraX + 40 && r.x < this.cameraX + this.viewW - 40;
+      if (r.state !== 'leave' && inView) {
+        r.shown = (r.shown ?? 0) + dt;
+        if (r.shown >= ANIMAL_ON_SCREEN_MAX && (r.state === 'docile' || r.state === 'cooldown')) {
+          r.state = 'leave';
+          this.spawnSpark(r.x, r.z - 80, 'SNORT!', '#f97316');
+        }
+      }
+      if (r.state === 'leave') {
+        r.facing = -1;
+        r.x -= 230 * dt;
+        continue;
+      }
       if (r.state === 'docile') {
         r.x += r.patrolDir * 48 * dt;
         r.facing = r.patrolDir;
