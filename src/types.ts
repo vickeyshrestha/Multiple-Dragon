@@ -159,6 +159,8 @@ export interface Fighter {
 }
 
 export interface Player extends Fighter {
+  /** lost a life while Boss Vickey laughs: held off-screen (hidden, untouchable) for this many seconds before the respawn drop */
+  respawnWait?: number;
   state: PlayerState;
   lives: number;
   score: number;

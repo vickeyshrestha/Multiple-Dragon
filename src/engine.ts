@@ -534,9 +534,24 @@ export class BeatEmUpEngine {
    * Final-KO cinematic: the last standing enemy of a batch goes down -> the camera pushes in on the fight (never
    * cutting off a living hero), letterbox bars slide in and the KO plays out in slow motion. t counts real seconds.
    */
-  private finalKo: { t: number; en: Enemy } | null = null;
+  private finalKo: { t: number; en: Enemy; cheer: string; theme: number } | null = null;
   private finalKoAlive: Enemy[] = [];
   private static readonly FINAL_KO_DUR = 3.1;
+  /** one of these is shouted across the screen on each final KO */
+  private static readonly FINAL_KO_CHEERS = [
+    'AWESOME!!!', 'GO DRAGONS!!!', 'KNOCKOUT!!', 'BABAAL!!!', 'JHYAPPA!!', 'LIGHTS OUT!', 'FLAWLESS!', 'SMASHED!!',
+    'TOO EASY!', 'OUTTA HERE!', 'BRUTAL!!', 'UNSTOPPABLE!', 'DHAMAKA!!', 'K.O.!!', 'BOOYAH!', 'COWABUNGA, DAI!',
+    'UNREAL!', 'SENSATIONAL!', 'DOMINATION!', 'CLUTCH!', 'GODLIKE!', 'CLEAN!', 'AWESOME, MAN!', 'OBLITERATED!',
+    'CRUSHED!', 'DEVASTATED!', 'SUPREME!', 'RADICAL!!', 'TOTALLY TUBULAR!', 'NO MERCY!', 'PERFECT!', 'MAXIMUM!',
+  ];
+  /** 90s arcade lettering themes for the cheer (gradient top/middle/bottom, rim, hard drop shadow, optional glow) */
+  private static readonly FINAL_KO_THEMES: { a: string; b: string; c: string; rim: string; shadow: string; glow?: string; shine: boolean }[] = [
+    { a: '#e0f2fe', b: '#ffffff', c: '#1e3a8a', rim: '#ec4899', shadow: '#1e1b4b', shine: true }, // chrome
+    { a: '#fef08a', b: '#f97316', c: '#b91c1c', rim: '#450a0a', shadow: '#000000', shine: true }, // fire
+    { a: '#f0abfc', b: '#e879f9', c: '#22d3ee', rim: '#581c87', shadow: '#0c0a3e', glow: '#f0abfc', shine: false }, // neon synthwave
+    { a: '#fbcfe8', b: '#ec4899', c: '#7e22ce', rim: '#fde047', shadow: '#3b0764', shine: true }, // bubblegum
+    { a: '#fef9c3', b: '#facc15', c: '#a16207', rim: '#422006', shadow: '#000000', shine: true }, // gold
+  ];
   /** real seconds the final KO stays in full slow motion (then it eases back over the rest of FINAL_KO_DUR) */
   private static readonly FINAL_KO_SLOW = 2.45;
   /** when the last full knockdown hit-stop fired (game seconds) */
@@ -3691,7 +3706,7 @@ export class BeatEmUpEngine {
     const fallen = before.filter((e) => e.hp <= 0);
     if (fallen.length === 0) return; // they walked off / despawned instead of being beaten
     const focus = fallen.find((e) => this.isBossType(e.type)) ?? fallen[fallen.length - 1];
-    this.finalKo = { t: 0, en: focus }; // (the camera follows the body as it flies)
+    this.finalKo = { t: 0, en: focus, cheer: BeatEmUpEngine.FINAL_KO_CHEERS[Math.floor(Math.random() * BeatEmUpEngine.FINAL_KO_CHEERS.length)], theme: Math.floor(Math.random() * BeatEmUpEngine.FINAL_KO_THEMES.length) }; // (the camera follows the body as it flies)
     this.sound.playWhoosh();
     this.sound.playSlam(); // a deep thud under the hit
   }
@@ -3756,7 +3771,8 @@ export class BeatEmUpEngine {
   }
 
   /** letterbox bars and a dark vignette while the final-KO cinematic runs */
-  private drawFinalKoFrame(amount: number): void {
+  private drawFinalKoFrame(cam: { zoom: number; x0: number; y0: number; amount: number }): void {
+    const amount = cam.amount;
     const ctx = this.ctx, W = this.viewW, H = this.viewH;
     ctx.save();
     const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.72);
@@ -3768,46 +3784,162 @@ export class BeatEmUpEngine {
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, W, bar);
     ctx.fillRect(0, H - bar, W, bar);
-    // K.O.! in the comic-turtle lettering: small, just under the top bar (clear of the fight), letters slam in one by one
-    const t = this.finalKo?.t ?? 0;
-    const size = Math.round((this.isMobilePortrait ? 40 : 58) * Math.min(1.2, Math.max(0.7, W / 1100)));
-    const letters = ['K', '.', 'O', '.', '!'];
-    ctx.font = `${size}px "Bangers", Impact, "Arial Black", sans-serif`;
+    // a random cheer in the comic-turtle lettering, solid, up on the side of the screen away from the final blow
+    const ko = this.finalKo;
+    if (!ko) {
+      ctx.restore();
+      return;
+    }
+    const t = ko.t;
+    const toScreenX = (wx: number): number => (wx - this.cameraX - cam.x0) * cam.zoom;
+    let hitter: Player | null = null;
+    let best = Infinity;
+    for (const { p } of this.getAllPlayerEntries()) {
+      if (p.lives <= 0) continue;
+      const d = Math.abs(p.x - ko.en.x) + Math.abs(p.z - ko.en.z);
+      if (d < best) { best = d; hitter = p; }
+    }
+    const actionX = hitter ? (toScreenX(hitter.x) + toScreenX(ko.en.x)) / 2 : toScreenX(ko.en.x);
+    const leftSide = actionX > W / 2; // the action is on the right: shout from the left, and the other way round
+    const letters = [...ko.cheer];
+    let size = Math.round((this.isMobilePortrait ? 38 : 56) * Math.min(1.2, Math.max(0.7, W / 1100)));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
-    const widths = letters.map((ch) => ctx.measureText(ch).width + size * 0.06);
-    let x = W / 2 - widths.reduce((a, b) => a + b, 0) / 2;
-    const y = bar + size * 0.72;
+    const measure = (): number[] => {
+      ctx.font = `${size}px "Bangers", Impact, "Arial Black", sans-serif`;
+      return letters.map((ch) => ctx.measureText(ch).width + size * 0.05);
+    };
+    let widths = measure();
+    const room = W * 0.44;
+    const total0 = widths.reduce((a, b) => a + b, 0);
+    if (total0 > room) {
+      size = Math.max(18, Math.floor((size * room) / total0));
+      widths = measure();
+    }
+    const total = widths.reduce((a, b) => a + b, 0);
+    const margin = W * 0.04;
+    let x = leftSide ? margin : W - margin - total;
+    const y = bar + size * 0.85;
+    const th = BeatEmUpEngine.FINAL_KO_THEMES[ko.theme] ?? BeatEmUpEngine.FINAL_KO_THEMES[0];
+    const dir = leftSide ? -1 : 1; // letters fly in from the nearer screen edge
+    const wordX0 = x;
+    const exitT = BeatEmUpEngine.FINAL_KO_SLOW + 0.05;
+    const easeBack = (k: number): number => 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);
+    // a jagged 90s starburst punches in behind the word
+    {
+      const bk = Math.min(1, Math.max(0, (t - 0.02) / 0.22));
+      const out = t > exitT ? Math.min(1, (t - exitT) / 0.35) : 0;
+      if (bk > 0 && out < 1) {
+        const sc = easeBack(bk) * (1 - out);
+        const bx = wordX0 + total / 2, by = y;
+        const rx = (total / 2 + size * 0.55) * sc, ry = size * 1.0 * sc;
+        const spikes = 16;
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.rotate(-0.05 + Math.sin(this.elapsed * 1.5) * 0.02);
+        for (const [k, fill] of [[1, th.shadow], [0.8, th.c]] as const) {
+          ctx.beginPath();
+          for (let j = 0; j < spikes * 2; j++) {
+            const a = (j / (spikes * 2)) * Math.PI * 2;
+            const r = j % 2 === 0 ? 1 : 0.72 + 0.08 * Math.sin(j * 2.3);
+            const px = Math.cos(a) * rx * r * k, py = Math.sin(a) * ry * r * k;
+            if (j === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.globalAlpha = (k === 1 ? 0.92 : 0.55) * Math.min(1, amount * 2);
+          ctx.fillStyle = fill;
+          ctx.fill();
+          if (k === 1) {
+            ctx.lineWidth = Math.max(2, size * 0.06);
+            ctx.strokeStyle = th.rim;
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+    }
+    const nLetters = letters.length;
+    const landedAll = 0.05 + nLetters * 0.05 + 0.2;
+    const sweepK = (t - landedAll) / 0.45; // a shine sweeps across once every letter has landed
     letters.forEach((ch, i) => {
       const cw = widths[i];
       x += cw;
-      const lt = t - 0.04 - i * 0.07;
-      if (lt <= 0) return;
-      const pop = lt < 0.12 ? 2.2 - 1.2 * (lt / 0.12) : 1 + Math.sin(lt * 22) * Math.exp(-lt * 7) * 0.18;
-      const tilt = (i % 2 === 0 ? -1 : 1) * 0.09 + Math.sin(this.elapsed * 6 + i) * 0.025;
+      const lt = t - 0.05 - i * 0.05;
+      if (lt <= 0 || ch === ' ') return;
+      const FLY = 0.2;
+      let offX = 0, offY = 0, spin = 0, pop: number;
+      if (lt < FLY) {
+        const k = lt / FLY;
+        const e = 1 - Math.pow(1 - k, 3);
+        offX = dir * W * 0.28 * (1 - e);
+        offY = -size * 1.6 * (1 - e) - Math.sin(k * Math.PI) * size * 0.6;
+        spin = dir * (1 - e) * 2.6;
+        pop = 0.45 + 0.85 * e;
+      } else {
+        const st = lt - FLY;
+        pop = 1 + 0.3 * Math.exp(-st * 13) * Math.cos(st * 32);
+      }
+      let alpha = Math.min(1, amount * 2) * Math.min(1, lt / 0.06);
+      const ex = t > exitT ? Math.min(1, Math.max(0, (t - exitT - i * 0.03) / 0.4)) : 0;
+      if (ex > 0) {
+        offY -= size * 2.6 * ex * ex;
+        spin += dir * -ex * 0.8;
+        alpha *= 1 - ex;
+      }
+      if (alpha <= 0.01) return;
+      const tilt = (i % 2 === 0 ? -1 : 1) * 0.08 + Math.sin(this.elapsed * 6 + i) * 0.025 + spin;
       ctx.save();
-      ctx.globalAlpha = Math.min(1, amount * 1.4) * Math.min(1, lt / 0.06);
-      ctx.translate(x - cw / 2, y + Math.sin(this.elapsed * 7 + i * 1.3) * 2);
+      ctx.globalAlpha = alpha;
+      ctx.translate(x - cw / 2 + offX, y + offY + Math.sin(this.elapsed * 7 + i * 1.3) * 2);
       ctx.rotate(tilt);
+      ctx.transform(1, 0, -0.18, 1, 0, 0); // the 90s forward slant
       ctx.scale(pop, pop);
+      // hard offset drop shadow, then a thick black outline and the coloured rim
+      ctx.fillStyle = th.shadow;
+      ctx.strokeStyle = th.shadow;
       ctx.lineWidth = size * 0.16;
+      ctx.strokeText(ch, size * 0.09, size * 0.09);
+      ctx.fillText(ch, size * 0.09, size * 0.09);
+      ctx.lineWidth = size * 0.15;
       ctx.strokeStyle = '#000';
-      ctx.strokeText(ch, 0, size * 0.05);
       ctx.strokeText(ch, 0, 0);
-      ctx.lineWidth = size * 0.06;
-      ctx.strokeStyle = ch === 'K' || ch === 'O' ? '#a3e635' : '#7c2d12';
+      ctx.lineWidth = size * 0.065;
+      ctx.strokeStyle = th.rim;
       ctx.strokeText(ch, 0, 0);
       const g = ctx.createLinearGradient(0, -size * 0.45, 0, size * 0.45);
-      if (ch === 'K' || ch === 'O') {
-        g.addColorStop(0, '#d9f99d');
-        g.addColorStop(1, '#3f8f1a');
-      } else {
-        g.addColorStop(0, '#fde047');
-        g.addColorStop(1, '#ea580c');
+      g.addColorStop(0, th.a);
+      g.addColorStop(0.5, th.b);
+      g.addColorStop(0.52, th.c);
+      g.addColorStop(1, th.b);
+      if (th.glow) {
+        ctx.shadowColor = th.glow;
+        ctx.shadowBlur = size * 0.35;
       }
       ctx.fillStyle = g;
       ctx.fillText(ch, 0, 0);
+      ctx.shadowBlur = 0;
+      if (th.shine) {
+        // a thin white shine stripe across the letter
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(-size, -size * 0.2, size * 2, size * 0.07);
+        ctx.clip();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.fillText(ch, 0, 0);
+        ctx.restore();
+      }
+      // white flash as the letter slams down, and the shine sweeping across the word
+      const flash = lt >= FLY && lt < FLY + 0.12 ? 1 - (lt - FLY) / 0.12 : 0;
+      const sweepX = wordX0 - size + (total + size * 2) * sweepK;
+      const sweep = sweepK > 0 && sweepK < 1 ? Math.max(0, 1 - Math.abs(x - cw / 2 - sweepX) / (size * 0.7)) : 0;
+      const white = Math.max(flash * 0.9, sweep * 0.75);
+      if (white > 0.01) {
+        ctx.globalAlpha = alpha * white;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(ch, 0, 0);
+      }
       ctx.restore();
     });
     ctx.restore();
@@ -7004,6 +7136,15 @@ export class BeatEmUpEngine {
     gpInput: GamepadInput | null = null,
     slot?: ExtraPlayerSlot
   ): void {
+    if ((p.respawnWait ?? 0) > 0) {
+      // waiting above the screen until Boss Vickey has finished laughing, then the usual respawn drop
+      p.respawnWait = Math.max(0, (p.respawnWait ?? 0) - dt);
+      p.yOffset = -560;
+      p.vy = p.respawnWait > 0 ? 0 : 180;
+      p.vx = 0;
+      p.invulnTimer = Math.max(p.invulnTimer, 2.8);
+      if (p.respawnWait > 0) return;
+    }
     const activeFighter = slot ? slot.fighter : isP2 ? this.p2Fighter : this.selectedFighter;
     const isSarojOrKiranWalk = p.state === 'walk' && (activeFighter === 'saroj' || activeFighter === 'kiran' || activeFighter === 'khukuri');
     if (!isSarojOrKiranWalk) {
@@ -7595,7 +7736,7 @@ export class BeatEmUpEngine {
 
       p.attackHitIds.add(en.id);
       if (this.vickeyUntouchable(en)) {
-        // taunting / whistling Vickey: the blow just glances off
+        // taunting / whistling / laughing Vickey: the blow just glances off
         this.spawnSpark((p.x + en.x) / 2, en.z - 120, 'NO EFFECT!', '#94a3b8');
         continue;
       }
@@ -9674,6 +9815,9 @@ export class BeatEmUpEngine {
       else if (isP2) this.p2RespawnDropPending = true;
       else this.respawnDropPending = true;
       this.spawnSpark(p.x, p.z - 130, `${p.lives} LIVES LEFT`, '#facc15');
+      // Boss Vickey is laughing at them: the hero drops back in only once his victory laugh is over
+      const laughLeft = Math.max(0, ...this.enemies.filter((e) => e.type === 'vickey' && e.hp > 0 && e.state === 'laugh').map((e) => e.stateTimer));
+      if (laughLeft > 0) p.respawnWait = laughLeft;
     } else {
       this.startSlotContinue(p);
     }
@@ -10669,9 +10813,9 @@ export class BeatEmUpEngine {
     return en.type === 'vickey' && (this.currentStage === 1 || this.currentStage === 3);
   }
 
-  /** taunting / whistling Vickey can't be hurt */
+  /** taunting / whistling / laughing Vickey can't be hurt */
   private vickeyUntouchable(en: Enemy): boolean {
-    return this.isKtmVickey(en) && (en.state === 'taunt' || en.state === 'whistle');
+    return this.isKtmVickey(en) && (en.state === 'taunt' || en.state === 'whistle' || en.state === 'laugh');
   }
 
   /**
@@ -15114,7 +15258,7 @@ export class BeatEmUpEngine {
     }
 
     ctx.restore();
-    if (koCam) this.drawFinalKoFrame(koCam.amount);
+    if (koCam) this.drawFinalKoFrame(koCam);
     this.drawArcadeHud();
     this.drawKtmHazardWarning();
     if (this.dragon || this.dragonShards.length) this.drawCrystalDragonOverlay();
@@ -17046,7 +17190,7 @@ export class BeatEmUpEngine {
       tauntT: p.tauntT ?? 0,
     });
     const img = this.sprites.getClean(fname);
-    if (!img) return;
+    if (!img || (p.respawnWait ?? 0) > 0) return; // (held off-screen until Boss Vickey stops laughing)
 
     const ds = this.getDepthScale(p.z);
     const refFrame =

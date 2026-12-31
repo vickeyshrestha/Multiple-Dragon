@@ -1,7 +1,6 @@
 /**
  * Gibberish "voices" for talking characters (Star Fox-style squad chatter): each hero always has the same voice, in
- * the radio box and in the cutscene conversations; Mahanayak and the giant monster have their own. Vickey speaks
- * without a voice (his lines are text only).
+ * the radio box and in the cutscene conversations; Boss Vickey, Mahanayak and the giant monster have their own.
  */
 const R = '/audio/radio/';
 /** hero voices by fighter id */
@@ -16,7 +15,7 @@ const NAME_VOICE: Array<[RegExp, string | null]> = [
   [/^MANOJ\b/, HERO_VOICE.striker],
   [/^KIRAN\b/, HERO_VOICE.kiran],
   [/^ABHAS\b/, HERO_VOICE.khukuri],
-  [/VICKEY/, null], // Boss Vickey (clone / twin): no voice
+  [/VICKEY/, `${R}vickey.mp3`], // Boss Vickey (clone / twin): angry gibberish in the conversations (no voice lines in the fights)
   [/MAHANAYAK|RAJESH/, `${R}mahanayak.mp3`],
   [/GIANT MONSTER/, `${R}monster.mp3`],
 ];
