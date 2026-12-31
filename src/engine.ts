@@ -7,6 +7,7 @@ import { dragonModelSettled } from './crystalDragon3d';
 import { ufoModelSettled } from './ufo3d';
 import { tankModelSettled } from './tank3d';
 import { policeTruckSettled } from './policeTruck3d';
+import { POLICE_ARRIVE, policeGear, policeRoll, policeSpot, policeSteer } from './policeDrive';
 import { machineModelSettled } from './heavyMachine3d';
 import { heliModelSettled } from './heli3d';
 import { getGraphicsSettings, isIPhone, isMaxFeatureOn, applyGraphicsPreset, updateGraphicsSettings, setMaxFeature, MAX_FEATURE_LABELS, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
@@ -63,6 +64,7 @@ import { ensureGunnerSprites, getGunnerCombatFrame, getGunnerWalkFrame, GUNNER_P
 /** Which side the head is on in each lying K.O. frame as drawn unflipped: 1 = right, -1 = left. */
 /** Final Stage: plays (from the top) for each Quesadilla dialogue line, cut the moment another line shows */
 const QUESADILLA_VOICE = '/audio/voice/quesadilla_voice.mp3';
+const CANNON_FIRE = '/audio/sfx/cannon_fire.m4a';
 /** ?diag=1 in the URL: on-screen GPU / audio health readout (phones have no console) */
 const DIAG = typeof location !== 'undefined' && /[?&]diag=1/.test(location.search);
 const STAGE_LOAD_TITLE: Record<number, string> = { 1: 'STAGE 1-1', 2: 'STAGE 2-1', 3: 'STAGE 3-1', 4: 'STAGE 4', 5: 'FINAL STAGE' };
@@ -2471,6 +2473,7 @@ export class BeatEmUpEngine {
     if (stage === 5) ensurePoliceTruckModel(); // Nepal Police ally in the first Quesadilla fight
     warmStageVehicles(stage); // ...and draw each once off screen when loaded: no hitch when it first rolls in
     if (stage === 5) this.sound.warmVoices([QUESADILLA_VOICE]);
+    if (stage === 2 || stage === 5) this.sound.warmVoices([CANNON_FIRE]); // (the allies' first shot must not come late)
     setSoftShadowsByDefault(stage === 5); // open snowfield daylight: feathered silhouette shadows
     this.sound.warmVoices(['/audio/voice/airstrike.mp3', ALIEN_EXTRACT_VOICE]);
     ensureUfoModel(); // live 3D UFO (boss abductions, epilogues, cave extraction, true ending)
@@ -5808,7 +5811,7 @@ export class BeatEmUpEngine {
             this.tankState.fireTimer = 10.0;
             this.tankState.muzzleFlash = 1.0;
             this.tankState.smokeTimer = 1.6;
-            this.sound.playSlam();
+            this.sound.playCannonFire();
             const m3 = this.pokharaTankMuzzle;
             const tankBarrelWorldX = m3 ? m3.x : tankCenterX + this.tankState.facing * 106;
             const tankBarrelWorldY = m3 ? m3.y : this.laneTop - 16 - 64;
@@ -10588,6 +10591,7 @@ export class BeatEmUpEngine {
     aimYaw: number;
     wheelSpin: number;
     speed: number;
+    gear: 1 | -1;
     tx: number;
     tz: number;
     waitT: number;
@@ -10635,11 +10639,10 @@ export class BeatEmUpEngine {
     const maxX = this.cameraX + this.viewW - L * 0.55;
     const q = this.enemies.find((e) => e.type === 'quesadilla1');
     // keep some distance from Quesadilla so the shots read, but roam the whole width
-    let x = minX + Math.random() * Math.max(10, maxX - minX);
-    if (q && Math.abs(x - q.x) < L * 0.6) x = q.x + (x < q.x ? -1 : 1) * L * 0.6;
-    a.tx = Math.max(minX, Math.min(maxX, x));
+    a.tx = policeSpot(a.x, minX, maxX, q ? q.x : null, L * 0.6, Math.random);
     const b = this.getWalkableBounds(a.tx);
     a.tz = b.minY + 18 + Math.random() * Math.max(10, (b.maxY - b.minY) * 0.42);
+    a.gear = policeGear(a.heading, a.tx - a.x, (a.tz - a.z) * POLICE_DEPTH_K);
   }
 
   private updatePoliceAlly(dt: number): void {
@@ -10661,6 +10664,7 @@ export class BeatEmUpEngine {
         aimYaw: 0,
         wheelSpin: 0,
         speed: 300,
+        gear: 1,
         tx: 0,
         tz: 0,
         waitT: 0,
@@ -10696,7 +10700,7 @@ export class BeatEmUpEngine {
         a.shot.hit = true;
         const tq = this.enemies.find((e) => e.type === 'quesadilla1');
         this.spawnBlast(1, a.shot.x1, a.shot.y1, 0.75);
-        this.sound.playTankShellBoom();
+        this.sound.playTankShellBoom(0.35); // (under the cannon's own thunder)
         if (tq && tq.hp > 0 && Math.abs(tq.x - a.shot.x1) < 140) {
           const dmg = Math.max(1, Math.round(tq.maxHp * 0.025));
           tq.hp = Math.max(1, tq.hp - dmg);
@@ -10713,7 +10717,7 @@ export class BeatEmUpEngine {
       if (!this.policeStomp) a.phase = 'parked';
     }
     if (a.phase === 'parked') {
-      a.speed = Math.max(0, a.speed - 400 * dt);
+      a.speed = Math.sign(a.speed) * Math.max(0, Math.abs(a.speed) - 400 * dt);
       a.x += Math.cos(a.heading) * a.speed * dt;
       a.z += (Math.sin(a.heading) * a.speed * dt) / POLICE_DEPTH_K;
       a.wheelSpin += (a.speed * dt) / Math.max(1, this.policeLenPx(a.z) * 0.1);
@@ -10735,15 +10739,9 @@ export class BeatEmUpEngine {
       const dxT = a.tx - a.x;
       const dzT = (a.tz - a.z) * POLICE_DEPTH_K;
       const dist = Math.hypot(dxT, dzT);
-      let want = 0;
-      if (!stomping && a.waitT <= 0 && dist > 14) {
-        want = Math.min(a.phase === 'enter' ? 300 : 175, 60 + dist * 1.4);
-        const desired = Math.atan2(dzT, dxT);
-        let dh = desired - a.heading;
-        while (dh > Math.PI) dh -= Math.PI * 2;
-        while (dh < -Math.PI) dh += Math.PI * 2;
-        a.heading += Math.max(-1.9 * dt, Math.min(1.9 * dt, dh));
-        if (Math.abs(dh) > 1.2) want *= 0.45; // tight turn: crawl round it
+      const driving = !stomping && a.waitT <= 0 && dist > POLICE_ARRIVE;
+      if (driving) {
+        policeSteer(a, dxT, dzT, a.phase === 'enter' ? 300 : 175, dt);
       } else if (!stomping) {
         if (a.phase === 'enter') {
           a.phase = 'fight';
@@ -10753,7 +10751,7 @@ export class BeatEmUpEngine {
         a.waitT -= dt;
         if (a.waitT <= 0) this.pickPoliceTarget(a);
       }
-      a.speed += (want - a.speed) * Math.min(1, dt * (want < a.speed ? 4 : 2));
+      if (!driving) policeRoll(a, 0, dt);
       a.x += Math.cos(a.heading) * a.speed * dt;
       a.z += (Math.sin(a.heading) * a.speed * dt) / POLICE_DEPTH_K;
       const b = this.getWalkableBounds(a.x);
@@ -10773,7 +10771,7 @@ export class BeatEmUpEngine {
             a.fireT = 5;
             a.recoil = 1;
             a.shot = { x0: a.muzzleWX || a.x, y0: a.muzzleY || a.z - 120, x1: q.x, y1: q.z - 80 + q.yOffset, t: 0, hit: false };
-            this.sound.playTankShellBoom();
+            this.sound.playCannonFire();
             const R = Math.random;
             for (let i = 0; i < 3; i++) {
               this.pushBlast({ k: BFX.SMOKE, x: a.shot.x0, y: a.shot.y0, vx: (R() - 0.5) * 40, vy: -30 - R() * 30, life: 0.8 + R() * 0.4, size: 12 + R() * 10, c: 1, grow: 0.8 });
@@ -10960,7 +10958,7 @@ export class BeatEmUpEngine {
       flash: a.flash,
       char: a.phase === 'wreck' ? Math.min(1, 0.45 + a.t / 1.5) : a.phase === 'launched' ? 0.3 : 0,
       noTurret: !alive,
-      vibY: alive && a.phase !== 'parked' && a.speed > 20 ? Math.sin(this.realClock() * 40) * 0.6 : 0,
+      vibY: alive && a.phase !== 'parked' && Math.abs(a.speed) > 20 ? Math.sin(this.realClock() * 40) * 0.6 : 0,
     });
     if (!res.ok) return;
     if (alive) {

@@ -35,6 +35,7 @@ const SFX = {
   cat: '/audio/sfx/cat.mp3',
   metal: '/audio/sfx/metal_hit.mp3',
   shotgun: '/audio/sfx/shotgun_blast.mp3',
+  cannon: '/audio/sfx/cannon_fire.m4a',
 } as const;
 /** recorded one-shots that start with dead air (or a soft whoosh) before the hit: played from the attack */
 const AudioEngineTrim = new Set<string>([...Object.values(SFX).filter((u) => u !== SFX.rain), '/audio/go_speech.mp3']);
@@ -642,6 +643,7 @@ export class SoundEngine {
       SFX.dog,
       SFX.cat,
       SFX.shotgun,
+      SFX.cannon,
       SFX.metal,
       '/audio/police2.mp3',
       '/audio/vickey_whistle.mp3',
@@ -1781,20 +1783,25 @@ export class SoundEngine {
     o.stop(now + 0.1);
   }
 
+  /** the allies' guns (the tank of stage 2-1, the police truck of stage 5): a recorded cannon shot */
+  playCannonFire(): void {
+    this.playSfxBuffer(SFX.cannon, 0.8);
+  }
+
   /** Tank cannon round detonating: crack + deep boom + debris hiss. */
-  playTankShellBoom(): void {
+  playTankShellBoom(vol = 1): void {
     const ctx = this.ensureCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
-    this.sfxNoise(now, 0.1, 'highpass', 1400, 0.7, 0.5, 0.001);
-    this.sfxNoise(now, 1.1, 'lowpass', 300, 0.7, 0.85, 0.004);
-    this.sfxNoise(now + 0.05, 0.8, 'bandpass', 2400, 0.8, 0.12, 0.05);
+    this.sfxNoise(now, 0.1, 'highpass', 1400, 0.7, 0.5 * vol, 0.001);
+    this.sfxNoise(now, 1.1, 'lowpass', 300, 0.7, 0.85 * vol, 0.004);
+    this.sfxNoise(now + 0.05, 0.8, 'bandpass', 2400, 0.8, 0.12 * vol, 0.05);
     const o = ctx.createOscillator();
     const g = ctx.createGain();
     o.type = 'sine';
     o.frequency.setValueAtTime(90, now);
     o.frequency.exponentialRampToValueAtTime(28, now + 0.7);
-    g.gain.setValueAtTime(0.7, now);
+    g.gain.setValueAtTime(0.7 * vol, now);
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.8);
     o.connect(g);
     g.connect(ctx.destination);
