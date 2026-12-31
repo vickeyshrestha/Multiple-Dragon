@@ -379,11 +379,25 @@ function showHomeScreenHint(): void {
   box.id = 'home-screen-hint';
   box.className = 'home-screen-hint';
   box.setAttribute('role', 'dialog');
+  const STEP_IMG_H = [244, 411, 272, 305, 293]; // (the pictures are 440 wide: keeps their room before they load)
+  const steps: [string, string][] = [
+    ['TAP THE <b>PAGE MENU</b> BUTTON ON THE LEFT OF THE ADDRESS BAR, AT THE BOTTOM OF SAFARI.', 'TAP THE PAGE MENU BUTTON'],
+    ['IN THE MENU, TAP <b>SHARE</b>.', 'TAP SHARE'],
+    ['TAP <b>VIEW MORE</b> AT THE BOTTOM RIGHT TO SEE THE REST OF THE OPTIONS.', 'TAP VIEW MORE'],
+    ['SCROLL DOWN AND TAP <b>ADD TO HOME SCREEN</b>.', 'TAP ADD TO HOME SCREEN'],
+    ['LEAVE <b>OPEN AS WEB APP</b> ON AND TAP <b>ADD</b>. THEN OPEN <b>INJURED DRAGONS</b> FROM ITS NEW ICON ON YOUR HOME SCREEN.', 'TAP ADD'],
+  ];
+  // iPhones get the picture guide (the pictures load only when this opens); others get the short text
+  const body = isIPhone()
+    ? '<ol class="home-screen-hint-steps">' +
+      steps.map(([text, alt], i) => `<li><div class="home-screen-hint-step"><span class="home-screen-hint-num">${i + 1}</span><span>${text}</span></div><img src="/guide/ios_step${i + 1}.webp" alt="${alt}" width="440" height="${STEP_IMG_H[i]}"></li>`).join('') +
+      '</ol>'
+    : '<p>1. TAP <b>SHARE</b> <span class="home-screen-hint-share">⬆</span> (OR <b>•••</b> THEN SHARE)<br>2. TAP <b>ADD TO HOME SCREEN</b><br>3. OPEN <b>INJURED DRAGONS</b> FROM THAT ICON</p>';
   box.innerHTML =
     '<div class="home-screen-hint-card">' +
     '<div class="home-screen-hint-title">PLAY FULLSCREEN</div>' +
     '<p>SAFARI ON IPHONE DOES NOT LET A GAME FILL THE SCREEN. ADD IT TO THE HOME SCREEN INSTEAD:</p>' +
-    '<p>1. TAP <b>SHARE</b> <span class="home-screen-hint-share">⬆</span> (OR <b>•••</b> THEN SHARE)<br>2. TAP <b>ADD TO HOME SCREEN</b><br>3. OPEN <b>INJURED DRAGONS</b> FROM THAT ICON</p>' +
+    body +
     '<p class="home-screen-hint-note">IT OPENS WITH NO SAFARI BARS. ITS SAVES ARE SEPARATE FROM THE SAFARI ONES.</p>' +
     '<button type="button" class="arcade-btn secondary">GOT IT</button>' +
     '</div>';

@@ -534,10 +534,23 @@ export class BeatEmUpEngine {
    * Final-KO cinematic: the last standing enemy of a batch goes down -> the camera pushes in on the fight (never
    * cutting off a living hero), letterbox bars slide in and the KO plays out in slow motion. t counts real seconds.
    */
-  private finalKo: { t: number; en: Enemy; cheer: string; theme: number } | null = null;
+  private finalKo: { t: number; en: Enemy; cheer: string; theme: number; order: number[]; spot: number; scale: number } | null = null;
   private finalKoAlive: Enemy[] = [];
+  /** the next KO's cheer, picked ahead so its announcer line is already loaded when it comes */
+  private nextCheer = Math.floor(Math.random() * BeatEmUpEngine.FINAL_KO_CHEERS.length);
+  /** the announcer line for a cheer: public/audio/cheer/<the words in lower case, joined by _>.mp3 */
+  private static cheerVoiceUrl(cheer: string): string {
+    return `/audio/cheer/${cheer.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')}.mp3`;
+  }
   private static readonly FINAL_KO_DUR = 3.1;
   /** one of these is shouted across the screen on each final KO */
+  /** where the cheer may stand, as fractions of the screen (its centre): mostly the middle, clear of the fighters */
+  private static readonly FINAL_KO_SPOTS: [number, number][] = [
+    [0.5, 0.3], [0.5, 0.42], [0.38, 0.3], [0.62, 0.3], [0.4, 0.45], [0.6, 0.45], [0.3, 0.38], [0.7, 0.38],
+    [0.5, 0.86], [0.38, 0.86], [0.62, 0.86], [0.5, 0.12], [0.36, 0.12], [0.64, 0.12],
+    [0.5, 0.22], [0.34, 0.22], [0.66, 0.22], [0.26, 0.5], [0.74, 0.5], [0.5, 0.58], [0.3, 0.62], [0.7, 0.62],
+    [0.26, 0.84], [0.74, 0.84], [0.22, 0.26], [0.78, 0.26], [0.5, 0.72], [0.2, 0.7], [0.8, 0.7], [0.24, 0.12], [0.76, 0.12],
+  ];
   private static readonly FINAL_KO_CHEERS = [
     'AWESOME!!!', 'GO DRAGONS!!!', 'KNOCKOUT!!', 'BABAAL!!!', 'JHYAPPA!!', 'LIGHTS OUT!', 'FLAWLESS!', 'SMASHED!!',
     'TOO EASY!', 'OUTTA HERE!', 'BRUTAL!!', 'UNSTOPPABLE!', 'DHAMAKA!!', 'K.O.!!', 'BOOYAH!', 'COWABUNGA, DAI!',
@@ -2665,6 +2678,7 @@ export class BeatEmUpEngine {
     this.elevViewAscent = 0;
     if (this.currentStage === 3) preloadStage3ElevAssets();
     void document.fonts?.load('48px "Bangers"').catch(() => undefined); // (K.O.! and the stage-clear banner)
+    this.sound.preloadAnnouncer(BeatEmUpEngine.cheerVoiceUrl(BeatEmUpEngine.FINAL_KO_CHEERS[this.nextCheer]));
     this.stage3Elevator = {
       mode: 'none',
       timer: 0,
@@ -3706,7 +3720,13 @@ export class BeatEmUpEngine {
     const fallen = before.filter((e) => e.hp <= 0);
     if (fallen.length === 0) return; // they walked off / despawned instead of being beaten
     const focus = fallen.find((e) => this.isBossType(e.type)) ?? fallen[fallen.length - 1];
-    this.finalKo = { t: 0, en: focus, cheer: BeatEmUpEngine.FINAL_KO_CHEERS[Math.floor(Math.random() * BeatEmUpEngine.FINAL_KO_CHEERS.length)], theme: Math.floor(Math.random() * BeatEmUpEngine.FINAL_KO_THEMES.length) }; // (the camera follows the body as it flies)
+    const cheerAt = this.nextCheer;
+    this.nextCheer = Math.floor(Math.random() * BeatEmUpEngine.FINAL_KO_CHEERS.length);
+    // the spots in a random order that still leans to the middle (the list is sorted middle-first)
+    const order = BeatEmUpEngine.FINAL_KO_SPOTS.map((_, i) => ({ i, k: Math.random() + i * 0.06 })).sort((a, b) => a.k - b.k).map((o) => o.i);
+    this.finalKo = { t: 0, en: focus, cheer: BeatEmUpEngine.FINAL_KO_CHEERS[cheerAt], theme: Math.floor(Math.random() * BeatEmUpEngine.FINAL_KO_THEMES.length), order, spot: -1, scale: 1 };
+    this.sound.playAnnouncer(BeatEmUpEngine.cheerVoiceUrl(BeatEmUpEngine.FINAL_KO_CHEERS[cheerAt]));
+    this.sound.preloadAnnouncer(BeatEmUpEngine.cheerVoiceUrl(BeatEmUpEngine.FINAL_KO_CHEERS[this.nextCheer])); // (the camera follows the body as it flies)
     this.sound.playWhoosh();
     this.sound.playSlam(); // a deep thud under the hit
   }
@@ -3716,14 +3736,15 @@ export class BeatEmUpEngine {
    * part of the screen it shows. The shot frames the fallen enemy and every living hero; the zoom never goes so far
    * that a hero would leave the screen (so in multiplayer it pushes in less, or not at all).
    */
-  private finalKoCamera(): { zoom: number; x0: number; y0: number; amount: number } | null {
+  /** (full: the shot as it is once fully pushed in, whatever the moment) */
+  private finalKoCamera(full = false): { zoom: number; x0: number; y0: number; amount: number } | null {
     const ko = this.finalKo;
     if (!ko || this.shmup) return null;
     const t = ko.t, T = BeatEmUpEngine.FINAL_KO_DUR;
     const inK = Math.min(1, t / 0.22);
     const holdEnd = BeatEmUpEngine.FINAL_KO_SLOW + 0.05;
     const outK = t > holdEnd ? Math.min(1, (t - holdEnd) / (T - holdEnd)) : 0;
-    const amount = (1 - Math.pow(1 - inK, 3)) * (1 - outK * outK * (3 - 2 * outK));
+    const amount = full ? 1 : (1 - Math.pow(1 - inK, 3)) * (1 - outK * outK * (3 - 2 * outK));
     if (amount <= 0.001) return null;
     const W = this.viewW, H = this.viewH;
     const clampX = (x: number): number => Math.max(0, Math.min(W, x));
@@ -3791,7 +3812,6 @@ export class BeatEmUpEngine {
       return;
     }
     const t = ko.t;
-    const toScreenX = (wx: number): number => (wx - this.cameraX - cam.x0) * cam.zoom;
     let hitter: Player | null = null;
     let best = Infinity;
     for (const { p } of this.getAllPlayerEntries()) {
@@ -3799,8 +3819,10 @@ export class BeatEmUpEngine {
       const d = Math.abs(p.x - ko.en.x) + Math.abs(p.z - ko.en.z);
       if (d < best) { best = d; hitter = p; }
     }
-    const actionX = hitter ? (toScreenX(hitter.x) + toScreenX(ko.en.x)) / 2 : toScreenX(ko.en.x);
-    const leftSide = actionX > W / 2; // the action is on the right: shout from the left, and the other way round
+    // the fighters are measured in the fully pushed-in shot, so the word's spot doesn't hop as the camera moves in
+    const shot = this.finalKoCamera(true) ?? cam;
+    const shotX = (wx: number): number => (wx - this.cameraX - shot.x0) * shot.zoom;
+    const shotY = (wy: number): number => (wy - this.cameraY - shot.y0) * shot.zoom;
     const letters = [...ko.cheer];
     let size = Math.round((this.isMobilePortrait ? 38 : 56) * Math.min(1.2, Math.max(0.7, W / 1100)));
     ctx.textAlign = 'center';
@@ -3817,12 +3839,73 @@ export class BeatEmUpEngine {
       size = Math.max(18, Math.floor((size * room) / total0));
       widths = measure();
     }
-    const total = widths.reduce((a, b) => a + b, 0);
+    let total = widths.reduce((a, b) => a + b, 0);
+    // where it goes: a random spot near the middle of the screen that keeps clear of the hitter and the one going down
+    const fighters: [number, number, number, number][] = [];
+    {
+      // the one going down: from where it is now (maybe high in the air) to the ground, and a bit along its flight
+      const fx = ko.en.x, fz = ko.en.z, air = Math.min(0, ko.en.yOffset), ahead = Math.sign(ko.en.vx) * 150;
+      fighters.push([shotX(fx - 110 + Math.min(0, ahead)), shotY(fz + air - 220), shotX(fx + 110 + Math.max(0, ahead)), shotY(fz + 40)]);
+      if (hitter) fighters.push([shotX(hitter.x - 80), shotY(hitter.z - 230 + hitter.yOffset), shotX(hitter.x + 80), shotY(hitter.z + 30)]);
+      // and the HUD: P1's panel up on the left and the row of player tags along the top
+      fighters.push([0, 0, W * 0.36, H * 0.17], [0, 0, W, H * 0.075]);
+    }
     const margin = W * 0.04;
-    let x = leftSide ? margin : W - margin - total;
-    const y = bar + size * 0.85;
+    const geom = (k: number) => {
+      const boxW = (total + size * 1.2) * k, boxH = size * 2.1 * k; // the word with its starburst
+      const minCx = margin + boxW / 2, maxCx = Math.max(minCx, W - margin - boxW / 2);
+      const minCy = bar + boxH / 2 + 4, maxCy = Math.max(minCy, H - bar - boxH / 2 - 4);
+      const at = (i: number): [number, number] => {
+        const [u, v] = BeatEmUpEngine.FINAL_KO_SPOTS[i];
+        return [Math.max(minCx, Math.min(maxCx, W * u)), Math.max(minCy, Math.min(maxCy, H * v))];
+      };
+      const overlap = (i: number): number => {
+        const [cx, cy] = at(i);
+        let o = 0;
+        for (const [x0, y0, x1, y1] of fighters) {
+          const ox = Math.min(cx + boxW / 2, x1) - Math.max(cx - boxW / 2, x0);
+          const oy = Math.min(cy + boxH / 2, y1) - Math.max(cy - boxH / 2, y0);
+          if (ox > 0 && oy > 0) o += ox * oy;
+        }
+        return o / (boxW * boxH);
+      };
+      return { at, overlap };
+    };
+    // keep the spot while it stays (nearly) clear; else the first clear spot in this KO's random order, and if the
+    // fighters leave no room at full size, a smaller word
+    if (ko.spot < 0 || geom(ko.scale).overlap(ko.spot) > 0.04) {
+      let pick = ko.order[0], pickK = 1, least = Infinity;
+      search: for (const k of [1, 0.82, 0.66]) {
+        const g = geom(k);
+        for (const i of ko.order) {
+          const o = g.overlap(i);
+          if (o <= 0.03) {
+            pick = i;
+            pickK = k;
+            least = 0;
+            break search;
+          }
+          if (o < least - 0.02) {
+            least = o;
+            pick = i;
+            pickK = k;
+          }
+        }
+      }
+      ko.spot = pick;
+      ko.scale = pickK;
+    }
+    if (ko.scale < 1) {
+      size = Math.max(16, Math.round(size * ko.scale));
+      widths = measure();
+    }
+    const spotAt = geom(ko.scale).at;
+    total = widths.reduce((a, b) => a + b, 0);
+    const [spotX, spotY] = spotAt(ko.spot);
+    let x = spotX - total / 2;
+    const y = spotY;
     const th = BeatEmUpEngine.FINAL_KO_THEMES[ko.theme] ?? BeatEmUpEngine.FINAL_KO_THEMES[0];
-    const dir = leftSide ? -1 : 1; // letters fly in from the nearer screen edge
+    const dir = spotX < W / 2 ? -1 : 1; // letters fly in from the nearer screen edge
     const wordX0 = x;
     const exitT = BeatEmUpEngine.FINAL_KO_SLOW + 0.05;
     const easeBack = (k: number): number => 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);

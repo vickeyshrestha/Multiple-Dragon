@@ -206,8 +206,10 @@ body.in-game .pc-fs-btn.apple-touch {
 
 .home-screen-hint-card {
   max-width: 420px;
-  max-height: 100%;
+  max-height: calc(100dvh - 32px);
   overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   padding: 16px 18px;
   border: 2px solid #facc15;
   border-radius: 10px;
@@ -239,6 +241,44 @@ body.in-game .pc-fs-btn.apple-touch {
   font-family: -apple-system, system-ui, sans-serif;
   font-size: 13px;
   color: #60a5fa;
+}
+
+.home-screen-hint-steps {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+}
+
+.home-screen-hint-steps li {
+  margin: 0 0 14px;
+}
+
+.home-screen-hint-step {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin-bottom: 6px;
+}
+
+.home-screen-hint-num {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #facc15;
+  color: #120a1c;
+  font-size: 10px;
+}
+
+.home-screen-hint-steps img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid rgba(250, 204, 21, 0.4);
 }
 
 .home-screen-hint-note {
