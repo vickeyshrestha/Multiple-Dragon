@@ -17,7 +17,7 @@ import { chickenModelReady, drawChicken3D, ensureChickenModel, type ChickenKind 
 import { dragonModelReady, ensureDragonModel, renderDragon, unprojectDragonPoint, type DragonAnim, type DragonFrame } from './crystalDragon3d';
 import { ensureWindTree } from './windTree';
 import { brandLabel, ControllerBrand, detectControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
-import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank, HD_GOON, hdGoonFrame, hdGoonPoseScale, SAROJ_ATTACK_DUR, SAROJ_LAND_T, SAROJ_MOVES, sarojFrameAt, sarojFrameStart, type SarojMove, MANOJ_BICYCLE_DUR, manojMoveFor, manojJuggleBall, KIRAN_KICK_DUR, KIRAN_TAUNT_SHORT, kiranMoveFor, ABHAS_KICK_DUR, ABHAS_ARC_DUR, abhasMoveFor, VICKEY_HD_SCALE, vickeyHdFrame, VICKEY_WHISTLE_DUR, VICKEY_TAUNT_DUR, VICKEY_LAUGH_DUR } from './sprites';
+import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank, HD_GOON, hdGoonFrame, hdGoonPoseScale, SAROJ_ATTACK_DUR, SAROJ_LAND_T, SAROJ_MOVES, sarojFrameAt, sarojFrameStart, type SarojMove, MANOJ_BICYCLE_DUR, manojMoveFor, manojJuggleBall, KIRAN_KICK_DUR, KIRAN_TAUNT_SHORT, kiranMoveFor, ABHAS_KICK_DUR, ABHAS_ARC_DUR, abhasMoveFor, VICKEY_HD_SCALE, vickeyHdFrame, VICKEY_WHISTLE_DUR, VICKEY_TAUNT_DUR, VICKEY_LAUGH_DUR, IDLE_EXTRA_START } from './sprites';
 import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
 import { getPalaceLayer, PALACE_X } from './palace';
 import { pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, renderPokharaBackdrop, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
@@ -536,8 +536,66 @@ export class BeatEmUpEngine {
    * Final-KO cinematic: the last standing enemy of a batch goes down -> the camera pushes in on the fight (never
    * cutting off a living hero), letterbox bars slide in and the KO plays out in slow motion. t counts real seconds.
    */
-  private finalKo: { t: number; en: Enemy; cheer: string; theme: number; order: number[]; spot: number; scale: number } | null = null;
+  private finalKo: { t: number; en: Enemy; cheer: string; theme: number; order: number[]; spot: number; scale: number; celebrated?: boolean } | null = null;
   private finalKoAlive: Enemy[] = [];
+  /**
+   * After the final-KO slow motion the heroes celebrate (a victory pose or a taunt) as the last part of the cinematic:
+   * the letterbox stays, nobody can be moved until it is over, and any predator on screen runs off to the left.
+   */
+  private koCelebrate: { t: number; dur: number; posed: Set<Player> } | null = null;
+  private static readonly KO_CELEBRATE_DUR = 2.8;
+  /** the final-KO cinematic is running (the slow motion or the celebration after it): the heroes take no input */
+  private heroesInCinematic(): boolean {
+    return !this.shmup && (!!this.finalKo || !!this.koCelebrate);
+  }
+  private startKoCelebration(): void {
+    this.koCelebrate = { t: 0, dur: BeatEmUpEngine.KO_CELEBRATE_DUR, posed: new Set() };
+    this.wildlife.scatterPredators();
+  }
+  /** each hero strikes a pose as soon as he is standing free (one still landing his hit or a jump joins in after) */
+  private updateKoCelebration(dt: number): void {
+    const c = this.koCelebrate;
+    if (!c) return;
+    // a cutscene or the stage's end takes over: the celebration just stops
+    if (this.bossCutscene || this.stageIntroCutscene || this.ufoAbduction || this.stageTransitionTimer > 0 || this.shmup) {
+      this.endKoCelebration();
+      return;
+    }
+    c.t += dt;
+    if (c.t >= c.dur) {
+      this.endKoCelebration();
+      return;
+    }
+    if (c.t > c.dur - 0.45) return; // (too late to start a pose)
+    for (const { p, fighter } of this.getAllPlayerEntries()) {
+      if (p.lives <= 0 || c.posed.has(p) || p.yOffset !== 0 || !['idle', 'walk'].includes(p.state)) continue;
+      c.posed.add(p);
+      p.vx = 0;
+      // (Saroj has no taunt, only a look round: he always celebrates)
+      if (fighter === 'saroj' || Math.random() < 0.5) {
+        p.state = 'victory';
+        p.animTime = 0;
+      } else {
+        // the taunt / showboat: his idle extra (Kiran's and Abhas's taunt, Manoj's ball juggling)
+        p.state = 'idle';
+        p.idleFor = IDLE_EXTRA_START + 0.01;
+      }
+    }
+  }
+  private endKoCelebration(): void {
+    const c = this.koCelebrate;
+    if (!c) return;
+    this.koCelebrate = null;
+    for (const p of c.posed) {
+      if (p.state === 'victory') p.state = 'idle';
+      p.idleFor = 0;
+    }
+  }
+  /** how far the letterbox bars are in during the celebration (they slide out over its last 0.35 s) */
+  private koCelebrateBars(): number {
+    const c = this.koCelebrate;
+    return c ? Math.max(0, Math.min(1, (c.dur - c.t) / 0.35)) : 0;
+  }
   /** the stage just started: shout its line once the heroes take control */
   private stageShoutArmed = false;
   /**
@@ -2640,6 +2698,7 @@ export class BeatEmUpEngine {
     this.stageTransitionTimer = 0;
     this.finalKo = null;
     this.finalKoAlive = [];
+    this.koCelebrate = null;
     // First arrival (Stage 1) is always the Nepal Airlines A350; later arrivals are Yeti Airlines or Buddha Air
     const arrivalAirline: AirlineId = stage === 1 ? 'nepal_airlines_a350' : Math.random() < 0.5 ? 'yeti_airlines' : 'buddha_air';
     this.stageIntroCutscene =
@@ -3110,6 +3169,7 @@ export class BeatEmUpEngine {
     this.stageTransitionTimer = 0;
     this.finalKo = null;
     this.finalKoAlive = [];
+    this.koCelebrate = null;
     this.keys.clear();
     // The jet / run & gun stage brings its own 3D renderers: free the street stage's 3D scenery meanwhile (each one
     // is rebuilt at the next stage start). Holding both sets crashed Safari's GPU process on iPhones.
@@ -3718,9 +3778,15 @@ export class BeatEmUpEngine {
         }
         if (this.finalKo && !this.shmup) {
           this.finalKo.t += dt;
+          // the slow motion is over: the heroes celebrate while the camera eases back out (a boss gets his own outro)
+          if (!this.finalKo.celebrated && this.finalKo.t >= BeatEmUpEngine.FINAL_KO_SLOW + 0.05) {
+            this.finalKo.celebrated = true;
+            if (!this.isBossType(this.finalKo.en.type)) this.startKoCelebration();
+          }
           if (this.finalKo.t >= BeatEmUpEngine.FINAL_KO_DUR) this.finalKo = null;
           else timeK = Math.min(timeK, this.finalKoTimeScale(this.finalKo.t));
         }
+        this.updateKoCelebration(dt);
         simDt *= timeK;
         this.syncKiranTaunt();
         if (this.tauntFreeze > 0) {
@@ -3772,6 +3838,7 @@ export class BeatEmUpEngine {
     this.sound.preloadAnnouncer(BeatEmUpEngine.cheerVoiceUrl(BeatEmUpEngine.FINAL_KO_CHEERS[this.nextCheer])); // (the camera follows the body as it flies)
     this.sound.playWhoosh();
     this.sound.playSlam(); // a deep thud under the hit
+    this.wildlife.scatterPredators(); // (no threat is left on screen for the cinematic)
   }
 
   /**
@@ -3844,7 +3911,7 @@ export class BeatEmUpEngine {
     vg.addColorStop(1, `rgba(0, 0, 0, ${0.5 * amount})`);
     ctx.fillStyle = vg;
     ctx.fillRect(0, 0, W, H);
-    const bar = Math.round(H * 0.085 * amount);
+    const bar = Math.round(H * 0.085 * Math.max(amount, this.koCelebrateBars())); // (held through the celebration)
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, W, bar);
     ctx.fillRect(0, H - bar, W, bar);
@@ -4013,6 +4080,7 @@ export class BeatEmUpEngine {
   }
 
   private handleKickPress(p: Player = this.player): void {
+    if (this.heroesInCinematic()) return; // (the final-KO cinematic: no control until it is over)
     if (['hurt', 'falling', 'down', 'recovery', 'special'].includes(p.state)) return;
     this.endWakeGrace(p);
     const fighter = this.getAllPlayerEntries().find((e) => e.p === p)?.fighter ?? this.selectedFighter;
@@ -4134,6 +4202,7 @@ export class BeatEmUpEngine {
   }
 
   private handleAttackPress(p: Player = this.player): void {
+    if (this.heroesInCinematic()) return; // (the final-KO cinematic: no control until it is over)
     if (['hurt', 'falling', 'down', 'recovery', 'special'].includes(p.state)) return;
     this.endWakeGrace(p);
 
@@ -4216,6 +4285,7 @@ export class BeatEmUpEngine {
   }
 
   private handleJumpPress(p: Player = this.player): void {
+    if (this.heroesInCinematic()) return; // (the final-KO cinematic: no control until it is over)
     if (['hurt', 'falling', 'down', 'recovery', 'special'].includes(p.state)) return;
     const isAttacking = ['punch1', 'punch2', 'punch3', 'kick'].includes(p.state);
     const inPunchCancel = isAttacking && p.stateTimer <= 0.12;
@@ -4234,6 +4304,7 @@ export class BeatEmUpEngine {
   }
 
   private handleSpecialPress(p: Player = this.player): void {
+    if (this.heroesInCinematic()) return; // (the final-KO cinematic: no control until it is over)
     if (this.currentStage === 5 && (this.stage5CavePhase === 'cave_fight' || this.enemies.some((e) => e.type === 'broccoli'))) {
       this.noBackupBannerTimer = 2.4;
       this.sound.playWhoosh();
@@ -7286,6 +7357,7 @@ export class BeatEmUpEngine {
     // Movement (frozen while waiting for boss intro walk-up)
     const canMove =
       !this.bossIntroPending &&
+      !this.heroesInCinematic() &&
       (['idle', 'walk'].includes(p.state) || (p.yOffset < 0 && !['hurt', 'falling'].includes(p.state)));
     if (this.bossIntroPending && p.yOffset === 0) {
       p.state = 'idle';
@@ -15278,7 +15350,7 @@ export class BeatEmUpEngine {
     }
 
     ctx.restore();
-    if (koCam) this.drawFinalKoFrame(koCam);
+    if (koCam || this.koCelebrate) this.drawFinalKoFrame(koCam ?? { zoom: 1, x0: 0, y0: 0, amount: 0 });
     this.drawArcadeHud();
     this.drawKtmHazardWarning();
     if (this.dragon || this.dragonShards.length) this.drawCrystalDragonOverlay();

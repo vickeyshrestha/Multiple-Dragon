@@ -1145,6 +1145,19 @@ export class Wildlife {
   }
 
   /** the animals enemies may swing at / shy away from (the global 25% rule, streetPets.EnemyAnimalReactions) */
+  /** the fight's final KO: every predator still about gives up and runs off the left of the screen */
+  scatterPredators(): void {
+    for (const l of this.leopards) {
+      if (l.state === 'leave' || l.state === 'dead') continue;
+      l.state = 'leave';
+      l.target = null;
+      l.timer = 4;
+      l.exitDir = -1;
+      l.rear = 0;
+      if (this.onScreen(l.x, 0)) this.host.sound.snarl(l.sp);
+    }
+  }
+
   targets(): Array<{ id: string; x: number; z: number; hit(fromX: number): void }> {
     const out: Array<{ id: string; x: number; z: number; hit(fromX: number): void }> = [];
     for (const l of this.leopards) {
