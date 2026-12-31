@@ -26,7 +26,7 @@ import { IronStalker } from './ironStalker';
 import { acquireTankRig, drawTank3D, ensureTankModel, releaseTankRig, tankModelReady, type TankRig } from './tank3d';
 import { drawPoliceTruck3D, ensurePoliceTruckModel, getPoliceTruckPortrait, POLICE_DEPTH_K, POLICE_ROOF_H, POLICE_TOTAL_H, policeTruckReady, releasePoliceTruckRenderer } from './policeTruck3d';
 import { drawMachine3D, ensureMachineModel, MACHINE_DEPTH_K, machineModelReady, releaseMachineRenderer, type MachineKind } from './heavyMachine3d';
-import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
+import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop, preloadStage3ElevAssets } from './stage3Assets';
 import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, preloadChitwanPaddy, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
 import { STOMP_LANDS, STOMP_REST, STOMP_WARNING, stompHits } from './quesadillaStomp';
 import { FIRE_AT, FIRE_BREATH_TIME, FIRE_END, FIRE_H, FIRE_W, fireBreathFrame } from './quesadillaFire';
@@ -2637,6 +2637,7 @@ export class BeatEmUpEngine {
     if (stage === 1 || stage === 2 || stage === 3 || stage === 5) void ensureGunnerSprites(); // 3D mercenary shotgunner // bake the temple monkey frames (~1 s, once per session)
     this.stage3Phase = 'street';
     this.elevViewAscent = 0;
+    if (this.currentStage === 3) preloadStage3ElevAssets();
     this.stage3Elevator = {
       mode: 'none',
       timer: 0,
@@ -7995,12 +7996,12 @@ export class BeatEmUpEngine {
           el.elevatorAscentProgress = 1;
         }
         el.timer += dt;
-        // Smoothly traverse rooftop backdrop into the elevator window first, then slide open the exit doors
-        el.rooftopReveal = Math.min(1, el.timer / 1.3);
-        if (el.timer < 1.3) {
+        // The lift slows to a stop while the rooftop exit door slides down into the back window, then the door opens
+        el.rooftopReveal = Math.min(1, el.timer / BeatEmUpEngine.ELEV_DOOR_ARRIVE);
+        if (el.rooftopReveal < 1) {
           el.rideDist += dt * 110 * (1 - el.rooftopReveal);
         } else {
-          el.doorOpen = Math.min(1, (el.timer - 1.3) / 0.9);
+          el.doorOpen = Math.min(1, Math.max(0, el.timer - BeatEmUpEngine.ELEV_DOOR_ARRIVE - 0.3) / 1.4);
         }
         // Player must walk to the top exit section of the elevator to step out onto the rooftop
         const exitCenterX = 2000 + this.viewW / 2;
@@ -8025,6 +8026,9 @@ export class BeatEmUpEngine {
       }
     }
   }
+
+  /** seconds the rooftop exit door takes to slide into the elevator's back window as the lift slows to a stop */
+  private static readonly ELEV_DOOR_ARRIVE = 2.8;
 
   /** Bhatbhate Bhim appears only in Stage 2 (Batches 1, 4, 7 on bike) and Stage 3 (street Batch 2 bike; elevator + rooftop on foot). */
   private getBhimModeForWave(wave: WaveZone): 'bike' | 'foot' | null {

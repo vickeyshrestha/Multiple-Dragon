@@ -2,6 +2,54 @@ import { drawBatFlock } from './batCave';
 import { drawCiyaTower, TOWER_DOOR, TOWER_SCALE, TOWER_SIGN_Y, towerSide } from './ciyaTower';
 import { stampAdditiveGlow } from './sprites';
 import { fillTexturedWall } from './wallTextures';
+
+/**
+ * Stage 3 elevator door + rooftop props, baked offline from 3D models (art/stage3_elev/README.md): a sci-fi door frame
+ * with its two leaves cut out (they slide apart behind the frame, through door_mask), an iron fence panel that tiles,
+ * a cast-iron lamp post and a seamless flagstone floor tile.
+ */
+const S3E = '/sprites/stage3_elev/';
+const s3Imgs = new Map<string, HTMLImageElement>();
+function s3Img(name: string): HTMLImageElement | null {
+  let im = s3Imgs.get(name);
+  if (!im) {
+    im = new Image();
+    im.decoding = 'async';
+    im.src = S3E + name;
+    s3Imgs.set(name, im);
+  }
+  return im.complete && im.naturalWidth > 0 ? im : null;
+}
+/** start loading the Stage 3 elevator + rooftop pictures (called when the stage starts) */
+export function preloadStage3ElevAssets(): void {
+  for (const n of ['door_frame.webp', 'door_leaf_l.webp', 'door_leaf_r.webp', 'door_mask.png', 'roof_fence.webp', 'roof_lamp.webp', 'roof_floor.jpg']) s3Img(n);
+}
+
+let doorLeavesCanvas: HTMLCanvasElement | null = null;
+let doorLeavesOpen = -1;
+/** the two door leaves slid apart by `open` (0..1), trimmed to the opening of the frame */
+function doorLeaves(open: number): HTMLCanvasElement | null {
+  const l = s3Img('door_leaf_l.webp'), r = s3Img('door_leaf_r.webp'), m = s3Img('door_mask.png');
+  if (!l || !r || !m) return null;
+  if (!doorLeavesCanvas) {
+    doorLeavesCanvas = document.createElement('canvas');
+    doorLeavesCanvas.width = m.naturalWidth;
+    doorLeavesCanvas.height = m.naturalHeight;
+  }
+  const k = Math.round(open * 200) / 200;
+  if (k === doorLeavesOpen) return doorLeavesCanvas;
+  doorLeavesOpen = k;
+  const c = doorLeavesCanvas.getContext('2d')!;
+  c.globalCompositeOperation = 'source-over';
+  c.clearRect(0, 0, doorLeavesCanvas.width, doorLeavesCanvas.height);
+  const slide = 250 * k; // one leaf is ~242 px wide in the baked picture
+  c.drawImage(l, -slide, 0);
+  c.drawImage(r, slide, 0);
+  c.globalCompositeOperation = 'destination-in';
+  c.drawImage(m, 0, 0);
+  c.globalCompositeOperation = 'source-over';
+  return doorLeavesCanvas;
+}
 /** The elevator behind the doorway: lit cabin and the two sliding doors. */
 function drawElevator(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, doorOpen: number): void {
   const cab = ctx.createLinearGradient(x, y, x, y + h);
@@ -383,15 +431,6 @@ export function renderStage3Elevator(
     ctx.restore();
   }
 
-  // Traversing rooftop parapet railing & deck edge descending smoothly into the window as elevator reaches top
-  if (rooftopReveal > 0.02) {
-    const railY = winY + winH - 32 * rooftopReveal;
-    ctx.fillStyle = '#291a10';
-    ctx.fillRect(winX, railY, winW, 34);
-    ctx.fillStyle = '#92400e';
-    ctx.fillRect(winX, railY - 4, winW, 6);
-  }
-
   // Vertical glass mullions (fade away in center doorway as elevator doors slide open)
   ctx.save();
   ctx.globalAlpha = Math.max(0, 1 - doorOpen);
@@ -405,16 +444,26 @@ export function renderStage3Elevator(
   ctx.stroke();
   ctx.restore();
 
-  // Sliding brass/glass exit doors at top center when arriving at rooftop
-  if (rooftopReveal > 0.5 && doorOpen < 0.99) {
-    const half = (winW * 0.5) * (1 - doorOpen);
-    ctx.fillStyle = 'rgba(30, 41, 59, 0.72)';
-    ctx.fillRect(winX, winY, half, winH);
-    ctx.fillRect(winX + winW - half, winY, half, winH);
-    ctx.strokeStyle = '#eab308';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(winX, winY, half, winH);
-    ctx.strokeRect(winX + winW - half, winY, half, winH);
+  // The rooftop exit door: slides down into the back window as the lift slows to a stop (it rises past the roof slab),
+  // stretched over the whole glass wall; then its two leaves slide apart onto the rooftop view
+  if (rooftopReveal > 0.001) {
+    const frame = s3Img('door_frame.webp');
+    const e = 1 - Math.pow(1 - Math.min(1, rooftopReveal), 3);
+    const dy = -(1 - e) * (winH + 30);
+    if (frame) {
+      const leaves = doorLeaves(doorOpen);
+      if (leaves && doorOpen < 0.995) ctx.drawImage(leaves, winX, winY + dy, winW, winH);
+      ctx.drawImage(frame, winX, winY + dy, winW, winH);
+      // the door's light strip and lamps glow a little
+      const glowK = 0.55 + 0.45 * e;
+      stampAdditiveGlow(ctx, 'cyan', winX + winW * 0.5, winY + dy + winH * 0.215, winW * 0.32, winH * 0.06, 0.55 * glowK);
+    } else {
+      // (pictures still loading) plain sliding panels
+      const half = winW * 0.5 * (1 - doorOpen);
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.85)';
+      ctx.fillRect(winX, winY + dy, half, winH);
+      ctx.fillRect(winX + winW - half, winY + dy, half, winH);
+    }
   }
   ctx.restore();
 
@@ -695,6 +744,159 @@ export function renderStage3Elevator(
   ctx.restore();
 }
 
+/** the floor tile at a few sizes (canvas patterns don't mip-map: far rows use the smaller copy, so nothing shimmers) */
+let floorLevels: { img: CanvasImageSource; size: number; pattern: CanvasPattern | null }[] | null = null;
+function floorPatterns(ctx: CanvasRenderingContext2D): typeof floorLevels {
+  if (floorLevels) return floorLevels;
+  const src = s3Img('roof_floor.jpg');
+  if (!src) return null;
+  floorLevels = [512, 256, 128].map((size) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const g = c.getContext('2d')!;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(src, 0, 0, size, size);
+    return { img: c, size, pattern: ctx.createPattern(c, 'repeat') };
+  });
+  return floorLevels;
+}
+
+/** world px one floor tile covers (at the lanes' middle depth) */
+const ROOF_TILE_WORLD = 230;
+
+/**
+ * Rooftop deck: the flagstone tile mapped onto a ground plane in perspective (one pattern band per 2 screen rows,
+ * vanishing point at the screen centre, 1 world px = 1 screen px at the lanes' middle), tinted for the night, warm
+ * pools under the lamps, then the iron fence along the far edge and the lamp posts in front of it.
+ * Returns false while the pictures are still loading (the old painted deck is drawn instead).
+ */
+function drawRooftopDeck(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  elapsed: number,
+  viewW: number,
+  viewH: number,
+  laneTop: number,
+  laneBottom: number
+): boolean {
+  const levels = floorPatterns(ctx);
+  const fence = s3Img('roof_fence.webp');
+  const lamp = s3Img('roof_lamp.webp');
+  if (!levels || !fence || !lamp) return false;
+  const zRef = (laneTop + laneBottom) / 2;
+  const yh = laneTop - (laneBottom - laneTop) * 1.7; // horizon (above the screen top on most layouts)
+  const D = zRef - yh;
+  const depthAt = (y: number): number => (y - yh) / D; // screen px per world px
+  const dist = D / 0.42; // camera distance (sets how flat the tiles look)
+  const vpX = viewW / 2;
+  const band = 2;
+  for (let y = laneTop; y < viewH; y += band) {
+    const k0 = depthAt(y), k1 = depthAt(y + band);
+    const pxPerTexel = (k0 * ROOF_TILE_WORLD) / levels[0].size;
+    const lv = pxPerTexel >= 0.5 ? levels[0] : pxPerTexel >= 0.25 ? levels[1] : levels[2];
+    if (!lv.pattern) continue;
+    const texScale = lv.size / ROOF_TILE_WORLD; // texels per world px
+    const v0 = (texScale * dist) / k0, v1 = (texScale * dist) / k1;
+    const a = k0 / texScale;
+    const d = band / (v1 - v0);
+    lv.pattern.setTransform(new DOMMatrix([a, 0, 0, d, vpX * (1 - k0) - cameraX * k0, y - d * v0]));
+    ctx.fillStyle = lv.pattern;
+    ctx.fillRect(0, y, viewW, band + 0.5);
+  }
+  // night: cool tint, darker toward the far edge and the bottom of the screen
+  ctx.save();
+  ctx.globalCompositeOperation = 'multiply';
+  const night = ctx.createLinearGradient(0, laneTop, 0, viewH);
+  night.addColorStop(0, '#3b4266');
+  night.addColorStop(0.35, '#7a809e');
+  night.addColorStop(0.8, '#6b7090');
+  night.addColorStop(1, '#3d4160');
+  ctx.fillStyle = night;
+  ctx.fillRect(0, laneTop, viewW, viewH - laneTop);
+  ctx.restore();
+
+  // lamp posts every LAMP_STEP world px along the far edge (none in front of the elevator penthouse)
+  const LAMP_STEP = 560;
+  const kTop = depthAt(laneTop);
+  const toScreen = (wx: number, k: number): number => vpX + (wx - cameraX - vpX) * k;
+  const lamps: number[] = [];
+  const first = Math.floor((cameraX - 400) / LAMP_STEP) * LAMP_STEP + 180;
+  for (let wx = first; wx < cameraX + viewW / kTop + 400; wx += LAMP_STEP) {
+    if (wx > 3380 && wx < 3700) continue;
+    lamps.push(wx);
+  }
+  const flick = (wx: number): number => 0.9 + 0.06 * Math.sin(elapsed * 7.3 + wx) + 0.04 * Math.sin(elapsed * 17.1 + wx * 0.3);
+  // warm pools of lamplight on the deck
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const wx of lamps) {
+    const sx = toScreen(wx, kTop);
+    const cy = laneTop + 30;
+    const rg = ctx.createRadialGradient(sx, cy, 4, sx, cy, 230 * kTop);
+    const a = 0.5 * flick(wx);
+    rg.addColorStop(0, `rgba(255, 196, 120, ${a})`);
+    rg.addColorStop(0.5, `rgba(255, 170, 90, ${a * 0.4})`);
+    rg.addColorStop(1, 'rgba(255, 160, 80, 0)');
+    ctx.fillStyle = rg;
+    ctx.save();
+    ctx.translate(sx, cy);
+    ctx.scale(1, 0.38);
+    ctx.translate(-sx, -cy);
+    ctx.beginPath();
+    ctx.arc(sx, cy, 230 * kTop, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // the wrought-iron fence standing on the far edge of the deck
+  const fenceH = 116 * kTop;
+  const fenceW = (fenceH * fence.naturalWidth) / fence.naturalHeight;
+  const fenceBase = laneTop + 3;
+  const worldW = fenceW / kTop;
+  const f0 = Math.floor((cameraX + vpX - vpX / kTop) / worldW) * worldW;
+  // a stone coping under the fence
+  ctx.fillStyle = '#2a2a36';
+  ctx.fillRect(0, fenceBase - 6, viewW, 9);
+  ctx.fillStyle = 'rgba(190, 190, 215, 0.25)';
+  ctx.fillRect(0, fenceBase - 6, viewW, 2);
+  ctx.save();
+  ctx.filter = 'brightness(0.8) saturate(0.85)';
+  for (let wx = f0; toScreen(wx, kTop) < viewW; wx += worldW) {
+    ctx.drawImage(fence, Math.floor(toScreen(wx, kTop)), fenceBase - 6 - fenceH, Math.ceil(fenceW) + 1, fenceH);
+  }
+  ctx.restore();
+
+  // lamp posts just in front of the fence, their glass globes glowing
+  const lampH = 250 * kTop;
+  const lampW = (lampH * lamp.naturalWidth) / lamp.naturalHeight;
+  for (const wx of lamps) {
+    const sx = toScreen(wx, kTop);
+    if (sx < -80 || sx > viewW + 80) continue;
+    const base = laneTop + 8;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.beginPath();
+    ctx.ellipse(sx, base, lampW * 0.9, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.drawImage(lamp, sx - lampW / 2, base - lampH, lampW, lampH);
+    const gy = base - lampH * (1 - 0.155);
+    const f = flick(wx);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const halo = ctx.createRadialGradient(sx, gy, 2, sx, gy, 70 * kTop);
+    halo.addColorStop(0, `rgba(255, 244, 214, ${0.95 * f})`);
+    halo.addColorStop(0.18, `rgba(255, 214, 150, ${0.55 * f})`);
+    halo.addColorStop(1, 'rgba(255, 180, 100, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(sx, gy, 70 * kTop, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    stampAdditiveGlow(ctx, 'amber', sx, gy, 120 * kTop, 120 * kTop, 0.45 * f);
+  }
+  return true;
+}
+
 export function renderStage3Rooftop(
   ctx: CanvasRenderingContext2D,
   cameraX: number,
@@ -730,78 +932,81 @@ export function renderStage3Rooftop(
     ctx.fillRect(sx, sy, 2, 2);
   }
 
-  // 2. 3D Wooden & Wrought-Iron Rooftop Parapet Railing along laneTop
-  const railTop = laneTop - 34;
-  ctx.fillStyle = '#291a10';
-  ctx.fillRect(0, railTop, viewW, 34);
-  // Top wooden handrail cap with 3D highlight
-  ctx.fillStyle = '#78350f';
-  ctx.fillRect(0, railTop - 5, viewW, 8);
-  ctx.fillStyle = '#b45309';
-  ctx.fillRect(0, railTop - 5, viewW, 3);
+  // 2-3. Flagstone roof deck in true perspective, the wrought-iron fence on its far edge, and glowing lamp posts
+  if (!drawRooftopDeck(ctx, cameraX, elapsed, viewW, viewH, laneTop, laneBottom)) {
+    // 2. 3D Wooden & Wrought-Iron Rooftop Parapet Railing along laneTop
+    const railTop = laneTop - 34;
+    ctx.fillStyle = '#291a10';
+    ctx.fillRect(0, railTop, viewW, 34);
+    // Top wooden handrail cap with 3D highlight
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(0, railTop - 5, viewW, 8);
+    ctx.fillStyle = '#b45309';
+    ctx.fillRect(0, railTop - 5, viewW, 3);
 
-  // Railing posts & warm cafe string lights
-  const postStep = 140;
-  const startPost = Math.floor(cameraX / postStep) * postStep;
-  for (let wx = startPost; wx < cameraX + viewW + postStep; wx += postStep) {
-    const px = wx - cameraX;
-    ctx.fillStyle = '#451a03';
-    ctx.fillRect(px - 5, railTop - 18, 10, 52);
-    ctx.fillStyle = '#92400e';
-    ctx.fillRect(px - 5, railTop - 18, 4, 52);
-    // Warm string bulb on post
-    const glow = 0.75 + 0.25 * Math.sin(elapsed * 3 + wx * 0.05);
-    ctx.fillStyle = `rgba(253, 224, 71, ${glow.toFixed(2)})`;
-    ctx.beginPath();
-    ctx.arc(px, railTop - 21, 4.5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // 3. 3D Perspective Wooden Plank Rooftop Floor (laneTop .. viewH)
-  const deckGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
-  deckGrad.addColorStop(0, '#451a03');
-  deckGrad.addColorStop(0.35, '#78350f');
-  deckGrad.addColorStop(0.85, '#5c280b');
-  deckGrad.addColorStop(1, '#291205');
-  ctx.fillStyle = deckGrad;
-  ctx.fillRect(0, laneTop, viewW, viewH - laneTop);
-
-  // Horizontal plank seams (spaced wider toward foreground for 3D perspective)
-  const rows = 9;
-  for (let r = 1; r <= rows; r++) {
-    const t = (r / rows) ** 1.25;
-    const py = laneTop + t * (viewH - laneTop);
-    ctx.strokeStyle = 'rgba(20, 8, 2, 0.65)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, py);
-    ctx.lineTo(viewW, py);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(251, 191, 36, 0.1)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, py + 1.5);
-    ctx.lineTo(viewW, py + 1.5);
-    ctx.stroke();
-  }
-
-  // Staggered vertical plank joints in 3D perspective
-  const plankW = 110;
-  for (let r = 0; r < rows; r++) {
-    const t0 = (r / rows) ** 1.25;
-    const t1 = ((r + 1) / rows) ** 1.25;
-    const y0 = laneTop + t0 * (viewH - laneTop);
-    const y1 = laneTop + t1 * (viewH - laneTop);
-    const stagger = (r % 2) * (plankW * 0.5);
-    const startX = Math.floor((cameraX - stagger) / plankW) * plankW + stagger;
-    for (let wx = startX; wx < cameraX + viewW + plankW; wx += plankW) {
+    // Railing posts & warm cafe string lights
+    const postStep = 140;
+    const startPost = Math.floor(cameraX / postStep) * postStep;
+    for (let wx = startPost; wx < cameraX + viewW + postStep; wx += postStep) {
       const px = wx - cameraX;
-      ctx.strokeStyle = 'rgba(20, 8, 2, 0.5)';
-      ctx.lineWidth = 1.5;
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(px - 5, railTop - 18, 10, 52);
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(px - 5, railTop - 18, 4, 52);
+      // Warm string bulb on post
+      const glow = 0.75 + 0.25 * Math.sin(elapsed * 3 + wx * 0.05);
+      ctx.fillStyle = `rgba(253, 224, 71, ${glow.toFixed(2)})`;
       ctx.beginPath();
-      ctx.moveTo(px, y0);
-      ctx.lineTo(px, y1);
+      ctx.arc(px, railTop - 21, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3. 3D Perspective Wooden Plank Rooftop Floor (laneTop .. viewH)
+    const deckGrad = ctx.createLinearGradient(0, laneTop, 0, viewH);
+    deckGrad.addColorStop(0, '#451a03');
+    deckGrad.addColorStop(0.35, '#78350f');
+    deckGrad.addColorStop(0.85, '#5c280b');
+    deckGrad.addColorStop(1, '#291205');
+    ctx.fillStyle = deckGrad;
+    ctx.fillRect(0, laneTop, viewW, viewH - laneTop);
+
+    // Horizontal plank seams (spaced wider toward foreground for 3D perspective)
+    const rows = 9;
+    for (let r = 1; r <= rows; r++) {
+      const t = (r / rows) ** 1.25;
+      const py = laneTop + t * (viewH - laneTop);
+      ctx.strokeStyle = 'rgba(20, 8, 2, 0.65)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, py);
+      ctx.lineTo(viewW, py);
       ctx.stroke();
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.1)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, py + 1.5);
+      ctx.lineTo(viewW, py + 1.5);
+      ctx.stroke();
+    }
+
+    // Staggered vertical plank joints in 3D perspective
+    const plankW = 110;
+    for (let r = 0; r < rows; r++) {
+      const t0 = (r / rows) ** 1.25;
+      const t1 = ((r + 1) / rows) ** 1.25;
+      const y0 = laneTop + t0 * (viewH - laneTop);
+      const y1 = laneTop + t1 * (viewH - laneTop);
+      const stagger = (r % 2) * (plankW * 0.5);
+      const startX = Math.floor((cameraX - stagger) / plankW) * plankW + stagger;
+      for (let wx = startX; wx < cameraX + viewW + plankW; wx += plankW) {
+        const px = wx - cameraX;
+        ctx.strokeStyle = 'rgba(20, 8, 2, 0.5)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(px, y0);
+        ctx.lineTo(px, y1);
+        ctx.stroke();
+      }
     }
   }
 
