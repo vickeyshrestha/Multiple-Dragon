@@ -1053,29 +1053,6 @@ export class SoundEngine {
   }
 
   /** "GO!" prompt voice. Returns the clip length in seconds (estimate until it has loaded). */
-  /** the excited announcer shouting the final-KO cheer (public/audio/cheer/*.mp3) */
-  private announcerUrls: string[] = [];
-  playAnnouncer(url: string): void {
-    this.playSfxBuffer(url, 1.2);
-    this.keepAnnouncer(url);
-  }
-
-  /** load the next cheer's line ahead of time, so it plays right on the hit */
-  preloadAnnouncer(url: string): void {
-    if (this.muted || !this.ctx) return;
-    void this.getVoiceBuffer(url);
-    this.keepAnnouncer(url);
-  }
-
-  /** only the last couple of lines stay decoded in memory (a playing line keeps its own copy) */
-  private keepAnnouncer(url: string): void {
-    this.announcerUrls = [...this.announcerUrls.filter((u) => u !== url), url];
-    while (this.announcerUrls.length > 2) {
-      const old = this.announcerUrls.shift();
-      if (old) this.voiceBuffers.delete(old);
-    }
-  }
-
   playGoSpeech(): number {
     const url = '/audio/go_speech.mp3';
     this.playSfxBuffer(url, 1.15);

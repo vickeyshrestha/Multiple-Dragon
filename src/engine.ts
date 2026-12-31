@@ -408,6 +408,8 @@ export class BeatEmUpEngine {
   private crowdKnockdowns = new WeakSet<object>();
   private screenShake = 0;
   private goArrowTimer = 0;
+  /** GO is waiting for the final-KO cinematic to finish */
+  private goPromptDeferred = false;
   /** GO prompt waiting for the player to move on: voice repeats after a 5s break until then. */
   private goPrompt: { x: number; camX: number; stage: number; phase: string; next: number } | null = null;
   private bossBannerTimer = 0;
@@ -543,7 +545,8 @@ export class BeatEmUpEngine {
    * the letterbox stays, nobody can be moved until it is over, and any predator on screen runs off to the left.
    */
   private koCelebrate: { t: number; dur: number; posed: Set<Player> } | null = null;
-  private static readonly KO_CELEBRATE_DUR = 2.8;
+  /** it ends with the final-KO cinematic itself (the camera back out): control comes back as soon as possible */
+  private static readonly KO_CELEBRATE_DUR = 3.1;
   /** the final-KO cinematic is running (the slow motion or the celebration after it): the heroes take no input */
   private heroesInCinematic(): boolean {
     return !this.shmup && (!!this.finalKo || !!this.koCelebrate);
@@ -553,7 +556,7 @@ export class BeatEmUpEngine {
     this.wildlife.scatterPredators();
   }
   /** each hero strikes a pose as soon as he is standing free (one still landing his hit or a jump joins in after) */
-  private updateKoCelebration(dt: number): void {
+  private updateKoCelebration(dt: number, simDt = dt): void {
     const c = this.koCelebrate;
     if (!c) return;
     // a cutscene or the stage's end takes over: the celebration just stops
@@ -566,9 +569,20 @@ export class BeatEmUpEngine {
       this.endKoCelebration();
       return;
     }
+    // the poses play at full speed while the rest of the shot is still in slow motion
+    const extra = Math.max(0, dt * 1.3 - simDt);
+    for (const p of c.posed) {
+      if (p.state === 'victory') p.animTime += extra;
+      else if (p.state === 'idle') p.idleFor = (p.idleFor ?? 0) + extra;
+    }
     if (c.t > c.dur - 0.45) return; // (too late to start a pose)
     for (const { p, fighter } of this.getAllPlayerEntries()) {
-      if (p.lives <= 0 || c.posed.has(p) || p.yOffset !== 0 || !['idle', 'walk'].includes(p.state)) continue;
+      // (straight out of the finishing blow: it has landed)
+      if (p.lives <= 0 || c.posed.has(p) || p.yOffset !== 0 || !['idle', 'walk', 'punch1', 'punch2', 'punch3', 'kick'].includes(p.state)) continue;
+      p.stateTimer = 0;
+      p.stepIn = 0;
+      p.bufferedInput = null;
+      p.whirl = false;
       c.posed.add(p);
       p.vx = 0;
       // (Saroj has no taunt, only a look round: he always celebrates)
@@ -585,7 +599,7 @@ export class BeatEmUpEngine {
   private endKoCelebration(): void {
     const c = this.koCelebrate;
     if (!c) return;
-    this.koCelebrate = null;
+    this.koCelebrate = null; // (a GO held back for the cinematic now shows)
     for (const p of c.posed) {
       if (p.state === 'victory') p.state = 'idle';
       p.idleFor = 0;
@@ -639,9 +653,9 @@ export class BeatEmUpEngine {
   }
   /** the next KO's cheer, picked ahead so its announcer line is already loaded when it comes */
   private nextCheer = Math.floor(Math.random() * BeatEmUpEngine.FINAL_KO_CHEERS.length);
-  /** the announcer line for a cheer: public/audio/cheer/<the words in lower case, joined by _>.mp3 */
+  /** the voice line for a cheer: public/audio/voice/ko/<the words in lower case, joined by _>.mp3 */
   private static cheerVoiceUrl(cheer: string): string {
-    return `/audio/cheer/${cheer.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')}.mp3`;
+    return `/audio/voice/ko/${cheer.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')}.mp3`;
   }
   private static readonly FINAL_KO_DUR = 3.1;
   /** one of these is shouted across the screen on each final KO */
@@ -652,11 +666,15 @@ export class BeatEmUpEngine {
     [0.5, 0.22], [0.34, 0.22], [0.66, 0.22], [0.26, 0.5], [0.74, 0.5], [0.5, 0.58], [0.3, 0.62], [0.7, 0.62],
     [0.26, 0.84], [0.74, 0.84], [0.22, 0.26], [0.78, 0.26], [0.5, 0.72], [0.2, 0.7], [0.8, 0.7], [0.24, 0.12], [0.76, 0.12],
   ];
+  /** the final-KO cheers: each is shown as written and said by its own voice line (public/audio/voice/ko) */
   private static readonly FINAL_KO_CHEERS = [
-    'AWESOME!!!', 'GO DRAGONS!!!', 'KNOCKOUT!!', 'BABAAL!!!', 'JHYAPPA!!', 'LIGHTS OUT!', 'FLAWLESS!', 'SMASHED!!',
-    'TOO EASY!', 'OUTTA HERE!', 'BRUTAL!!', 'UNSTOPPABLE!', 'DHAMAKA!!', 'K.O.!!', 'BOOYAH!', 'COWABUNGA, DAI!',
-    'UNREAL!', 'SENSATIONAL!', 'DOMINATION!', 'CLUTCH!', 'GODLIKE!', 'CLEAN!', 'AWESOME, MAN!', 'OBLITERATED!',
-    'CRUSHED!', 'DEVASTATED!', 'SUPREME!', 'RADICAL!!', 'TOTALLY TUBULAR!', 'NO MERCY!', 'PERFECT!', 'MAXIMUM!',
+    "That was only warmin' up!",
+    'You have fists of god!',
+    "I can't believe my eyes!",
+    'Perfect!',
+    'KO!',
+    'Thats enough! Unbeatable',
+    'Thats it, buddy!',
   ];
   /** 90s arcade lettering themes for the cheer (hypeText.ts) */
   private static readonly FINAL_KO_THEMES = HYPE_THEMES;
@@ -2699,6 +2717,7 @@ export class BeatEmUpEngine {
     this.finalKo = null;
     this.finalKoAlive = [];
     this.koCelebrate = null;
+    this.goPromptDeferred = false;
     // First arrival (Stage 1) is always the Nepal Airlines A350; later arrivals are Yeti Airlines or Buddha Air
     const arrivalAirline: AirlineId = stage === 1 ? 'nepal_airlines_a350' : Math.random() < 0.5 ? 'yeti_airlines' : 'buddha_air';
     this.stageIntroCutscene =
@@ -2774,7 +2793,7 @@ export class BeatEmUpEngine {
     this.elevViewAscent = 0;
     if (this.currentStage === 3) preloadStage3ElevAssets();
     void document.fonts?.load('48px "Bangers"').catch(() => undefined); // (K.O.! and the stage-clear banner)
-    this.sound.preloadAnnouncer(BeatEmUpEngine.cheerVoiceUrl(BeatEmUpEngine.FINAL_KO_CHEERS[this.nextCheer]));
+    this.sound.warmLoudVoice(BeatEmUpEngine.cheerVoiceUrl(BeatEmUpEngine.FINAL_KO_CHEERS[this.nextCheer]));
     // the stage-start shout, as soon as the heroes are in control (watchStageShout), and the stage-clear voices
     this.stageShoutArmed = true;
     this.sound.warmLoudVoice(BeatEmUpEngine.stageShoutFor(stage).url);
@@ -3170,6 +3189,7 @@ export class BeatEmUpEngine {
     this.finalKo = null;
     this.finalKoAlive = [];
     this.koCelebrate = null;
+    this.goPromptDeferred = false;
     this.keys.clear();
     // The jet / run & gun stage brings its own 3D renderers: free the street stage's 3D scenery meanwhile (each one
     // is rebuilt at the next stage start). Holding both sets crashed Safari's GPU process on iPhones.
@@ -3778,15 +3798,15 @@ export class BeatEmUpEngine {
         }
         if (this.finalKo && !this.shmup) {
           this.finalKo.t += dt;
-          // the slow motion is over: the heroes celebrate while the camera eases back out (a boss gets his own outro)
-          if (!this.finalKo.celebrated && this.finalKo.t >= BeatEmUpEngine.FINAL_KO_SLOW + 0.05) {
+          // the heroes celebrate right after the last hit, through the slow motion (a boss gets his own outro)
+          if (!this.finalKo.celebrated) {
             this.finalKo.celebrated = true;
             if (!this.isBossType(this.finalKo.en.type)) this.startKoCelebration();
           }
           if (this.finalKo.t >= BeatEmUpEngine.FINAL_KO_DUR) this.finalKo = null;
           else timeK = Math.min(timeK, this.finalKoTimeScale(this.finalKo.t));
         }
-        this.updateKoCelebration(dt);
+        this.updateKoCelebration(dt, simDt);
         simDt *= timeK;
         this.syncKiranTaunt();
         if (this.tauntFreeze > 0) {
@@ -3830,12 +3850,13 @@ export class BeatEmUpEngine {
     if (fallen.length === 0) return; // they walked off / despawned instead of being beaten
     const focus = fallen.find((e) => this.isBossType(e.type)) ?? fallen[fallen.length - 1];
     const cheerAt = this.nextCheer;
-    this.nextCheer = Math.floor(Math.random() * BeatEmUpEngine.FINAL_KO_CHEERS.length);
+    // the next one is never the same as this one
+    this.nextCheer = (cheerAt + 1 + Math.floor(Math.random() * (BeatEmUpEngine.FINAL_KO_CHEERS.length - 1))) % BeatEmUpEngine.FINAL_KO_CHEERS.length;
     // the spots in a random order that still leans to the middle (the list is sorted middle-first)
     const order = BeatEmUpEngine.FINAL_KO_SPOTS.map((_, i) => ({ i, k: Math.random() + i * 0.06 })).sort((a, b) => a.k - b.k).map((o) => o.i);
     this.finalKo = { t: 0, en: focus, cheer: BeatEmUpEngine.FINAL_KO_CHEERS[cheerAt], theme: Math.floor(Math.random() * BeatEmUpEngine.FINAL_KO_THEMES.length), order, spot: -1, scale: 1 };
-    this.sound.playAnnouncer(BeatEmUpEngine.cheerVoiceUrl(BeatEmUpEngine.FINAL_KO_CHEERS[cheerAt]));
-    this.sound.preloadAnnouncer(BeatEmUpEngine.cheerVoiceUrl(BeatEmUpEngine.FINAL_KO_CHEERS[this.nextCheer])); // (the camera follows the body as it flies)
+    this.sound.playLoudVoice(BeatEmUpEngine.cheerVoiceUrl(BeatEmUpEngine.FINAL_KO_CHEERS[cheerAt]), 1.5);
+    this.sound.warmLoudVoice(BeatEmUpEngine.cheerVoiceUrl(BeatEmUpEngine.FINAL_KO_CHEERS[this.nextCheer])); // (the camera follows the body as it flies)
     this.sound.playWhoosh();
     this.sound.playSlam(); // a deep thud under the hit
     this.wildlife.scatterPredators(); // (no threat is left on screen for the cinematic)
@@ -3940,7 +3961,7 @@ export class BeatEmUpEngine {
     ctx.lineJoin = 'round';
     const measure = (): number[] => measureHype(ctx, ko.cheer, size).widths;
     let widths = measure();
-    const room = W * 0.44;
+    const room = W * 0.56; // (the longer lines shrink to fit)
     const total0 = widths.reduce((a, b) => a + b, 0);
     if (total0 > room) {
       size = Math.max(18, Math.floor((size * room) / total0));
@@ -5335,6 +5356,12 @@ export class BeatEmUpEngine {
   /** True once the fx_blast_giblets sprites are loaded. */
   /** Shows the GO arrow and starts the repeating GO voice prompt. */
   private startGoPrompt(): void {
+    // the final-KO cinematic (slow motion, then the heroes' celebration) plays out first: GO comes after it
+    if (this.heroesInCinematic()) {
+      this.goPromptDeferred = true;
+      return;
+    }
+    this.goPromptDeferred = false;
     this.goArrowTimer = 3.5;
     const len = this.sound.playGoSpeech();
     this.goPrompt = {
@@ -5694,6 +5721,7 @@ export class BeatEmUpEngine {
       this.screenShake = Math.max(0, this.screenShake - dt * 28);
     }
     if (this.goArrowTimer > 0) this.goArrowTimer = Math.max(0, this.goArrowTimer - dt);
+    if (this.goPromptDeferred && !this.heroesInCinematic()) this.startGoPrompt();
     this.updateGoPrompt(dt);
     if (this.bossBannerTimer > 0) this.bossBannerTimer = Math.max(0, this.bossBannerTimer - dt);
     if (this.fightBannerTimer > 0) this.fightBannerTimer = Math.max(0, this.fightBannerTimer - dt);
@@ -9155,6 +9183,12 @@ export class BeatEmUpEngine {
           continue;
         }
       }
+      // the final-KO cinematic: anyone still standing about just watches the heroes celebrate (no attacks)
+      if (this.heroesInCinematic() && en.hp > 0 && en.state !== 'falling' && en.state !== 'down') {
+        en.state = 'idle';
+        en.vx = 0;
+        continue;
+      }
 
       if (en.state === 'falling') {
         en.x += en.vx * dt;
@@ -9851,6 +9885,7 @@ export class BeatEmUpEngine {
     if (this.oneHitKillMode || this.oneHitMinionsMode) return;
     if (p.wakeGrace && p.wakeGrace > 0 && p.invulnTimer > 0) return; // just got up: no juggling him straight back down
     if (p.dashInvuln && p.dashInvuln > 0) return; // Manoj's shoulder-charge dash
+    if (this.heroesInCinematic()) return; // the final-KO cinematic: nothing hurts the heroes while they celebrate
     if (p.state === 'block') {
       const chip = Math.max(2, Math.floor(amount * 0.25));
       p.hp = Math.max(1, p.hp - chip);
@@ -18398,8 +18433,9 @@ export class BeatEmUpEngine {
       this.stage3Phase === 'street' &&
       Boolean(this.waves[0]?.cleared && this.waves[1]?.cleared) &&
       this.stage3Elevator.mode === 'none' &&
-      this.stage3Elevator.doorOpen > 0.35;
-    const stage3ElevPhase = this.currentStage === 3 && this.stage3Phase === 'elevator';
+      this.stage3Elevator.doorOpen > 0.35 &&
+      !this.heroesInCinematic(); // (no GO during the final-KO cinematic)
+    const stage3ElevPhase = this.currentStage === 3 && this.stage3Phase === 'elevator' && !this.heroesInCinematic();
 
     if (stage3DoorOpen && Math.floor(this.elapsed * 7) % 2 === 0) {
       const doorScreenX = 850 - this.cameraX;
