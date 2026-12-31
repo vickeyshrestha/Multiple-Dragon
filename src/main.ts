@@ -1836,7 +1836,7 @@ function loadStage1(): Promise<void> {
   const load = async () => {
     if (!sprites.loaded) await sprites.loadAll();
     await preloadStageTextures(1);
-    await fetch('/audio/bgm.mp3').then((r) => r.arrayBuffer()).catch(() => undefined); // stage theme into the cache
+    await fetch('/audio/stage1_maryo.mp3').then((r) => r.arrayBuffer()).catch(() => undefined); // stage theme into the cache
   };
   setLoadingHero(selectedFighter);
   return playVideoCutscene([], { load, minLoadingSeconds: 1.6 });

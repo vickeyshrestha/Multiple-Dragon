@@ -41,11 +41,11 @@ const SFX = {
 const AudioEngineTrim = new Set<string>([...Object.values(SFX).filter((u) => u !== SFX.rain), '/audio/go_speech.mp3']);
 const MUSIC: Record<MusicKey, { src: string; volume: number }> = {
   intro: { src: '/audio/intro.mp3', volume: 0.55 },
-  stage1: { src: '/audio/bgm.mp3', volume: 0.42 },
+  stage1: { src: '/audio/stage1_maryo.mp3', volume: 0.66 }, // Cob Web - Maryo Ni Maryo Ni (mixed ~4 dB softer than bgm.mp3)
   stage2: { src: '/audio/stage2.mp3', volume: 0.45 },
   stage3: { src: '/audio/stage3.mp3', volume: 0.45 },
   stage4: { src: '/audio/stage2.mp3', volume: 0.45 }, // Final Stage (Chitwan) shares the Pokhara theme
-  stage5: { src: '/audio/stage5.mp3', volume: 0.48 }, // True Final Stage
+  stage5: { src: '/audio/bgm.mp3', volume: 0.42 }, // True Final Stage (Himalayas): the old Stage 1 theme
   boss1: { src: '/audio/boss.mp3', volume: 0.5 },
   boss2: { src: '/audio/boss.mp3', volume: 0.5 },
   boss3: { src: '/audio/boss.mp3', volume: 0.5 },
