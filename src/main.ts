@@ -7,7 +7,7 @@ import { setLoadingHero } from './loadingScreen';
 import { playVideoCutscene } from './videoCutscene';
 import { SoundEngine } from './audio';
 import { onGraphicsLowered } from './memoryGuard';
-import { DEFAULT_PRESET, applyGraphicsPreset, isIPhone, getGraphicsSettings, MAX_FEATURE_LABELS, setMaxFeature, updateGraphicsSettings, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
+import { DEFAULT_PRESET, applyGraphicsPreset, isAppleMobile, isIPhone, getGraphicsSettings, MAX_FEATURE_LABELS, setMaxFeature, updateGraphicsSettings, type GraphicsPreset, type MaxFeatureKey } from './graphicsSettings';
 import { CHARACTER_STORIES, CharacterStory } from './characterStories';
 import pkg from '../package.json';
 import { BeatEmUpEngine, PLAYER_MAX_HP } from './engine';
@@ -332,9 +332,32 @@ const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const overlay = document.getElementById('ui-overlay') as HTMLDivElement;
 
 let desktopFullscreenState = false;
+type WebkitFsDocument = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => Promise<void> | void; webkitFullscreenEnabled?: boolean };
+type WebkitFsElement = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+
+function fullscreenElementNow(): Element | null {
+  return document.fullscreenElement ?? (document as WebkitFsDocument).webkitFullscreenElement ?? null;
+}
+
+/** Launched from the Home Screen icon (or an installed web app): no browser bars, so it already fills the screen. */
+function isHomeScreenApp(): boolean {
+  return (
+    window.matchMedia('(display-mode: fullscreen)').matches ||
+    window.matchMedia('(display-mode: standalone)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
+}
+
+/** iPhone Safari has no fullscreen for a page (only for a video, which is what YouTube uses); iPads and other browsers do. */
+function canPageGoFullscreen(): boolean {
+  const el = document.documentElement as WebkitFsElement;
+  const enabled = document.fullscreenEnabled ?? (document as WebkitFsDocument).webkitFullscreenEnabled;
+  return Boolean(el.requestFullscreen || el.webkitRequestFullscreen) && enabled !== false;
+}
+
 function isFullscreenActive(): boolean {
   if (window.desktopApp?.isDesktop) return desktopFullscreenState;
-  return Boolean(document.fullscreenElement);
+  return Boolean(fullscreenElementNow()) || isHomeScreenApp();
 }
 
 function syncFullscreenUi(): void {
@@ -349,15 +372,46 @@ function syncFullscreenUi(): void {
   if (fab) fab.textContent = active ? '✕ EXIT FS' : '⛶ FULLSCREEN';
 }
 
+/** iPhone Safari: the way to the whole screen is the Home Screen icon, so say how. */
+function showHomeScreenHint(): void {
+  if (document.getElementById('home-screen-hint')) return;
+  const box = document.createElement('div');
+  box.id = 'home-screen-hint';
+  box.className = 'home-screen-hint';
+  box.setAttribute('role', 'dialog');
+  box.innerHTML =
+    '<div class="home-screen-hint-card">' +
+    '<div class="home-screen-hint-title">PLAY FULLSCREEN</div>' +
+    '<p>SAFARI ON IPHONE DOES NOT LET A GAME FILL THE SCREEN. ADD IT TO THE HOME SCREEN INSTEAD:</p>' +
+    '<p>1. TAP <b>SHARE</b> <span class="home-screen-hint-share">⬆</span> (OR <b>•••</b> THEN SHARE)<br>2. TAP <b>ADD TO HOME SCREEN</b><br>3. OPEN <b>INJURED DRAGONS</b> FROM THAT ICON</p>' +
+    '<p class="home-screen-hint-note">IT OPENS WITH NO SAFARI BARS. ITS SAVES ARE SEPARATE FROM THE SAFARI ONES.</p>' +
+    '<button type="button" class="arcade-btn secondary">GOT IT</button>' +
+    '</div>';
+  const close = (): void => box.remove();
+  box.addEventListener('click', (e) => {
+    if (e.target === box || (e.target as HTMLElement).tagName === 'BUTTON') close();
+  });
+  document.body.appendChild(box);
+}
+
 async function toggleFullscreen(): Promise<void> {
-  if (window.desktopApp?.isDesktop) {
+  if (window.desktopApp?.isDesktop || isHomeScreenApp()) {
+    return;
+  }
+  if (!canPageGoFullscreen()) {
+    showHomeScreenHint();
     return;
   }
   try {
-    if (!document.fullscreenElement) {
-      await document.documentElement.requestFullscreen();
-    } else {
+    const doc = document as WebkitFsDocument;
+    if (!fullscreenElementNow()) {
+      const el = document.documentElement as WebkitFsElement;
+      if (el.requestFullscreen) await el.requestFullscreen();
+      else await el.webkitRequestFullscreen?.(); // iPads before iPadOS 16.4
+    } else if (document.exitFullscreen) {
       await document.exitFullscreen();
+    } else {
+      await doc.webkitExitFullscreen?.();
     }
   } catch {
     // Ignore if browser blocks non-gesture fullscreen
@@ -2262,12 +2316,15 @@ async function boot(): Promise<void> {
   void persistence.logVisitTelemetry();
   void checkLatestReleaseOnLaunch();
 
-  if (isPcDevice() && !window.desktopApp?.isDesktop) {
+  // iPhones and iPads get the button too (in the menus): an iPad goes fullscreen, an iPhone is shown the Home Screen way.
+  // Not when launched from the Home Screen icon: that already fills the screen.
+  const appleTouch = isAppleMobile();
+  if ((isPcDevice() || appleTouch) && !window.desktopApp?.isDesktop && !isHomeScreenApp()) {
     const shell = document.querySelector('.arcade-shell');
     if (shell && !document.getElementById('pc-fs-btn')) {
       const fsBtn = document.createElement('button');
       fsBtn.id = 'pc-fs-btn';
-      fsBtn.className = 'pc-fs-btn';
+      fsBtn.className = appleTouch ? 'pc-fs-btn apple-touch' : 'pc-fs-btn';
       fsBtn.type = 'button';
       fsBtn.textContent = isFullscreenActive() ? '✕ EXIT FS' : '⛶ FULLSCREEN';
       fsBtn.addEventListener('click', () => {
@@ -2278,6 +2335,7 @@ async function boot(): Promise<void> {
   }
 
   document.addEventListener('fullscreenchange', () => syncFullscreenUi());
+  document.addEventListener('webkitfullscreenchange', () => syncFullscreenUi());
   window.addEventListener('keydown', (e) => {
     if (!window.desktopApp?.isDesktop && (e.key === 'F11' || (e.key === 'Enter' && e.altKey))) {
       e.preventDefault();

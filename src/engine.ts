@@ -1449,7 +1449,7 @@ export class BeatEmUpEngine {
       { id: 'graphics', label: 'GRAPHICS', tone: 'blue', desc: 'Quality, shadows, weather and all the shiny stuff.' },
     ];
     if (!this.isMobilePortrait) {
-      const isFs = this.isDesktopApp() || Boolean(document.fullscreenElement);
+      const isFs = this.isDesktopApp() || Boolean(document.fullscreenElement ?? (document as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement) || window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
       const devs: DeviceChoice[] = [this.p1Device, this.slotDevices[0] ?? 'gamepad0', this.slotDevices[1] ?? 'gamepad1', this.slotDevices[2] ?? 'gamepad2'];
       rows.push({ id: 'screen', label: 'SCREEN', value: isFs ? 'FULLSCREEN' : 'WINDOWED', step: [isFs ? 1 : 0, 2], desc: 'Fill the whole screen. Bigger screen, bigger brawl!' });
       devs.forEach((d, i) => rows.push({ id: `p${i + 1}`, label: `PLAYER ${i + 1}`, value: this.formatDeviceLabel(d), desc: i === 0 ? 'Keyboard or controller? AUTO takes whichever you touch.' : `What player ${i + 1} fights with.` }));

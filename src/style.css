@@ -188,6 +188,69 @@ body.desktop-app .arcade-shell {
   background: rgba(15, 23, 42, 0.92);
 }
 
+/* iPhone / iPad: the fullscreen button lives in the menus only (in a fight the touch controls own the corners; PAUSE has SCREEN) */
+body.in-game .pc-fs-btn.apple-touch {
+  display: none;
+}
+
+.home-screen-hint {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.home-screen-hint-card {
+  max-width: 420px;
+  max-height: 100%;
+  overflow: auto;
+  padding: 16px 18px;
+  border: 2px solid #facc15;
+  border-radius: 10px;
+  background: #120a1c;
+  color: #e2e8f0;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 10px;
+  line-height: 1.7;
+  text-align: left;
+}
+
+.home-screen-hint-title {
+  color: #fde047;
+  font-size: 13px;
+  margin-bottom: 10px;
+  text-align: center;
+}
+
+.home-screen-hint-card p {
+  margin: 0 0 10px;
+}
+
+.home-screen-hint-card b {
+  color: #fde047;
+  font-weight: normal;
+}
+
+.home-screen-hint-share {
+  font-family: -apple-system, system-ui, sans-serif;
+  font-size: 13px;
+  color: #60a5fa;
+}
+
+.home-screen-hint-note {
+  color: #94a3b8;
+  font-size: 8px;
+}
+
+.home-screen-hint-card button {
+  display: block;
+  margin: 4px auto 0;
+}
+
 .desktop-update-banner {
   position: fixed;
   bottom: 12px;
