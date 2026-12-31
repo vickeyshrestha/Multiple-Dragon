@@ -90,6 +90,21 @@ function drawBox(ctx: CanvasRenderingContext2D, img: CanvasImageSource, r: Chitw
     const edge = dir > 0 ? (r.cr - mid) * k : (mid - r.cl) * k;
     const per = s / (r.far - r.near); // screen px per stored side px
     const h = fh * k; // drawn as tall as the front (the generator drew some side walls a little taller)
+    const farX = edge + s;
+    // The side's roof: its peak is where the front's ridge ends, pushed back half way (the front roof leans there
+    // too). On a hip roof that end is well inside the wall corner, so the side shows the hip running from it down to
+    // the far eave; on a gable roof it is at the corner and the whole gable shows.
+    const se = r.se ?? 0;
+    const ridgeEnd = dir > 0 ? r.rr : r.rl;
+    const split = r.apex !== null && ridgeEnd !== undefined && se > 4;
+    const peakU = split ? r.near + (r.apex as number) * (r.far - r.near) : 0;
+    const peakX = split ? Math.min((dir > 0 ? (ridgeEnd as number) - mid : mid - (ridgeEnd as number)) * k + s * (r.apex as number), farX - 2) : 0;
+    const gable = peakX >= edge;
+    const xOf = (u: number, roof: boolean): number => {
+      if (!roof || !split) return edge + (u - r.near) * per;
+      if (u >= peakU) return peakX + ((u - peakU) * (farX - peakX)) / Math.max(1, r.far - peakU);
+      return peakX - (peakU - u) * per;
+    };
     const n = Math.max(2, Math.ceil((sw * per) / SLICE));
     for (let i = 0; i < n; i++) {
       const u0 = (i * sw) / n;
@@ -97,8 +112,20 @@ function drawBox(ctx: CanvasRenderingContext2D, img: CanvasImageSource, r: Chitw
       const t = Math.max(0, ((u0 + u1) / 2 - r.near) / (r.far - r.near)); // 0 at the corner, 1 at the far end
       const top = -h + s * SLANT_TOP * t;
       const foot = -s * SLANT_FOOT * t;
-      const x0 = edge + (u0 - r.near) * per;
-      ctx.drawImage(img, sx + u0, sy, u1 - u0, sh, x0 - 0.4, top, (u1 - u0) * per + 0.8, foot - top);
+      const ry = (foot - top) / sh;
+      if (!split) {
+        const x0 = xOf(u0, false);
+        ctx.drawImage(img, sx + u0, sy, u1 - u0, sh, x0 - 0.4, top, xOf(u1, false) - x0 + 0.8, foot - top);
+        continue;
+      }
+      // the wall below the side's eaves
+      const w0 = xOf(u0, false);
+      ctx.drawImage(img, sx + u0, sy + se, u1 - u0, sh - se, w0 - 0.4, top + se * ry, xOf(u1, false) - w0 + 0.8, (sh - se) * ry);
+      // the roof above them (the near half of a hip is under the front roof: not drawn)
+      if (!gable && u1 <= peakU) continue;
+      const r0 = xOf(u0, true);
+      const r1 = xOf(u1, true);
+      if (r1 - r0 > 0.05) ctx.drawImage(img, sx + u0, sy, u1 - u0, se + 1, r0 - 0.4, top, r1 - r0 + 0.8, (se + 1) * ry);
     }
     ctx.restore();
   }
