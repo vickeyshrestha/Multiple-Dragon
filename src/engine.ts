@@ -536,7 +536,9 @@ export class BeatEmUpEngine {
    */
   private finalKo: { t: number; en: Enemy } | null = null;
   private finalKoAlive: Enemy[] = [];
-  private static readonly FINAL_KO_DUR = 1.6;
+  private static readonly FINAL_KO_DUR = 3.1;
+  /** real seconds the final KO stays in full slow motion (then it eases back over the rest of FINAL_KO_DUR) */
+  private static readonly FINAL_KO_SLOW = 2.45;
   /** when the last full knockdown hit-stop fired (game seconds) */
   private lastKdStopAt = -9;
   private riverCrocs: ChitwanCroc[] = [];
@@ -2647,6 +2649,7 @@ export class BeatEmUpEngine {
     this.stage3Phase = 'street';
     this.elevViewAscent = 0;
     if (this.currentStage === 3) preloadStage3ElevAssets();
+    void document.fonts?.load('48px "Bangers"').catch(() => undefined); // (K.O.! and the stage-clear banner)
     this.stage3Elevator = {
       mode: 'none',
       timer: 0,
@@ -3671,8 +3674,9 @@ export class BeatEmUpEngine {
 
   /** game-speed factor during the final-KO cinematic: 22 % while the body flies, then back to full speed */
   private finalKoTimeScale(t: number): number {
-    if (t < 0.95) return 0.22;
-    const k = Math.min(1, (t - 0.95) / (BeatEmUpEngine.FINAL_KO_DUR - 0.95));
+    const slow = BeatEmUpEngine.FINAL_KO_SLOW;
+    if (t < slow) return 0.22;
+    const k = Math.min(1, (t - slow) / (BeatEmUpEngine.FINAL_KO_DUR - slow));
     return 0.22 + 0.78 * k * k * (3 - 2 * k);
   }
 
@@ -3702,7 +3706,8 @@ export class BeatEmUpEngine {
     if (!ko || this.shmup) return null;
     const t = ko.t, T = BeatEmUpEngine.FINAL_KO_DUR;
     const inK = Math.min(1, t / 0.22);
-    const outK = t > 1.0 ? Math.min(1, (t - 1.0) / (T - 1.0)) : 0;
+    const holdEnd = BeatEmUpEngine.FINAL_KO_SLOW + 0.05;
+    const outK = t > holdEnd ? Math.min(1, (t - holdEnd) / (T - holdEnd)) : 0;
     const amount = (1 - Math.pow(1 - inK, 3)) * (1 - outK * outK * (3 - 2 * outK));
     if (amount <= 0.001) return null;
     const W = this.viewW, H = this.viewH;
@@ -3763,6 +3768,48 @@ export class BeatEmUpEngine {
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, W, bar);
     ctx.fillRect(0, H - bar, W, bar);
+    // K.O.! in the comic-turtle lettering: small, just under the top bar (clear of the fight), letters slam in one by one
+    const t = this.finalKo?.t ?? 0;
+    const size = Math.round((this.isMobilePortrait ? 40 : 58) * Math.min(1.2, Math.max(0.7, W / 1100)));
+    const letters = ['K', '.', 'O', '.', '!'];
+    ctx.font = `${size}px "Bangers", Impact, "Arial Black", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    const widths = letters.map((ch) => ctx.measureText(ch).width + size * 0.06);
+    let x = W / 2 - widths.reduce((a, b) => a + b, 0) / 2;
+    const y = bar + size * 0.72;
+    letters.forEach((ch, i) => {
+      const cw = widths[i];
+      x += cw;
+      const lt = t - 0.04 - i * 0.07;
+      if (lt <= 0) return;
+      const pop = lt < 0.12 ? 2.2 - 1.2 * (lt / 0.12) : 1 + Math.sin(lt * 22) * Math.exp(-lt * 7) * 0.18;
+      const tilt = (i % 2 === 0 ? -1 : 1) * 0.09 + Math.sin(this.elapsed * 6 + i) * 0.025;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, amount * 1.4) * Math.min(1, lt / 0.06);
+      ctx.translate(x - cw / 2, y + Math.sin(this.elapsed * 7 + i * 1.3) * 2);
+      ctx.rotate(tilt);
+      ctx.scale(pop, pop);
+      ctx.lineWidth = size * 0.16;
+      ctx.strokeStyle = '#000';
+      ctx.strokeText(ch, 0, size * 0.05);
+      ctx.strokeText(ch, 0, 0);
+      ctx.lineWidth = size * 0.06;
+      ctx.strokeStyle = ch === 'K' || ch === 'O' ? '#a3e635' : '#7c2d12';
+      ctx.strokeText(ch, 0, 0);
+      const g = ctx.createLinearGradient(0, -size * 0.45, 0, size * 0.45);
+      if (ch === 'K' || ch === 'O') {
+        g.addColorStop(0, '#d9f99d');
+        g.addColorStop(1, '#3f8f1a');
+      } else {
+        g.addColorStop(0, '#fde047');
+        g.addColorStop(1, '#ea580c');
+      }
+      ctx.fillStyle = g;
+      ctx.fillText(ch, 0, 0);
+      ctx.restore();
+    });
     ctx.restore();
   }
 
