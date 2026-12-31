@@ -639,6 +639,15 @@ export class BeatEmUpEngine {
     '/audio/voice/stage/clear_great_super.mp3',
   ];
   private clearVoiceBag: string[] = [];
+  /** said as a hero's CONTINUE? countdown comes up (out of lives): one of two, never the same twice running */
+  private static readonly CONTINUE_VOICES = ['/audio/voice/stage/continue_stand_up.mp3', '/audio/voice/stage/continue_cant_give_up.mp3'];
+  private lastContinueVoice = -1;
+  private playContinueVoice(): void {
+    const n = BeatEmUpEngine.CONTINUE_VOICES.length;
+    const i = this.lastContinueVoice < 0 ? Math.floor(Math.random() * n) : (this.lastContinueVoice + 1 + Math.floor(Math.random() * (n - 1))) % n;
+    this.lastContinueVoice = i;
+    this.sound.playLoudVoice(BeatEmUpEngine.CONTINUE_VOICES[i], 1.5);
+  }
   private lastClearVoice = '';
   private playStageClearVoice(): void {
     if (this.clearVoiceBag.length === 0) {
@@ -2798,6 +2807,7 @@ export class BeatEmUpEngine {
     this.stageShoutArmed = true;
     this.sound.warmLoudVoice(BeatEmUpEngine.stageShoutFor(stage).url);
     if (stage < 4) for (const u of BeatEmUpEngine.STAGE_CLEAR_VOICES) this.sound.warmLoudVoice(u);
+    for (const u of BeatEmUpEngine.CONTINUE_VOICES) this.sound.warmLoudVoice(u);
     this.stage3Elevator = {
       mode: 'none',
       timer: 0,
@@ -9965,6 +9975,7 @@ export class BeatEmUpEngine {
         navTime: 0,
       });
       this.sound.playGoChime();
+      this.playContinueVoice();
       this.spawnSpark(p.x, p.z - 120, `${label} OUT!`, '#ef4444');
     }
   }
