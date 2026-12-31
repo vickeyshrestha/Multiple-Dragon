@@ -1145,7 +1145,9 @@ export class SpriteBank {
       'police/police_smoke.png',
       'quesadilla/q_01.png',
       'quesadilla/q_02.png',
-      'quesadilla/q_03.png',
+      'quesadilla/breath_body.png', // (q_03 without its chopped-off flame)
+      'quesadilla/breath_end.png',
+      'quesadilla/breath_fire.png',
       'quesadilla/q_04.png',
       'quesadilla/q_05.png',
       'quesadilla/q_06.png',

@@ -27,6 +27,7 @@ import { drawPoliceTruck3D, ensurePoliceTruckModel, getPoliceTruckPortrait, POLI
 import { drawMachine3D, ensureMachineModel, MACHINE_DEPTH_K, machineModelReady, releaseMachineRenderer, type MachineKind } from './heavyMachine3d';
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
 import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, preloadChitwanPaddy, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
+import { FIRE_AT, FIRE_BREATH_TIME, FIRE_END, FIRE_H, FIRE_W, fireBreathFrame } from './quesadillaFire';
 import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START, getQuesadillaCanvas, getStage5WalkableBounds, renderStage5EndingCutscene, renderStage5HimalayasMustang } from './stage5Assets';
 import { Stage5World3D } from './stage5_3d';
 import { Stage123Mountains3D } from './mountains123_3d';
@@ -8668,7 +8669,7 @@ export class BeatEmUpEngine {
               const r = Math.random();
               if (Math.abs(dx) > 145 || r < 0.38) {
                 en.state = 'special'; // Fire Breath
-                en.stateTimer = 1.05;
+                en.stateTimer = FIRE_BREATH_TIME;
                 en.armor = 1;
                 this.sound.playWhoosh();
               } else {
@@ -13643,7 +13644,8 @@ export class BeatEmUpEngine {
     const heads: Record<string, [number, number]> = {
       'q_01.png': [372, 40],
       'q_02.png': [386, 56],
-      'q_03.png': [420, 76],
+      'breath_body.png': [420, 76],
+      'breath_end.png': [420, 76],
       'q_04.png': [378, 72],
       'q_05.png': [322, 30],
       'q_06.png': [388, 86],
@@ -17093,9 +17095,10 @@ export class BeatEmUpEngine {
     if (en.type === 'quesadilla1' || en.type === 'quesadilla2') {
       // Second encounter is the SAME Quesadilla (single-head sprites) wearing a taped-on fake second head
       const folder = 'quesadilla';
+      const fire = en.state === 'special' ? fireBreathFrame(en.stateTimer) : -1;
       const frameFile =
         en.state === 'special'
-          ? 'q_03.png'
+          ? fire >= FIRE_END ? 'breath_end.png' : 'breath_body.png'
           : en.state === 'kick'
             ? 'q_04.png'
             : en.state === 'windup' && en.armor === 1
@@ -17135,6 +17138,11 @@ export class BeatEmUpEngine {
       if (en.type === 'quesadilla2' && qImg instanceof HTMLImageElement) {
         this.drawQuesadillaDisguise(frameFile, qImg.width, qImg.height, scale, en.animTime);
       }
+      const fireImg = fire >= 0 ? this.sprites.get('quesadilla/breath_fire.png') : null;
+      if (fireImg) {
+        this.ctx.filter = 'none';
+        this.ctx.drawImage(fireImg, fire * FIRE_W, 0, FIRE_W, FIRE_H, (-qImg.width / 2 + FIRE_AT[0]) * scale, (-qImg.height + FIRE_AT[1]) * scale, FIRE_W * scale, FIRE_H * scale);
+      }
       this.ctx.restore();
 
       // Dynamic additive fire-breath bloom illuminating snow & fighters
@@ -17142,14 +17150,17 @@ export class BeatEmUpEngine {
         const glow = getGraphicsSettings().bloomAndLighting ? getFireGlowTexture() : null;
         if (glow) {
           const ctx = this.ctx;
-          const mouthX = sx + en.facing * 115 * ds;
-          const mouthY = sy - 350 * ds;
-          const midX = sx + en.facing * 235 * ds;
+          // at the mouth, in the heart of the flame, and its light on the snow below
+          const at = (px: number, py: number): [number, number] => [sx + en.facing * (px - qImg.width / 2) * scale, sy + (py - qImg.height) * scale];
+          const [mouthX, mouthY] = at(412, 91), [midX, midY] = at(590, 160);
           ctx.save();
           ctx.globalCompositeOperation = 'lighter';
-          ctx.globalAlpha = 0.34 + Math.random() * 0.08;
-          ctx.drawImage(glow, mouthX - 75 * ds, mouthY - 75 * ds, 150 * ds, 150 * ds);
-          ctx.drawImage(glow, midX - 135 * ds, en.z - 60 * ds, 270 * ds, 120 * ds);
+          ctx.globalAlpha = (0.34 + Math.random() * 0.08) * (fire < FIRE_END ? 1 : 0.75 - (fire - FIRE_END) * 0.3);
+          if (fire < FIRE_END) ctx.drawImage(glow, mouthX - 75 * ds, mouthY - 75 * ds, 150 * ds, 150 * ds);
+          if (fire > 1) {
+            ctx.drawImage(glow, midX - 190 * ds, midY - 150 * ds, 380 * ds, 300 * ds);
+            ctx.drawImage(glow, midX - 190 * ds, en.z - 60 * ds, 380 * ds, 120 * ds);
+          }
           ctx.restore();
         }
       }
