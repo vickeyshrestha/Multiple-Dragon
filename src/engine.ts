@@ -13369,11 +13369,31 @@ export class BeatEmUpEngine {
     ctx.restore();
   }
 
+  private quesadillaBoxPortrait: HTMLCanvasElement | null = null;
+  /** The second fight's talk card: the same Quesadilla as in the first, close up, with the cardboard head taped on. He looks at the hero. */
+  private quesadillaDisguisePortrait(): HTMLCanvasElement | undefined {
+    const img = this.sprites.get('quesadilla/q_01.png');
+    if (!img) return undefined;
+    const W = 440, H = 560, scale = 1.9;
+    const c = (this.quesadillaBoxPortrait ??= document.createElement('canvas'));
+    c.width = W; // (also wipes it)
+    c.height = H;
+    const g = c.getContext('2d');
+    if (!g) return undefined;
+    g.imageSmoothingQuality = 'high';
+    g.translate(W / 2, 0);
+    g.scale(-1, 1);
+    g.translate((img.width / 2 - 345) * scale, (img.height + 58) * scale); // (his head and the box in the middle, room for its spikes)
+    g.drawImage(img, (-img.width * scale) / 2, -img.height * scale, img.width * scale, img.height * scale);
+    this.drawQuesadillaDisguise('q_01.png', img.width, img.height, scale, this.realClock(), g);
+    return c;
+  }
+
   /**
    * Quesadilla's terrible "two-headed" disguise: a lopsided cardboard kaiju mask duct-taped / strung on
    * beside his real head. Drawn in the sprite's local space (already translated, facing-flipped, KO-rotated).
    */
-  private drawQuesadillaDisguise(frameFile: string, iw: number, ih: number, scale: number, animTime: number): void {
+  private drawQuesadillaDisguise(frameFile: string, iw: number, ih: number, scale: number, animTime: number, ctx = this.ctx): void {
     // Real-head centre per frame in source-image pixels (540x340 sprites, facing right)
     const heads: Record<string, [number, number]> = {
       'q_01.png': [372, 40],
@@ -13385,7 +13405,6 @@ export class BeatEmUpEngine {
       'q_06.png': [388, 86],
     };
     const [hx, hy] = heads[frameFile] ?? heads['q_01.png'];
-    const ctx = this.ctx;
     const px = (-iw / 2 + hx - 52) * scale;
     const py = (-ih + hy - 8) * scale;
     const s = scale;
@@ -19313,7 +19332,7 @@ export class BeatEmUpEngine {
         : this.currentStage === 5 && this.stage5CavePhase === 'cave_fight'
           ? this.sprites.get('broccoli/walk_01.png')
           : this.currentStage === 5
-            ? this.sprites.get(activeS5Boss?.bossKind === 'mini' ? 'quesadilla/q_01.png' : 'quesadilla2/q_01.png') ??
+            ? (activeS5Boss?.bossKind === 'mini' ? this.sprites.get('quesadilla/q_01.png') : this.quesadillaDisguisePortrait()) ??
               getQuesadillaCanvas(activeS5Boss?.bossKind !== 'mini', 'idle')
             : this.currentStage === 4
               ? this.mahanayakPortrait
