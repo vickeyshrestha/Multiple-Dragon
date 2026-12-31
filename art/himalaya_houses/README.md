@@ -43,3 +43,17 @@ Villagers, yaks and falling snow then stand in front of the houses by themselves
 3. When pictures that are already live change, add or raise `?v=` in **both** `HIMALAYA_ATLASES` and `STAGE_TEXTURES`
    (`src/texturePreload.ts`), or players keep the old picture with the new measurements.
 4. Look at it at the left edge, the middle and the right edge of the screen.
+
+## The finale: open snow, the crowd and the dragon
+
+- All twelve houses stand before the second Quesadilla fight. `VILLAGE_END` (13180) is the right edge of the last one; the
+  fight locks the camera at 13400, so no house is in the picture. The stage is 14760 long (`STAGE5_WORLD_MAX`).
+- `src/finaleCrowd.ts`: the Kathmandu crowd's people (`ktmCrowd.bakeRow`, `tall`) in three rows far behind the village. The
+  rows begin behind the middle of the last house (so their start is never seen) and run past the right edge of the arena.
+  They are painted before the houses without a depth test, so the foothills never cover them.
+- `FinaleChants` (same file): the comic balloons and their words (`CHANTS`).
+- Noise: `public/audio/finale_crowd.m4a`, played by `crowdAmbience()` in `src/audio.ts` for as long as the crowd is on the
+  screen. Every round starts elsewhere in the recording and overlaps the one before by 4 s, so no loop is heard.
+- The background dragon comes only when the camera is past the village (`OPEN_SNOW_X`).
+- New houses at the end of the row push the last house to the right: move the fight and the world's end with it
+  (`tests/himalayaHouses.test.ts` checks this).

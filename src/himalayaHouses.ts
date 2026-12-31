@@ -5,19 +5,20 @@
  * Pictures and measurements: scratch/make_himalaya_houses.mjs (art/himalaya_houses/README.md).
  */
 import * as THREE from 'three';
-import { STAGE5_ZONE2_START, STAGE5_WORLD_MAX } from './stage5Assets';
+import { STAGE5_ZONE2_START } from './stage5Assets';
 import { HIMALAYA_HOUSES, type HimalayaHouse } from './himalayaHousesData';
 
 /** the atlases (also in STAGE_TEXTURES of texturePreload.ts: raise ?v= in both when they are cut again) */
 export const HIMALAYA_ATLASES = ['/textures/himalaya_houses_1.webp', '/textures/himalaya_houses_2.webp'];
 /** how deep the houses are, compared with their painted side walls */
 const DEPTH = 0.7;
-/** the houses down the street: low next to tall, the prayer wheels at the entrance, the monastery in the last arena */
+/** the houses down the street: low next to tall, the prayer wheels at the entrance, the monastery near the end; the last one hides where the finale's crowd begins */
 export const VILLAGE_ORDER = ['prayer_wheels', 'lo_manthang', 'sherpa', 'shepherd', 'striped', 'tea_house', 'manang', 'lodge', 'yak_stable', 'abandoned', 'monastery', 'merchant'];
 /** The village begins behind the first Quesadilla fight's arena (camera locked at 5300, screen up to 6580; the side
- *  wall of the first house reaches ~110 px to its left) and runs to the end of the stage. */
+ *  wall of the first house reaches ~110 px to its left) and ends
+ *  before the open snow of the last fight (finaleCrowd.ts). */
 export const VILLAGE_START = STAGE5_ZONE2_START + 340;
-export const VILLAGE_END = STAGE5_WORLD_MAX - 20;
+export const VILLAGE_END = 13180;
 
 export interface VillageHouse { h: HimalayaHouse; /** middle of its walls */ x: number; left: number; right: number }
 /** one house after the other with equal gaps */

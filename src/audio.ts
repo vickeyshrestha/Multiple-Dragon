@@ -60,6 +60,18 @@ const MUSIC: Record<MusicKey, { src: string; volume: number }> = {
 
 const SHMUP_BLAST_URL = '/audio/shmup_explosion.wav';
 
+/** the finale's crowd: how loud, and how many seconds two rounds of the recording overlap */
+const CROWD_LEVEL = 0.42;
+export const CROWD_BLEND = 4;
+/** equal power: together the two rounds stay as loud as one */
+const CROWD_FADE_IN = Float32Array.from({ length: 33 }, (_, i) => Math.sin((i / 32) * Math.PI * 0.5));
+const CROWD_FADE_OUT = Float32Array.from({ length: 33 }, (_, i) => Math.cos((i / 32) * Math.PI * 0.5));
+/** one round: it begins up to 8 s into the recording and leaves out its last, dying 1.5 s (rnd = 0..1) */
+export function crowdRound(duration: number, rnd: number): { offset: number; length: number } {
+  const offset = 0.2 + rnd * Math.min(8, duration * 0.2);
+  return { offset, length: Math.max(CROWD_BLEND * 2 + 0.5, duration - 1.5 - offset) };
+}
+
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private tracks = new Map<MusicKey, HTMLAudioElement>();
@@ -834,6 +846,87 @@ export class SoundEngine {
 
   playKhukuriSlash(): void {
     this.playSfxBuffer('/audio/khukriblood.wav', 1.05);
+  }
+
+  // ---- the crowd at the finale of stage 5 (finale_crowd.m4a): one recording, on for as long as the crowd is on the screen
+  private crowdBuf: AudioBuffer | null = null;
+  private crowdLoad = false;
+  private crowdOut: GainNode | null = null;
+  private crowdVoices: AudioBufferSourceNode[] = [];
+  private crowdNext = 0;
+  private crowdSeen = 0;
+  private crowdWatch: ReturnType<typeof setInterval> | null = null;
+  private crowdSwell = 0;
+
+  /** Call every frame while the crowd is on the screen; level 0..1. Without calls (menu, cutscene, hidden page) it fades away. */
+  crowdAmbience(level: number): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) {
+      this.stopCrowd();
+      return;
+    }
+    if (!this.crowdBuf) {
+      if (this.crowdLoad) return;
+      this.crowdLoad = true;
+      fetch('/audio/finale_crowd.m4a')
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('crowd'))))
+        .then((a) => ctx.decodeAudioData(a))
+        .then((b) => (this.crowdBuf = b))
+        .catch(() => {}); // (then they shout without a sound)
+      return;
+    }
+    if (!this.crowdOut) {
+      if (level <= 0) return;
+      this.crowdOut = ctx.createGain();
+      this.crowdOut.gain.value = 0;
+      this.crowdOut.connect(ctx.destination);
+      this.crowdNext = ctx.currentTime;
+      this.crowdWatch = setInterval(() => {
+        const idle = performance.now() - this.crowdSeen;
+        if (this.muted || idle > 2600) this.stopCrowd();
+        else if (idle > 400) this.crowdOut?.gain.setTargetAtTime(0, ctx.currentTime, 0.5);
+      }, 200);
+    }
+    this.crowdSeen = performance.now();
+    this.queueCrowd(ctx, this.crowdBuf);
+    const swell = 1 + 0.45 * Math.max(0, 1 - (ctx.currentTime - this.crowdSwell) / 2.2);
+    this.crowdOut.gain.setTargetAtTime(CROWD_LEVEL * Math.max(0, Math.min(1, level)) * swell, ctx.currentTime, 0.35);
+  }
+
+  /** somebody shouts: the whole crowd gets a little louder for a moment */
+  swellCrowd(): void {
+    if (this.ctx) this.crowdSwell = this.ctx.currentTime;
+  }
+
+  /** The next round is always waiting: it fades in while the one before fades out, and starts somewhere else every time. */
+  private queueCrowd(ctx: AudioContext, buf: AudioBuffer): void {
+    if (!this.crowdOut || this.crowdNext > ctx.currentTime + CROWD_BLEND + 1) return;
+    const r = crowdRound(buf.duration, Math.random()), at = Math.max(ctx.currentTime, this.crowdNext);
+    const src = ctx.createBufferSource(), g = ctx.createGain();
+    src.buffer = buf;
+    g.gain.setValueAtTime(0, at);
+    g.gain.setValueCurveAtTime(CROWD_FADE_IN, at, CROWD_BLEND);
+    g.gain.setValueCurveAtTime(CROWD_FADE_OUT, at + r.length - CROWD_BLEND, CROWD_BLEND);
+    src.connect(g);
+    g.connect(this.crowdOut);
+    src.start(at, r.offset, r.length);
+    this.crowdVoices.push(src);
+    src.onended = () => {
+      g.disconnect();
+      this.crowdVoices = this.crowdVoices.filter((v) => v !== src);
+    };
+    this.crowdNext = at + r.length - CROWD_BLEND;
+  }
+
+  private stopCrowd(): void {
+    if (this.crowdWatch) clearInterval(this.crowdWatch);
+    this.crowdWatch = null;
+    for (const v of this.crowdVoices) {
+      try { v.stop(); } catch { /* (already over) */ }
+    }
+    this.crowdVoices = [];
+    this.crowdOut?.disconnect();
+    this.crowdOut = null;
   }
 
   playWhoosh(): void {

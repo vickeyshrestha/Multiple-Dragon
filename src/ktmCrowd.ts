@@ -1,4 +1,5 @@
 /**
+ * (The finale of stage 5 uses the same people in its 3D world: finaleCrowd.ts.)
  * Stage 1-1: a packed Kathmandu crowd between the faded city and the street's shops, as cheap as a backdrop.
  *
  * - Three rows of silhouette crowd at increasing depth (each its own parallax), painted ONCE into a small atlas
@@ -12,7 +13,7 @@
  */
 import { onCanvasCacheReset } from './canvasReset';
 
-interface RowSpec {
+export interface RowSpec {
   seed: number;
   /** parallax (the near city moves at 0.47, the shops at 1) */
   rate: number;
@@ -23,6 +24,8 @@ interface RowSpec {
   /** body colour: the front row darkest, the back ones melting into the haze */
   body: string;
   rim: string;
+  /** drawn big: rounder shoulders, a waist, coats and bent arms instead of plain blocks */
+  tall?: boolean;
 }
 const ROWS: RowSpec[] = [
   { seed: 101, rate: 0.56, ground: -30, person: 40, body: '#3d2a44', rim: 'rgba(255, 170, 120, 0.55)' },
@@ -35,10 +38,14 @@ const DAY_ROWS: RowSpec[] = [
   { seed: 505, rate: 0.64, ground: -22, person: 48, body: '#342d22', rim: 'rgba(255, 222, 150, 0.7)' },
   { seed: 606, rate: 0.72, ground: -14, person: 57, body: '#211c15', rim: 'rgba(255, 215, 140, 0.85)' },
 ];
-const FRAMES = 4;
-const STRIP_W = 1200;
-const CARD_W = 300; // screen px per independently-timed section
-const FPS = 4.5;
+export const CROWD_FRAMES = 4;
+export const CROWD_STRIP_W = 1200;
+const FRAMES = CROWD_FRAMES;
+const STRIP_W = CROWD_STRIP_W;
+export const CROWD_CARD_W = 300; // screen px per independently-timed section
+const CARD_W = CROWD_CARD_W;
+export const CROWD_FPS = 4.5;
+const FPS = CROWD_FPS;
 
 function rng(seed: number): () => number {
   let s = seed >>> 0;
@@ -60,7 +67,7 @@ interface Person {
 }
 
 /** one silhouette at pose step `p` (0..3) */
-function drawPerson(g: CanvasRenderingContext2D, pr: Person, ground: number, p: number, lights: Array<[number, number]>): void {
+function drawPerson(g: CanvasRenderingContext2D, pr: Person, ground: number, p: number, lights: Array<[number, number]>, tall = false): void {
   const h = pr.h;
   const u = h / 60;
   const step = (p + pr.phase) % FRAMES;
@@ -69,8 +76,21 @@ function drawPerson(g: CanvasRenderingContext2D, pr: Person, ground: number, p: 
   const headR = 5.2 * u;
   const headY = ground - h + headR + bob;
   const shY = headY + headR + 3 * u;
-  const shW = 11.5 * u;
+  const shW = (tall ? 9.2 : 11.5) * u;
   // body: shoulders down to below the frame (the rows overlap, legs are hidden)
+  if (tall) {
+    g.beginPath();
+    g.moveTo(cx - 2.6 * u, shY - 3 * u);
+    g.bezierCurveTo(cx - 4.5 * u, shY - 0.5 * u, cx - shW, shY - 0.6 * u, cx - shW, shY + 4.5 * u);
+    g.bezierCurveTo(cx - shW * 0.95, shY + 12 * u, cx - 6.6 * u, shY + 15 * u, cx - 6.8 * u, shY + 20 * u);
+    g.quadraticCurveTo(cx - 7.6 * u, shY + 30 * u, cx - 9 * u, ground + 2);
+    g.lineTo(cx + 9 * u, ground + 2);
+    g.quadraticCurveTo(cx + 7.6 * u, shY + 30 * u, cx + 6.8 * u, shY + 20 * u);
+    g.bezierCurveTo(cx + 6.6 * u, shY + 15 * u, cx + shW * 0.95, shY + 12 * u, cx + shW, shY + 4.5 * u);
+    g.bezierCurveTo(cx + shW, shY - 0.6 * u, cx + 4.5 * u, shY - 0.5 * u, cx + 2.6 * u, shY - 3 * u);
+    g.closePath();
+    g.fill();
+  }
   g.beginPath();
   g.moveTo(cx - shW, shY + 3 * u);
   g.quadraticCurveTo(cx - shW, shY - 1 * u, cx - shW * 0.45, shY - 1.5 * u);
@@ -79,7 +99,7 @@ function drawPerson(g: CanvasRenderingContext2D, pr: Person, ground: number, p: 
   g.lineTo(cx + shW * 0.85, ground + 2);
   g.lineTo(cx - shW * 0.85, ground + 2);
   g.closePath();
-  g.fill();
+  if (!tall) g.fill();
   // neck + head
   g.fillRect(cx - 2 * u, headY + headR - u, 4 * u, 4 * u);
   g.beginPath();
@@ -104,7 +124,7 @@ function drawPerson(g: CanvasRenderingContext2D, pr: Person, ground: number, p: 
     // up: 0 = down by the side, 1 = straight up
     const sx = cx + side * shW * 0.85;
     const sy = shY + 1.5 * u;
-    const len = 15 * u;
+    const len = (tall ? 17 : 15) * u;
     const ang = Math.PI / 2 - up * Math.PI * 0.95; // from pointing down to pointing up
     const ex = sx + side * Math.cos(ang) * len * 0.35;
     const ey = sy + Math.sin(ang) * len;
@@ -112,6 +132,11 @@ function drawPerson(g: CanvasRenderingContext2D, pr: Person, ground: number, p: 
     g.lineCap = 'round';
     g.beginPath();
     g.moveTo(sx, sy);
+    if (tall) {
+      // the elbow bends outwards
+      g.lineJoin = 'round';
+      g.lineTo((sx + ex) / 2 + side * (2 + 3 * Math.sin(Math.PI * Math.min(1, up))) * u, (sy + ey) / 2 + 1.5 * u);
+    }
     g.lineTo(ex, ey);
     g.stroke();
     return [ex, ey] as const;
@@ -147,7 +172,8 @@ function drawPerson(g: CanvasRenderingContext2D, pr: Person, ground: number, p: 
   }
 }
 
-function bakeRow(row: RowSpec): HTMLCanvasElement {
+/** the row's people in all their poses: CROWD_FRAMES strips of CROWD_STRIP_W px, one below the other */
+export function bakeRow(row: RowSpec): HTMLCanvasElement {
   const r = rng(row.seed);
   const H = Math.ceil(row.person * 1.55); // room for raised arms and flags
   const c = document.createElement('canvas');
@@ -191,7 +217,7 @@ function bakeRow(row: RowSpec): HTMLCanvasElement {
         // near either end the person is drawn wrapped round as well, so the strip tiles without a seam
         const reach = row.person;
         for (const ox of pr.x < reach ? [0, STRIP_W] : pr.x > STRIP_W - reach ? [0, -STRIP_W] : [0]) {
-          drawPerson(g, { ...pr, x: pr.x + ox }, ground - (back ? row.person * 0.08 : 0), f, pass && ox === 0 ? lights : []);
+          drawPerson(g, { ...pr, x: pr.x + ox }, ground - (back ? row.person * 0.08 : 0), f, pass && ox === 0 ? lights : [], row.tall);
         }
         g.restore();
       }

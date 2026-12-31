@@ -3,7 +3,7 @@ import { getPreloadedImage } from './texturePreload';
 import { fillTexturedWall } from './wallTextures';
 import { stampAdditiveGlow } from './sprites';
 
-export const STAGE5_WORLD_MAX = 13200;
+export const STAGE5_WORLD_MAX = 14760;
 export const STAGE5_ZONE2_START = 6400;
 
 export function getStage5WalkableBounds(_worldX: number, laneTop: number, laneBottom: number): { minY: number; maxY: number } {

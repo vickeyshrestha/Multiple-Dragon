@@ -28,6 +28,7 @@ import { drawMachine3D, ensureMachineModel, MACHINE_DEPTH_K, machineModelReady, 
 import { renderStage3StreetBuilding, renderStage3Elevator, renderStage3Rooftop } from './stage3Assets';
 import { CHITWAN_SLOPE_DROP, CHITWAN_SLOPE_END, CHITWAN_SLOPE_START, CHITWAN_WORLD_MAX, ChitwanCroc, ChitwanRhino, drawChitwanCroc, drawChitwanRhino, getChitwanWalkableBounds, preloadChitwanPaddy, renderChitwanEpilogue, renderChitwanStage } from './stage4Assets';
 import { FIRE_AT, FIRE_BREATH_TIME, FIRE_END, FIRE_H, FIRE_W, fireBreathFrame } from './quesadillaFire';
+import { CROWD_VISIBLE_X, FinaleChants, OPEN_SNOW_X } from './finaleCrowd';
 import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START, getQuesadillaCanvas, getStage5WalkableBounds, renderStage5EndingCutscene, renderStage5HimalayasMustang } from './stage5Assets';
 import { Stage5World3D } from './stage5_3d';
 import { Stage123Mountains3D } from './mountains123_3d';
@@ -2653,7 +2654,8 @@ export class BeatEmUpEngine {
         { id: 's5_brk_3', type: 'crate', x: 7500, z: this.getWalkableBounds(7500).minY + 80, hp: 2, hitFlash: 0, dropType: 'momo_plate' },
         { id: 's5_brk_4', type: 'crate', x: 10300, z: this.getWalkableBounds(10300).minY + 160, hp: 2, hitFlash: 0, dropType: 'tandoori' },
       ];
-      // True Final Stage (13200px): Zone 1 Himalayan Pass -> Mini-Boss Quesadilla -> Zone 2 Mustang Village -> Two-Headed Quesadilla
+      // True Final Stage (14760px): Zone 1 Himalayan Pass -> Mini-Boss Quesadilla -> Zone 2 Mustang Village (all twelve houses) -> open snow with
+      // the cheering crowd: Two-Headed Quesadilla
       this.waves = [
         { triggerX: 320, lockX: 250, count: 4, spawned: false, cleared: false },
         { triggerX: 1500, lockX: 1400, count: 4, spawned: false, cleared: false },
@@ -2661,10 +2663,10 @@ export class BeatEmUpEngine {
         { triggerX: 4100, lockX: 4000, count: 5, spawned: false, cleared: false },
         { triggerX: 5400, lockX: 5300, count: 1, spawned: false, cleared: false, isBoss: true, bossKind: 'mini' },
         { triggerX: 7000, lockX: 6900, count: 4, spawned: false, cleared: false },
-        { triggerX: 8300, lockX: 8200, count: 5, spawned: false, cleared: false },
-        { triggerX: 9600, lockX: 9500, count: 5, spawned: false, cleared: false },
-        { triggerX: 10800, lockX: 10700, count: 5, spawned: false, cleared: false },
-        { triggerX: 12000, lockX: 11850, count: 1, spawned: false, cleared: false, isBoss: true, bossKind: 'final' },
+        { triggerX: 8500, lockX: 8400, count: 5, spawned: false, cleared: false },
+        { triggerX: 10000, lockX: 9900, count: 5, spawned: false, cleared: false },
+        { triggerX: 11500, lockX: 11400, count: 5, spawned: false, cleared: false },
+        { triggerX: 13800, lockX: 13400, count: 1, spawned: false, cleared: false, isBoss: true, bossKind: 'final' },
       ];
       if (this.stage5CavePhase === 'cave_fight') {
         for (const wv of this.waves) {
@@ -5721,7 +5723,10 @@ export class BeatEmUpEngine {
       if (this.bossCrocs.active) this.bossCrocs.update(dt);
       this.updateWaterEffects(dt);
     }
-    if (this.currentStage === 5) this.updateCrystalDragon(dt);
+    if (this.currentStage === 5) {
+      this.updateCrystalDragon(dt);
+      this.updateFinaleChants(dt);
+    }
     this.updateKtmHazard(dt);
     this.updateWavesAndCamera();
     this.rescaleBossHpForPlayers();
@@ -12831,6 +12836,7 @@ export class BeatEmUpEngine {
     flash: number;
     onDone: (() => void) | null;
   } | null = null;
+  private finaleChants = new FinaleChants(() => this.sound.swellCrowd());
   private dragonShards: Array<{ x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; rot: number; vr: number }> = [];
   private dragonFrame: DragonFrame | null = null;
   private dragonRenderT = -1;
@@ -12842,13 +12848,26 @@ export class BeatEmUpEngine {
     return [15 * Math.sin(th), 5.4 + 1.1 * Math.sin(th * 1.3 + 1), -33 + 6 * Math.sin(2 * th)];
   }
 
-  /** Crystalwing circles the backdrop from the moment the camera reaches the Two-Headed Quesadilla arena (through the
+  /** Crystalwing circles the backdrop from the moment the camera has left the village behind (through the
    *  intro talk and the fight) until Quesadilla is beaten. */
   private isDragonFightActive(): boolean {
     if (this.currentStage !== 5 || this.stage5CavePhase !== 'outdoor') return false;
     const fw = this.waves.find((w) => w.isBoss && w.bossKind === 'final');
     if (!fw || fw.cleared) return false;
-    return fw.spawned || this.cameraX + this.viewW >= fw.lockX - 200;
+    if (this.cameraX + this.viewW >= fw.lockX - 700 && !dragonModelReady()) void ensureDragonModel(); // (ready in time)
+    // only over the open snow: once the last house is off the screen (and then it stays, wherever a special moves the camera)
+    return this.cameraX >= OPEN_SNOW_X || (fw.spawned && !!this.dragon);
+  }
+
+  /** The crowd on the open snow shouts for the Dragons once in a while (not over the dragon's own lines or a talk). */
+  private updateFinaleChants(dt: number): void {
+    const boss = this.enemies.find((e) => e.type === 'quesadilla2');
+    if (this.stage5CavePhase !== 'outdoor' || this.stage5ChasmDropTimer > 0) {
+      this.finaleChants.clear();
+      return;
+    }
+    const quiet = !!this.bossCutscene || !!this.policeSpecial || this.bossIntroPending || !!this.dragon?.line;
+    this.finaleChants.update(dt, this.cameraX, this.viewW, this.laneTop, quiet, boss ? boss.x - this.cameraX : null);
   }
 
   private updateCrystalDragon(dt: number): void {
@@ -13438,7 +13457,7 @@ export class BeatEmUpEngine {
     const mini = this.waves.find((w) => w.isBoss && w.bossKind === 'mini');
     const fin = this.waves.find((w) => w.isBoss && w.bossKind === 'final');
     const miniX = mini?.lockX ?? 5300;
-    const finX = fin?.lockX ?? 11850;
+    const finX = fin?.lockX ?? 13400;
     const pastMini = !!mini?.cleared;
     // the next boss arena ahead, and the stretch the animals may use before it
     const bossX = pastMini ? finX : miniX;
@@ -14616,6 +14635,9 @@ export class BeatEmUpEngine {
     }
 
     if (this.currentStage === 5) {
+      // their noise: as loud as much of them is on the screen, softer while somebody talks
+      const crowdSeen = this.stage5CavePhase === 'outdoor' ? (this.cameraX + this.viewW - CROWD_VISIBLE_X) / (this.viewW * 0.8) : 0;
+      if (crowdSeen > 0) this.sound.crowdAmbience(this.paused ? 0 : (0.25 + 0.75 * Math.min(1, crowdSeen)) * (this.bossCutscene ? 0.55 : 1));
       if (this.stage5World3d && this.stage5World3d.canvas.width > 0 && this.stage5World3d.canvas.height > 0) {
         // 2.5D Alpine sky gradient behind the Three.js WebGL 3D world
         const sky = ctx.createLinearGradient(0, 0, 0, this.viewH);
@@ -15190,6 +15212,7 @@ export class BeatEmUpEngine {
     }
 
     this.drawCrystalDragon('back');
+    if (this.currentStage === 5 && this.stage5CavePhase === 'outdoor' && !this.bossCutscene && !this.policeSpecial) this.finaleChants.draw(this.ctx, this.cameraX, this.laneTop);
     drawables.sort((a, b) => a.z - b.z);
     drawables.forEach((d) => d.draw());
     this.drawGunnerSmoke();

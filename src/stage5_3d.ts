@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FinaleCrowd } from './finaleCrowd';
 import { HimalayaVillage, VILLAGER_X, YAK_X } from './himalayaHouses';
 import { STAGE5_WORLD_MAX, STAGE5_ZONE2_START } from './stage5Assets';
 import { getGraphicsSettings, webglPixelRatio, isAppleMobile } from './graphicsSettings';
@@ -135,6 +136,7 @@ export class Stage5World3D {
   private villagers: VillagerBillboard[] = [];
   private yaks: YakBillboard[] = [];
   private village: HimalayaVillage | null = null;
+  private crowd: FinaleCrowd | null = null;
   private mistRibbons: MistRibbon[] = [];
   private snowInstanced: THREE.InstancedMesh | null = null;
   private snowParticles: SnowFlake3D[] = [];
@@ -546,6 +548,7 @@ export class Stage5World3D {
       const m = new THREE.Mesh(mistGeo, mistMat);
       const z = -880 - ((Math.abs(x) / 950) % 2) * 340;
       m.position.set(x, baseY + (Math.abs(x) % 3) * 35, z);
+      m.renderOrder = -100; // (the mist hangs behind the finale's crowd)
       this.scene.add(m);
       this.mistRibbons.push({
         mesh: m,
@@ -628,6 +631,8 @@ export class Stage5World3D {
     // the painted houses, behind the villagers and yaks
     this.village = new HimalayaVillage(this.propGroundY, backEdge.z - 30, this.renderer?.capabilities.getMaxAnisotropy() ?? 1);
     this.scene.add(this.village.group);
+    this.crowd = new FinaleCrowd();
+    this.scene.add(this.crowd.group);
 
     // --- 2.5D Billboard Mustang Villagers & Yaks (Textured PlaneGeometry + Soft Grounded Shadows) ---
     const shCanvas = document.createElement('canvas');
@@ -1197,7 +1202,8 @@ export class Stage5World3D {
     const cx = cameraX + this.viewW * 0.5;
     const cy = -cameraY;
     const inv = 1 / this.camDist;
-    for (const b of this.village?.boxes(cx, this.camDist, this.viewW) ?? []) {
+    const crowd = this.crowd?.box(cx, this.camDist, this.viewW, this.viewH, this.laneTop);
+    for (const b of [...(this.village?.boxes(cx, this.camDist, this.viewW) ?? []), ...(crowd ? [crowd] : [])]) {
       out.push(
         (b.min.x - cx) * inv, (b.min.y - cy) * inv, (b.min.z - this.camDist) * inv,
         (b.max.x - cx) * inv, (b.max.y - cy) * inv, (b.max.z - this.camDist) * inv,
@@ -1269,6 +1275,7 @@ export class Stage5World3D {
     }
 
     this.village?.update(camCenterX, this.camDist, this.viewW);
+    this.crowd?.update(camCenterX, this.camDist, this.viewW, this.viewH, this.laneTop, elapsed);
     // the villagers and yaks keep to the street like the houses do (and to their size on screen)
     for (const o of [...this.villagers, ...this.yaks]) {
       const k = (this.camDist - o.root.position.z) / this.camDist;
@@ -1329,6 +1336,7 @@ export class Stage5World3D {
     this.mountainRoughAoTex?.dispose();
     this.chasmTex?.dispose();
     this.village?.dispose();
+    this.crowd?.dispose();
     for (const t of this.billboardTextures) t.dispose();
     this.billboardTextures = [];
     this.renderer?.dispose();
