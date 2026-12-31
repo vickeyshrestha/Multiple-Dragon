@@ -326,6 +326,8 @@ export class BeatEmUpEngine {
    */
   private elevBoss: { phase: 'arrive' | 'talk' | 'fight' | 'morph' | 'doors' | 'suck' | 'outro'; t: number; x: number; z: number; facing: 1 | -1 } | null = null;
   private elevBossDone = false;
+  /** the elevator window's city pan, 0 (street) .. 1 (rooftop view), eased toward the ride's progress */
+  private elevViewAscent = 0;
   public extraPlayers: ExtraPlayerSlot[] = [];
   public get player2(): Player | null {
     return this.extraPlayers[0]?.player ?? null;
@@ -2489,6 +2491,7 @@ export class BeatEmUpEngine {
     this.stage3Phase = 'street';
     this.elevBoss = null;
     this.elevBossDone = false;
+    this.elevViewAscent = 0;
     this.stage3Elevator = {
       mode: 'none',
       timer: 0,
@@ -7805,6 +7808,11 @@ export class BeatEmUpEngine {
       }
       if (el.nextWaveDelay > 0) {
         el.nextWaveDelay = Math.max(0, el.nextWaveDelay - dt);
+      }
+      {
+        // the city view creeps up with the ride (no jumps when a batch falls) and reaches the rooftop framing on arrival
+        const target = el.mode === 'riding' ? el.elevatorAscentProgress * 0.9 : el.mode === 'none' || el.mode === 'entering' ? 0 : 1;
+        this.elevViewAscent += (target - this.elevViewAscent) * Math.min(1, dt * (el.mode === 'riding' ? 0.5 : 1.6));
       }
       if (el.mode === 'riding') {
         el.rideDist += dt * 240;
@@ -14914,7 +14922,9 @@ export class BeatEmUpEngine {
             bgNightImg,
             this.stage3Elevator.rooftopReveal,
             this.stage3Elevator.mode === 'arrived' && this.stage3Elevator.doorOpen >= 0.85,
-            { mahanayak: this.sprites.get('mahanayak/mahanayak_01.png'), vickey: this.sprites.get('vickey_01.png') }
+            { mahanayak: this.sprites.get('mahanayak/mahanayak_01.png'), vickey: this.sprites.get('vickey_01.png') },
+            this.elevViewAscent,
+            this.sprites.get('bg_pokhara_elevator_tall.png')
           );
         } else {
           renderStage3Rooftop(

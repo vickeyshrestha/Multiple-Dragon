@@ -302,7 +302,15 @@ export function renderStage3Elevator(
   bgNightImg?: HTMLImageElement,
   rooftopReveal = 0,
   showExitPrompt = false,
-  bossPortraits?: { mahanayak?: HTMLImageElement; vickey?: HTMLImageElement }
+  bossPortraits?: { mahanayak?: HTMLImageElement; vickey?: HTMLImageElement },
+  /** 0 at the bottom of the ride, 1 at the top floor (smoothed): how far up the city view has panned */
+  viewAscent = 1,
+  /**
+   * optional tall city view, 1376 px wide: its top 768 px frame the same sky, mountains and city as bg_pokhara_night.png
+   * (without the rooftop deck) and everything below runs down to street level. Without it the night picture itself
+   * pans a little instead.
+   */
+  bgTallImg?: HTMLImageElement
 ): void {
   ctx.save();
   const humY = isAscending ? Math.sin(elapsed * 28) * 1.1 : 0;
@@ -324,10 +332,25 @@ export function renderStage3Elevator(
   ctx.clip();
 
   // Night sky + Pokhara lights in shaft background (smoothly traverses into full Rooftop view when arriving!)
-  if (bgNightImg) {
-    const parallaxY = (rideDist * 0.12) % 120;
+  // one smooth pan up the city for the whole ride (no looping), ending on exactly the rooftop framing
+  const k = Math.max(0, Math.min(1, viewAscent));
+  const ease = k * k * (3 - 2 * k);
+  if (bgTallImg && bgTallImg.complete && bgTallImg.naturalHeight > 768) {
+    const sy = (winH + 90) / 768; // the same vertical stretch the rooftop view always had
+    const fullH = bgTallImg.naturalHeight * sy;
+    const topY = winY - 40;
+    const bottomY = winY + winH - fullH;
+    ctx.globalAlpha = 0.72 + Math.max(rooftopReveal, ease) * 0.28;
+    ctx.drawImage(bgTallImg, winX, bottomY + (topY - bottomY) * ease, winW, fullH);
+    // the tall view has no rooftop deck: the real rooftop picture fades in as the lift arrives
+    if (bgNightImg && rooftopReveal > 0) {
+      ctx.globalAlpha = rooftopReveal;
+      ctx.drawImage(bgNightImg, winX, topY, winW, winH + 90);
+    }
+    ctx.globalAlpha = 1;
+  } else if (bgNightImg) {
     ctx.globalAlpha = 0.72 + rooftopReveal * 0.28;
-    const baseY = winY - 40 + parallaxY * 0.25 * (1 - rooftopReveal);
+    const baseY = winY - 90 + 50 * ease;
     ctx.drawImage(bgNightImg, winX, baseY, winW, winH + 90);
     ctx.globalAlpha = 1;
   } else {
