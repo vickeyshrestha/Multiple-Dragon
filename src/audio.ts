@@ -1411,9 +1411,76 @@ export class SoundEngine {
   /** 1 = normal music; lower values duck every music track (the titanoboa scene: very low, never muted) */
   private musicDuck = 1;
   setMusicDuck(k: number): void {
+    this.duckBase = k;
+    this.applyMusicDuck();
+  }
+
+  /** the music level: the stage's own duck (the snake crossing) times the dip under a loud voice line */
+  private duckBase = 1;
+  private voiceDuck = 1;
+  private applyMusicDuck(): void {
+    const k = this.duckBase * this.voiceDuck;
     if (Math.abs(k - this.musicDuck) < 0.005) return;
     this.musicDuck = k;
     for (const [key, el] of this.tracks) el.volume = Math.max(0, Math.min(1, MUSIC[key].volume * BGM_GAIN * k));
+  }
+
+  /** dips the music to `to` for `hold` seconds, sliding down and back up */
+  private voiceDuckTimer = 0;
+  private dipMusicFor(hold: number, to = 0.45): void {
+    window.clearInterval(this.voiceDuckTimer);
+    const start = performance.now();
+    const step = (): void => {
+      const t = (performance.now() - start) / 1000;
+      const down = Math.min(1, t / 0.15), up = t > hold ? Math.min(1, (t - hold) / 0.5) : 0;
+      this.voiceDuck = 1 - (1 - to) * down * (1 - up);
+      this.applyMusicDuck();
+      if (up >= 1) {
+        window.clearInterval(this.voiceDuckTimer);
+        this.voiceDuck = 1;
+        this.applyMusicDuck();
+      }
+    };
+    this.voiceDuckTimer = window.setInterval(step, 30);
+    step();
+  }
+
+  /**
+   * The big announcer lines (stage start, stage clear): half again as loud as anything else in the game, through a
+   * limiter so the boost never distorts, and the music dips under them.
+   */
+  private loudBus: DynamicsCompressorNode | null = null;
+  playLoudVoice(url: string, gain = 1.5, delaySec = 0): void {
+    if (this.muted) return;
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    void this.getVoiceBuffer(url).then((buf) => {
+      if (!buf || this.muted) return;
+      if (!this.loudBus || this.loudBus.context !== ctx) {
+        const lim = ctx.createDynamicsCompressor();
+        lim.threshold.value = -3;
+        lim.knee.value = 0;
+        lim.ratio.value = 20;
+        lim.attack.value = 0.002;
+        lim.release.value = 0.12;
+        lim.connect(ctx.destination);
+        this.loudBus = lim;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const g = ctx.createGain();
+      g.gain.value = gain;
+      src.connect(g);
+      g.connect(this.loudBus);
+      src.start(ctx.currentTime + delaySec);
+      window.setTimeout(() => this.dipMusicFor(buf.duration), delaySec * 1000);
+    });
+  }
+
+  /** fetch + decode a voice line ahead of time */
+  warmLoudVoice(url: string): void {
+    if (this.muted || !this.ctx) return;
+    void this.getVoiceBuffer(url);
   }
 
   /** A flock of small birds bursting up: a few quick chirps over a soft flurry of wingbeats. */

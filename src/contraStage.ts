@@ -479,6 +479,8 @@ export class ContraStage {
   /** the mid-boss's and the final boss's growls */
   private bossVoice: ShmupBossVoice;
 
+  /** the stage's opening shout has been asked for */
+  private shouted = false;
   constructor(private hostApi: ContraHost) {
     ensureContraAssets();
     this.radio = new ShmupRadio(hostApi.host, hostApi.sound);
@@ -1055,6 +1057,10 @@ export class ContraStage {
     }
     const dt = Math.min(1 / 30, rawDt * 1.3);
     this.time += dt;
+    if (!this.shouted) {
+      this.shouted = true; // (the first moment after LOADING: the heroes are on screen)
+      this.hostApi.stageStarted?.();
+    }
     this.view();
     this.syncDock(dt);
     this.radio.update(dt);

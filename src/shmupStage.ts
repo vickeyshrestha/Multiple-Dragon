@@ -61,6 +61,8 @@ export interface ShmupHost {
   /** controller rumble for a slot's own pad (no-op on the keyboard) */
   rumble?(slotIdx: number, strong: number, weak: number, ms: number): void;
   finish(): void;
+  /** the stage is under way (the intro title is up): the host shouts the stage's opening line */
+  stageStarted?(): void;
 }
 
 const ASSETS = {
@@ -374,6 +376,8 @@ export class ShmupStage {
   private alienVoiceT = 6;
   private alienVoiceBusy = false;
 
+  /** the stage's opening shout has been asked for */
+  private shouted = false;
   constructor(private hostApi: ShmupHost) {
     this.midVoice = creatureVoice(hostApi.sound, EAGLE_CRIES); // the vulture's cries (eagle / hawk calls)
     hostApi.sound.warmVoices([ALIEN_SHIP_VOICE]);
@@ -2021,6 +2025,10 @@ renderVulture(w, h, { x: pt.x, y: pt.y, depth: d, heading: 0, pitch: 0, roll: 0,
       }
     }
     if (!this.show.on || this.show.released) this.phaseT += dt; // the intro waits for the showcase
+    if (!this.shouted && this.phase === 'intro' && (!this.show.on || this.show.released)) {
+      this.shouted = true;
+      this.hostApi.stageStarted?.();
+    }
     this.cine.update(dt, W, H);
     if (this.phase !== 'midboss' && this.phase !== 'intro' && this.waveClock < 172) this.waveClock += dt;
     this.hudStageT = Math.max(0, this.hudStageT - dt);

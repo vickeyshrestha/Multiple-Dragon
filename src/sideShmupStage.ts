@@ -357,6 +357,8 @@ export class SideShmupStage {
   /** Udney Momo's voice lines ("No Mercy" on arrival, random taunts while fighting, 8 s+ apart) */
   private dragonVoice: ShmupBossVoice | null = null;
 
+  /** the stage's opening shout has been asked for */
+  private shouted = false;
   constructor(private hostApi: SideShmupHost) {
     this.dragonVoice = creatureVoice(hostApi.sound, MONSTER_GROWLS); // the final dragon growls (no spoken lines)
     ensureSideShmupAssets();
@@ -1667,6 +1669,10 @@ export class SideShmupStage {
       }
     }
     if (!this.show.on || this.show.released) this.phaseT += dt; // the intro waits for the showcase
+    if (!this.shouted && this.phase === 'intro' && (!this.show.on || this.show.released)) {
+      this.shouted = true;
+      this.hostApi.stageStarted?.();
+    }
     this.cine.update(dt, this.W, this.H);
     if (this.phase === 'flight' && this.waveClock < STAGE_LEN && !this.ember.on) this.waveClock += dt;
     this.fadeIn = Math.max(0, this.fadeIn - dt * 1.2);

@@ -93,6 +93,8 @@ import { drawTalkingPortrait, mouthFor, talkOpen } from './talkingPortrait';
 import type { ChapterStage } from './chapterStory';
 import { playVideoCutscene } from './videoCutscene';
 import { ShmupStage, ensureShmupAssets } from './shmupStage';
+import { HYPE_THEMES, drawHypeWord, measureHype } from './hypeText';
+import { playStageShout } from './stageShout';
 import { SideShmupStage, ensureSideShmupAssets, type SideShmupHost } from './sideShmupStage';
 import { ContraStage, ensureContraAssets, type ContraHost } from './contraStage';
 /** the disguised alien's voice while the UFO extracts a body */
@@ -536,6 +538,47 @@ export class BeatEmUpEngine {
    */
   private finalKo: { t: number; en: Enemy; cheer: string; theme: number; order: number[]; spot: number; scale: number } | null = null;
   private finalKoAlive: Enemy[] = [];
+  /** the stage just started: shout its line once the heroes take control */
+  private stageShoutArmed = false;
+  /**
+   * Each stage's opening shout: "GO FOR IT, MAN!" by default; Stage 1-2, Stage 2-2 and the Himalayas have their own.
+   * (a beat-'em-up stage number, or a jet / run & gun stage's kind: its '3-1' is the one shown as Stage 3-2)
+   */
+  private static stageShoutFor(stage: number | '1-2' | '2-2' | '3-1'): { text: string; url: string } {
+    if (stage === '1-2' || stage === '2-2' || stage === 5) return { text: "YEAH! THE WORLD'S WAITIN' FOR YA", url: '/audio/voice/stage/world_waitin.mp3' };
+    return { text: 'GO FOR IT, MAN!', url: '/audio/voice/stage/go_for_it.mp3' };
+  }
+  private shoutStage(stage: number | '1-2' | '2-2' | '3-1'): void {
+    const { text, url } = BeatEmUpEngine.stageShoutFor(stage);
+    playStageShout(this.canvas.parentElement ?? document.body, text);
+    this.sound.playLoudVoice(url, 1.5);
+  }
+  /** fires the shout on the first moment the heroes can move: loaded, no opening cutscene or talk, not paused */
+  private watchStageShout(): void {
+    if (!this.stageShoutArmed || !this.running || this.paused || this.isStageLoading || this.stageLoad) return;
+    if (this.stageIntroCutscene || this.bossCutscene || this.bossIntroPending || this.ufoAbduction) return;
+    this.stageShoutArmed = false;
+    this.shoutStage(this.currentStage);
+  }
+  /** said over the STAGE CLEARED! banner, shuffled so none comes twice in a row */
+  private static readonly STAGE_CLEAR_VOICES = [
+    "/audio/voice/stage/clear_proved_yourself.mp3",
+    '/audio/voice/stage/clear_best_fight.mp3',
+    '/audio/voice/stage/clear_great_super.mp3',
+  ];
+  private clearVoiceBag: string[] = [];
+  private lastClearVoice = '';
+  private playStageClearVoice(): void {
+    if (this.clearVoiceBag.length === 0) {
+      // a fresh shuffle of all three, never starting with the one just heard
+      const bag = [...BeatEmUpEngine.STAGE_CLEAR_VOICES].sort(() => Math.random() - 0.5);
+      if (bag[0] === this.lastClearVoice) bag.push(bag.shift() as string);
+      this.clearVoiceBag = bag;
+    }
+    const url = this.clearVoiceBag.shift() as string;
+    this.lastClearVoice = url;
+    this.sound.playLoudVoice(url, 1.5, 0.45); // (just after the jingle's first hit, as the banner lands)
+  }
   /** the next KO's cheer, picked ahead so its announcer line is already loaded when it comes */
   private nextCheer = Math.floor(Math.random() * BeatEmUpEngine.FINAL_KO_CHEERS.length);
   /** the announcer line for a cheer: public/audio/cheer/<the words in lower case, joined by _>.mp3 */
@@ -557,14 +600,8 @@ export class BeatEmUpEngine {
     'UNREAL!', 'SENSATIONAL!', 'DOMINATION!', 'CLUTCH!', 'GODLIKE!', 'CLEAN!', 'AWESOME, MAN!', 'OBLITERATED!',
     'CRUSHED!', 'DEVASTATED!', 'SUPREME!', 'RADICAL!!', 'TOTALLY TUBULAR!', 'NO MERCY!', 'PERFECT!', 'MAXIMUM!',
   ];
-  /** 90s arcade lettering themes for the cheer (gradient top/middle/bottom, rim, hard drop shadow, optional glow) */
-  private static readonly FINAL_KO_THEMES: { a: string; b: string; c: string; rim: string; shadow: string; glow?: string; shine: boolean }[] = [
-    { a: '#e0f2fe', b: '#ffffff', c: '#1e3a8a', rim: '#ec4899', shadow: '#1e1b4b', shine: true }, // chrome
-    { a: '#fef08a', b: '#f97316', c: '#b91c1c', rim: '#450a0a', shadow: '#000000', shine: true }, // fire
-    { a: '#f0abfc', b: '#e879f9', c: '#22d3ee', rim: '#581c87', shadow: '#0c0a3e', glow: '#f0abfc', shine: false }, // neon synthwave
-    { a: '#fbcfe8', b: '#ec4899', c: '#7e22ce', rim: '#fde047', shadow: '#3b0764', shine: true }, // bubblegum
-    { a: '#fef9c3', b: '#facc15', c: '#a16207', rim: '#422006', shadow: '#000000', shine: true }, // gold
-  ];
+  /** 90s arcade lettering themes for the cheer (hypeText.ts) */
+  private static readonly FINAL_KO_THEMES = HYPE_THEMES;
   /** real seconds the final KO stays in full slow motion (then it eases back over the rest of FINAL_KO_DUR) */
   private static readonly FINAL_KO_SLOW = 2.45;
   /** when the last full knockdown hit-stop fired (game seconds) */
@@ -2679,6 +2716,10 @@ export class BeatEmUpEngine {
     if (this.currentStage === 3) preloadStage3ElevAssets();
     void document.fonts?.load('48px "Bangers"').catch(() => undefined); // (K.O.! and the stage-clear banner)
     this.sound.preloadAnnouncer(BeatEmUpEngine.cheerVoiceUrl(BeatEmUpEngine.FINAL_KO_CHEERS[this.nextCheer]));
+    // the stage-start shout, as soon as the heroes are in control (watchStageShout), and the stage-clear voices
+    this.stageShoutArmed = true;
+    this.sound.warmLoudVoice(BeatEmUpEngine.stageShoutFor(stage).url);
+    if (stage < 4) for (const u of BeatEmUpEngine.STAGE_CLEAR_VOICES) this.sound.warmLoudVoice(u);
     this.stage3Elevator = {
       mode: 'none',
       timer: 0,
@@ -3108,6 +3149,7 @@ export class BeatEmUpEngine {
       return !!sl && (sl.usesMainKeys || sl.device === 'keyboard');
     };
     const api: SideShmupHost & ContraHost = {
+      stageStarted: () => this.shoutStage(kind),
       host,
       canvas: this.canvas,
       sound: this.sound,
@@ -3688,6 +3730,7 @@ export class BeatEmUpEngine {
         } else {
           this.update(simDt);
           if (!this.shmup) this.watchFinalKo();
+          if (!this.shmup) this.watchStageShout();
         }
         if (!this.running) return; // the run is over, or a story is being told
       }
@@ -3828,10 +3871,7 @@ export class BeatEmUpEngine {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
-    const measure = (): number[] => {
-      ctx.font = `${size}px "Bangers", Impact, "Arial Black", sans-serif`;
-      return letters.map((ch) => ctx.measureText(ch).width + size * 0.05);
-    };
+    const measure = (): number[] => measureHype(ctx, ko.cheer, size).widths;
     let widths = measure();
     const room = W * 0.44;
     const total0 = widths.reduce((a, b) => a + b, 0);
@@ -3908,123 +3948,7 @@ export class BeatEmUpEngine {
     const dir = spotX < W / 2 ? -1 : 1; // letters fly in from the nearer screen edge
     const wordX0 = x;
     const exitT = BeatEmUpEngine.FINAL_KO_SLOW + 0.05;
-    const easeBack = (k: number): number => 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);
-    // a jagged 90s starburst punches in behind the word
-    {
-      const bk = Math.min(1, Math.max(0, (t - 0.02) / 0.22));
-      const out = t > exitT ? Math.min(1, (t - exitT) / 0.35) : 0;
-      if (bk > 0 && out < 1) {
-        const sc = easeBack(bk) * (1 - out);
-        const bx = wordX0 + total / 2, by = y;
-        const rx = (total / 2 + size * 0.55) * sc, ry = size * 1.0 * sc;
-        const spikes = 16;
-        ctx.save();
-        ctx.translate(bx, by);
-        ctx.rotate(-0.05 + Math.sin(this.elapsed * 1.5) * 0.02);
-        for (const [k, fill] of [[1, th.shadow], [0.8, th.c]] as const) {
-          ctx.beginPath();
-          for (let j = 0; j < spikes * 2; j++) {
-            const a = (j / (spikes * 2)) * Math.PI * 2;
-            const r = j % 2 === 0 ? 1 : 0.72 + 0.08 * Math.sin(j * 2.3);
-            const px = Math.cos(a) * rx * r * k, py = Math.sin(a) * ry * r * k;
-            if (j === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-          ctx.closePath();
-          ctx.globalAlpha = (k === 1 ? 0.92 : 0.55) * Math.min(1, amount * 2);
-          ctx.fillStyle = fill;
-          ctx.fill();
-          if (k === 1) {
-            ctx.lineWidth = Math.max(2, size * 0.06);
-            ctx.strokeStyle = th.rim;
-            ctx.stroke();
-          }
-        }
-        ctx.restore();
-      }
-    }
-    const nLetters = letters.length;
-    const landedAll = 0.05 + nLetters * 0.05 + 0.2;
-    const sweepK = (t - landedAll) / 0.45; // a shine sweeps across once every letter has landed
-    letters.forEach((ch, i) => {
-      const cw = widths[i];
-      x += cw;
-      const lt = t - 0.05 - i * 0.05;
-      if (lt <= 0 || ch === ' ') return;
-      const FLY = 0.2;
-      let offX = 0, offY = 0, spin = 0, pop: number;
-      if (lt < FLY) {
-        const k = lt / FLY;
-        const e = 1 - Math.pow(1 - k, 3);
-        offX = dir * W * 0.28 * (1 - e);
-        offY = -size * 1.6 * (1 - e) - Math.sin(k * Math.PI) * size * 0.6;
-        spin = dir * (1 - e) * 2.6;
-        pop = 0.45 + 0.85 * e;
-      } else {
-        const st = lt - FLY;
-        pop = 1 + 0.3 * Math.exp(-st * 13) * Math.cos(st * 32);
-      }
-      let alpha = Math.min(1, amount * 2) * Math.min(1, lt / 0.06);
-      const ex = t > exitT ? Math.min(1, Math.max(0, (t - exitT - i * 0.03) / 0.4)) : 0;
-      if (ex > 0) {
-        offY -= size * 2.6 * ex * ex;
-        spin += dir * -ex * 0.8;
-        alpha *= 1 - ex;
-      }
-      if (alpha <= 0.01) return;
-      const tilt = (i % 2 === 0 ? -1 : 1) * 0.08 + Math.sin(this.elapsed * 6 + i) * 0.025 + spin;
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.translate(x - cw / 2 + offX, y + offY + Math.sin(this.elapsed * 7 + i * 1.3) * 2);
-      ctx.rotate(tilt);
-      ctx.transform(1, 0, -0.18, 1, 0, 0); // the 90s forward slant
-      ctx.scale(pop, pop);
-      // hard offset drop shadow, then a thick black outline and the coloured rim
-      ctx.fillStyle = th.shadow;
-      ctx.strokeStyle = th.shadow;
-      ctx.lineWidth = size * 0.16;
-      ctx.strokeText(ch, size * 0.09, size * 0.09);
-      ctx.fillText(ch, size * 0.09, size * 0.09);
-      ctx.lineWidth = size * 0.15;
-      ctx.strokeStyle = '#000';
-      ctx.strokeText(ch, 0, 0);
-      ctx.lineWidth = size * 0.065;
-      ctx.strokeStyle = th.rim;
-      ctx.strokeText(ch, 0, 0);
-      const g = ctx.createLinearGradient(0, -size * 0.45, 0, size * 0.45);
-      g.addColorStop(0, th.a);
-      g.addColorStop(0.5, th.b);
-      g.addColorStop(0.52, th.c);
-      g.addColorStop(1, th.b);
-      if (th.glow) {
-        ctx.shadowColor = th.glow;
-        ctx.shadowBlur = size * 0.35;
-      }
-      ctx.fillStyle = g;
-      ctx.fillText(ch, 0, 0);
-      ctx.shadowBlur = 0;
-      if (th.shine) {
-        // a thin white shine stripe across the letter
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(-size, -size * 0.2, size * 2, size * 0.07);
-        ctx.clip();
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-        ctx.fillText(ch, 0, 0);
-        ctx.restore();
-      }
-      // white flash as the letter slams down, and the shine sweeping across the word
-      const flash = lt >= FLY && lt < FLY + 0.12 ? 1 - (lt - FLY) / 0.12 : 0;
-      const sweepX = wordX0 - size + (total + size * 2) * sweepK;
-      const sweep = sweepK > 0 && sweepK < 1 ? Math.max(0, 1 - Math.abs(x - cw / 2 - sweepX) / (size * 0.7)) : 0;
-      const white = Math.max(flash * 0.9, sweep * 0.75);
-      if (white > 0.01) {
-        ctx.globalAlpha = alpha * white;
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(ch, 0, 0);
-      }
-      ctx.restore();
-    });
+    drawHypeWord(ctx, { letters, widths, total, size, x: wordX0, y, t, exitT, dir, th, fade: Math.min(1, amount * 2), elapsed: this.elapsed, W });
     ctx.restore();
   }
 
@@ -4062,14 +3986,15 @@ export class BeatEmUpEngine {
 
   /** a combo's closing move steps in (up to 50 px) so the nearest enemy in front ends up `gap` px away: the hits
    *  before it pushed him back (Kiran's clinch knees, Abhas's rising slash and arc swing) */
-  private comboStepIn(p: Player, gap: number, lunge = 0, maxStep = 50, speed = 340): void {
+  private comboStepIn(p: Player, gap: number, lunge = 0, maxStep = 50, speed = 340, minStep = 0): void {
     let best = Infinity;
     for (const en of this.enemies) {
       if (en.hp <= 0 || en.state === 'down' || en.state === 'falling' || Math.abs(en.z - p.z) > Z_HIT_TOLERANCE) continue;
       const ahead = (en.x - p.x) * p.facing;
       if (ahead > 0 && ahead < 100 + maxStep) best = Math.min(best, ahead);
     }
-    p.stepIn = best < Infinity ? Math.min(maxStep, Math.max(0, best - gap)) : lunge; // `lunge`: the dash with no one in front
+    // `lunge`: the dash with no one in front; `minStep`: a dash that always travels (it shoves the goon along)
+    p.stepIn = best < Infinity ? Math.min(maxStep, Math.max(minStep, best - gap)) : Math.max(lunge, minStep);
     p.stepInSpeed = speed;
   }
 
@@ -4259,10 +4184,11 @@ export class BeatEmUpEngine {
     // Abhas's 4th chain hit is the great arc swing
     if (fighter === 'khukuri' && p.state === 'kick') p.soccerKickStep = 3;
     if (fighter === 'khukuri' && (p.state === 'punch3' || p.state === 'kick')) this.comboStepIn(p, p.state === 'kick' ? 80 : 70);
-    // Manoj's 3rd hit is a shoulder charge: a fast dash in behind the shoulder (a lunge even with no one in front),
-    // untouchable while he charges
+    // Manoj's 3rd hit is a shoulder charge: a fast dash of a couple of feet in behind the shoulder, every time (the
+    // jabs leave the goon right in front of him, so a dash that stopped at the goon barely moved: now it bulldozes
+    // him back along the way), untouchable while he charges
     if (fighter === 'striker' && p.state === 'punch3') {
-      this.comboStepIn(p, 55, 60, 100, 800);
+      this.comboStepIn(p, 55, 90, 120, 800, 85);
       p.dashInvuln = 0.26;
       p.invulnTimer = Math.max(p.invulnTimer, 0.26);
     }
@@ -6115,6 +6041,7 @@ export class BeatEmUpEngine {
           if (this.currentStage < 4) {
             this.stageTransitionTimer = BeatEmUpEngine.STAGE_CLEAR_BANNER_DUR;
             this.sound.playStageClear();
+            this.playStageClearVoice();
             void document.fonts?.load('48px "Bangers"').catch(() => undefined); // (the banner's comic lettering)
             for (const { p } of this.getAllPlayerEntries()) {
               if (p.lives <= 0) continue;
@@ -7243,6 +7170,16 @@ export class BeatEmUpEngine {
         const d = Math.min(p.stepIn, (p.stepInSpeed ?? 340) * dt);
         p.x += p.facing * d;
         p.stepIn -= d;
+        // Manoj's shoulder charge carries whoever is right in front of him along with it
+        if (p.state === 'punch3' && p.dashInvuln && p.dashInvuln > 0) {
+          for (const en of this.enemies) {
+            if (en.hp <= 0 || en.state === 'down' || Math.abs(en.z - p.z) > Z_HIT_TOLERANCE) continue;
+            const ahead = (en.x - p.x) * p.facing;
+            if (ahead <= -10 || ahead >= 62) continue;
+            if (this.isBossType(en.type)) p.stepIn = 0; // a boss doesn't get shoved: the charge stops at him
+            else en.x = p.x + p.facing * 62;
+          }
+        }
       }
     }
     if (p.chillTimer && p.chillTimer > 0) p.chillTimer = Math.max(0, p.chillTimer - dt / 1.3);
