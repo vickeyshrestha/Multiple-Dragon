@@ -98,7 +98,7 @@ describe('the Himalaya village', () => {
 });
 
 describe('the open snow of the last fight', () => {
-  const finalLock = Number(/lockX: (\d+), count: 1, spawned: false, cleared: false, isBoss: true, bossKind: 'final' \},\n      \];\n      if \(this.stage5CavePhase/.exec(readFileSync('src/engine.ts', 'utf8'))![1]);
+  const finalLock = Number(/lockX: (\d+), count: 1, spawned: false, cleared: false, isBoss: true, bossKind: 'final' \},\n      \];\n      if \(this.stage5CavePhase/.exec(readFileSync('src/engine.ts', 'utf8').replace(/\r\n/g, '\n'))![1]);
   const last = HIMALAYA_VILLAGE[HIMALAYA_VILLAGE.length - 1];
 
   it('has no house on the screen, and fits into the stage', () => {
