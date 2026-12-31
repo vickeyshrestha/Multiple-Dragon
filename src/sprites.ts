@@ -428,6 +428,61 @@ function kiranHdFrame(state: PlayerState, t: number, air: boolean, vy: number, c
   return kj(1, 1);
 }
 
+/** Boss Vickey HD sheets (public/sprites/vickey_hd, cut by scratch/make_vickey_hd.py): sNN_FF = sheet NN frame FF */
+const vk = (sheet: number, f: number) => `vickey_hd/s${String(sheet).padStart(2, '0')}_${String(f).padStart(2, '0')}.webp`;
+export const VICKEY_HD_FILES: string[] = Array.from({ length: 12 * 12 }, (_, i) => vk(Math.floor(i / 12) + 1, (i % 12) + 1));
+/** drawn scale of the HD frames at depth 1: standing upright he is ~245 px, as tall as the old boss sprite */
+export const VICKEY_HD_SCALE = 0.6;
+/** seconds of his special moves (the engine times the states with these) */
+export const VICKEY_WHISTLE_DUR = 1.3;
+export const VICKEY_TAUNT_DUR = 1.6;
+export const VICKEY_LAUGH_DUR = 3.0;
+
+/**
+ * Boss Vickey's HD frame for a state (Stage 1-1 / 2-1 / the Stage 3-2 elevator; the rooftop tuxedo Vickey has his own
+ * sheets). `alt` picks the second variant (cross instead of jab, body hit instead of face hit); `getUpK` 0..1 = how far
+ * through getting up from a knockdown.
+ */
+export function vickeyHdFrame(state: EnemyState, animTime: number, dead: boolean, alt = false, getUpK = 0): string {
+  const step = (dur: number, n: number) => Math.min(n - 1, Math.floor((Math.max(0, animTime) / dur) * n));
+  switch (state) {
+    case 'walk':
+      return vk(2, 1 + (Math.floor(animTime * 15) % 12));
+    case 'windup':
+      return vk(1, 7);
+    case 'punch':
+      return vk(3, (alt ? 7 : 1) + step(0.34, 6));
+    case 'kick':
+      return vk(6, 1 + step(0.48, 12));
+    case 'slam': {
+      // fists up (1-6) until the slam lands at 0.25 s, the impact (7-8), then back up (9-12)
+      if (animTime < 0.25) return vk(4, 1 + Math.min(5, Math.floor((animTime / 0.25) * 6)));
+      if (animTime < 0.37) return vk(4, animTime < 0.31 ? 7 : 8);
+      return vk(4, 9 + Math.min(3, Math.floor((animTime - 0.37) / 0.035)));
+    }
+    case 'charge':
+      return animTime < 0.12 ? vk(5, animTime < 0.06 ? 3 : 4) : vk(5, 5 + (Math.floor(animTime * 14) % 6));
+    case 'hurt':
+      return vk(8, (alt ? 4 : 1) + step(0.28, 3));
+    case 'falling':
+      return vk(9, 1 + Math.min(6, Math.floor(animTime * 16)));
+    case 'down':
+      if (dead) return vk(9, 12);
+      if (getUpK > 0) return vk(10, 1 + Math.min(11, Math.floor(getUpK * 12)));
+      if (animTime < 0.15) return vk(9, 8);
+      if (animTime < 0.3) return vk(9, 9);
+      return vk(9, 10 + (Math.floor(animTime * 2) % 2));
+    case 'whistle':
+      return vk(7, 1 + step(VICKEY_WHISTLE_DUR, 12));
+    case 'taunt':
+      return vk(11, 1 + step(VICKEY_TAUNT_DUR, 12));
+    case 'laugh':
+      return animTime < 2 ? vk(12, 1 + step(2, 10)) : vk(12, 11 + (Math.floor(animTime * 3) % 2));
+    default:
+      return vk(1, 1 + (Math.floor(animTime * 9) % 8));
+  }
+}
+
 /** Abhas HD sheets (public/sprites/abhas_hd): sNN_FF = sheet NN frame FF, mNN = master turnaround views */
 const aj = (sheet: number, f: number) => `abhas_hd/s${String(sheet).padStart(2, '0')}_${String(f).padStart(2, '0')}.webp`;
 /** Abhas's kick-button chain: front kick -> side kick -> roundhouse (the knockdown) */
@@ -1017,7 +1072,7 @@ export class SpriteBank {
   async loadAll(): Promise<void> {
     const files: string[] = ['enemy_01_punch.png', 'saroj_air_punch.png', 'boss_alien_dead.png', 'bg_pokhara_night.png'];
     for (let i = 1; i <= 19; i++) files.push(`saroj_${String(i).padStart(2, '0')}.png`);
-    files.push(...SAROJ_HD_FILES, ...MANOJ_HD_FILES, ...KIRAN_HD_FILES, ...ABHAS_HD_FILES);
+    files.push(...SAROJ_HD_FILES, ...MANOJ_HD_FILES, ...KIRAN_HD_FILES, ...ABHAS_HD_FILES, ...VICKEY_HD_FILES);
     for (let i = 1; i <= 30; i++) files.push(`kiran/kiran_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 72; i++) files.push(`striker/striker_${String(i).padStart(2, '0')}.png`);
     for (let i = 1; i <= 38; i++) files.push(`khukuri/khukuri_${String(i).padStart(2, '0')}.png`);
@@ -1658,29 +1713,7 @@ export class SpriteBank {
       }
     }
 
-    if (type === 'vickey') {
-      switch (state) {
-        case 'idle':
-        case 'walk':
-          return Math.floor(animTime * 5) % 2 === 0 ? 'vickey_01.png' : 'vickey_05.png';
-        case 'windup':
-          return 'vickey_04.png';
-        case 'punch':
-          return animTime < 0.14 ? 'vickey_02.png' : 'vickey_03.png';
-        case 'slam':
-          return animTime < 0.28 ? 'vickey_04.png' : 'vickey_03.png';
-        case 'charge':
-          return Math.floor(animTime * 10) % 2 === 0 ? 'vickey_03.png' : 'vickey_02.png';
-        case 'hurt':
-          return Math.floor(animTime * 8) % 2 === 0 ? 'vickey_07.png' : 'vickey_06.png';
-        case 'falling':
-          return 'vickey_08.png';
-        case 'down':
-          return 'vickey_09.png';
-        case 'whistle':
-          return 'vickey_07.png'; // (fist up by his face until the HD sheets come)
-      }
-    }
+    if (type === 'vickey') return vickeyHdFrame(state, animTime, dead);
 
     if (type === 'kala') {
       switch (state) {

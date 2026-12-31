@@ -16,7 +16,7 @@ export interface MouthLine {
 /** keyed by file name in /portraits */
 export const PORTRAIT_MOUTHS: Record<string, MouthLine> = {
   'saroj.jpg': { x0: 0.39, y0: 0.7331, x1: 0.6233, y1: 0.7331 },
-  'vickey.jpg': { x0: 0.3828, y0: 0.6472, x1: 0.5435, y1: 0.6495 },
+  'vickey.jpg': { x0: 0.4248, y0: 0.4858, x1: 0.5757, y1: 0.4858 }, // the HD master close-up (art/vickey_hd)
   'striker.jpg': { x0: 0.4067, y0: 0.6787, x1: 0.5833, y1: 0.6853 },
   'khukuri.jpg': { x0: 0.4118, y0: 0.5886, x1: 0.6511, y1: 0.5676 },
   'kiran.jpg': { x0: 0.3811, y0: 0.7163, x1: 0.6164, y1: 0.7163 },

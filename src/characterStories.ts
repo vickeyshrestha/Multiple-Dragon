@@ -24,6 +24,10 @@ export interface CharacterStory {
   stage2BossOutroDialogue: CharacterDialogueLine[];
   stage3BossIntroDialogue: CharacterDialogueLine[];
   stage3BossOutroDialogue: CharacterDialogueLine[];
+  /** Stage 3-2: the Kathmandu clone (the third Vickey fight) waits at the top of the elevator ride, and after he is beaten
+   *  something sucks his alien body out through the doors (the heroes alone talk then) */
+  elevatorBossIntroDialogue: CharacterDialogueLine[];
+  elevatorBossOutroDialogue: CharacterDialogueLine[];
   stage4BossIntroDialogue: CharacterDialogueLine[];
   stage4BossOutroDialogue: CharacterDialogueLine[];
   alienApologyDialogue: CharacterDialogueLine[];
@@ -99,6 +103,18 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
     stage3BossOutroDialogue: [
       { speaker: 'player', name: 'SAROJ', text: 'Three clones down! Now tell me—where is Unnati AND the real Vickey Dai?!' },
       { speaker: 'boss', name: 'VICKEY CLONE #3', text: 'The final trail leads straight down to CHITWAN! Wait... my human suit... *GLORP!*' },
+    ],
+    elevatorBossIntroDialogue: [
+      { speaker: 'player', name: 'SAROJ', text: 'Vickey Dai... AGAIN?! That\'s three times now! Kathmandu, Pokhara... and now an ELEVATOR?!' },
+      { speaker: 'boss', name: 'VICKEY CLONE', text: 'Miss me, momo boy? Same kurta, same face... I\'m the clone from Kathmandu!' },
+      { speaker: 'player', name: 'SAROJ', text: 'No way! I watched a UFO beam you up at the Palace!' },
+      { speaker: 'boss', name: 'VICKEY CLONE', text: 'They dropped me off on the top floor. Nobody leaves this lift without a rematch!' },
+      { speaker: 'player', name: 'SAROJ', text: 'Fine! Round two, Clone. These doors open when you hit the floor!' },
+    ],
+    elevatorBossOutroDialogue: [
+      { speaker: 'player', name: 'SAROJ', text: 'He... melted into an alien AGAIN?! And what WAS that light?!' },
+      { speaker: 'player', name: 'SAROJ', text: 'Something just sucked him straight out through the elevator doors!' },
+      { speaker: 'player', name: 'SAROJ', text: 'Whatever it is, it\'s out on that roof. Well... let\'s get outside and find out!' },
     ],
     stage4BossIntroDialogue: [
       { speaker: 'player', name: 'SAROJ', text: 'MAHANAYAK DAI?! Even the legend himself is blocking Sauraha?!' },
@@ -182,6 +198,18 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
       { speaker: 'player', name: 'KIRAN', text: 'Three for three! Where is the last boss hiding?!' },
       { speaker: 'boss', name: 'VICKEY CLONE #3', text: 'Chitwan... the final showdown awaits in CHITWAN... *GLORP!*' },
     ],
+    elevatorBossIntroDialogue: [
+      { speaker: 'player', name: 'KIRAN', text: 'Bro... Vickey AGAIN?! Third time! Kathmandu, Pokhara, and now you\'re hiding in a lift?!' },
+      { speaker: 'boss', name: 'VICKEY CLONE', text: 'Not hiding, tank-top! It\'s me, the Kathmandu clone. The original copy!' },
+      { speaker: 'player', name: 'KIRAN', text: 'The original COPY?! A UFO literally beamed you up in front of me!' },
+      { speaker: 'boss', name: 'VICKEY CLONE', text: 'And it dropped me back for a rematch! Your eight floors of Muay Thai end right here!' },
+      { speaker: 'player', name: 'KIRAN', text: 'Good. A lift is perfect for flying knees... nowhere to run!' },
+    ],
+    elevatorBossOutroDialogue: [
+      { speaker: 'player', name: 'KIRAN', text: 'Whoa, whoa! He turned into an alien AGAIN?!' },
+      { speaker: 'player', name: 'KIRAN', text: 'And that light just yanked him out the door like a vacuum cleaner!' },
+      { speaker: 'player', name: 'KIRAN', text: 'Something big is waiting up there. Well... let\'s get outside and find out!' },
+    ],
     stage4BossIntroDialogue: [
       { speaker: 'player', name: 'KIRAN', text: 'Mahanayak Dai?! Legend of Nepal! Why are you standing guard in Chitwan?' },
       { speaker: 'boss', name: 'MAHANAYAK', text: 'A true Muay Thai fighter must test his eight limbs against a legend! Show me your flying knee, bhai!' },
@@ -260,6 +288,18 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
     stage3BossOutroDialogue: [
       { speaker: 'player', name: 'MANOJ', text: 'Hat-trick of fake brothers! Now tell me where my real brother Vickey is!' },
       { speaker: 'boss', name: 'VICKEY CLONE #3', text: 'Ask Mahanayak Dai... in CHITWAN... *GLORP!*' },
+    ],
+    elevatorBossIntroDialogue: [
+      { speaker: 'player', name: 'MANOJ', text: 'BROTHER VICKEY?! Third time this season! Kathmandu, Pokhara... and now the ELEVATOR?!' },
+      { speaker: 'boss', name: 'VICKEY CLONE', text: 'Clone #1 is back off the bench! The UFO gave me a free transfer!' },
+      { speaker: 'player', name: 'MANOJ', text: 'You\'re the Chelsea fan from the Palace! I saw a UFO beam you up!' },
+      { speaker: 'boss', name: 'VICKEY CLONE', text: 'Blue till I die, striker! And no ball gets past me in this lift!' },
+      { speaker: 'player', name: 'MANOJ', text: 'Then it\'s extra time, Clone. Kick-off!' },
+    ],
+    elevatorBossOutroDialogue: [
+      { speaker: 'player', name: 'MANOJ', text: 'Full time... and he turned into an alien AGAIN?!' },
+      { speaker: 'player', name: 'MANOJ', text: 'Then that light SUCKED him out through the doors! Somebody check VAR!' },
+      { speaker: 'player', name: 'MANOJ', text: 'Whatever took him is out there. Well... let\'s get outside and find out!' },
     ],
     stage4BossIntroDialogue: [
       { speaker: 'player', name: 'MANOJ', text: 'Mahanayak Dai! My brother Vickey told me you are a legend—please tell me you are not a Chelsea fan!' },
@@ -340,6 +380,18 @@ export const CHARACTER_STORIES: Record<string, CharacterStory> = {
     stage3BossOutroDialogue: [
       { speaker: 'player', name: 'ABHAS', text: 'Last chance—who in Chitwan is holding my Royal Enfield?!' },
       { speaker: 'boss', name: 'VICKEY CLONE #3', text: 'Mahanayak Dai... guarding the river... *GLORP!*' },
+    ],
+    elevatorBossIntroDialogue: [
+      { speaker: 'player', name: 'ABHAS', text: 'YOU again?! Third time, maroon kurta! Kathmandu, Pokhara... and now you\'re riding MY elevator?!' },
+      { speaker: 'boss', name: 'VICKEY CLONE', text: 'The Kathmandu clone, back from outer space! Sorry, the UFO had no parking for your Bullet.' },
+      { speaker: 'player', name: 'ABHAS', text: 'A UFO beamed you up at the Palace! How are you even here?!' },
+      { speaker: 'boss', name: 'VICKEY CLONE', text: 'They dropped me off for one more round. These doors open over my dead body!' },
+      { speaker: 'player', name: 'ABHAS', text: 'That can be arranged. Taste the khukuri!' },
+    ],
+    elevatorBossOutroDialogue: [
+      { speaker: 'player', name: 'ABHAS', text: 'He turned into an alien again! Is anyone in this town actually human?!' },
+      { speaker: 'player', name: 'ABHAS', text: 'And that light just pulled him out through the doors. Gone!' },
+      { speaker: 'player', name: 'ABHAS', text: 'Something is waiting out on that roof. Well... let\'s get outside and find out!' },
     ],
     stage4BossIntroDialogue: [
       { speaker: 'player', name: 'ABHAS', text: 'Mahanayak Dai! Big respect—did those alien clones drop off a blue Royal Enfield Bullet 350cc here?' },

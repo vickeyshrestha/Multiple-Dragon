@@ -120,8 +120,12 @@ export type EnemyState =
   | 'hurt'
   | 'falling'
   | 'down'
-  /** Stage 1-1 Vickey calls his minions: hand to the mouth, a loud whistle */
-  | 'whistle';
+  /** Boss Vickey calls his minions: two fingers in his mouth, a loud whistle */
+  | 'whistle'
+  /** Boss Vickey cracks his knuckles and beckons (untouchable) */
+  | 'taunt'
+  /** Boss Vickey laughs at a hero who just lost a life */
+  | 'laugh';
 
 export interface Fighter {
   id: string;
@@ -223,6 +227,12 @@ export interface Enemy extends Fighter {
   poiseUntil?: number;
   whistleCd?: number;
   whistled?: boolean;
+  /** Boss Vickey: seconds to his next taunt; the frame variant (jab / cross ...) flips each time his state changes */
+  tauntCd?: number;
+  vkAlt?: boolean;
+  vkLastState?: string;
+  /** the Stage 3-2 elevator mid-boss Vickey (the Kathmandu clone back again, not the rooftop tuxedo one) */
+  elevBoss?: boolean;
   /** Stage 3 rooftop: set once the enemy has walked inside the walls (they are clamped from then on). */
   inStage3Zone?: boolean;
   leapSpeed?: number;
