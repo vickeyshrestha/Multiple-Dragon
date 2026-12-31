@@ -348,9 +348,6 @@ export class BeatEmUpEngine {
     Player,
     { phase: 'countdown' | 'hero_select' | 'game_over'; timer: number; heroIdx: number; navDir: number; navTime: number }
   >();
-  private bossVoiceTimer = 1.2;
-  private bossVoiceBag: Array<1 | 2 | 3 | 4 | 5> = [];
-  private lastBossVoice: number = 0;
   private readonly isMacOS = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent);
 
   private keys = new Set<string>();
@@ -2299,9 +2296,6 @@ export class BeatEmUpEngine {
     for (const pl of gameOverPlayers) {
       this.slotContinues.set(pl, { phase: 'game_over', timer: 0, heroIdx: 0, navDir: 0, navTime: 0 });
     }
-    this.bossVoiceTimer = 1.2;
-    this.bossVoiceBag = [];
-    this.lastBossVoice = 0;
     this.soccerBalls = [];
     if (fighter === 'striker') {
       this.soccerBalls.push(this.createSoccerBall('player', this.player));
@@ -5693,37 +5687,7 @@ export class BeatEmUpEngine {
       this.updateStreetTrash(dt);
     }
 
-    // Vickey Boss random voice lines: wait for previous line to finish, then 4s break before picking next
-    const vickeyAlive = this.enemies.some((e) => e.type === 'vickey' && e.hp > 0);
-    if (
-      vickeyAlive &&
-      !this.bossCutscene &&
-      !this.bossIntroPending &&
-      !this.bossOutroDelayTimer &&
-      !this.policeSpecial &&
-      !this.ufoAbduction
-    ) {
-      if (!this.sound.isBossVoicePlaying()) {
-        this.bossVoiceTimer -= dt;
-        if (this.bossVoiceTimer <= 0) {
-          if (this.bossVoiceBag.length === 0) {
-            const pool: Array<1 | 2 | 3 | 4 | 5> = [1, 2, 3, 4, 5];
-            for (let i = pool.length - 1; i > 0; i--) {
-              const j = Math.floor(Math.random() * (i + 1));
-              [pool[i], pool[j]] = [pool[j], pool[i]];
-            }
-            if (pool[pool.length - 1] === this.lastBossVoice && pool.length > 1) {
-              [pool[0], pool[pool.length - 1]] = [pool[pool.length - 1], pool[0]];
-            }
-            this.bossVoiceBag = pool;
-          }
-          const clip = this.bossVoiceBag.pop()!;
-          this.lastBossVoice = clip;
-          this.sound.playBossVoice(clip);
-          this.bossVoiceTimer = 4.0;
-        }
-      }
-    }
+    // (Vickey no longer shouts voice lines during his fight)
     if (this.currentStage === 3) {
       this.updateStage3ElevatorFlow(dt);
     }
@@ -6651,7 +6615,7 @@ export class BeatEmUpEngine {
       en.stateTimer = 0.34;
       en.vx = hitDir * 220;
       en.animTime = 0;
-    } else if (!isBoss || en.armor === 0) {
+    } else if ((!isBoss || en.armor === 0) && !this.ktmVickeyShrugsOff(en)) {
       en.state = 'hurt';
       en.stateTimer = 0.28;
       en.animTime = 0;
@@ -7398,6 +7362,8 @@ export class BeatEmUpEngine {
         const dir: 1 | -1 = dx >= 0 ? 1 : -1;
         if (this.addKnockdownHit(en, power)) {
           this.knockDownEnemy(en, dir, heavy);
+        } else if (this.ktmVickeyShrugsOff(en)) {
+          // (no flinch: he shrugs it off / breaks the combo)
         } else {
           en.state = 'hurt';
           en.stateTimer = heavy ? 0.34 : 0.28; // heavier blows stagger a little longer
@@ -7963,7 +7929,13 @@ export class BeatEmUpEngine {
       const spawnRight = Math.max(camRight, wave.lockX + this.viewW);
       const bossHalfW = this.getEnemyHalfWidth(bossType);
       const bossSpawnX = spawnRight + bossHalfW + 40;
-      this.enemies.push(this.createEnemy(bossType, bossSpawnX, this.getWalkableBounds(bossSpawnX).minY + 125));
+      const boss = this.createEnemy(bossType, bossSpawnX, this.getWalkableBounds(bossSpawnX).minY + 125);
+      if (bossType === 'vickey' && this.currentStage === 1) {
+        // Stage 1-1 Vickey: 30% more HP than the shared pool (the machine mini-bosses keep theirs)
+        boss.hp = boss.maxHp = Math.round(boss.maxHp * BeatEmUpEngine.KTM_VICKEY_HP);
+        boss.whistleCd = 7;
+      }
+      this.enemies.push(boss);
       if (this.currentStage === 4) this.spawnMahanayakPetCrocs(wave.lockX);
       // Always spawn 2 of Kala, Kalyani, or Rekha off-screen during the boss fight
       const ladyVillains: EnemyType[] = (['kala', 'kalyani', 'rekha', 'champa'] as EnemyType[]).sort(() => Math.random() - 0.5);
@@ -8767,6 +8739,8 @@ export class BeatEmUpEngine {
         }
         continue;
       }
+
+      if (this.isKtmVickey(en) && this.updateKtmVickeyWhistle(en, p, dt)) continue;
 
       if (['punch', 'kick', 'baton', 'sweep', 'flying', 'slam', 'charge', 'special'].includes(en.state)) {
         const isQuesadilla = en.type === 'quesadilla1' || en.type === 'quesadilla2';
@@ -10335,6 +10309,86 @@ export class BeatEmUpEngine {
   private ciyaRings: Array<{ x: number; z: number; t: number; hit: Set<string> }> = [];
   private ciyaDebris: Array<{ x: number; z: number; h: number; vx: number; vh: number; vz: number; life: number; c: string }> = [];
   private ciyaKoAt = -1;
+
+  /** Stage 1-1 Vickey's HP pool vs the shared Vickey pool */
+  private static readonly KTM_VICKEY_HP = 1.3;
+  /** hits in a row (no pause over 1.2 s) he takes before the combo breaker */
+  private static readonly KTM_VICKEY_BREAK_HITS = 5;
+
+  /** Boss Vickey in Kathmandu (stage 1-1): combo breaker, whistle for minions */
+  private isKtmVickey(en: Enemy): boolean {
+    return en.type === 'vickey' && this.currentStage === 1;
+  }
+
+  /**
+   * Stage 1-1 Vickey can't be stun-locked: called when a hit would make him flinch. True = he doesn't flinch
+   * (still shrugging off a breaker / whistling, or this hit sets off the combo breaker: a ground slam that knocks the
+   * hero down, then 1.8 s of no flinching).
+   */
+  private ktmVickeyShrugsOff(en: Enemy): boolean {
+    if (!this.isKtmVickey(en)) return false;
+    if (en.state === 'whistle' || (en.poiseUntil ?? 0) > this.elapsed) return true;
+    if (this.elapsed - (en.lockLastHit ?? -99) > 1.2) en.lockHits = 0;
+    en.lockLastHit = this.elapsed;
+    en.lockHits = (en.lockHits ?? 0) + 1;
+    if (en.lockHits < BeatEmUpEngine.KTM_VICKEY_BREAK_HITS) return false;
+    en.lockHits = 0;
+    en.poiseUntil = this.elapsed + 1.8;
+    en.state = 'slam';
+    en.stateTimer = 0.5;
+    en.animTime = 0.12; // the slam lands almost at once
+    en.armor = 1;
+    en.attackHitPlayer = false;
+    en.vx = 0;
+    this.spawnSpark(en.x, en.z - 160, 'COMBO BREAKER!', '#f97316');
+    return true;
+  }
+
+  /** Stage 1-1 Vickey: with all his minions down, now and then he whistles and 2-3 more run in. True = whistling. */
+  private updateKtmVickeyWhistle(en: Enemy, p: Player, dt: number): boolean {
+    if (en.state === 'whistle') {
+      en.stateTimer -= dt;
+      en.vx = 0;
+      if (!en.whistled && en.animTime >= 0.75) {
+        en.whistled = true;
+        this.spawnKtmVickeyMinions(2 + (Math.random() < 0.5 ? 1 : 0));
+      }
+      if (en.stateTimer <= 0) {
+        en.state = 'idle';
+        en.armor = 0;
+        en.aiCooldown = 0.3;
+      }
+      return true;
+    }
+    en.whistleCd = (en.whistleCd ?? 7) - dt;
+    if (en.whistleCd > 0 || en.yOffset < 0 || (en.state !== 'idle' && en.state !== 'walk')) return false;
+    if (this.enemies.some((o) => o !== en && o.hp > 0)) return false; // only once his minions are all down
+    en.whistleCd = 15 + Math.random() * 6;
+    en.state = 'whistle';
+    en.stateTimer = 1.3;
+    en.animTime = 0;
+    en.armor = 1;
+    en.whistled = false;
+    en.facing = p.x >= en.x ? 1 : -1;
+    this.sound.playVickeyWhistle();
+    this.spawnSpark(en.x, en.z - 175, 'FWEEET!', '#fde047');
+    return true;
+  }
+
+  /** the minions Vickey whistles for: in from both edges of the screen */
+  private spawnKtmVickeyMinions(n: number): void {
+    const types: EnemyType[] = (['thug1', 'thug2', 'thug3', 'punk', 'kala', 'rekha', 'kalyani', 'champa'] as EnemyType[]).sort(() => Math.random() - 0.5);
+    const { viewLeft, viewRight } = this.getViewportWorldBounds();
+    const room = Math.max(0, MAX_ACTIVE_ENEMIES - this.enemies.filter((e) => e.hp > 0).length);
+    for (let i = 0; i < Math.min(n, room); i++) {
+      const t = types[i];
+      const halfW = this.getEnemyHalfWidth(t);
+      const fromRight = i % 2 === 0;
+      const x = fromRight ? viewRight + halfW + 40 + i * 30 : viewLeft - halfW - 40 - i * 30;
+      const b = this.getWalkableBounds(x);
+      this.enemies.push(this.createEnemy(t, x, b.minY + 40 + ((i * 97) % Math.max(60, b.maxY - b.minY - 70))));
+    }
+  }
 
   private isCiyaVickey(en: Enemy): boolean {
     return en.type === 'vickey' && this.currentStage === 3;

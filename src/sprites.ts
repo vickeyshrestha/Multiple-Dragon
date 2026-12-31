@@ -1675,6 +1675,8 @@ export class SpriteBank {
           return 'vickey_08.png';
         case 'down':
           return 'vickey_09.png';
+        case 'whistle':
+          return 'vickey_07.png'; // (fist up by his face until the HD sheets come)
       }
     }
 

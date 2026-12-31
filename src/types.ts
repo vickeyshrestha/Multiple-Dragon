@@ -119,7 +119,9 @@ export type EnemyState =
   | 'special'
   | 'hurt'
   | 'falling'
-  | 'down';
+  | 'down'
+  /** Stage 1-1 Vickey calls his minions: hand to the mouth, a loud whistle */
+  | 'whistle';
 
 export interface Fighter {
   id: string;
@@ -214,6 +216,13 @@ export interface Enemy extends Fighter {
   aiCooldown: number;
   /** Rekha / Kalyani mid-range leap: time to the next leap roll, and horizontal speed of the current leap. */
   leapRollTimer?: number;
+  /** Stage 1-1 Vickey: hits taken in a row (combo breaker), when the last landed, no flinching until (elapsed s),
+   *  seconds to his next whistle, and whether this whistle already called the minions */
+  lockHits?: number;
+  lockLastHit?: number;
+  poiseUntil?: number;
+  whistleCd?: number;
+  whistled?: boolean;
   /** Stage 3 rooftop: set once the enemy has walked inside the walls (they are clamped from then on). */
   inStage3Zone?: boolean;
   leapSpeed?: number;

@@ -632,6 +632,7 @@ export class SoundEngine {
       SFX.shotgun,
       SFX.metal,
       '/audio/police2.mp3',
+      '/audio/vickey_whistle.mp3',
       '/audio/khukri.wav',
       '/audio/khukriblood.wav',
       '/audio/itemPick.wav',
@@ -2088,6 +2089,11 @@ export class SoundEngine {
   playPoliceWarning(): void {
     this.playFilteredVoice('/audio/police_warning.mp3', 1.6);
     this.playSfxBuffer('/audio/police2.mp3', 0.95);
+  }
+
+  /** Stage 1-1 Vickey whistling for his minions */
+  playVickeyWhistle(): void {
+    this.playSfxBuffer('/audio/vickey_whistle.mp3', 0.9);
   }
 
   playBossVoice(index: 1 | 2 | 3 | 4 | 5): void {
