@@ -46,8 +46,9 @@ export const CHITWAN_SLOPE_DROP = Math.round((CHITWAN_SLOPE_END - CHITWAN_SLOPE_
 
 /** the village: houses only along the flat street, none from the slope down to the river */
 const HOUSE_ZONE_END = CHITWAN_SLOPE_START - 500;
-/** each house once (eighteen to choose from), in an order that keeps neighbours different in kind */
-const HOUSE_ORDER = [0, 9, 1, 13, 4, 10, 2, 15, 5, 14, 3, 11, 6, 16, 7, 12, 8, 17];
+/** each house once (eighteen to choose from), in an order that keeps neighbours different in kind; the street
+ *  has room for the third to the fourteenth of them, the others are never seen */
+const HOUSE_ORDER = [0, 14, 1, 13, 4, 10, 2, 15, 5, 9, 3, 11, 6, 16, 7, 12, 8, 17];
 /** the crowd that has come to watch the boss fight (Mahanayak's arena locks at 22300): full from here, fading in before */
 const CROWD_X = 21600;
 /** the Safari Lodge stands in front of where the crowd begins, so it never shows how the crowd starts */

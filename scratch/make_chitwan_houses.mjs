@@ -43,6 +43,8 @@ const SETS = [[
     side: { near: 1535, far: 1942, lower: [[1470, 1656], [2008, 1656]], tips: [[1478, 1640], [1998, 1640]], apex: [1737, 1436], rows: [[1436, 1480], [1640, 1640], [1757, 1757], [1940, 1940]] } },
 ], [
   { kind: 'gable', ridge: 222, eave: 365, under: 374, floor: 558, base: 588, tip: [30, 652], top: [105, 590], post: [72, 617], plinth: [43, 642],
+    // (its left end is the closed one: a picture of its own)
+    left: { from: [3, 0], near: 143, far: 541, lower: [[60, 402], [141, 393], [145, 363], [341, 240], [538, 363], [542, 393], [620, 402]], tips: [[70, 375], [611, 375]], apex: [341, 180], rows: [[180, 222], [375, 367], [500, 500], [560, 558], [590, 588]] },
     side: { near: 218, far: 565, lower: [[100, 392], [215, 318], [388, 232], [560, 318], [630, 392]], tips: [[110, 370], [622, 370]], apex: [395, 202], rows: [[202, 222], [370, 367], [565, 558], [595, 588]] } },
   { kind: 'hip', ridge: 140, eave: 310, under: 322, floor: 540, base: 595, tip: [712, 1335], top: [824, 1225], post: [761, 1287], plinth: [727, 1322],
     side: { near: 872, far: 1250, lower: [[812, 330], [1308, 330]], tips: [[822, 312], [1298, 312]], apex: [1060, 122], rows: [[122, 140], [314, 314], [545, 540], [597, 595]] } },
@@ -57,7 +59,8 @@ const SETS = [[
   { kind: 'gable', ridge: 868, eave: 1030, under: 1044, base: 1278, yard: 1306, tip: [1410, 2002], top: [1462, 1948], post: [1455, 1965], plinth: [1450, 1970],
     side: { near: 1597, far: 1938, poly: [[1548, 1046], [1598, 982], [1765, 830], [1995, 1040], [1985, 1056], [1940, 1024], [1765, 882], [1610, 1004], [1566, 1050]], tips: [[1555, 1038], [1985, 1040]], apex: [1765, 840], rows: [[840, 868], [1035, 1030], [1290, 1278]] } },
   { kind: 'flat', ridge: 1436, floor: 1950, base: 1970, post: [110, 583], plinth: [75, 620], slabs: [[1579, 1601, 83, 611]],
-    side: { near: 150, far: 584, patch: [[195, 1500, 135, 79], [345, 1500, 204, 79]], erase: [[[330, 1420], [610, 1420], [610, 1529], [330, 1529]]], rows: [[1436, 1436], [1580, 1580], [1950, 1950], [1970, 1970]] } },
+    // (the picture is an edited front with two doors on its left: the side begins to the right of them)
+    side: { from: [4, 0], near: 266, far: 581, rows: [[167, 1531], [213, 1579], [227, 1601], [393, 1758], [407, 1771], [586, 1950], [604, 1970]] } },
   { kind: 'gable', ridge: 1588, eave: 1705, under: 1737, floor: 1925, base: 1965, tip: [710, 1340], top: [805, 1247], post: [750, 1297], wall: [788, 1257], plinth: [730, 1320],
     side: { near: 783, wall: 943, far: 1292, lower: [[730, 1726], [783, 1722], [1062, 1600], [1290, 1700], [1350, 1726]], tips: [[738, 1708], [1343, 1700]], apex: [1062, 1557], erase: [[[848, 1738], [941, 1738], [941, 1805], [922, 1840], [848, 1840]]], rows: [[1557, 1588], [1710, 1710], [1925, 1925], [1965, 1965]] } },
   { kind: 'gable', ridge: 1613, eave: 1755, under: 1774, floor: 1925, base: 1960, tip: [1445, 1975], top: [1495, 1925], post: [1498, 1925], plinth: [1455, 1965],
@@ -79,8 +82,8 @@ const GROUND_ROWS = [590, 1275, 1960];
 /** places where the backdrop shines through: fishing traps, balusters */
 const HOLES = { front: [[1900, 1765, 1962, 1862], [90, 1010, 135, 1072], [555, 1010, 602, 1072], [90, 1700, 130, 1760]], side: [[1880, 1765, 1922, 1862], [140, 1010, 250, 1072]] };
 /** green out: a soft edge by how much green stands out, one px off the edge, then the green cast off what is left */
-async function cut(file, holes = []) {
-  const { data: d, info: { width: w, height: h } } = await sharp(file).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+async function cut(file, holes = [], width = 0) {
+  const { data: d, info: { width: w, height: h } } = await (width ? sharp(file).resize(width) : sharp(file)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const a = new Float32Array(w * h), o = new Float32Array(w * h * 4);
   for (let i = 0; i < w * h; i++) a[i] = clamp((150 - (d[i * 3 + 1] - Math.max(d[i * 3], d[i * 3 + 2]))) / 90, 0, 1);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -125,6 +128,8 @@ const F = [], W = [];
 const HOTEL = 2;
 for (const n of [1, 2]) { F.push(await cut(`${art}/set${n}_fronts.png`, n === 2 ? HOLES.front : [])); W.push(await cut(`${art}/set${n}_walls.png`, n === 2 ? HOLES.side : [])); }
 F.push(await cut(`${art}/hotel_front.jpeg`)); W.push(await cut(`${art}/hotel_side.jpeg`));
+// sides with a picture of their own, brought to the size of a cell of the sheets
+W.push(await cut(`${art}/hay_barn_left_side.jpeg`, [], 683), await cut(`${art}/ladder_house_side.jpeg`, [], 683));
 const r1 = (v) => Math.round(v * 10) / 10, r3 = (v) => Math.round(v * 1000) / 1000;
 const meta = [];
 for (const [si, set] of SETS.entries()) {
@@ -152,7 +157,6 @@ for (const [si, set] of SETS.entries()) {
       const ux0 = D.near - 4, ux1 = Math.min(c + CELL - 2, D.far + 75), isRoof = (u, v) => (roof && inside(roof, u, v)) || (D.porch && inside(D.porch, u, v));
       const pick = (x, r) => {
         let u = x, v = lerp(back, r);
-        if (D.patch) { const [f, t] = D.patch; if (u >= t[0] && u < t[0] + t[2] && v >= t[1] && v < t[1] + t[3]) { u = f[0] + ((u - t[0]) * f[2]) / t[2]; v = f[1] + ((v - t[1]) * f[3]) / t[3]; return [u, v]; } }
         if (D.roofOnlyAbove && v < D.roofOnlyAbove && !inside(roof, u, v)) return null;
         return D.erase?.some((p) => inside(p, u, v)) ? null : [u, v];
       };

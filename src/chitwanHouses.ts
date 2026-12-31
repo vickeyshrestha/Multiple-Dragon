@@ -14,8 +14,8 @@ import { getPreloadedImage } from './texturePreload';
 import { CHITWAN_HOTEL, CHITWAN_HOUSE_SETS, HOTEL_STORE, HOUSE_STORE, SIDE_X, type ChitwanHouse, type ChitwanSide } from './chitwanHousesData';
 
 /** (?v= goes up when the pictures are cut anew: browsers keep them for a day, and the measures must fit them) */
-export const CHITWAN_HOUSES_URLS = ['/textures/chitwan_houses_1.webp?v=2', '/textures/chitwan_houses_2.webp?v=2'];
-export const CHITWAN_HOTEL_URL = '/textures/chitwan_hotel.webp?v=2';
+export const CHITWAN_HOUSES_URLS = ['/textures/chitwan_houses_1.webp?v=3', '/textures/chitwan_houses_2.webp?v=3'];
+export const CHITWAN_HOTEL_URL = '/textures/chitwan_hotel.webp?v=3';
 /** screen px per sheet px: a door comes out as tall as the Kathmandu shops' doors (~92 px) */
 export const CHITWAN_HOUSE_SCALE = 0.69;
 /** the lodge: its door is ~75 px and its thatch fits under the top of the screen (only the pavilion's cap goes past it) */

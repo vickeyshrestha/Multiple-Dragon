@@ -67,9 +67,10 @@ Settings at the top of `src/chitwanHouses.ts`: `DEPTH` (how much of the side sho
 
 ## Known leftovers
 
-- The hay barn (set 2, house 1) shows its open hay end on the left too: there is only one side picture for it.
-- The two-storey house with the ladder (set 2, house 7) has a second ladder painted on its side.
-- A house can have another side picture for its left end (`left` in the script). Set 2, house 3 does that.
+- A house can have another side picture for its left end (`left` in the script). Set 2, house 1 (hay barn,
+  `hay_barn_left_side.jpeg`) and house 3 do that.
+- The side of the two-storey house with the ladder (set 2, house 7) is `ladder_house_side.jpeg`. That picture is an edited
+  front, so only the part to the right of its doors is used.
 - Not yet tried on a real phone.
 
 ## Related
