@@ -3,7 +3,7 @@ import { drawSilhouetteShadow } from './sprites';
 import { getPreloadedImage } from './texturePreload';
 import { getGraphicsSettings } from './graphicsSettings';
 import { getDistantWaterRenderer } from './stageRenderer';
-import { drawChitwanHouse } from './chitwanHouses';
+import { chitwanHotelHalfWidth, drawChitwanHotel, drawChitwanHouse } from './chitwanHouses';
 import { drawKtmCrowd } from './ktmCrowd';
 
 export interface ChitwanRhino {
@@ -48,6 +48,10 @@ const HOUSE_ZONE_END = CHITWAN_SLOPE_START - 500;
 const HOUSE_ORDER = [0, 9, 1, 13, 4, 10, 2, 15, 5, 14, 3, 11, 6, 16, 7, 12, 8, 17];
 /** the crowd that has come to watch the boss fight (Mahanayak's arena locks at 22300): full from here, fading in before */
 const CROWD_X = 21600;
+/** the Safari Lodge stands in front of where the crowd begins, so it never shows how the crowd starts */
+const HOTEL_X = CROWD_X - 150;
+/** no trees / signs / bathing elephants in front of the lodge (its walls plus a side's worth either way) */
+const nearHotel = (wx: number) => Math.abs(wx - HOTEL_X) < chitwanHotelHalfWidth() + 380;
 
 export function getChitwanWalkableBounds(
   x: number,
@@ -358,7 +362,7 @@ export function renderChitwanStage(
     if (tiltK > 0.0005) ctx.transform(1, tiltK, 0, 1, 0, -tiltK * viewW * 0.5);
   };
   /** the far river must stay clear of wildlife where the bend shows it */
-  const riverAnimalsOk = (wx: number) => (wx < CHITWAN_SLOPE_START - 1500 || wx > CHITWAN_SLOPE_END + 1500) && wx < CROWD_X - 900;
+  const riverAnimalsOk = (wx: number) => (wx < CHITWAN_SLOPE_START - 1500 || wx > CHITWAN_SLOPE_END + 1500) && wx < HOTEL_X - chitwanHotelHalfWidth() - 450;
   ctx.save();
   tilt();
   if (chitwan3dCanvas && chitwan3dCanvas.width > 0 && chitwan3dCanvas.height > 0) {
@@ -426,6 +430,7 @@ export function renderChitwanStage(
   if (CROWD_X - 400 - cameraX < viewW) {
     drawKtmCrowd(ctx, cameraX, viewW, topAt(cameraX + viewW * 0.5), elapsed, { day: true, start: { x: CROWD_X - cameraX } });
   }
+  if (Math.abs(HOTEL_X - cameraX - viewW / 2) < viewW / 2 + 1200) drawChitwanHotel(ctx, HOTEL_X - cameraX, topAt(HOTEL_X) - 8, viewW);
 
   // 3. Chitwan Safari Lodges, Tharu Huts, Jungle Palms, Wildlife & Cheering NPCs
   const segW = 460;
@@ -449,8 +454,8 @@ export function renderChitwanStage(
     const treeX = sx + 60;
     const isBanyan = Math.abs(s) % 2 === 0;
     const treeImg = isBanyan ? animals?.banyanTree : animals?.palmTree;
-    if (houseSeg) {
-      // (the house stands where the tree was)
+    if (houseSeg || nearHotel(s * segW + 60)) {
+      // (the house / the lodge stands where the tree was)
     } else if (isBanyan && animals?.windTree?.(treeX, treeTop + 4, 235, Math.abs(s))) {
       // (drawn, falling leaves come from the roadside trees)
     } else if (treeImg) {
@@ -628,12 +633,14 @@ export function renderChitwanStage(
     let npcY = npcTop - 14;
     let npcImg: HTMLImageElement | undefined;
     let npcFlip = false;
-    let npcH = 82;
+    // sizes: a hero standing at the back of the street (just in front of this fence) is ~140 px tall, so a grown-up
+    // villager is too (the pictures are ~98% figure), the stooped elder and the women a little less, the child ~90
+    let npcH = 136;
 
     if (npcKind === 0 && animals?.tharuManFrames?.length === 4) {
       const f = Math.floor(elapsed * 5.5 + Math.abs(s)) % 4;
       npcImg = animals.tharuManFrames[f];
-      npcH = 84;
+      npcH = 142;
     } else if (npcKind === 1 && animals?.tharuWomanBasketFrames?.length === 4) {
       const rawT = (elapsed * 0.24 + Math.abs(s) * 0.31) % 2;
       const goingRight = rawT < 1;
@@ -644,22 +651,22 @@ export function renderChitwanStage(
       npcFlip = !goingRight;
       const f = Math.floor(elapsed * 6.5 + Math.abs(s)) % 4;
       npcImg = animals.tharuWomanBasketFrames[f];
-      npcH = 80;
+      npcH = 134;
     } else if (npcKind === 2 && animals?.tharuElderFrames?.length === 4) {
       // Ping-pong wave 0->1->2->3->2->1 with brief idle pause on frame 0
       const cycle = (elapsed * 5.5 + Math.abs(s) * 1.3) % 10;
       const seq = [0, 0, 0, 0, 1, 2, 3, 2, 1, 0];
       npcImg = animals.tharuElderFrames[seq[Math.floor(cycle)]];
-      npcH = 86;
+      npcH = 132;
     } else if (npcKind === 3 && animals?.tharuWomanRedFrames?.length === 4) {
       const f = Math.floor(elapsed * 5.0 + Math.abs(s)) % 4;
       npcImg = animals.tharuWomanRedFrames[f];
-      npcH = 82;
+      npcH = 136;
     } else if (npcKind === 4 && animals?.tharuChildFrames?.length === 4) {
       const cycle = (elapsed * 6.5 + Math.abs(s) * 0.9) % 8;
       const seq = [0, 0, 1, 2, 3, 2, 1, 0];
       npcImg = animals.tharuChildFrames[seq[Math.floor(cycle)]];
-      npcH = 62;
+      npcH = 90;
     }
 
     // Now and then a tourist on safari stops by the fence too (not many: it is the Tharu villagers' road)
@@ -667,7 +674,7 @@ export function renderChitwanStage(
       const who = CHITWAN_TOURISTS[((Math.floor(s / 6) % CHITWAN_TOURISTS.length) + CHITWAN_TOURISTS.length) % CHITWAN_TOURISTS.length];
       const twx = s * segW + 445;
       const tsx = twx - cameraX;
-      drawCrowdPerson(ctx, who, tsx, topAt(twx) - 14, (84 * CROWD[who].units) / 66, elapsed, Math.abs(s), tsx < viewW / 2);
+      drawCrowdPerson(ctx, who, tsx, topAt(twx) - 14, (140 * CROWD[who].units) / 66, elapsed, Math.abs(s), tsx < viewW / 2);
     }
 
     if (npcImg) {

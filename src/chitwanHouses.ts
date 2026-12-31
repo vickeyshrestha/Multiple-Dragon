@@ -9,8 +9,13 @@
  */
 import { getPreloadedImage } from './texturePreload';
 import { CHITWAN_HOUSE_SETS, type ChitwanHouseRect } from './chitwanHousesData';
+import { CHITWAN_HOTEL } from './chitwanHotelData';
 
 export const CHITWAN_HOUSES_URLS = ['/textures/chitwan_houses_1.webp', '/textures/chitwan_houses_2.webp'];
+/** the Chitwan Safari Lodge by the river (scratch/make_chitwan_hotel.py); at this scale its door is ~75 px and its
+ *  thatch fits under the top of the screen (only the roof-top pavilion's cap goes past it) */
+export const CHITWAN_HOTEL_SCALE = 0.72;
+export const CHITWAN_HOTEL_URL = '/textures/chitwan_hotel.webp';
 /** screen px per atlas px: a door comes out as tall as the Kathmandu shops' doors (~92 px) */
 export const CHITWAN_HOUSE_SCALE = 0.92;
 /** how much of the side shows: this share of the distance from the middle of the screen, at most this share of the wall */
@@ -44,7 +49,24 @@ export function drawChitwanHouse(ctx: CanvasRenderingContext2D, id: ChitwanHouse
   const { r, url } = rectOf(id);
   const img = getPreloadedImage(url);
   if (!img) return false;
-  const k = CHITWAN_HOUSE_SCALE;
+  drawBox(ctx, img, r, CHITWAN_HOUSE_SCALE, cx, ground, viewW);
+  return true;
+}
+
+/** half the screen width of the lodge's front walls */
+export function chitwanHotelHalfWidth(): number {
+  return ((CHITWAN_HOTEL.cr - CHITWAN_HOTEL.cl) / 2) * CHITWAN_HOTEL_SCALE;
+}
+
+/** the Safari Lodge with the middle of its front walls at screen x `cx`, its forecourt's front edge on `ground` */
+export function drawChitwanHotel(ctx: CanvasRenderingContext2D, cx: number, ground: number, viewW: number): boolean {
+  const img = getPreloadedImage(CHITWAN_HOTEL_URL);
+  if (!img) return false;
+  drawBox(ctx, img, CHITWAN_HOTEL, CHITWAN_HOTEL_SCALE, cx, ground, viewW);
+  return true;
+}
+
+function drawBox(ctx: CanvasRenderingContext2D, img: CanvasImageSource, r: ChitwanHouseRect, k: number, cx: number, ground: number, viewW: number): void {
   const [fx, fy, fw, fh] = r.f;
   const [sx, sy, sw, sh] = r.s;
   const mid = (r.cl + r.cr) / 2; // middle of the front walls, from the picture's left edge
@@ -85,11 +107,15 @@ export function drawChitwanHouse(ctx: CanvasRenderingContext2D, id: ChitwanHouse
   const left = cx - mid * k;
   const topY = ground - fh * k;
   const eH = r.eaves * k;
+  if (r.eaves <= 0) {
+    ctx.drawImage(img, fx, fy, fw, fh, left, topY, fw * k, fh * k); // (no single roof to lean: the lodge)
+    ctx.restore();
+    return;
+  }
   ctx.drawImage(img, fx, fy + r.eaves, fw, fh - r.eaves, left, topY + eH, fw * k, (fh - r.eaves) * k);
   const lean = s > 0.5 && r.apex !== null ? dir * s * r.apex : 0;
   ctx.translate(left, topY);
   if (lean) ctx.transform(1, 0, -lean / eH, 1, lean, 0);
   ctx.drawImage(img, fx, fy, fw, r.eaves + 1, 0, 0, fw * k, eH + k);
   ctx.restore();
-  return true;
 }
