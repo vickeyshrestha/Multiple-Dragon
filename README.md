@@ -135,3 +135,6 @@ npm run dist:mac
 ---
 
 © 2026 Vickey Entertainment / Vickey Shrestha. All Rights Reserved.
+
+### Developer Notes
+- [How the pseudo-3D Chitwan houses work](art/chitwan_houses/README.md): what was wrong, how it was fixed, and how to add a house
