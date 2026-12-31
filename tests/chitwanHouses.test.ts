@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as preload from '../src/texturePreload';
 import { CHITWAN_HOUSE_COUNT, CHITWAN_HOUSES_URLS, CHITWAN_HOTEL_URL, chitwanHouseHalfWidth, drawChitwanHotel, drawChitwanHouse, projectChitwan } from '../src/chitwanHouses';
+import { CHITWAN_SLOPE_START, CHITWAN_VILLAGE } from '../src/stage4Assets';
 import { CHITWAN_HOTEL, CHITWAN_HOUSE_SETS } from '../src/chitwanHousesData';
 
 function recorder() {
@@ -81,6 +82,16 @@ describe('painted houses of Chitwan', () => {
       if (cx > 1100) expect(back).toBeGreaterThan(half);
       expect(r.src.length).toBeLessThan(260);
     }
+  });
+
+  it('puts all eighteen on the flat street, each once and with room between them', () => {
+    expect(new Set(CHITWAN_VILLAGE.map((h) => h.id)).size).toBe(CHITWAN_HOUSE_COUNT);
+    expect(CHITWAN_VILLAGE).toHaveLength(CHITWAN_HOUSE_COUNT);
+    CHITWAN_VILLAGE.forEach((h, i) => {
+      expect(h.x - h.half).toBeGreaterThanOrEqual(0);
+      expect(h.x + h.half).toBeLessThan(CHITWAN_SLOPE_START - 300);
+      if (i) expect(h.x - h.half - (CHITWAN_VILLAGE[i - 1].x + CHITWAN_VILLAGE[i - 1].half)).toBeGreaterThan(130);
+    });
   });
 
   it('waits for the picture', () => {

@@ -12,7 +12,7 @@ Safari Lodge of stage 4. The same method works for any new house made from a fro
 | Cut pictures used by the game | `public/textures/chitwan_houses_1.webp`, `chitwan_houses_2.webp`, `chitwan_hotel.webp` |
 | Measurements for the game (generated, do not edit) | `src/chitwanHousesData.ts` |
 | Drawing code | `src/chitwanHouses.ts` |
-| Where the houses stand | `src/stage4Assets.ts` |
+| Where the houses stand (`CHITWAN_VILLAGE`: all 18 with equal gaps on the flat street, none on the slope or by the river) | `src/stage4Assets.ts` |
 | Tests | `tests/chitwanHouses.test.ts` |
 
 ## What was wrong

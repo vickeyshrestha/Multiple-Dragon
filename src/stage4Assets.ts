@@ -3,7 +3,7 @@ import { drawSilhouetteShadow } from './sprites';
 import { getPreloadedImage } from './texturePreload';
 import { getGraphicsSettings } from './graphicsSettings';
 import { getDistantWaterRenderer } from './stageRenderer';
-import { chitwanHotelHalfWidth, drawChitwanHotel, drawChitwanHouse } from './chitwanHouses';
+import { chitwanHotelHalfWidth, chitwanHouseHalfWidth, drawChitwanHotel, drawChitwanHouse } from './chitwanHouses';
 import { drawKtmCrowd } from './ktmCrowd';
 
 export interface ChitwanRhino {
@@ -44,11 +44,23 @@ export const CHITWAN_WORLD_MAX = 24600;
 const CHITWAN_SLOPE_TAN = Math.tan((20 * Math.PI) / 180);
 export const CHITWAN_SLOPE_DROP = Math.round((CHITWAN_SLOPE_END - CHITWAN_SLOPE_START) * CHITWAN_SLOPE_TAN);
 
-/** the village: houses only along the flat street, none from the slope down to the river */
-const HOUSE_ZONE_END = CHITWAN_SLOPE_START - 500;
-/** each house once (eighteen to choose from), in an order that keeps neighbours different in kind; the street
- *  has room for the third to the fourteenth of them, the others are never seen */
+/** the village: houses only along the flat street, none from the slope down to the river (there is only the lodge) */
+const VILLAGE_START = 20;
+const VILLAGE_END = 11040;
+/** all eighteen houses, each once, in an order that keeps neighbours different in kind */
 const HOUSE_ORDER = [0, 14, 1, 13, 4, 10, 2, 15, 5, 9, 3, 11, 6, 16, 7, 12, 8, 17];
+/** the free ground between two houses: the same everywhere, so that they just fill the street */
+const HOUSE_GAP = (VILLAGE_END - VILLAGE_START - HOUSE_ORDER.reduce((sum, id) => sum + 2 * chitwanHouseHalfWidth(id), 0)) / (HOUSE_ORDER.length - 1);
+/** the houses of the street with the world x of their middle */
+export const CHITWAN_VILLAGE: ReadonlyArray<{ id: number; x: number; half: number }> = (() => {
+  let edge = VILLAGE_START;
+  return HOUSE_ORDER.map((id) => {
+    const half = chitwanHouseHalfWidth(id);
+    const x = edge + half;
+    edge = x + half + HOUSE_GAP;
+    return { id, x, half };
+  });
+})();
 /** the crowd that has come to watch the boss fight (Mahanayak's arena locks at 22300): full from here, fading in before */
 const CROWD_X = 21600;
 /** the Safari Lodge stands in front of where the crowd begins, so it never shows how the crowd starts */
@@ -440,26 +452,10 @@ export function renderChitwanStage(
   const startSeg = Math.floor(cameraX / segW) - 1;
   const endSeg = startSeg + Math.ceil(viewW / segW) + 3;
 
-  for (let s = startSeg; s <= endSeg; s++) {
-    const sx = s * segW - cameraX;
-    // the village houses stand in the even segments of the flat street (one of each, then round again)
-    const houseSeg = s % 2 === 0 && s * segW + 460 < HOUSE_ZONE_END && s >= -4;
-    const inCrowd = s * segW > CROWD_X - 900;
-    if (houseSeg) {
-      const id = HOUSE_ORDER[(((s + 4) / 2) % HOUSE_ORDER.length + HOUSE_ORDER.length) % HOUSE_ORDER.length];
-      drawChitwanHouse(ctx, id, sx + 235, topAt(s * segW + 235) - 8, viewW);
-    }
-    const treeTop = topAt(s * segW + 60);
-    const tigerTop = topAt(s * segW + 55);
-    const npcTop = topAt(s * segW + 380);
-
-    // Alternating Heavy Banyan Tree & Tall Palm Tree with gentle trunk-base wind sway & falling leaves
-    const treeX = sx + 60;
-    const isBanyan = Math.abs(s) % 2 === 0;
+  // a heavy banyan or a tall palm at screen x, with gentle trunk-base wind sway & falling leaves
+  const drawTree = (treeX: number, treeTop: number, isBanyan: boolean, s: number) => {
     const treeImg = isBanyan ? animals?.banyanTree : animals?.palmTree;
-    if (houseSeg || nearHotel(s * segW + 60)) {
-      // (the house / the lodge stands where the tree was)
-    } else if (isBanyan && animals?.windTree?.(treeX, treeTop + 4, 235, Math.abs(s))) {
+    if (isBanyan && animals?.windTree?.(treeX, treeTop + 4, 235, Math.abs(s))) {
       // (drawn, falling leaves come from the roadside trees)
     } else if (treeImg) {
       const targetH = isBanyan ? 195 : 210;
@@ -500,104 +496,145 @@ export function renderChitwanStage(
         ctx.fill();
       }
     }
+  };
+
+  const drawRhinoSign = (signX: number) => {
+    // Yellow Diamond "RHINO CROSSING" Sign + Background Elephant
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(signX - 3, laneTop - 74, 6, 74);
+    ctx.save();
+    ctx.translate(signX, laneTop - 82);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(-16, -16, 32, 32);
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-16, -16, 32, 32);
+    ctx.restore();
+    ctx.font = 'bold 7px "Press Start 2P", monospace';
+    ctx.fillStyle = '#09090b';
+    ctx.textAlign = 'center';
+    ctx.fillText('RHINO', signX, laneTop - 79);
+  };
+
+  const drawBather = (bathX: number, eVar: number, s: number) => {
+    // Animated River-Bathing Asian Elephants (elephant_shower_sheet.png 1..5 staggered out of phase)
+    const eFrames = animals?.elephantFrames;
+    if (eFrames && eFrames.length >= 5 && (eVar === 0 || eVar === 1)) {
+      const bathY = hillBase + 23;
+      const fIdx = Math.floor(elapsed * 3.2 + Math.abs(s) * 1.7) % eFrames.length;
+      const elImg = eFrames[fIdx];
+      if (elImg) {
+        const ew = 104;
+        const eh = (elImg.height / elImg.width) * ew;
+        ctx.save();
+        if (eVar === 1) {
+          ctx.translate(bathX, bathY);
+          ctx.scale(-1, 1);
+          ctx.beginPath();
+          ctx.rect(-75, -eh - 18, 150, eh + 4);
+          ctx.clip();
+          ctx.drawImage(elImg, -ew / 2, -eh + 15, ew, eh);
+        } else {
+          ctx.beginPath();
+          ctx.rect(bathX - 75, bathY - eh - 18, 150, eh + 4);
+          ctx.clip();
+          ctx.drawImage(elImg, bathX - ew / 2, bathY - eh + 15, ew, eh);
+        }
+        ctx.restore();
+        // Animated whitewater ripples around legs
+        ctx.strokeStyle = 'rgba(224, 242, 254, 0.62)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(bathX, bathY - 4, 42 + Math.sin(elapsed * 3.4 + s) * 5, 5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else if (animals?.elephant && eVar === 1) {
+      const ew = 104;
+      const eh = (animals.elephant.height / animals.elephant.width) * ew;
+      const bathY = hillBase + 22;
+      ctx.drawImage(animals.elephant, bathX - ew / 2, bathY - eh + 14, ew, eh);
+    }
+  };
+
+  const drawCroc = (crocX: number, s: number) => {
+    // Varied Crocodiles in Rapti River (partially submerged vs basking on shore)
+    if (animals?.croc) {
+      const cVar = Math.abs(s) % 3;
+      const live = animals.croc3d?.(crocX, hillBase + (cVar === 1 ? 6 : 16), cVar === 2 ? 94 : 80, s) ?? false;
+      if (!live) {
+        const cx = crocX + Math.sin(elapsed * 0.6 + s) * 26;
+        const cy = hillBase + (cVar === 1 ? 6 : 16);
+        const cw = cVar === 2 ? 94 : 78;
+        const ch = (animals.croc.height / animals.croc.width) * cw;
+        ctx.save();
+        ctx.translate(cx, cy);
+        if (cVar === 2) ctx.scale(-1, 1);
+        if (cVar === 0) {
+          // Partially submerged: only armored back, snout & eyes peek above water!
+          ctx.beginPath();
+          ctx.rect(-cw / 2 - 4, -ch, cw + 8, ch * 0.48);
+          ctx.clip();
+        }
+        ctx.drawImage(animals.croc, -cw / 2, -ch * 0.7, cw, ch);
+        ctx.restore();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy - 2, cw * 0.5 + Math.sin(elapsed * 3 + s) * 4, 4, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  };
+
+  // the village street: in the gaps between the houses by turns a palm, or a RHINO sign with an elephant bathing in the
+  // far river behind; palms, elephants and crocodiles are further away than the houses, so they come first
+  if (cameraX < VILLAGE_END + 200) {
+    for (let g = 0; g < CHITWAN_VILLAGE.length - 1; g++) {
+      const h = CHITWAN_VILLAGE[g];
+      const wx = h.x + h.half + HOUSE_GAP / 2;
+      const x = wx - cameraX;
+      if (x < -200 || x > viewW + 200) continue;
+      if (riverAnimalsOk(wx)) {
+        if (g % 2) drawBather(x + 24, g % 4 === 1 ? 0 : 1, g);
+        else drawCroc(x + 10, g);
+      }
+      if (g % 2 === 0) drawTree(x, topAt(wx), false, g);
+    }
+    for (const h of CHITWAN_VILLAGE) {
+      const x = h.x - cameraX;
+      if (x > -h.half - 100 && x < viewW + h.half + 100) drawChitwanHouse(ctx, h.id, x, topAt(h.x) - 8, viewW);
+    }
+    for (let g = 1; g < CHITWAN_VILLAGE.length - 1; g += 2) {
+      const x = CHITWAN_VILLAGE[g].x + CHITWAN_VILLAGE[g].half + HOUSE_GAP / 2 - cameraX;
+      if (x > -100 && x < viewW + 100) drawRhinoSign(x - 48);
+    }
+  }
+
+  for (let s = startSeg; s <= endSeg; s++) {
+    const sx = s * segW - cameraX;
+    const inVillage = s >= 0 && s * segW < VILLAGE_END;
+    const inCrowd = s * segW > CROWD_X - 900;
+    const treeTop = topAt(s * segW + 60);
+    const tigerTop = topAt(s * segW + 55);
+    const npcTop = topAt(s * segW + 380);
+
+    if (!inVillage && !nearHotel(s * segW + 60)) drawTree(sx + 60, treeTop, Math.abs(s) % 2 === 0, s);
 
     // the odd segments: a yellow RHINO crossing sign, and elephants and crocodiles in the far river
-    // (the even ones held the old flat Tharu hut / safari lodge boxes: the painted village houses took their place)
-    if (s % 2 !== 0) {
-      // Yellow Diamond "RHINO CROSSING" Sign + Background Elephant
-      const signX = sx + 170;
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(signX - 3, laneTop - 74, 6, 74);
-      ctx.save();
-      ctx.translate(signX, laneTop - 82);
-      ctx.rotate(Math.PI / 4);
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(-16, -16, 32, 32);
-      ctx.strokeStyle = '#09090b';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(-16, -16, 32, 32);
-      ctx.restore();
-      ctx.font = 'bold 7px "Press Start 2P", monospace';
-      ctx.fillStyle = '#09090b';
-      ctx.textAlign = 'center';
-      ctx.fillText('RHINO', signX, laneTop - 79);
-
-      // Animated River-Bathing Asian Elephants (elephant_shower_sheet.png 1..5 staggered out of phase)
-      const eFrames = animals?.elephantFrames;
-      const eVar = Math.abs(s) % 3;
-      const riverOk = riverAnimalsOk(s * segW + 200);
-      if (!riverOk) {
-        // (no bathers in the far river along the bend)
-      } else if (eFrames && eFrames.length >= 5 && (eVar === 0 || eVar === 1)) {
-        const bathX = sx + (eVar === 0 ? 270 : 210);
-        const bathY = hillBase + 23;
-        const fIdx = Math.floor(elapsed * 3.2 + Math.abs(s) * 1.7) % eFrames.length;
-        const elImg = eFrames[fIdx];
-        if (elImg) {
-          const ew = 104;
-          const eh = (elImg.height / elImg.width) * ew;
-          ctx.save();
-          if (eVar === 1) {
-            ctx.translate(bathX, bathY);
-            ctx.scale(-1, 1);
-            ctx.beginPath();
-            ctx.rect(-75, -eh - 18, 150, eh + 4);
-            ctx.clip();
-            ctx.drawImage(elImg, -ew / 2, -eh + 15, ew, eh);
-          } else {
-            ctx.beginPath();
-            ctx.rect(bathX - 75, bathY - eh - 18, 150, eh + 4);
-            ctx.clip();
-            ctx.drawImage(elImg, bathX - ew / 2, bathY - eh + 15, ew, eh);
-          }
-          ctx.restore();
-          // Animated whitewater ripples around legs
-          ctx.strokeStyle = 'rgba(224, 242, 254, 0.62)';
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.ellipse(bathX, bathY - 4, 42 + Math.sin(elapsed * 3.4 + s) * 5, 5, 0, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-      } else if (animals?.elephant && eVar === 1) {
-        const ew = 104;
-        const eh = (animals.elephant.height / animals.elephant.width) * ew;
-        const bathX = sx + 270;
-        const bathY = hillBase + 22;
-        ctx.drawImage(animals.elephant, bathX - ew / 2, bathY - eh + 14, ew, eh);
-      }
-
-      // Varied Crocodiles in Rapti River (partially submerged vs basking on shore)
-      if (animals?.croc && riverOk) {
-        const cVar = Math.abs(s) % 3;
-        const live = animals.croc3d?.(sx + 95, hillBase + (cVar === 1 ? 6 : 16), cVar === 2 ? 94 : 80, s) ?? false;
-        if (!live) {
-          const cx = sx + 95 + Math.sin(elapsed * 0.6 + s) * 26;
-          const cy = hillBase + (cVar === 1 ? 6 : 16);
-          const cw = cVar === 2 ? 94 : 78;
-          const ch = (animals.croc.height / animals.croc.width) * cw;
-          ctx.save();
-          ctx.translate(cx, cy);
-          if (cVar === 2) ctx.scale(-1, 1);
-          if (cVar === 0) {
-            // Partially submerged: only armored back, snout & eyes peek above water!
-            ctx.beginPath();
-            ctx.rect(-cw / 2 - 4, -ch, cw + 8, ch * 0.48);
-            ctx.clip();
-          }
-          ctx.drawImage(animals.croc, -cw / 2, -ch * 0.7, cw, ch);
-          ctx.restore();
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.ellipse(cx, cy - 2, cw * 0.5 + Math.sin(elapsed * 3 + s) * 4, 4, 0, 0, Math.PI * 2);
-          ctx.stroke();
-        }
+    if (!inVillage && s % 2 !== 0) {
+      drawRhinoSign(sx + 170);
+      // (no animals in the far river along the bend)
+      if (riverAnimalsOk(s * segW + 200)) {
+        const eVar = Math.abs(s) % 3;
+        drawBather(sx + (eVar === 0 ? 270 : 210), eVar, s);
+        drawCroc(sx + 95, s);
       }
     }
 
     // Animated Royal Bengal Tigers patrolling along the riverbank strip behind the wooden fence (background only)
     const tFrames = animals?.tigerFrames;
-    const tigerOk = !houseSeg && !inCrowd;
+    const tigerOk = !inVillage && !inCrowd;
     if (!tigerOk) {
       // (no tiger strolling through the village yards or in front of the crowd)
     } else if (tFrames && tFrames.length >= 6 && Math.abs(s) % 2 === 0) {
