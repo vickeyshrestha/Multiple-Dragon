@@ -1037,6 +1037,11 @@ function drawPlainPalace(ctx: CanvasRenderingContext2D, x: number, base: number,
   drawNepalFlag(ctx, x + 520, base - 468, time, 0, 46);
 }
 
+/** the waving Nepal flag sheet: 8 frames of 77x96 in a row, the pole edge at each frame's left */
+let nepalFlagSheet: HTMLImageElement | null = null;
+const NEPAL_FLAG_CELL_W = 77;
+const NEPAL_FLAG_CELL_H = 96;
+
 function drawNepalFlag(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -1070,6 +1075,21 @@ function drawNepalFlag(
   ctx.beginPath();
   ctx.arc(x, y - 1, 3.2, 0, Math.PI * 2);
   ctx.fill();
+
+  // the painted waving flag: 8 frames played forward and back (faster in wind and storms)
+  if (!nepalFlagSheet) {
+    nepalFlagSheet = new Image();
+    nepalFlagSheet.src = '/sprites/props/nepal_flag_wave.webp';
+  }
+  if (nepalFlagSheet.complete && nepalFlagSheet.naturalWidth > 0) {
+    const fps = weatherLevel === 2 ? 18 : weatherLevel === 1 ? 12 : 8;
+    const step = staticMode ? 2 : Math.floor(time * fps) % 14;
+    const frame = step < 8 ? step : 14 - step;
+    const dh = 34;
+    const dw = (NEPAL_FLAG_CELL_W * dh) / NEPAL_FLAG_CELL_H;
+    ctx.drawImage(nepalFlagSheet, frame * NEPAL_FLAG_CELL_W, 0, NEPAL_FLAG_CELL_W, NEPAL_FLAG_CELL_H, x + 1, y - 1, dw, dh);
+    return;
+  }
 
   const speed = weatherLevel === 2 ? 13.0 : weatherLevel === 1 ? 6.8 : 3.2;
   const amp = staticMode ? 0 : weatherLevel === 2 ? 9.0 : weatherLevel === 1 ? 5.5 : 2.8;
