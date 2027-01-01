@@ -567,7 +567,7 @@ function drawPalaceDistrict(
   [240, 1420, 2650, 3880, 5120].forEach((fxWorld) => {
     const fx = fxWorld - cameraX;
     if (fx < -60 || fx > viewW + 60) return;
-    drawNepalFlag(ctx, fx, base - 166, time, weatherLevel, 166, base + 2);
+    drawNepalFlag(ctx, fx, base - 166, time, weatherLevel, 166, base + 2, FLAG_SCALE_KTM);
   });
 
   // Nepali Shops along the street (with blinking Devanagari & English neon signs)
@@ -624,7 +624,7 @@ function drawPalaceDistrict(
   });
 
   // Narayanhiti Palace with its forecourt: the boss arena
-  if (!drawPalace(ctx, cameraX, base, viewW, time, (x, y, pole) => drawNepalFlag(ctx, x, y, time, weatherLevel, pole))) {
+  if (!drawPalace(ctx, cameraX, base, viewW, time, (x, y, pole) => drawNepalFlag(ctx, x, y, time, weatherLevel, pole, undefined, FLAG_SCALE_KTM))) {
     const palaceX = PALACE_X - 520 - cameraX;
     if (palaceX < viewW + 200 && palaceX + 1250 > -200) drawPlainPalace(ctx, palaceX, base, time);
   }
@@ -1032,15 +1032,18 @@ function drawPlainPalace(ctx: CanvasRenderingContext2D, x: number, base: number,
   ctx.lineWidth = 3;
   ctx.strokeRect(gateX + 52, base - 155, 216, 130);
 
-  drawNepalFlag(ctx, gateX + 24, base - 262, time, 0, 48);
-  drawNepalFlag(ctx, gateX + 296, base - 262, time, 0, 48);
-  drawNepalFlag(ctx, x + 520, base - 468, time, 0, 46);
+  drawNepalFlag(ctx, gateX + 24, base - 262, time, 0, 48, undefined, FLAG_SCALE_KTM);
+  drawNepalFlag(ctx, gateX + 296, base - 262, time, 0, 48, undefined, FLAG_SCALE_KTM);
+  drawNepalFlag(ctx, x + 520, base - 468, time, 0, 46, undefined, FLAG_SCALE_KTM);
 }
 
 /** the waving Nepal flag sheet: 8 frames of 77x96 in a row, the pole edge at each frame's left */
 let nepalFlagSheet: HTMLImageElement | null = null;
 const NEPAL_FLAG_CELL_W = 77;
 const NEPAL_FLAG_CELL_H = 96;
+/** flag size multipliers: Stage 2-1 Pokhara flags are drawn 3x, the Kathmandu ones 2x */
+const FLAG_SCALE_PKR = 3;
+const FLAG_SCALE_KTM = 2;
 
 function drawNepalFlag(
   ctx: CanvasRenderingContext2D,
@@ -1049,10 +1052,17 @@ function drawNepalFlag(
   time: number,
   weatherLevel: 0 | 1 | 2 = 0,
   poleHeight = 48,
-  groundBase?: number
+  groundBase?: number,
+  scale = 1
 ): void {
   const staticMode = getGraphicsSettings().weatherAndShaders === 'LOW';
+  // a free-standing pole keeps its foot and grows upward with the flag; a grounded one still runs to the ground
+  if (groundBase === undefined && scale !== 1) {
+    y += poleHeight - poleHeight * scale;
+    poleHeight *= scale;
+  }
   const actualPoleH = groundBase !== undefined ? Math.max(46, groundBase - y) : poleHeight;
+  const pk = Math.sqrt(scale);
 
   if (groundBase !== undefined) {
     // Grounded shadow + stone/concrete base block
@@ -1068,12 +1078,12 @@ function drawNepalFlag(
 
   // Brushed metal/gold flagpole + top finial cap
   ctx.fillStyle = '#cbd5e1';
-  ctx.fillRect(x - 2, y, 4, actualPoleH);
+  ctx.fillRect(x - 2 * pk, y, 4 * pk, actualPoleH);
   ctx.fillStyle = '#64748b';
-  ctx.fillRect(x + 1, y, 1, actualPoleH);
+  ctx.fillRect(x + pk, y, pk, actualPoleH);
   ctx.fillStyle = '#facc15';
   ctx.beginPath();
-  ctx.arc(x, y - 1, 3.2, 0, Math.PI * 2);
+  ctx.arc(x, y - pk, 3.2 * pk, 0, Math.PI * 2);
   ctx.fill();
 
   // the painted waving flag: 8 frames played forward and back (faster in wind and storms)
@@ -1085,11 +1095,16 @@ function drawNepalFlag(
     const fps = weatherLevel === 2 ? 18 : weatherLevel === 1 ? 12 : 8;
     const step = staticMode ? 2 : Math.floor(time * fps) % 14;
     const frame = step < 8 ? step : 14 - step;
-    const dh = 34;
+    const dh = 34 * scale;
     const dw = (NEPAL_FLAG_CELL_W * dh) / NEPAL_FLAG_CELL_H;
-    ctx.drawImage(nepalFlagSheet, frame * NEPAL_FLAG_CELL_W, 0, NEPAL_FLAG_CELL_W, NEPAL_FLAG_CELL_H, x + 1, y - 1, dw, dh);
+    ctx.drawImage(nepalFlagSheet, frame * NEPAL_FLAG_CELL_W, 0, NEPAL_FLAG_CELL_W, NEPAL_FLAG_CELL_H, x + pk, y - pk, dw, dh);
     return;
   }
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  ctx.translate(-x, -y);
 
   const speed = weatherLevel === 2 ? 13.0 : weatherLevel === 1 ? 6.8 : 3.2;
   const amp = staticMode ? 0 : weatherLevel === 2 ? 9.0 : weatherLevel === 1 ? 5.5 : 2.8;
@@ -1144,6 +1159,7 @@ function drawNepalFlag(
   }
   ctx.closePath();
   ctx.fill();
+  ctx.restore();
 }
 
 /**
@@ -1665,7 +1681,7 @@ function drawPokharaLakeside(
   [180, 1280, 2480, 3920, 5120].forEach((fxWorld) => {
     const fx = fxWorld - cameraX;
     if (fx < -60 || fx > viewW + 60) return;
-    drawNepalFlag(ctx, fx, base - 160, time, weatherLevel, 160, base + 2);
+    drawNepalFlag(ctx, fx, base - 160, time, weatherLevel, 160, base + 2, FLAG_SCALE_PKR);
   });
 
 
@@ -1712,7 +1728,7 @@ function drawPokharaLakeside(
       ctx.fill();
       ctx.drawImage(img, px - pw / 2, base + 4 - ph, pw, ph);
       // the two pillars either side of the tank carry the national flags
-      if (Math.abs(off) === 250) drawNepalFlag(ctx, px, base + 6 - ph - 48, time, weatherLevel);
+      if (Math.abs(off) === 250) drawNepalFlag(ctx, px, base + 6 - ph - 30, time, weatherLevel, 30, undefined, FLAG_SCALE_PKR);
     });
     const tankSX = tankWX - cameraX;
     if (tankSX > -320 && tankSX < viewW + 320) {
@@ -1795,7 +1811,7 @@ function drawPokharaBackgroundTank(
         ctx.fill();
       }
     }
-    drawNepalFlag(ctx, tx - r3.facing * 40, ty - 128, time);
+    drawNepalFlag(ctx, tx - r3.facing * 40, ty - 128, time, 0, 48, undefined, FLAG_SCALE_PKR);
     drawArmyColonel(ctx, tx - r3.facing * 132, ty + 2, r3.facing, time, colonelShout);
     ctx.restore();
     return;
@@ -1935,7 +1951,7 @@ function drawPokharaBackgroundTank(
   ctx.fillRect(-14, -86, 22, 5);
   ctx.restore();
 
-  drawNepalFlag(ctx, tx - tankFacing * 28, ty - 124, time);
+  drawNepalFlag(ctx, tx - tankFacing * 28, ty - 124, time, 0, 48, undefined, FLAG_SCALE_PKR);
 
   // Army Colonel standing next to the tank holding a flag & shouting "FIRE!!!"
   const colX = tx - tankFacing * 108;
