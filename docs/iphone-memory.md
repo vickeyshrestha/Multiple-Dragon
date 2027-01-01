@@ -25,13 +25,49 @@ are the peaks. Nobody has measured the limit of a real iPhone.
 5. **17 music tracks buffered** (75 MB): `audio.ts` unlocks them with silence and loads a song when it is played.
 6. **Painted caches** piled up from stage to stage: `dropPaintedCaches()` in `engine.ts`.
 
-All of it is for iPhone / iPad only (`LEAN_PICTURES`); other devices work as before.
+Nearly all of it is for iPhone / iPad only (`LEAN_PICTURES` in `picturePool.ts`); other devices work almost exactly as
+before. A PC or Android phone has the same habits, only more room, so the rules below are good for every device.
 
-## Rules for new art
-- Get sprites with `sprites.get()` **each frame**. Never keep the result: it may be closed later.
-- Do not test a sprite with `instanceof HTMLImageElement`; use `isPicture()`.
-- Cut a sheet into frames: let the sheet go afterwards. Paint into a cached canvas: register it with `onCanvasCacheReset`.
-- Big text that turns or scales: paint it once, move the picture.
+## Where things are
+| File | What it does |
+|---|---|
+| `src/picturePool.ts` | `LEAN_PICTURES`; keeps the bitmaps of this stage's sprites, closes those not drawn for 20 s above 120 MB |
+| `src/sprites.ts` | `get()`, `getClean()`, `isPicture()`, `STAGE_GROUPS`, `prepareStage()`, `releaseAll()` |
+| `src/fetchAhead.ts` | `SECTION_FILES`, `fetchAhead()`, `readySection()`: download now, unpack later |
+| `src/texturePreload.ts` | the stage textures: this stage's are unpacked, the next stage's only downloaded |
+| `src/glBuffer.ts` | `BufferFit` (a shared 3D canvas that also shrinks), `outOfSight()` |
+| `src/canvasReset.ts` | `onCanvasCacheReset()`: every cached canvas must be able to go and be painted again |
+| `src/sectionMemory.ts` | a finished jet or run & gun section lets its art go |
+| `src/memoryGuard.ts` | counts 3D memory and shadows, lowers the 3D resolution in need, writes the crash note |
+
+`memoryGuard.ts` does **not** count pictures, canvases or sound: its number looked healthy all through the crashes.
+
+## Rules for new work
+The short list is in [CLAUDE.md](../CLAUDE.md). How to follow it:
+
+- **A sprite.** `const img = this.sprites.get('punk/punk_01.png')` each frame, then draw it. On an iPhone it is a bitmap
+  that answers like an `<img>` (`naturalWidth`, `complete`, `src`). One that is not ready yet is drawn from its `<img>`
+  meanwhile, so nothing is missing, but it costs memory twice: list its folder in `STAGE_GROUPS`. Files directly in
+  `sprites/`, and in `props`, `special` and `chitwan`, are loaded one by one instead of as a folder.
+- **A section with its own art.** Add its files to `SECTION_FILES` (a test checks that they exist), prepare them in the
+  section's constructor behind its `ShmupLoader`, and release them in `sectionMemory.ts`.
+- **A cached canvas.** `onCanvasCacheReset(() => cache.clear())` next to the cache. A size or colour that changes all the
+  time must be rounded before it goes into the key, or every frame adds a canvas.
+- **A 3D picture on the 2D canvas.** `drawImage(webglCanvas)` copies the *whole* WebGL canvas, not the part you ask for. Keep
+  the canvas as small as the picture, and draw it once per frame.
+- **A model.** Use the `_lite` file on phones like the others do (`useFullModels()`), with textures of 1024 or less.
+
+## Things that were tried and do not help
+- Dropping an `<img>` or revoking its blob URL: the graphics process keeps its copy.
+- Handing 3D pictures over with `transferToImageBitmap()`: the memory only moves to the other process.
+- `gl.finish()`, `preserveDrawingBuffer` or reading a pixel back every frame: no change.
+
+## Checking a change
+Chrome, its phone view and the tests do not show this kind of crash. The numbers above come from Apple's WebKit in a small
+Mac window that pretends to be an iPhone, adding up the page process and the graphics process (`footprint -p <pid>`).
+What matters is the highest point, and it is at loading screens and where one stage follows another: go through several
+stages in a row, then play on a real iPhone.
 
 ## After a crash
-Open the game with `?diag=1`: "last crash" says in which stage it was, for how long, and what was held.
+Open the game with `?diag=1` on the same phone and start a stage: "last crash" says in which stage it was, how long it had
+been played, and how much 3D memory was held. After a crash the game also turns the graphics down one step.

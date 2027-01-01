@@ -133,6 +133,8 @@ npm run dist:mac
 ```
 
 ### Developer Notes
+- **Read first: [CLAUDE.md](CLAUDE.md)**, the rules that keep the game from crashing on iPhones. Claude Code loads it by itself in every new session; run `git pull` first
+- [Why the game crashed on iPhones and how it was fixed](docs/iphone-memory.md): the measurements, where everything is, how to add art safely
 - [How the pseudo-3D Chitwan houses work](art/chitwan_houses/README.md): what was wrong, how it was fixed, and how to add a house
 - [How the Himalaya village works](art/himalaya_houses/README.md): twelve painted houses as real 3D pieces in stage 5, door sizes, where the village begins
 
