@@ -3,6 +3,7 @@
  * into cached offscreen frames, plus every creature / boss part pre-rendered into canvases at stage start, so the
  * frame loop only ever blits (zero per-frame getImageData, no per-frame gradients for the crowd).
  */
+import { LEAN_PICTURES } from './picturePool';
 import type { FighterId } from './types';
 
 // ------------------------------------------------------------------ hero sheets
@@ -45,13 +46,21 @@ const OUT_STAND_PX = 300; // cached standing frame height
 const sheetImgs = new Map<FighterId, HTMLImageElement>();
 const sheets = new Map<FighterId, HeroSheet>();
 
-export function warmHeroSheets(): void {
-  (['saroj', 'kiran', 'striker', 'khukuri'] as FighterId[]).forEach((f) => {
-    sheetImg(f);
-    walkImg(f);
-    diagImg(f);
+const ALL_HEROES: FighterId[] = ['saroj', 'kiran', 'striker', 'khukuri'];
+/** whose sheets are cut up as soon as they arrive (iPhones: only the heroes in play; a swapped-in hero's load then) */
+let wanted: FighterId[] = ALL_HEROES;
+export function warmHeroSheets(playing?: FighterId[]): void {
+  wanted = LEAN_PICTURES && playing?.length ? playing : ALL_HEROES;
+  wanted.forEach((f) => {
+    if (!sheets.has(f)) sheetImg(f);
+    if (!walks.has(f)) walkImg(f);
+    if (!diags.has(f)) diagImg(f);
   });
-  upImage();
+  if (!wanted.every((f) => ups.has(f))) upImage();
+}
+/** iPhones: a sheet has been cut into its frames, so the 6 MB picture itself can go */
+function cutUp<K>(from: Map<K, HTMLImageElement>, key: K): void {
+  if (LEAN_PICTURES) from.delete(key);
 }
 function sheetImg(f: FighterId): HTMLImageElement {
   let i = sheetImgs.get(f);
@@ -101,6 +110,7 @@ export function heroSheet(f: FighterId): HeroSheet | null {
   }
   const sh: HeroSheet = { frames, k: HERO_H / OUT_STAND_PX };
   sheets.set(f, sh);
+  cutUp(sheetImgs, f);
   return sh;
 }
 
@@ -182,6 +192,7 @@ export function heroWalk(f: FighterId): HeroSheet | null {
   }
   const sh: HeroSheet = { frames, k: HERO_H / OUT_STAND_PX };
   walks.set(f, sh);
+  cutUp(walkImgs, f);
   return sh;
 }
 
@@ -262,6 +273,7 @@ export function heroRunDiag(f: FighterId): HeroSheet | null {
   }
   const sh: HeroSheet = { frames, k: HERO_H / OUT_STAND_PX };
   diags.set(f, sh);
+  cutUp(diagImgs, f);
   return sh;
 }
 
@@ -282,7 +294,7 @@ function upImage(): HTMLImageElement {
   if (!upImg) {
     upImg = new Image();
     upImg.decoding = 'async';
-    upImg.onload = () => (['saroj', 'kiran', 'striker', 'khukuri'] as FighterId[]).forEach((f) => heroUp(f));
+    upImg.onload = () => wanted.forEach((f) => heroUp(f));
     upImg.src = UP_URL;
   }
   return upImg;
@@ -314,6 +326,7 @@ export function heroUp(f: FighterId): HeroFrame | null {
   chromaKey(g, w, h);
   const fr: HeroFrame = { c, ax: (t.ax - sx) * outK, ay: (y1 + 1 - sy) * outK, mx: (t.muzzleX - sx) * outK, my: 0 };
   ups.set(f, fr);
+  if (LEAN_PICTURES && wanted.every((x) => ups.has(x))) upImg = null;
   return fr;
 }
 
@@ -329,7 +342,7 @@ const ALIEN_K = 0.31;
 let alienImg: HTMLImageElement | null = null;
 let alienFrames: Spr[] | null = null;
 export function warmAlien(): void {
-  if (alienImg) return;
+  if (alienImg || alienFrames) return;
   alienImg = new Image();
   alienImg.decoding = 'async';
   alienImg.onload = () => alienSprites();
@@ -362,7 +375,10 @@ export function alienSprites(): Spr[] | null {
     const foot = i === 7 ? Math.min(ey, 1440) : y1;
     out.push({ c, ox: (ax - sx) * ALIEN_K, oy: (foot - sy) * ALIEN_K, w: wv, h: hv });
   });
-  if (out.length === ALIEN_RECTS.length) alienFrames = out;
+  if (out.length === ALIEN_RECTS.length) {
+    alienFrames = out;
+    if (LEAN_PICTURES) alienImg = null;
+  }
   return alienFrames;
 }
 
@@ -389,7 +405,7 @@ export interface TerrainArt {
 let terrainImg: HTMLImageElement | null = null;
 let terrain: TerrainArt | null = null;
 export function warmTerrain(): void {
-  if (terrainImg) return;
+  if (terrainImg || terrain) return;
   terrainImg = new Image();
   terrainImg.decoding = 'async';
   terrainImg.onload = () => terrainArt();
@@ -435,6 +451,7 @@ export function terrainArt(): TerrainArt | null {
     }
   }
   terrain = { grass: cells[0], capL: cells[2], capR: cells[3], palm: cells[4], palm2: cells[5], fern: cells[6], reeds: cells[7], soil };
+  if (LEAN_PICTURES) terrainImg = null;
   return terrain;
 }
 

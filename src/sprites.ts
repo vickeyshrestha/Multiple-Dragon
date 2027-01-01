@@ -2,6 +2,7 @@ import { onCanvasCacheReset } from './canvasReset';
 import { EnemyState, EnemyType, FighterId, PlayerState } from './types';
 import { getGraphicsSettings, isIPhone, isMaxFeatureOn, isTouchDevice } from './graphicsSettings';
 import { SKY_SPRITE_FILES } from './skyTraffic';
+import { LEAN_PICTURES, PicturePool, pictureGroup } from './picturePool';
 
 export const STANDARD_HUMAN_HEIGHT = 184;
 
@@ -712,9 +713,14 @@ export function trimSilhouettes(limit: number): void {
   }
 }
 
+/** a sprite from a file (an <img>, or on iPhones a bitmap that answers like one), not a canvas the game painted */
+export function isPicture(img: HTMLImageElement | HTMLCanvasElement): img is HTMLImageElement {
+  return 'naturalWidth' in img;
+}
+
 /** The cached shadow of a sprite picture (made at its first use). */
 export function getShade(img: HTMLImageElement | HTMLCanvasElement): Shade | null {
-  const isImg = img instanceof HTMLImageElement;
+  const isImg = isPicture(img);
   const w = isImg ? img.naturalWidth : img.width;
   const h = isImg ? img.naturalHeight : img.height;
   if ((isImg && !img.complete) || w === 0 || h === 0) return null;
@@ -874,6 +880,8 @@ export class SpriteBank {
   private standardScaleCache = new Map<string, number>();
   private padCanvas: HTMLCanvasElement | null = null;
   public loaded = false;
+  /** iPhones and iPads: what is drawn in place of the <img> elements (picturePool.ts) */
+  private pool: PicturePool | null = LEAN_PICTURES ? new PicturePool(() => this.images.keys(), (n) => this.images.get(n)?.src) : null;
 
   constructor() {
     // GPU reset: the de-fringed hero frames are cached canvases and come back blank (heroes vanished whenever an
@@ -881,6 +889,11 @@ export class SpriteBank {
     onCanvasCacheReset(() => {
       this.padCanvas = null;
       this.canvasBoundsCache = new WeakMap();
+      if (this.pool) {
+        this.cleanedCanvases.clear(); // (made again when they are next drawn)
+        this.pool.renew();
+        return;
+      }
       for (const [fname, img] of this.images) {
         if (!this.needsWhiteHaloCleanup(fname)) continue;
         try {
@@ -992,7 +1005,7 @@ export class SpriteBank {
   }
 
   getVisibleBounds(img: HTMLImageElement | HTMLCanvasElement): { topPad: number; bottomPad: number; visibleHeight: number } {
-    const isImg = img instanceof HTMLImageElement;
+    const isImg = isPicture(img);
     if (isImg) {
       const cached = this.boundsCache.get(img.src);
       if (cached !== undefined) return cached;
@@ -1061,7 +1074,7 @@ export class SpriteBank {
   getStandardHumanScale(standingFrameName: string, fallbackScale: number): number {
     const cached = this.standardScaleCache.get(standingFrameName);
     if (cached !== undefined) return cached;
-    const img = this.images.get(standingFrameName);
+    const img = this.get(standingFrameName);
     if (!img || !img.complete || img.naturalHeight === 0) return fallbackScale;
     const { visibleHeight } = this.getVisibleBounds(img);
     const scale = STANDARD_HUMAN_HEIGHT / Math.max(1, visibleHeight);
@@ -1347,7 +1360,7 @@ export class SpriteBank {
           settled = true;
           window.clearTimeout(timer);
           this.images.set(fname, img);
-          if (this.needsWhiteHaloCleanup(fname)) {
+          if (!this.pool && this.needsWhiteHaloCleanup(fname)) {
             this.cleanedCanvases.set(fname, this.defringeOuterWhiteHalo(img));
           }
           resolve();
@@ -1363,11 +1376,41 @@ export class SpriteBank {
   }
 
   get(fname: string): HTMLImageElement | undefined {
-    return this.images.get(fname);
+    const img = this.images.get(fname);
+    return (img && this.pool?.get(fname)) ?? img;
+  }
+
+  /** sprite folders a stage certainly draws, besides the heroes */
+  private static readonly STAGE_GROUPS: Record<number, string[]> = {
+    1: ['hazard', 'bhim'],
+    2: ['bhim'],
+    3: ['bhim'],
+    4: ['mahanayak'],
+    5: ['quesadilla', 'broccoli', 'cave_duo'],
+  };
+
+  /** iPhones and iPads: get this stage's sprites ready and let go of all others. Anything else is fetched when it is first drawn. */
+  prepareStage(stage: number, fighters: FighterId[]): Promise<void> {
+    if (!this.pool) return Promise.resolve();
+    this.cleanedCanvases.clear();
+    const hero: Record<FighterId, string> = { saroj: 'saroj_hd', striker: 'manoj_hd', kiran: 'kiran_hd', khukuri: 'abhas_hd' };
+    return this.pool.stage([...new Set(fighters.map((f) => hero[f])), ...Object.values(HD_GOON).map((id) => pictureGroup(hdGoonFrame(id!, 1))), 'police', ...SpriteBank.STAGE_GROUPS[stage]]);
+  }
+
+  /** A jet or run & gun section begins: it brings its own pictures. */
+  releaseAll(): void {
+    this.cleanedCanvases.clear();
+    this.pool?.clear();
+  }
+
+  /** megabytes of sprites held for drawing (0 where the browser looks after them itself) */
+  get heldMB(): number {
+    return this.pool?.megabytes ?? 0;
   }
 
   /** Stage loading screen: draw every sprite once (tiny) so the browser uploads them to the GPU before play. */
   warmGpu(ctx: CanvasRenderingContext2D): void {
+    if (this.pool) return; // (never all of them on an iPhone: see picturePool.ts)
     for (const [fname, img] of this.images) {
       const src = this.cleanedCanvases.get(fname) ?? img;
       try {
@@ -1379,7 +1422,16 @@ export class SpriteBank {
   }
 
   getClean(fname: string): HTMLImageElement | HTMLCanvasElement | undefined {
-    return this.cleanedCanvases.get(fname) ?? this.images.get(fname);
+    const clean = this.cleanedCanvases.get(fname);
+    if (clean) return clean;
+    if (this.pool && this.needsWhiteHaloCleanup(fname)) {
+      const img = this.images.get(fname);
+      if (!img) return undefined;
+      const c = this.defringeOuterWhiteHalo(img);
+      this.cleanedCanvases.set(fname, c);
+      return c;
+    }
+    return this.get(fname);
   }
 
   getPlayerFrame(

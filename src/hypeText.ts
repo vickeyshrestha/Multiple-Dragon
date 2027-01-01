@@ -2,6 +2,9 @@
 // one on an arc, spinning, overshoot and flash white as they land, over a jagged starburst; a shine sweeps across once
 // they are all down, and at the exit they pop upward and fade, one after the other.
 
+import { onCanvasCacheReset } from './canvasReset';
+import { LEAN_PICTURES } from './picturePool';
+
 export interface HypeTheme {
   a: string;
   b: string;
@@ -57,6 +60,85 @@ export interface HypeWord {
   W: number;
   /** draw the starburst behind the word */
   burst?: boolean;
+}
+
+/** one letter in its full dress, centred on 0,0 */
+function paintLetter(ctx: CanvasRenderingContext2D, ch: string, size: number, th: HypeTheme): void {
+  // hard offset drop shadow, then a thick black outline and the coloured rim
+  ctx.fillStyle = th.shadow;
+  ctx.strokeStyle = th.shadow;
+  ctx.lineWidth = size * 0.16;
+  ctx.strokeText(ch, size * 0.09, size * 0.09);
+  ctx.fillText(ch, size * 0.09, size * 0.09);
+  ctx.lineWidth = size * 0.15;
+  ctx.strokeStyle = '#000';
+  ctx.strokeText(ch, 0, 0);
+  ctx.lineWidth = size * 0.065;
+  ctx.strokeStyle = th.rim;
+  ctx.strokeText(ch, 0, 0);
+  const g = ctx.createLinearGradient(0, -size * 0.45, 0, size * 0.45);
+  g.addColorStop(0, th.a);
+  g.addColorStop(0.5, th.b);
+  g.addColorStop(0.52, th.c);
+  g.addColorStop(1, th.b);
+  if (th.glow) {
+    ctx.shadowColor = th.glow;
+    ctx.shadowBlur = size * 0.35;
+  }
+  ctx.fillStyle = g;
+  ctx.fillText(ch, 0, 0);
+  ctx.shadowBlur = 0;
+  if (th.shine) {
+    // a thin white shine stripe across the letter
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-size, -size * 0.2, size * 2, size * 0.07);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.fillText(ch, 0, 0);
+    ctx.restore();
+  }
+}
+
+/**
+ * iPhones: a letter that spins and bounces is a new shape in every frame, and WebKit keeps the picture of each one it
+ * has drawn: the opening shout alone left some 80 MB behind. There every letter is painted once and that is moved.
+ */
+const LETTER_RES = 2;
+const letterPictures = new Map<string, { c: HTMLCanvasElement; white: HTMLCanvasElement; half: number }>();
+onCanvasCacheReset(() => letterPictures.clear());
+function letterPicture(ch: string, size: number, th: HypeTheme): { c: HTMLCanvasElement; white: HTMLCanvasElement; half: number } | null {
+  const key = `${ch}|${size}|${th.a}${th.c}`;
+  const hit = letterPictures.get(key);
+  if (hit) return hit;
+  const half = Math.ceil(size * (th.glow ? 1.15 : 0.9));
+  const make = (paint: (g: CanvasRenderingContext2D) => void): HTMLCanvasElement | null => {
+    const c = document.createElement('canvas');
+    c.width = c.height = half * 2 * LETTER_RES;
+    const g = c.getContext('2d');
+    if (!g) return null;
+    g.scale(LETTER_RES, LETTER_RES);
+    g.translate(half, half);
+    g.font = `${size}px ${HYPE_FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    paint(g);
+    return c;
+  };
+  const c = make((g) => paintLetter(g, ch, size, th));
+  const white = make((g) => {
+    g.fillStyle = '#ffffff';
+    g.fillText(ch, 0, 0);
+  });
+  if (!c || !white) return null;
+  if (letterPictures.size >= 40) {
+    for (const p of letterPictures.values()) p.c.width = p.white.width = 0;
+    letterPictures.clear();
+  }
+  const made = { c, white, half };
+  letterPictures.set(key, made);
+  return made;
 }
 
 /** draws one word (the font must already be set: measureHype does it) */
@@ -142,40 +224,9 @@ export function drawHypeWord(ctx: CanvasRenderingContext2D, w: HypeWord): void {
       ctx.rotate(tilt);
       ctx.transform(1, 0, -0.18, 1, 0, 0); // the 90s forward slant
       ctx.scale(pop, pop);
-      // hard offset drop shadow, then a thick black outline and the coloured rim
-      ctx.fillStyle = th.shadow;
-      ctx.strokeStyle = th.shadow;
-      ctx.lineWidth = size * 0.16;
-      ctx.strokeText(ch, size * 0.09, size * 0.09);
-      ctx.fillText(ch, size * 0.09, size * 0.09);
-      ctx.lineWidth = size * 0.15;
-      ctx.strokeStyle = '#000';
-      ctx.strokeText(ch, 0, 0);
-      ctx.lineWidth = size * 0.065;
-      ctx.strokeStyle = th.rim;
-      ctx.strokeText(ch, 0, 0);
-      const g = ctx.createLinearGradient(0, -size * 0.45, 0, size * 0.45);
-      g.addColorStop(0, th.a);
-      g.addColorStop(0.5, th.b);
-      g.addColorStop(0.52, th.c);
-      g.addColorStop(1, th.b);
-      if (th.glow) {
-        ctx.shadowColor = th.glow;
-        ctx.shadowBlur = size * 0.35;
-      }
-      ctx.fillStyle = g;
-      ctx.fillText(ch, 0, 0);
-      ctx.shadowBlur = 0;
-      if (th.shine) {
-        // a thin white shine stripe across the letter
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(-size, -size * 0.2, size * 2, size * 0.07);
-        ctx.clip();
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-        ctx.fillText(ch, 0, 0);
-        ctx.restore();
-      }
+      const made = LEAN_PICTURES ? letterPicture(ch, size, th) : null;
+      if (made) ctx.drawImage(made.c, -made.half, -made.half, made.half * 2, made.half * 2);
+      else paintLetter(ctx, ch, size, th);
       // white flash as the letter slams down, and the shine sweeping across the word
       const flash = lt >= FLY && lt < FLY + 0.12 ? 1 - (lt - FLY) / 0.12 : 0;
       const sweepX = wordX0 - size + (total + size * 2) * sweepK;
@@ -183,8 +234,11 @@ export function drawHypeWord(ctx: CanvasRenderingContext2D, w: HypeWord): void {
       const white = Math.max(flash * 0.9, sweep * 0.75);
       if (white > 0.01) {
         ctx.globalAlpha = alpha * white;
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(ch, 0, 0);
+        if (made) ctx.drawImage(made.white, -made.half, -made.half, made.half * 2, made.half * 2);
+        else {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(ch, 0, 0);
+        }
       }
       ctx.restore();
     });

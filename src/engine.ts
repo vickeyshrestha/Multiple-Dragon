@@ -1,5 +1,5 @@
 import { SoundEngine } from './audio';
-import { preloadStageTextures, releaseOtherStageTextures, warmStageTextures } from './texturePreload';
+import { preloadStageTextures, releaseOtherStageTextures, warmNextStageTextures, warmStageTextures } from './texturePreload';
 import { setLoadingHero } from './loadingScreen';
 import { promiseStep, ShmupLoader, type WarmStep } from './shmupLoader';
 import { chickenModelSettled } from './chicken3d';
@@ -17,7 +17,7 @@ import { chickenModelReady, drawChicken3D, ensureChickenModel, type ChickenKind 
 import { dragonModelReady, ensureDragonModel, renderDragon, unprojectDragonPoint, type DragonAnim, type DragonFrame } from './crystalDragon3d';
 import { ensureWindTree } from './windTree';
 import { brandLabel, ControllerBrand, detectControllerBrand, DeviceChoice, drawGamepadButtonIcon, GamepadInput, padShortName, pollGamepad, vibrateGamepad } from './gamepad';
-import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank, HD_GOON, hdGoonFrame, hdGoonPoseScale, SAROJ_ATTACK_DUR, SAROJ_LAND_T, SAROJ_MOVES, sarojFrameAt, sarojFrameStart, type SarojMove, MANOJ_BICYCLE_DUR, manojMoveFor, manojJuggleBall, KIRAN_KICK_DUR, KIRAN_TAUNT_SHORT, kiranMoveFor, ABHAS_KICK_DUR, ABHAS_ARC_DUR, abhasMoveFor, VICKEY_HD_SCALE, vickeyHdFrame, VICKEY_WHISTLE_DUR, VICKEY_TAUNT_DUR, VICKEY_LAUGH_DUR, IDLE_EXTRA_START } from './sprites';
+import { drawSilhouetteShadow, getFireGlowTexture, isPicture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank, HD_GOON, hdGoonFrame, hdGoonPoseScale, SAROJ_ATTACK_DUR, SAROJ_LAND_T, SAROJ_MOVES, sarojFrameAt, sarojFrameStart, type SarojMove, MANOJ_BICYCLE_DUR, manojMoveFor, manojJuggleBall, KIRAN_KICK_DUR, KIRAN_TAUNT_SHORT, kiranMoveFor, ABHAS_KICK_DUR, ABHAS_ARC_DUR, abhasMoveFor, VICKEY_HD_SCALE, vickeyHdFrame, VICKEY_WHISTLE_DUR, VICKEY_TAUNT_DUR, VICKEY_LAUGH_DUR, IDLE_EXTRA_START } from './sprites';
 import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
 import { getPalaceLayer, PALACE_X } from './palace';
 import { pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, renderPokharaBackdrop, setDistantWaterRenderer, pokharaBossLockX, pokharaTankX, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
@@ -44,6 +44,8 @@ import { RetroWaterShader } from './waterShader';
 import { consumeGpuReset, gpuStats, resetCanvasCaches } from './canvasReset';
 import { guardFrame, guardGpuReset, guardOn, guardReadout, guardRunClosed, guardStageStart } from './memoryGuard';
 import { releaseSectionArt } from './sectionMemory';
+import { readySection } from './fetchAhead';
+import { LEAN_PICTURES } from './picturePool';
 import { drawHeli3D, drawHeliGroundShadow, ensureHeliModel, heliModelFailed, heliModelReady, type HeliDrawResult } from './heli3d';
 import { ANIMAL_ON_SCREEN_MAX, Wildlife, type WildZone } from './wildlife';
 import { drawWindLeaf, ensureWindLeaves, windLeafKinds, windLeavesPending, windLeavesReady } from './windLeaves';
@@ -2501,12 +2503,13 @@ export class BeatEmUpEngine {
       startInIcyCave?: boolean;
     }
   ): void {
+    this.dropPaintedCaches();
     releaseOtherStageTextures(stage); // iPhones only: the other stages' textures go
     warmStageTextures(stage);
-    if (stage < 5) warmStageTextures(stage + 1);
-    if (stage === 1) ensureShmupAssets(); // Stage 1-2 jets, dragon, UFO and sky load in the background
-    if (stage === 3) ensureSideShmupAssets(); // Stage 3-1 side jets, Sanctum Dragon and the photo panorama
-    if (stage === 2) ensureContraAssets(); // Stage 2-2 hero sheets, creatures and the spirit stag
+    if (stage < 5) warmNextStageTextures(stage + 1);
+    if (stage === 1) readySection('1-2', ensureShmupAssets); // Stage 1-2 jets, dragon, UFO and sky load in the background
+    if (stage === 3) readySection('3-1', ensureSideShmupAssets); // Stage 3-1 side jets, Sanctum Dragon and the photo panorama
+    if (stage === 2) readySection('2-2', () => ensureContraAssets()); // Stage 2-2 hero sheets, creatures and the spirit stag
     this.flyCameraMode = Boolean(options?.flyCamera);
     if (options !== undefined) {
       this.oneHitKillMode = Boolean(options.oneHitKill);
@@ -3068,7 +3071,7 @@ export class BeatEmUpEngine {
       this.stageLoad = null;
     });
 
-    guardStageStart();
+    guardStageStart(`stage ${stage}`);
     this.running = true;
     this.paused = false;
     this.lastTs = performance.now();
@@ -3088,6 +3091,7 @@ export class BeatEmUpEngine {
     const steps: WarmStep[] = [
       promiseStep(preloadStageTextures(stage, 20000)),
       { ready: () => this.sprites.loaded, warm: (c) => this.sprites.warmGpu(c) },
+      promiseStep(this.sprites.prepareStage(stage, this.getAllPlayerEntries().map((e) => e.fighter))), // (iPhones)
       { ready: ufoModelSettled, model: true, warm: (c, w, h) => void drawUfo3D(c, { key: 'warm', x: w / 2, y: h / 2, width: 300, time: 0, viewH: h }) },
     ];
     const machine = (kind: MachineKind): WarmStep => ({
@@ -3182,6 +3186,7 @@ export class BeatEmUpEngine {
   public startShmupStage(kind: '1-2' | '3-1' | '2-2' = '1-2', devTools = false): void {
     this.shmupStageKind = kind;
     if (this.shmup) return;
+    guardStageStart(`section ${kind}`);
     this.stageLoad = null; // the shmup / run & gun stages hold their own LOADING screen
     setLoadingHero(this.selectedFighter);
     this.sound.stopVoiceClip(ALIEN_EXTRACT_VOICE);
@@ -3200,6 +3205,8 @@ export class BeatEmUpEngine {
     this.koCelebrate = null;
     this.goPromptDeferred = false;
     this.keys.clear();
+    this.dropPaintedCaches();
+    if (LEAN_PICTURES && kind !== '2-2') releaseOtherStageTextures(-1); // (no street in a jet section)
     // The jet / run & gun stage brings its own 3D renderers: free the street stage's 3D scenery meanwhile (each one
     // is rebuilt at the next stage start). Holding both sets crashed Safari's GPU process on iPhones.
     const free = (l: { dispose(): void } | null) => {
@@ -8773,10 +8780,24 @@ export class BeatEmUpEngine {
     }
     this.diagEl.textContent = [
       `gl lost ${gpuStats.glLost} restored ${gpuStats.glRestored} wipes ${gpuStats.wipes} recoveries ${this.gpuRecoveries}`,
-      guardReadout(),
+      `${guardReadout()} sprites ${Math.round(this.sprites.heldMB)}MB`,
       this.sound.diagnostics(),
       `2d lost:${this.ctx.isContextLost?.() ?? '?'} stage:${this.currentStage}${this.shmup ? ' shmup' : ''} fps:${Math.round(1000 / Math.max(1, this.frameTimeAvg))}`,
     ].join('\n');
+  }
+
+  /** iPhones: a stage or section begins behind its loading screen, so everything painted for the one before goes (each
+   *  piece is painted again when it is next drawn, exactly as after a GPU reset). It used to pile up from stage to stage. */
+  private dropPaintedCaches(): void {
+    if (!LEAN_PICTURES) return;
+    this.sprites.releaseAll();
+    resetCanvasCaches();
+    this.filteredImageCache.clear();
+    this.silhouetteCache.clear();
+    this.vehRimCache.clear();
+    this.craterBlendCache.clear();
+    this.blastSprites.clear();
+    this.kingPakodaFrames = null;
   }
 
   private recoverFromGpuReset(): void {
@@ -17522,7 +17543,7 @@ export class BeatEmUpEngine {
       const qImg = this.sprites.get(`${folder}/${frameFile}`) ?? getQuesadillaCanvas(en.type === 'quesadilla2', 'idle');
       const scale = 1.28 * ds; // ~2x Mahanayak height (~405px)
       const koRot = en.state === 'down' || en.state === 'falling' ? -Math.PI / 2 : 0;
-      const footPad = koRot === 0 && qImg instanceof HTMLImageElement ? this.sprites.getBottomPad(qImg) * scale : 0;
+      const footPad = koRot === 0 && isPicture(qImg) ? this.sprites.getBottomPad(qImg) * scale : 0;
       const sx = en.x - this.cameraX;
       const sy = en.z + en.yOffset * ds + footPad;
       drawSilhouetteShadow(this.ctx, qImg, sx, en.z, qImg.width * scale, qImg.height * scale, {
@@ -17544,7 +17565,7 @@ export class BeatEmUpEngine {
         this.ctx.filter = 'brightness(2.0)';
       }
       this.ctx.drawImage(qImg, (-qImg.width * scale) / 2, -qImg.height * scale, qImg.width * scale, qImg.height * scale);
-      if (en.type === 'quesadilla2' && qImg instanceof HTMLImageElement) {
+      if (en.type === 'quesadilla2' && isPicture(qImg)) {
         this.drawQuesadillaDisguise(frameFile, qImg.width, qImg.height, scale, en.animTime);
       }
       const fireImg = fire >= 0 ? this.sprites.get('quesadilla/breath_fire.png') : null;
@@ -20519,7 +20540,7 @@ export class BeatEmUpEngine {
     ctx.fillStyle = bgColor;
     ctx.fillRect(ix, iy, iw, ih);
 
-    const isImg = img instanceof HTMLImageElement;
+    const isImg = isPicture(img);
     const nw = isImg ? img.naturalWidth : img.width;
     const nh = isImg ? img.naturalHeight : img.height;
     const mouth = isImg ? mouthFor(img.src) : undefined;

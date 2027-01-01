@@ -118,6 +118,7 @@ function bakeWall(img: HTMLImageElement, tex: WallTex, w: number, h: number, lig
   if (typeof createImageBitmap === 'function') {
     createImageBitmap(c).then((bmp) => {
       entry.src = bmp;
+      c.width = c.height = 0; // (the bitmap is the one that is drawn: give the canvas's memory back now)
     }, () => {});
   }
   return entry;

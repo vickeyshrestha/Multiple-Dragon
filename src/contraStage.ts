@@ -21,6 +21,7 @@ import { ShmupRadio, type RadioLine } from './shmupRadio';
 import { ContraCritters } from './contraCritters';
 import { dinoFrames, dinoFramesSettled, ensureDinoFrames } from './dino3d';
 import { promiseStep, ShmupLoader, type WarmStep } from './shmupLoader';
+import { LEAN_PICTURES } from './picturePool';
 import { offCanvasCacheReset, onCanvasCacheReset } from './canvasReset';
 import { ensureSoldierFrames, soldierFrames, soldierFramesSettled } from './soldier3d';
 import { bridgeArt, bridgeArtSettled, ensureBridgeArt } from './bridge3d';
@@ -95,8 +96,8 @@ export function releaseContraStageArt(): void {
 }
 
 /** Warm every Stage 2-2 asset (call when Stage 2 starts so the hand-off is instant). */
-export function ensureContraAssets(): void {
-  warmHeroSheets();
+export function ensureContraAssets(playing?: FighterId[]): void {
+  warmHeroSheets(playing);
   warmAlien();
   warmTerrain();
   (Object.keys(PROPS) as PropKey[]).forEach((k) => prop(k));
@@ -481,7 +482,7 @@ export class ContraStage {
   /** the stage's opening shout has been asked for */
   private shouted = false;
   constructor(private hostApi: ContraHost) {
-    ensureContraAssets();
+    ensureContraAssets(hostApi.pilots().map((i) => i.fighter));
     this.radio = new ShmupRadio(hostApi.host, hostApi.sound);
     this.bossVoice = creatureVoice(hostApi.sound, MONSTER_GROWLS);
     const c = hostApi.canvas.getContext('2d');
@@ -4794,6 +4795,7 @@ export class ContraStage {
     }
     const yOff = h.sub ? 70 : 0;
     if (!pose) {
+      if (LEAN_PICTURES) return; // (a hero who was just swapped in: the sheet is here in a moment)
       ctx.fillStyle = h.color;
       ctx.fillRect(h.x - 20, h.y - 150 + yOff, 40, 150);
       return;

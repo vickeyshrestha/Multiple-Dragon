@@ -1,3 +1,5 @@
+import { LEAN_PICTURES } from './picturePool';
+
 // Audio Engine: Uploaded MP3 background music + Web Audio API combat SFX
 
 /** Every background-music slot (stages, boss fights, intro, credit roll), mapped to the original soundtrack files. */
@@ -59,6 +61,8 @@ const MUSIC: Record<MusicKey, { src: string; volume: number }> = {
   contra: { src: '/audio/stage2_2.mp3', volume: 0.45 }, // Stage 2-2 Phewa Jurassic Run (dark synthwave)
 };
 
+/** a twentieth of a second of nothing (8 kHz, 8 bit) */
+const SILENCE = `data:audio/wav;base64,${btoa('RIFF\xb4\x01\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x40\x1f\x00\x00\x01\x00\x08\x00data\x90\x01\x00\x00' + '\x80'.repeat(400))}`;
 const SHMUP_BLAST_URL = '/audio/shmup_explosion.wav';
 
 /** the finale's crowd: how loud, and how many seconds two rounds of the recording overlap */
@@ -207,6 +211,7 @@ export class SoundEngine {
       }
     }
     this.tracks.clear();
+    this.parked.clear();
     this.specialImpactLoop = null;
     this.blastBarrageVoices = [];
     const oldCtx = this.ctx;
@@ -332,11 +337,25 @@ export class SoundEngine {
     return el;
   }
 
-  private track(key: MusicKey): HTMLAudioElement {
+  /** iPhones: tracks that hold a moment of silence instead of their music. Every track has to be played once inside a
+   *  tap to be allowed later, and doing that with the music itself kept 17 songs buffered (75 MB) for the whole game. */
+  private parked = new Set<HTMLAudioElement>();
+
+  private park(el: HTMLAudioElement): void {
+    if (this.parked.has(el)) return;
+    el.pause();
+    this.parked.add(el);
+    el.src = SILENCE;
+  }
+
+  private track(key: MusicKey, forUnlock = false): HTMLAudioElement {
     let el = this.tracks.get(key);
+    if (!forUnlock && el && this.parked.delete(el)) el.src = MUSIC[key].src;
     if (!el) {
-      el = this.createBgmTrack(MUSIC[key].src, Math.min(1, MUSIC[key].volume * BGM_GAIN * this.musicDuck));
+      const silent = forUnlock && LEAN_PICTURES;
+      el = this.createBgmTrack(silent ? SILENCE : MUSIC[key].src, Math.min(1, MUSIC[key].volume * BGM_GAIN * this.musicDuck));
       if (key !== 'intro') el.preload = 'metadata'; // stream on demand: 13 tracks are too much to prefetch on mobile
+      if (silent) this.parked.add(el);
       this.tracks.set(key, el);
     }
     return el;
@@ -414,7 +433,7 @@ export class SoundEngine {
       } catch {
         /* ignore */
       }
-      const all = (Object.keys(MUSIC) as MusicKey[]).map((k) => this.track(k));
+      const all = (Object.keys(MUSIC) as MusicKey[]).map((k) => this.track(k, true));
       for (const el of all) {
         if (el === active || !el.paused) continue;
         el.muted = true;
@@ -520,8 +539,10 @@ export class SoundEngine {
     for (const [k, el] of this.tracks) {
       if (k === keep) continue;
       el.pause();
-      el.currentTime = 0;
+      if (LEAN_PICTURES) this.park(el);
+      else el.currentTime = 0;
     }
+    if (LEAN_PICTURES) this.dropLongVoices();
     const active = this.ensureStageBgm();
     this.pauseAllBgmTracks(active);
     if (fromStart) {
@@ -2073,6 +2094,11 @@ export class SoundEngine {
     })();
     this.voiceLoading.set(url, task);
     return task;
+  }
+
+  /** iPhones, at a stage start: unpacked recordings of 5 s and more go (each loads again when it is next played) */
+  private dropLongVoices(): void {
+    for (const [url, b] of this.voiceBuffers) if (b.duration > 5 && !url.includes('explosion')) this.voiceBuffers.delete(url);
   }
 
   private bossVoicePlaying = false;

@@ -11,6 +11,8 @@ import { ensureStreetMusicians } from './streetMusicians';
 import { ensureKathmanduFlowers } from './kathmanduFlowers';
 import { ensureChickenModel } from './chicken3d';
 import { isIPhone } from './graphicsSettings';
+import { LEAN_PICTURES } from './picturePool';
+import { fetchAhead } from './fetchAhead';
 
 const T = (f: string) => `/textures/${f}`;
 const STAGE123 = [
@@ -80,12 +82,12 @@ function stageList(stage: number): string[] {
 }
 
 /**
- * iPhone memory: a new stage starts, so let the decoded textures of every other stage go (this one and the next stay).
+ * iPhone memory: a new stage starts, so let the decoded textures of every other stage go (this one stays, and where the next is prepared early that one too).
  * Played again, a stage just downloads them again behind its loading screen. Not on computers.
  */
 export function releaseOtherStageTextures(stage: number): void {
   if (!iphone) return;
-  const keep = new Set([...stageList(stage), ...stageList(stage + 1)]);
+  const keep = new Set([...stageList(stage), ...(LEAN_PICTURES ? [] : stageList(stage + 1))]);
   for (const url of [...images.keys()]) {
     if (!keep.has(url)) images.delete(url);
   }
@@ -135,7 +137,13 @@ export function getPreloadedImage(url: string): HTMLImageElement | null {
   return img && img.complete && img.naturalWidth > 0 ? img : null;
 }
 
-/** Warm the next stage in the background while the current one plays. */
+/** Warm the next stage in the background while the current one plays (iPhones only download it: fetchAhead.ts). */
+export function warmNextStageTextures(stage: number): void {
+  if (LEAN_PICTURES) fetchAhead(stageList(stage));
+  else warmStageTextures(stage);
+}
+
+/** Load a stage's textures in the background. */
 export function warmStageTextures(stage: number): void {
   void preloadStageTextures(stage, 60000);
 }

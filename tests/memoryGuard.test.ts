@@ -81,7 +81,7 @@ describe('crash memory (iPhone)', () => {
 
   it('a page that died in the middle of a run comes back lighter, once, and says so', async () => {
     (await load()).guard.guardFrame(16);
-    expect(localStorage.getItem(RUN)).toBe('1');
+    expect(localStorage.getItem(RUN)).toMatch(/3D \d+ MB/);
     vi.resetModules();
     const { guard, gfx } = await load();
     const told = vi.fn();
@@ -89,6 +89,28 @@ describe('crash memory (iPhone)', () => {
     expect(told).toHaveBeenCalledTimes(1);
     expect(gfx.getGraphicsSettings()).toMatchObject({ preset: 'HIGH', maxScale: 0.85 });
     expect(localStorage.getItem(RUN)).toBeNull();
+  });
+
+  it('the note says where it happened, for ?diag=1', async () => {
+    const a = await load();
+    a.guard.guardStageStart('stage 4');
+    a.guard.guardFrame(16);
+    vi.resetModules();
+    const b = await load();
+    expect(b.guard.guardReadout()).toMatch(/last crash: stage 4, \d+ s in/);
+  });
+
+  it('a phone that old crashes had turned down gets the full look back, once', async () => {
+    await load();
+    localStorage.removeItem('nepal_arcade_graphics_iphone_forgiven_v1');
+    localStorage.setItem('nepal_arcade_graphics_v1', JSON.stringify({ preset: 'LOW', shadowQuality: 'SIMPLE', bloomAndLighting: false, weatherAndShaders: 'LOW', resolutionScale: 'PERFORMANCE', maxScale: 0.7 }));
+    localStorage.setItem(RUN, '1');
+    vi.resetModules();
+    const { gfx } = await load();
+    expect(gfx.getGraphicsSettings()).toMatchObject({ preset: 'HIGH', shadowQuality: 'REALISTIC', bloomAndLighting: true, maxScale: 1 });
+    gfx.stepDownGraphics();
+    vi.resetModules();
+    expect((await load()).gfx.getGraphicsSettings().maxScale).toBe(0.85);
   });
 
   it('leaving the page or ending the run is not a crash', async () => {
@@ -102,7 +124,7 @@ describe('crash memory (iPhone)', () => {
     expect(localStorage.getItem(RUN)).toBeNull();
     window.dispatchEvent(new Event('pageshow'));
     guard.guardFrame(16);
-    expect(localStorage.getItem(RUN)).toBe('1');
+    expect(localStorage.getItem(RUN)).toMatch(/3D \d+ MB/);
   });
 });
 

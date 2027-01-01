@@ -11,6 +11,7 @@
  * - budget: ONE shared offscreen WebGLRenderer for both species (iPhones have a WebGL context limit), created lazily,
  *   released after a few idle seconds, rebuilt after a context loss / GPU reset
  */
+import { BufferFit, outOfSight } from './glBuffer';
 import * as THREE from 'three';
 import { isTouchDevice, useFullModels } from './graphicsSettings';
 import { glIdleMs, onCanvasCacheReset, releaseGlCanvas, watchGlCanvas } from './canvasReset';
@@ -129,8 +130,7 @@ const rigs = new Map<string, Rig>();
 let cloneFn: ((o: THREE.Object3D) => THREE.Object3D) | null = null;
 
 let renderer: THREE.WebGLRenderer | null = null;
-let rendererW = 0;
-let rendererH = 0;
+const buffer = new BufferFit();
 let lastUse = 0;
 let idleTimer: number | null = null;
 const FOV = 26;
@@ -373,7 +373,7 @@ function dropRenderer(): void {
   sun.shadow.map?.dispose();
   sun.shadow.map = null;
   renderer = null;
-  rendererW = rendererH = 0;
+  buffer.reset();
 }
 
 function getRenderer(): THREE.WebGLRenderer | null {
@@ -517,12 +517,12 @@ export function drawWild3D(ctx: CanvasRenderingContext2D, o: WildDrawOpts): bool
   const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1.25 : 1.75);
   const pw = Math.max(2, Math.round(cssW * pr));
   const ph = Math.max(2, Math.round(cssH * pr));
-  // grow-only drawing buffer (resizing a WebGL canvas reallocates it): render into the bottom-left viewport
-  if (pw > rendererW || ph > rendererH) {
-    rendererW = Math.max(rendererW, Math.ceil(pw / 64) * 64);
-    rendererH = Math.max(rendererH, Math.ceil(ph / 64) * 64);
+  // (a wide guess of where it lands: the exact spot is known after the camera is set)
+  if (outOfSight(ctx, o.screenX - cssW, o.groundY - cssH * 1.5, cssW * 2, cssH * 2.5)) return true;
+  // shared drawing buffer (resizing a WebGL canvas reallocates it, so it changes rarely): render into the bottom-left viewport
+  if (buffer.need(pw, ph)) {
     r.setPixelRatio(1);
-    r.setSize(rendererW, rendererH, false);
+    r.setSize(buffer.w, buffer.h, false);
   }
   r.setViewport(0, 0, pw, ph);
   // clear only this picture's corner of the shared buffer (it only grows: a full clear per draw got costly)
@@ -577,7 +577,7 @@ export function drawWild3D(ctx: CanvasRenderingContext2D, o: WildDrawOpts): bool
   if (o.flash && o.flash > 0) {
     ctx.filter = o.tint ? 'sepia(1) saturate(6) hue-rotate(-50deg) brightness(1.1)' : `brightness(${(1 + o.flash * 5).toFixed(2)})`;
   }
-  ctx.drawImage(r.domElement, 0, rendererH - ph, pw, ph, o.screenX - gx, o.groundY - gy, cssW, cssH);
+  ctx.drawImage(r.domElement, 0, buffer.h - ph, pw, ph, o.screenX - gx, o.groundY - gy, cssW, cssH);
   ctx.restore();
   return true;
 }
@@ -658,11 +658,9 @@ export function drawFlock3D(
   const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1.25 : 1.75);
   const pw = Math.max(2, Math.round(cssW * pr));
   const ph = Math.max(2, Math.round(cssH * pr));
-  if (pw > rendererW || ph > rendererH) {
-    rendererW = Math.max(rendererW, Math.ceil(pw / 64) * 64);
-    rendererH = Math.max(rendererH, Math.ceil(ph / 64) * 64);
+  if (buffer.need(pw, ph)) {
     r.setPixelRatio(1);
-    r.setSize(rendererW, rendererH, false);
+    r.setSize(buffer.w, buffer.h, false);
   }
   r.setViewport(0, 0, pw, ph);
   // clear only this picture's corner of the shared buffer (it only grows: a full clear per draw got costly)
@@ -734,7 +732,7 @@ export function drawFlock3D(
   }
   ctx.save();
   if (o.alpha !== undefined && o.alpha < 1) ctx.globalAlpha = Math.max(0, o.alpha);
-  ctx.drawImage(r.domElement, 0, rendererH - ph, pw, ph, x0, y0, cssW, cssH);
+  ctx.drawImage(r.domElement, 0, buffer.h - ph, pw, ph, x0, y0, cssW, cssH);
   ctx.restore();
   return true;
 }
@@ -827,11 +825,9 @@ export function drawEagle3D(ctx: CanvasRenderingContext2D, o: EagleDrawOpts): bo
   const css = Math.ceil(half * 2);
   const pr = Math.min(window.devicePixelRatio || 1, isTouchDevice() ? 1.25 : 1.75);
   const pw = Math.max(2, Math.round(css * pr));
-  if (pw > rendererW || pw > rendererH) {
-    rendererW = Math.max(rendererW, Math.ceil(pw / 64) * 64);
-    rendererH = Math.max(rendererH, Math.ceil(pw / 64) * 64);
+  if (buffer.need(pw, pw)) {
     r.setPixelRatio(1);
-    r.setSize(rendererW, rendererH, false);
+    r.setSize(buffer.w, buffer.h, false);
   }
   r.setViewport(0, 0, pw, pw);
   r.setScissor(0, 0, pw, pw);
@@ -848,7 +844,7 @@ export function drawEagle3D(ctx: CanvasRenderingContext2D, o: EagleDrawOpts): bo
   eaglePivot.remove(rig.root);
   ctx.save();
   if (o.alpha !== undefined && o.alpha < 1) ctx.globalAlpha = Math.max(0, o.alpha);
-  ctx.drawImage(r.domElement, 0, rendererH - pw, pw, pw, x0, y0, css, css);
+  ctx.drawImage(r.domElement, 0, buffer.h - pw, pw, pw, x0, y0, css, css);
   ctx.restore();
   return true;
 }

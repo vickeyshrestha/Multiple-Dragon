@@ -318,18 +318,26 @@ export function guardFrame(ms: number): boolean {
   return true;
 }
 
-export function guardStageStart(): void {
+export function guardStageStart(name = ''): void {
+  where = name;
+  whereSince = performance.now();
   if (guardOn) governor.reset();
   else speed.reset();
 }
 
 export function guardReadout(): string {
   const m = memoryMB();
-  return `mem ~${Math.round(m.total)}MB (3D ${Math.round(m.models)}, layers ${Math.round(m.layers)}, shadows ${Math.round(m.shadows)}) gl ${m.contexts} scale ${shown} lost ${gpuStats.glLost}`;
+  return `mem ~${Math.round(m.total)}MB (3D ${Math.round(m.models)}, layers ${Math.round(m.layers)}, shadows ${Math.round(m.shadows)}) gl ${m.contexts} scale ${shown} lost ${gpuStats.glLost}${lastCrash ? ` | last crash: ${lastCrash}` : ''}`;
 }
 
 // ------------------------------------------------------------------ learning from crashes
 const RUN_KEY = 'nepal_arcade_run_open_v1';
+/** what the note of the last crash said: where in the game, for how long, what was held (?diag=1 shows it) */
+const CRASH_KEY = 'nepal_arcade_last_crash_v1';
+let lastCrash = '';
+let where = '';
+let whereSince = 0;
+let noteAt = 0;
 let marked = false;
 let away = false;
 let visibleSince = 0;
@@ -338,10 +346,14 @@ let loweredAtBoot = false;
 
 /** a run is on screen: the note is only still there at the next visit if the page died without a goodbye */
 function markRun(): void {
-  if (marked || away) return;
+  if (away) return;
+  const now = performance.now();
+  if (marked && now < noteAt) return;
   marked = true;
+  noteAt = now + 5000;
   try {
-    localStorage.setItem(RUN_KEY, '1');
+    const m = memoryMB();
+    localStorage.setItem(RUN_KEY, `${where || 'play'}, ${Math.round((now - whereSince) / 1000)} s in, ${Math.round(now / 60000)} min open, 3D ${Math.round(m.models)} MB, gl ${m.contexts}, lost ${gpuStats.glLost}`);
   } catch {
     /* private mode */
   }
@@ -377,10 +389,17 @@ export function guardGpuReset(): boolean {
 
 if (guardOn) {
   try {
-    if (localStorage.getItem(RUN_KEY)) {
+    const note = localStorage.getItem(RUN_KEY);
+    if (note) {
       localStorage.removeItem(RUN_KEY);
+      localStorage.setItem(CRASH_KEY, `${note} (${new Date().toISOString().slice(0, 16)})`);
       loweredAtBoot = stepDownGraphics();
     }
+  } catch {
+    /* private mode */
+  }
+  try {
+    lastCrash = localStorage.getItem(CRASH_KEY) ?? '';
   } catch {
     /* private mode */
   }

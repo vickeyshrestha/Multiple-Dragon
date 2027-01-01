@@ -127,6 +127,21 @@ try {
 } catch {
   // ignore storage errors
 }
+// Until v1.2.90 the sprites alone could fill an iPhone's memory (picturePool.ts), and each of those crashes turned the
+// graphics down a step for good. That was not the phone's fault: whoever was lowered gets the full look back, once.
+const IPHONE_FORGIVEN_KEY = 'nepal_arcade_graphics_iphone_forgiven_v1';
+try {
+  if (isIPhone() && !localStorage.getItem(IPHONE_FORGIVEN_KEY)) {
+    localStorage.setItem(IPHONE_FORGIVEN_KEY, '1');
+    localStorage.removeItem('nepal_arcade_run_open_v1'); // (the note of an old crash: memoryGuard.ts)
+    if (currentSettings.maxScale < 1) {
+      currentSettings = { ...DEFAULT_SETTINGS, maxFeatures: currentSettings.maxFeatures };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(currentSettings));
+    }
+  }
+} catch {
+  // ignore storage errors
+}
 const listeners = new Set<(s: GraphicsSettings) => void>();
 
 function saveSettings(): void {
