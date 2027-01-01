@@ -279,9 +279,14 @@ describe('the way to Vickey in stage 1-1', () => {
     g.updateWavesAndCamera();
     expect(boss.spawned).toBe(true);
   });
-  it('is unchanged in stage 2-1', () => {
+  it('in stage 2-1 is a walk on from the truck fight, at the far end of the promenade', () => {
     start(2);
-    expect(g.waves.find((w) => w.isBoss)!.lockX).toBe(7820);
+    const viewW = (g as unknown as { viewW: number }).viewW;
+    const boss = g.waves.find((w) => w.isBoss)!;
+    const truck = g.waves.find((w) => w.machine)!;
+    expect(boss.lockX).toBe(Math.min(8320, 9600 - viewW));
+    // the truck arena ends at its lock + one screen: Vickey only starts some steps past that
+    expect(boss.triggerX).toBeGreaterThan(truck.lockX + viewW + 150);
   });
 });
 

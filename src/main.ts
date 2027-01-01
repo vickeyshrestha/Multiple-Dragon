@@ -2335,7 +2335,7 @@ function bindTouchControls(): void {
   const pauseBtn = document.getElementById('btn-pause');
   pauseBtn?.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    if (engine.isPlaying) engine.togglePause();
+    if (engine.isPlaying) engine.touchStart();
     else touchPad.set('start', true);
   });
   for (const up of ['pointerup', 'pointercancel', 'pointerleave']) pauseBtn?.addEventListener(up, () => touchPad.set('start', false));

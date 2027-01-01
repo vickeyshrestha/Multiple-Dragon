@@ -1674,32 +1674,54 @@ function drawPokharaLakeside(
     if (!drawStreetMusicians(ctx, dx, base + 4, time, 'night', 1.8)) drawLadiesGroupDance(ctx, dx, base + 4, time); // baked 3D street musicians
   });
 
-  // Stage 2 Boss Arena: Pokhara Peace Plaza + Background Tank!
-  const plazaX = 7850 - cameraX;
-  if (plazaX < viewW + 200 && plazaX + 1250 > -200) {
-    // Ceremonial Lakeside Peace Gate
-    ctx.fillStyle = '#e2e8f0';
-    ctx.fillRect(plazaX + 280, base - 165, 42, 165);
-    ctx.fillRect(plazaX + 610, base - 165, 42, 165);
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(plazaX + 272, base - 190, 388, 28);
-    ctx.fillStyle = '#facc15';
-    ctx.font = 'bold 11px "Press Start 2P", monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('POKHARA PEACE PLAZA', plazaX + 466, base - 171);
-    ctx.textAlign = 'left';
-
-    drawNepalFlag(ctx, plazaX + 301, base - 236, time, weatherLevel);
-    drawNepalFlag(ctx, plazaX + 631, base - 236, time, weatherLevel);
-
-    // Background Military Tank stationed behind the arena! (shifted inward on narrow mobile screens so tank & colonel fit)
-    // drawn whenever any part of it (hull + barrel + smoke) is inside the view: rolls in with the scenery, never pops
-    const tankOffset = viewW < 760 ? 290 : 465;
-    const tankSX = plazaX + tankOffset;
+  // Stage 2 Boss Arena: carved Newari pillars on both sides, the background tank in the gap in the middle
+  const tankWX = pokharaTankX(viewW);
+  if (tankWX - cameraX < viewW + 1400 && tankWX - cameraX > -1000) {
+    const narrow = viewW < 760;
+    const k = narrow ? 0.72 : 1;
+    const ph = Math.round(225 * k);
+    PKR_PILLARS.forEach(([off, idx]) => {
+      const px = tankWX + off * k - cameraX;
+      if (px < -160 || px > viewW + 160) return;
+      const img = pokharaPillar(idx);
+      if (!img) return;
+      const pw = (img.naturalWidth / img.naturalHeight) * ph;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+      ctx.beginPath();
+      ctx.ellipse(px + 4, base + 3, pw * 0.5, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.drawImage(img, px - pw / 2, base + 4 - ph, pw, ph);
+      // the two pillars either side of the tank carry the national flags
+      if (Math.abs(off) === 250) drawNepalFlag(ctx, px, base + 6 - ph - 48, time, weatherLevel);
+    });
+    const tankSX = tankWX - cameraX;
     if (tankSX > -320 && tankSX < viewW + 320) {
-      drawPokharaBackgroundTank(ctx, plazaX + tankOffset, base + 4, time, tankMuzzleFlash, tankFacing, tankSmoke, colonelShout);
+      drawPokharaBackgroundTank(ctx, tankSX, base + 4, time, tankMuzzleFlash, tankFacing, tankSmoke, colonelShout);
     }
   }
+}
+
+/** Stage 2-1: where the Vickey fight locks the camera (the far end of the promenade) */
+export function pokharaBossLockX(viewW: number): number {
+  return Math.min(8320, WORLD_WIDTH - viewW);
+}
+/** ...and the background tank, in the middle of that screen */
+export function pokharaTankX(viewW: number): number {
+  return pokharaBossLockX(viewW) + (viewW < 760 ? 290 : Math.round(viewW / 2));
+}
+/** [offset from the tank (px), pillar sprite]: every sprite once, a clear gap for the tank and its turning barrel */
+const PKR_PILLARS: Array<[number, number]> = [
+  [-1090, 4], [-950, 10], [-810, 1], [-670, 7], [-530, 3], [-390, 9], [-250, 0], [250, 8], [390, 5], [530, 2], [670, 6],
+];
+const pkrPillarImgs: Array<HTMLImageElement | undefined> = [];
+function pokharaPillar(idx: number): HTMLImageElement | null {
+  let img = pkrPillarImgs[idx];
+  if (!img) {
+    img = new Image();
+    img.src = `/sprites/props/pokhara_pillars/pillar_${String(idx + 1).padStart(2, '0')}.webp`;
+    pkrPillarImgs[idx] = img;
+  }
+  return img.complete && img.naturalWidth > 0 ? img : null;
 }
 
 /** Live 3D replacement for the Pokhara background tank (set by the engine); returns null / ok=false to fall back. */

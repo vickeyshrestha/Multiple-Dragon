@@ -20,7 +20,7 @@ import { brandLabel, ControllerBrand, detectControllerBrand, DeviceChoice, drawG
 import { drawSilhouetteShadow, getFireGlowTexture, setDynamicShadowLight, setSoftShadowsByDefault, SpriteBank, HD_GOON, hdGoonFrame, hdGoonPoseScale, SAROJ_ATTACK_DUR, SAROJ_LAND_T, SAROJ_MOVES, sarojFrameAt, sarojFrameStart, type SarojMove, MANOJ_BICYCLE_DUR, manojMoveFor, manojJuggleBall, KIRAN_KICK_DUR, KIRAN_TAUNT_SHORT, kiranMoveFor, ABHAS_KICK_DUR, ABHAS_ARC_DUR, abhasMoveFor, VICKEY_HD_SCALE, vickeyHdFrame, VICKEY_WHISTLE_DUR, VICKEY_TAUNT_DUR, VICKEY_LAUGH_DUR, IDLE_EXTRA_START } from './sprites';
 import { airlinerWheelDrop, drawAirliner, setSkyAvoidRects, setSkyImageSource, type AirlineId, type SkyRect } from './skyTraffic';
 import { getPalaceLayer, PALACE_X } from './palace';
-import { pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, renderPokharaBackdrop, setDistantWaterRenderer, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
+import { pulseStageCrowd, renderForegroundStreetLamps, renderKathmanduStage, renderPokharaBackdrop, setDistantWaterRenderer, pokharaBossLockX, pokharaTankX, setPokharaTank3DDrawer, setStageFocusX, WORLD_WIDTH } from './stageRenderer';
 import { drawUfo3D, drawUfoGroundShadow, ensureUfoModel, ufoPortraitCanvas } from './ufo3d';
 import { IronStalker } from './ironStalker';
 import { acquireTankRig, drawTank3D, ensureTankModel, releaseTankRig, tankModelReady, type TankRig } from './tank3d';
@@ -1953,14 +1953,9 @@ export class BeatEmUpEngine {
       const px = ((e.clientX - rect.left) / Math.max(1, rect.width)) * this.viewW;
       const py = ((e.clientY - rect.top) / Math.max(1, rect.height)) * this.viewH;
       const p1Cont = this.player.lives <= 0 ? this.slotContinues.get(this.player) : undefined;
-      const soloCountdown = p1Cont?.phase === 'countdown' && this.getActivePlayerCount() === 1;
-      if (p1Cont && (soloCountdown || (px >= 12 && px <= 432 && py >= 12 && py <= 86))) {
-        if (p1Cont.phase === 'countdown') {
-          p1Cont.phase = 'hero_select';
-          this.sound.playGoChime();
-        } else if (p1Cont.phase === 'hero_select') {
-          this.confirmSlotContinue(this.player);
-        }
+      // (the countdown itself only takes START: on a phone the glowing II button)
+      if (p1Cont && p1Cont.phase === 'hero_select' && px >= 12 && px <= 432 && py >= 12 && py <= 86) {
+        this.confirmSlotContinue(this.player);
         return;
       }
 
@@ -2084,13 +2079,7 @@ export class BeatEmUpEngine {
     }
     const mobileCont = pressed && this.running && this.player.lives <= 0 ? this.slotContinues.get(this.player) : undefined;
     if (mobileCont && mobileCont.phase !== 'game_over') {
-      if (mobileCont.phase === 'countdown') {
-        if (['atk', 'kick', 'jmp', 'spc'].includes(action)) {
-          mobileCont.phase = 'hero_select';
-          this.sound.playGoChime();
-        }
-        return;
-      }
+      if (mobileCont.phase === 'countdown') return; // only START (the II button) continues
       if (action === 'left' || action === 'up') {
         mobileCont.heroIdx = (mobileCont.heroIdx + 3) % 4;
         this.sound.playWhoosh();
@@ -2614,6 +2603,8 @@ export class BeatEmUpEngine {
     this.streetTrash = [];
     this.pendingJoins = [];
     this.slotContinues.clear();
+    this.startGlowOn = false;
+    document.getElementById('btn-pause')?.classList.remove('start-glow');
     if (prevP1GameOver) {
       this.slotContinues.set(this.player, { phase: 'game_over', timer: 0, heroIdx: 0, navDir: 0, navTime: 0 });
     }
@@ -3031,7 +3022,15 @@ export class BeatEmUpEngine {
         // stage 1: a walk along the palace first, then the fight with the palace in the middle of the screen
         stage === 1
           ? { triggerX: PALACE_X - this.viewW / 2 + 460, lockX: PALACE_X - this.viewW / 2, count: 3, spawned: false, cleared: false, isBoss: true }
-          : { triggerX: 7920, lockX: 7820, count: 3, spawned: false, cleared: false, isBoss: true },
+          : // stage 2: Vickey waits at the far end of the promenade, a short walk on from the truck fight
+            {
+              triggerX: pokharaBossLockX(this.viewW) + Math.round(Math.min(330, this.viewW * 0.3)),
+              lockX: pokharaBossLockX(this.viewW),
+              count: 3,
+              spawned: false,
+              cleared: false,
+              isBoss: true,
+            },
       ];
     }
 
@@ -3482,7 +3481,7 @@ export class BeatEmUpEngine {
       const p1Cont = !this.paused ? this.slotContinues.get(this.player) : undefined;
       if (p1Cont && p1Cont.phase !== 'game_over') {
         if (p1Cont.phase === 'countdown') {
-          if (g.startPressed || g.confirmPressed || g.jumpPressed || g.punchPressed) {
+          if (g.startPressed) {
             p1Cont.phase = 'hero_select';
             this.sound.playGoChime();
             return;
@@ -3621,7 +3620,7 @@ export class BeatEmUpEngine {
           continue;
         }
         if (slotCont.phase === 'countdown') {
-          if (raw.startPressed || raw.confirmPressed || raw.jumpPressed || raw.punchPressed) {
+          if (raw.startPressed) {
             slotCont.phase = 'hero_select';
             this.sound.playGoChime();
             continue;
@@ -3731,6 +3730,7 @@ export class BeatEmUpEngine {
     const dt = Math.max(0, Math.min(0.05, (ts - this.lastTs) / 1000));
     this.lastTs = ts;
     this.checkGpuHealth();
+    this.updateStartGlow();
     this.guardMemory(dt);
     // Adaptive particle budget: smoothed frame time over the 16.6 ms (60 FPS) budget trims weather / blood particles
     if (dt > 0) {
@@ -6362,7 +6362,7 @@ export class BeatEmUpEngine {
           }
         }
         const boss = this.enemies.find((e) => e.type === 'vickey' && e.hp > 0);
-        const tankCenterX = 7850 + (this.viewW < 760 ? 290 : 465);
+        const tankCenterX = pokharaTankX(this.viewW);
         if (boss) {
           this.tankState.facing = boss.x >= tankCenterX ? 1 : -1;
         }
@@ -9980,6 +9980,31 @@ export class BeatEmUpEngine {
     }
   }
 
+  /** The phone's II (START) button in a run: continues on the CONTINUE screen, otherwise pauses. */
+  public touchStart(): void {
+    const cont = this.running && !this.paused && this.player.lives <= 0 ? this.slotContinues.get(this.player) : undefined;
+    if (cont && cont.phase === 'countdown') {
+      cont.phase = 'hero_select';
+      this.sound.playGoChime();
+      return;
+    }
+    if (cont && cont.phase === 'hero_select') {
+      this.confirmSlotContinue(this.player);
+      return;
+    }
+    this.togglePause();
+  }
+
+  /** the II button glows while P1's CONTINUE countdown waits for START */
+  private startGlowOn = false;
+  private updateStartGlow(): void {
+    const cont = this.running && !this.paused && this.player.lives <= 0 ? this.slotContinues.get(this.player) : undefined;
+    const on = cont?.phase === 'countdown';
+    if (on === this.startGlowOn) return;
+    this.startGlowOn = on;
+    document.getElementById('btn-pause')?.classList.toggle('start-glow', on);
+  }
+
   /** Keyboard input for a pending per-player CONTINUE / hero re-select; true when the key was used. */
   private kbContinueKey(code: string): boolean {
     const kbContPlayer =
@@ -9989,7 +10014,7 @@ export class BeatEmUpEngine {
     if (kbContPlayer) {
       const cont = this.slotContinues.get(kbContPlayer)!;
       if (cont.phase === 'countdown') {
-        if (code === 'Enter' || code === 'KeyZ' || code === 'Space' || code === 'KeyC') {
+        if (code === 'Enter') {
           cont.phase = 'hero_select';
           this.sound.playGoChime();
           return true;
@@ -10060,6 +10085,8 @@ export class BeatEmUpEngine {
 
   public continueInPlace(): void {
     this.slotContinues.clear();
+    this.startGlowOn = false;
+    document.getElementById('btn-pause')?.classList.remove('start-glow');
     const revive = (pl: Player, lives: number, isP2: boolean) => {
       pl.lives = lives;
       pl.hp = pl.maxHp;
@@ -11080,7 +11107,7 @@ export class BeatEmUpEngine {
   /** Stage 2: the background ally's turret tracks the live boss every frame (gameplay untouched). */
   private updatePokharaTankAim(dt: number): void {
     const boss = this.enemies.find((e) => e.type === 'vickey' && e.hp > 0);
-    const tankX = 7850 + (this.viewW < 760 ? 290 : 465);
+    const tankX = pokharaTankX(this.viewW);
     const tankZ = this.laneTop - 12;
     const hull = this.pokharaTankHullPx();
     let yaw = 2.2;
@@ -16243,7 +16270,7 @@ export class BeatEmUpEngine {
     const bx = boss.x - this.cameraX;
     const by = boss.z - 68;
     const m3 = this.pokharaTankMuzzle;
-    const tankBarrelX = (m3 ? m3.x : 7850 + (this.viewW < 760 ? 290 : 465) + this.tankState.facing * 106) - this.cameraX;
+    const tankBarrelX = (m3 ? m3.x : pokharaTankX(this.viewW) + this.tankState.facing * 106) - this.cameraX;
     const tankBarrelY = m3 ? m3.y : this.laneTop - 16 - 64;
 
     ctx.save();
@@ -16297,7 +16324,7 @@ export class BeatEmUpEngine {
 
     // Nepal Police tank comic speech bubble
     if (!this.bossCutscene && this.tankState.speechShow > 0) {
-      const tankCx = 7850 + (this.viewW < 760 ? 290 : 465) - this.cameraX;
+      const tankCx = pokharaTankX(this.viewW) - this.cameraX;
       const tankTopY = this.laneTop - 16 - 126;
       if (tankCx > -140 && tankCx < this.viewW + 140) {
         const msg = TANK_POLICE_LINES[this.tankState.speechIdx];
@@ -17954,7 +17981,8 @@ export class BeatEmUpEngine {
     if (Math.floor(this.elapsed * 2.5) % 2 === 0) {
       ctx.font = `bold ${compact ? 10 : 16}px "Press Start 2P", monospace`;
       ctx.lineWidth = 5;
-      const prompt = this.isMobilePortrait ? 'TAP TO CONTINUE' : isKb ? 'PRESS ENTER / JUMP TO CONTINUE' : 'PRESS START / JUMP TO CONTINUE';
+      const touch = this.isMobilePortrait || window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+      const prompt = touch ? 'TAP II TO CONTINUE' : isKb ? 'PRESS ENTER TO CONTINUE' : 'PRESS START TO CONTINUE';
       ctx.strokeText(prompt, cx, cy + (compact ? 110 : 160));
       ctx.fillStyle = '#4ade80';
       ctx.fillText(prompt, cx, cy + (compact ? 110 : 160));

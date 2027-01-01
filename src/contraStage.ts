@@ -54,7 +54,6 @@ export interface ContraHost extends ShmupHost {
 
 const TAU = Math.PI * 2;
 /** regular enemies never show a health bar (only the bosses do) */
-const SHOW_ENEMY_HP = false as boolean;
 const TOUCH_UI = typeof window !== 'undefined' && 'ontouchstart' in window;
 /** phone held upright: the game is shown wide at the top of the screen with free space under it */
 const uprightPhone = (): boolean => typeof window !== 'undefined' && window.innerHeight > window.innerWidth;
@@ -110,7 +109,7 @@ export function ensureContraAssets(): void {
 
 // ------------------------------------------------------------------ tuning
 const SPEED = 270;
-const JUMP_V = 940;
+const JUMP_V = 1060; // high enough to clear a running raptor or alien
 const GRAV = 2500;
 const HERO_W = 50;
 /** Contra rules: any hit kills (hp 1); a momo / chiya pickup or a checkpoint adds a one-hit BARRIER (hp 2) */
@@ -126,7 +125,7 @@ const CAP_NAMES: Record<CapKind, string> = { S: 'SPREAD SHOT', L: 'RAPID LASER',
 
 interface ESpec { hp: number; w: number; h: number; score: number; fly?: boolean }
 const SPEC: Record<EType, ESpec> = {
-  raptor: { hp: 3, w: 182, h: 171, score: 200 }, // +40%
+  raptor: { hp: 6, w: 182, h: 171, score: 200 }, // +40%; a few bullets more than it used to (no health bar)
   dilo: { hp: 5, w: 64, h: 116, score: 300 },
   trike: { hp: 12, w: 420, h: 238, score: 1500 }, // +40%; takes ~12 hits (exempt from the one-hit rule)
   ankylo: { hp: 14, w: 300, h: 140, score: 2000 }, // the 3D stegosaurus: ~14 hits (exempt from the one-hit rule)
@@ -137,7 +136,7 @@ const SPEC: Record<EType, ESpec> = {
   crawler: { hp: 2, w: 56, h: 32, score: 150 },
   drone: { hp: 5, w: 120, h: 50, score: 600, fly: true },
   turret: { hp: 10, w: 56, h: 122, score: 700 }, // gun on a TURRET_LIFT pedestal
-  alien: { hp: 1, w: 72, h: 112, score: 300 }, // biomech runner: tight torso/head box
+  alien: { hp: 4, w: 72, h: 112, score: 300 }, // biomech runner: tight torso/head box; takes a few bullets (no health bar)
 };
 
 // ------------------------------------------------------------------ pooled entities
@@ -1171,7 +1170,13 @@ export class ContraStage {
         this.zoneBanner = c.zone === 0 ? 0 : 3.4;
         if (c.zone > 0) {
           // checkpoint: everyone topped up a little
-          for (const h of this.heroes) if (h.state === 'play') h.hp = Math.min(HP_MAX, h.hp + 2);
+          // (the ring round each hero is that barrier: it soaks up the next hit, so say so)
+          for (const h of this.heroes) {
+            if (h.state !== 'play') continue;
+            const had = h.hp >= HP_MAX;
+            h.hp = Math.min(HP_MAX, h.hp + 2);
+            if (!had) this.popText(h.x, h.y - 190, 'BARRIER!', '#38bdf8');
+          }
           this.hostApi.sound.playStageClear();
         }
         break;
@@ -1724,7 +1729,9 @@ export class ContraStage {
       if (e.t !== 'pod' && e.t !== 'turret' && e.t !== 'drone' && e.t !== 'orb' && e.mode !== 'die') {
         const ex0 = e.x - e.w * 0.38;
         const ex1 = e.x + e.w * 0.38;
-        const ey0 = SPEC[e.t].fly ? e.y - e.h / 2 : e.y - e.h;
+        // runners hit with the body, not the raised head / crest: a jump over them clears it
+        const reach = e.t === 'raptor' ? 0.72 : e.t === 'alien' ? 0.85 : 1;
+        const ey0 = SPEC[e.t].fly ? e.y - e.h / 2 : e.y - e.h * reach;
         const ey1 = SPEC[e.t].fly ? e.y + e.h / 2 : e.y;
         for (const h of this.heroes) {
           if (h.state !== 'play') continue;
@@ -1785,9 +1792,10 @@ export class ContraStage {
       if (Math.abs(dx) > 140) e.face = dx > 0 ? 1 : -1;
       e.vx = e.face * 385;
       e.fireT -= dt;
-      const above = tgt && tgt.y < e.y - 70 && Math.abs(dx) < 340;
+      // (only at a hero standing on something: a hero in mid-jump is jumping over it, and must be able to)
+      const above = tgt && tgt.ground && tgt.y < e.y - 70 && Math.abs(dx) < 340;
       // pounce: a hero 180-300 ahead on the same level gets leapt at
-      if (tgt && !tgt.sub && e.fireT <= 0 && dx * e.face > 180 && dx * e.face < 300 && Math.abs(tgt.y - e.y) < 60) {
+      if (tgt && tgt.ground && !tgt.sub && e.fireT <= 0 && dx * e.face > 180 && dx * e.face < 300 && Math.abs(tgt.y - e.y) < 60) {
         e.vy = -620;
         e.vx = e.face * 560;
         e.grounded = false;
@@ -1850,7 +1858,7 @@ export class ContraStage {
       }
       const raised = e.y < GY - 40;
       const edge = !this.ledgeAhead(e, 46);
-      const lunge = live && lane && ahead > 110 && ahead < 280 && e.fireT < 1.0 && R() < 4 * dt;
+      const lunge = live && live.ground && lane && ahead > 110 && ahead < 280 && e.fireT < 1.0 && R() < 4 * dt;
       // gaps at ground level are leapt; from a raised ledge it mostly just drops off
       if ((edge && (!raised || e.ph < 0.35)) || lunge) {
         e.vy = lunge ? -560 : -760;
@@ -2716,6 +2724,7 @@ export class ContraStage {
     m.clipT = from;
   }
 
+  private midPulseT = 0;
   private midPose(): KrampusPose {
     const m = this.mid;
     return {
@@ -2730,7 +2739,8 @@ export class ContraStage {
       hurt: m.flash > 0 ? 0.28 : 0,
       glow: m.glow,
       fade: m.fade,
-      time: this.time,
+      // the red pulse quickens as he weakens (there is no health bar): up to 3x as fast when nearly dead
+      time: this.midPulseT,
     };
   }
 
@@ -2786,6 +2796,7 @@ export class ContraStage {
     const yawTo = m.face < 0 ? -Math.PI / 2 + yawOff : Math.PI / 2 - yawOff;
     m.yaw = ease(m.yaw, yawTo, m.mode === 'charge' ? 5 : 8);
     m.glow = ease(m.glow, m.p2 ? 1 : 0, 2);
+    this.midPulseT += dt * (1 + 2 * (1 - clamp(m.hp / Math.max(1, m.max), 0, 1)) ** 2);
     m.clipT += dt * m.clipSpeed;
     m.prevT += dt;
     m.blend = Math.min(1, m.blend + dt / 0.18);
@@ -4659,14 +4670,6 @@ export class ContraStage {
       } else if (e.t === 'turret') {
         this.drawTurret(ctx, e);
       }
-      // mini health bar on the big ones
-      if (SHOW_ENEMY_HP && (e.t === 'trike' || e.t === 'ankylo' || e.t === 'pod' || e.t === 'turret') && e.hp < e.max) {
-        const bw = e.w * 0.6;
-        ctx.fillStyle = 'rgba(0,0,0,0.6)';
-        ctx.fillRect(e.x - bw / 2, e.y - e.h - 16, bw, 5);
-        ctx.fillStyle = '#ef4444';
-        ctx.fillRect(e.x - bw / 2, e.y - e.h - 16, bw * (e.hp / e.max), 5);
-      }
     }
   }
 
@@ -5210,7 +5213,7 @@ export class ContraStage {
       }
       ctx.restore();
     }
-    if (m.mode !== 'die' && m.mode !== 'gone' && m.mode !== 'enter') this.bossBar(ctx, clamp(m.x, this.camX + 160, this.camX + this.VW - 160), Math.max(40, m.y - 430), m.hp, m.max, 'KRAMPUS');
+    // (no health bar for Krampus: his red blinking says when he is nearly done)
   }
 
   /** radio portrait: crop Krampus's horned head out of a rendered frame */
